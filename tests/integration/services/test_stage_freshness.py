@@ -1,30 +1,36 @@
 """Tests for the freshness of a stage worked out from its inputs, with no mark written by the change of an input."""
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, override
 
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.recipes import RecipeDraft
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.step_values import ValueScope
+from bookreviver.plugins.geometry.normalize_book import NormalizeBook
 from bookreviver.services.stage_freshness import StageFreshness
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import head_of, run_stage
-from tests.harness.fakes.processors import STRENGTH_PARAMETER
+from tests.harness.fakes.processing import FakeCatalogue
+from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeProcessor
 from tests.integration.services.test_margins_book import seed_book
 from tests.integration.services.test_page_settings import on, ran_book, step_of, strength_field
-from tests.integration.services.test_processing_versions import ran_geometry
+from tests.integration.services.test_processing_versions import ran_geometry, ran_two_steps
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
+    from bookreviver.core.plugins import ProcessorCatalog
     from bookreviver.domain.ids import BookId
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
+    from bookreviver.domain.recipes import Recipe
     from bookreviver.ports.persistence import BookRepositories
     from tests.harness.builders.domain import BookOpener
     from tests.harness.builders.processing import ProcessingKit
@@ -40,7 +46,14 @@ SMALL_BOOK: int = 3
 LARGE_BOOK: int = 30
 
 
-async def stale_pages(kit: ProcessingKit, book_id: BookId, pages: Sequence[Page]) -> list[bool]:
+async def stale_pages(
+    kit: ProcessingKit,
+    book_id: BookId,
+    pages: Sequence[Page],
+    *,
+    processors: ProcessorCatalog | None = None,
+    through: Callable[[BookRepositories], BookRepositories] | None = None,
+) -> list[bool]:
     """Work out, from the inputs alone, whether the geometry of each page is out of date.
 
     :param kit: What the processing services of the test share.
@@ -49,10 +62,14 @@ async def stale_pages(kit: ProcessingKit, book_id: BookId, pages: Sequence[Page]
     :type book_id: BookId
     :param pages: The pages, each with a record of the geometry.
     :type pages: Sequence[Page]
+    :param processors: The processors the judging knows, or None for those of the kit.
+    :type processors: ProcessorCatalog | None
+    :param through: What the judging reads the repositories through, or None for the repositories themselves.
+    :type through: Callable[[BookRepositories], BookRepositories] | None
     :returns: Whether each page is out of date, in the order of the pages.
     :rtype: list[bool]
     """
-    freshness = StageFreshness(processors=kit.processors)
+    freshness = StageFreshness(processors=kit.processors if processors is None else processors)
 
     def work(repos: BookRepositories) -> list[bool]:
         """Judge the records of the pages.
@@ -63,10 +80,98 @@ async def stale_pages(kit: ProcessingKit, book_id: BookId, pages: Sequence[Page]
         :rtype: list[bool]
         """
         keys = [PageStageKey(page.id, Stage.GEOMETRY) for page in pages]
-        stale = freshness.stale(repos, [repos.page_stages.get(key) for key in keys])
+        records = [repos.page_stages.get(key) for key in keys]
+        stale = freshness.stale(repos if through is None else through(repos), records)
         return [key in stale for key in keys]
 
     return await (await open_book(kit, book_id)).read(work)
+
+
+class RefusingProcessor(FakeProcessor):
+    """The fake processor of the geometry as a later release writes it, which refuses every parameter stored."""
+
+    @override
+    def validate_params(self, raw: MetadataMap) -> MetadataMap:
+        """Refuse the parameters.
+
+        :param raw: Parameters to check.
+        :type raw: MetadataMap
+        :returns: Nothing, since it always refuses.
+        :rtype: MetadataMap
+        :raises InvalidParametersError: Always.
+        """
+        err_msg = 'The parameters are no longer known.'
+        raise InvalidParametersError(err_msg)
+
+
+class SizedByItself(NormalizeBook):
+    """A half that reads the book whose parameters leave nothing to it, as a page size given in full does."""
+
+    @override
+    def leaves_to_book(self, params: MetadataMap) -> bool:
+        """Tell that no field is left to the book.
+
+        :param params: Parameters of the step.
+        :type params: MetadataMap
+        :returns: False.
+        :rtype: bool
+        """
+        return False
+
+
+class SelfSizedProcessor(FakeProcessor):
+    """The fake processor of the geometry with a half that reads the book and is left nothing by its parameters."""
+
+    book_step = SizedByItself(FakeProcessor.spec.key)
+
+
+class NoRecipes:
+    """The recipes of a book that has none for the stage asked."""
+
+    def list_for_stage(self, stage: Stage) -> list[Recipe]:
+        """List no recipe.
+
+        :param stage: The stage.
+        :type stage: Stage
+        :returns: An empty list.
+        :rtype: list[Recipe]
+        """
+        del stage
+        return []
+
+
+class WithoutRecipes:
+    """The repositories of a transaction, whose recipes list none."""
+
+    def __init__(self, repos: BookRepositories) -> None:
+        """Hide the recipes of the repositories.
+
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        """
+        self._repos = repos
+        self.recipes = NoRecipes()
+
+    def __getattr__(self, name: str) -> Any:
+        """Give any other repository as it is.
+
+        :param name: Name of the repository.
+        :type name: str
+        :returns: The repository.
+        :rtype: Any
+        """
+        return getattr(self._repos, name)
+
+
+def without_recipes(repos: BookRepositories) -> BookRepositories:
+    """Read the repositories of a transaction with no recipe for any stage.
+
+    :param repos: Repositories of the transaction.
+    :type repos: BookRepositories
+    :returns: The repositories, whose recipes list none.
+    :rtype: BookRepositories
+    """
+    return cast('BookRepositories', WithoutRecipes(repos))
 
 
 class CountingRepositories:
@@ -285,6 +390,79 @@ class TestFreshness:
         :type fx_open_book: BookOpener
         """
         assert await reads_for(fx_kit, SMALL_BOOK, fx_open_book) == await reads_for(fx_kit, LARGE_BOOK, fx_open_book)
+
+
+class TestFreshnessThatCannotBeWorkedOut:
+    """Tests for the records whose expected version the recipe, the processors or the steps do not give."""
+
+    async def test_a_processor_that_is_gone_leaves_the_page_as_it_is(self, fx_kit: ProcessingKit) -> None:
+        """Verify a page whose step has no processor installed is not judged stale, as no run could remake it.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, page, _ = await ran_geometry(fx_kit)
+        assert await stale_pages(fx_kit, book_id, [page], processors=FakeCatalogue([])) == [False]
+
+    async def test_parameters_the_processor_refuses_make_the_page_stale(self, fx_kit: ProcessingKit) -> None:
+        """Verify a page whose stored parameters the processor now refuses is stale, as a run would make no version.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, page, _ = await ran_geometry(fx_kit)
+        refusing = FakeCatalogue([RefusingProcessor()])
+        assert await stale_pages(fx_kit, book_id, [page], processors=refusing) == [True]
+
+    async def test_a_record_through_a_step_that_is_off_is_stale(self, fx_kit: ProcessingKit) -> None:
+        """Verify a record that stopped at a step that is off, with none on before it, is stale.
+
+        A run up to that step would go over no step, so it would make no version of the page.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, page, step_ids, _ = await ran_two_steps(fx_kit, first_on=False)
+        freshness = StageFreshness(processors=fx_kit.processors)
+
+        def work(repos: BookRepositories) -> bool:
+            """Judge the record of the page as if it had stopped at the first step, which is off.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :returns: Whether it was found stale.
+            :rtype: bool
+            """
+            stored = repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
+            through_off = evolve(stored, through_step_id=step_ids[0])
+            return through_off.key in freshness.stale(repos, [through_off])
+
+        assert await (await open_book(fx_kit, book_id)).read(work) is True
+
+    async def test_a_page_with_no_recipe_of_its_kind_is_left_as_it_is(self, fx_kit: ProcessingKit) -> None:
+        """Verify a page whose kind has no recipe in the stage is not judged stale.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, page, _ = await ran_geometry(fx_kit)
+        assert await stale_pages(fx_kit, book_id, [page], through=without_recipes) == [False]
+
+    async def test_a_step_that_reads_the_book_and_is_left_nothing_takes_its_own_parameters(
+        self, fx_kit: ProcessingKit
+    ) -> None:
+        """Verify a step that reads the book but whose parameters leave it nothing is judged by its own parameters.
+
+        The step is the first of two, so the version it made is found a version back from the current one.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, page, _, made = await ran_two_steps(fx_kit)
+        sized = FakeCatalogue([SelfSizedProcessor()])
+        expect(len(made) == len(('first', 'second')))
+        expect(await stale_pages(fx_kit, book_id, [page], processors=sized) == [False])
+        assert_expectations()
 
 
 class TestFreshnessOfAStepThatReadsTheBook:
