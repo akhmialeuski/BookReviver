@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import {
   addPlaceholderPages,
   createBook,
@@ -12,6 +12,7 @@ import {
   uploadFolder,
   writePagesFolder,
 } from './support/account';
+import { ownAccountTest as test } from './support/fixtures';
 
 /**
  * A book opens where it was left: the stage, the page, the layout, the filter and the zoom of the canvas, or the

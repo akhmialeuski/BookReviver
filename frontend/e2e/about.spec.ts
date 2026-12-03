@@ -2,7 +2,7 @@ import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { createBook, openBookId, openLibrary, uniqueTitle } from './support/account';
-import { BASE_URL, RUN_DIR } from './support/env';
+import { workerServer } from './support/env';
 import { test } from './support/fixtures';
 
 /**
@@ -14,8 +14,8 @@ import { test } from './support/fixtures';
 const TITLE = 'A book to describe';
 const RENAMED_WORDS = 'A book that was described';
 const STAGE_COUNT = 10;
-// Where the server keeps the directory of each book: the data folder of the run, the storage of the books, its name
-const BOOKS_DIR = path.join(RUN_DIR, 'data', 'storage', 'books');
+// Where the server of the worker keeps the directory of each book: its data folder, the storage of the books, its name
+const booksDir = (): string => path.join(workerServer().dir, 'data', 'storage', 'books');
 
 /** Wait until the line under the form says the changes were saved. */
 async function expectSaved(page: Page): Promise<void> {
@@ -91,7 +91,7 @@ test('a reader describes a book and finds the description after a reload', async
 
 /** Tell whether the directory of a book is on the disk of the server. */
 function directoryExists(bookId: string): Promise<boolean> {
-  return access(path.join(BOOKS_DIR, bookId)).then(
+  return access(path.join(booksDir(), bookId)).then(
     () => true,
     () => false,
   );
@@ -125,7 +125,7 @@ test('deleting a book removes it from the library and from the disk and leaves i
   });
 
   await test.step('the server no longer knows the book and its directory is gone', async () => {
-    expect((await page.request.get(`${BASE_URL}/api/v1/books/${doomedId}`)).status()).toBe(404);
+    expect((await page.request.get(`/api/v1/books/${doomedId}`)).status()).toBe(404);
     expect(await directoryExists(doomedId)).toBe(false);
   });
 

@@ -123,19 +123,25 @@ npm --prefix frontend run check   # Biome, the type check and the unit tests
 npm --prefix frontend run generate  # rebuilds frontend/src/api from docs/openapi.json
 ```
 
-`npm --prefix frontend run e2e` builds the frontend and runs the Playwright scenarios against a real server, started
-on port 8765 with an empty database in `frontend/.e2e-data`, which is also where the confirmation mail is read from.
-It needs Playwright's Chromium (`npx --prefix frontend playwright install --with-deps chromium`), or another one named
-in `BOOKREVIVER_E2E_CHROMIUM`.
+`npm --prefix frontend run e2e` builds the frontend and runs the Playwright scenarios against real servers, one for
+each Playwright worker, started on port 8765 and the ports after it, each with an empty database in
+`frontend/.e2e-data/server-<slot>`, which is also where its confirmation mail is read from. It needs Playwright's
+Chromium (`npx --prefix frontend playwright install --with-deps chromium`), or another one named in
+`BOOKREVIVER_E2E_CHROMIUM`.
 
-The scenario files run side by side on the one server and its database, three at a time. `BOOKREVIVER_E2E_WORKERS`
-sets how many, and `1` runs them one after the other. Every scenario registers an account of its own and finds its
+The scenarios run side by side, each on the server of its worker, so no scenario waits for the event loop, the writer
+of a database or a step process of another. There are three workers for four cores, at least two and at most six;
+`BOOKREVIVER_E2E_WORKERS` sets how many, and `1` runs the scenarios one after the other. The scenarios of a worker
+share an account of the worker, and a scenario about the account itself registers one of its own and finds its
 confirmation link in the log by the address it registered, so the scenarios do not depend on each other. The server of
-the end-to-end run lifts the limit on sign-in attempts, which production keeps at ten a minute for each address.
+the end-to-end run lifts the limit on sign-in attempts, which production keeps at ten a minute for each address. An
+action such as a click waits at most 15 s for its element, so a scenario whose element never comes fails then, and not
+at the end of its time.
 
-A scenario that fails keeps a screenshot and a trace, and a scenario can capture a key state with `snap` from
-`frontend/e2e/support/account.ts`. All of them land in the folder of the scenario under `frontend/test-results/`.
-A trace opens with `npx --prefix frontend playwright show-trace frontend/test-results/<scenario>/trace.zip`.
+A scenario that fails keeps a screenshot, and a scenario can capture a key state with `snap` from
+`frontend/e2e/support/account.ts`. Both land in the folder of the scenario under `frontend/test-results/`. Traces are
+recorded only in CI, as recording them takes a quarter of the run; `-- --trace retain-on-failure` records them on a
+desk, and a trace opens with `npx --prefix frontend playwright show-trace frontend/test-results/<scenario>/trace.zip`.
 
 ## Mail
 
@@ -292,13 +298,14 @@ uv run bookreviver-trace-report path/to/spans.jsonl
 ```
 
 To measure a full end-to-end run, export the two variables with a path outside `frontend/.e2e-data`, which the server
-command deletes at its start, run the scenarios and read the report. Playwright stops the server with `SIGTERM`, so the
-last spans are written before the file is read:
+commands delete at their start, run the scenarios and read the report. The server of each worker writes a file of its
+own, `e2e-spans-<slot>.jsonl` beside the path, and the report reads one of them. Playwright stops the servers with
+`SIGTERM`, so the last spans are written before the files are read:
 
 ```bash
 export BOOKREVIVER_TRACING__ENABLED=true BOOKREVIVER_TRACING__EXPORT_PATH=/path/to/e2e-spans.jsonl
 npm --prefix frontend run e2e
-uv run bookreviver-trace-report /path/to/e2e-spans.jsonl
+uv run bookreviver-trace-report /path/to/e2e-spans-0.jsonl
 ```
 
 The option `--check` compares the run with two budgets, a preview job on the visible page under 1 s and the 99th
@@ -318,8 +325,8 @@ commands of this file:
 - `gate`: `pre-commit run --all-files`, then `bookreviver-openapi`, which must leave `docs/openapi.json` unchanged.
 - `pytest`: `tools/crap-gate.sh`, with the base branch of the pull request as the base of the changed-line coverage.
 - `frontend`: Biome, `tsc`, `npm run generate`, which must leave `frontend/src/api` unchanged, and Vitest.
-- `e2e`: `npm --prefix frontend run e2e`. A failed run keeps the HTML report, the traces, the screenshots and the log of
-  the server as the artifact `playwright`.
+- `e2e`: `npm --prefix frontend run e2e`, split into three shards (`--shard`) on three machines at once. A failed shard
+  keeps the HTML report, the traces, the screenshots and the logs of the servers as the artifact `playwright-<shard>`.
 
 The jobs install the environment once with `uv sync --locked` and every extra and group, so a dependency added to
 `pyproject.toml` needs no change of the workflow, and the lock file must match it.

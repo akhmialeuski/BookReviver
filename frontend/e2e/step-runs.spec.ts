@@ -176,7 +176,7 @@ test('the Geometry recipe is run through its first step on all pages, checked, a
   await rm(path.dirname(folder), { recursive: true, force: true });
 });
 
-// A scenario of its own, so that each of the two keeps within its time on a machine busy with the other workers
+// A scenario of its own, so that each of the two keeps within its time on a busy machine
 test('the footer runs exactly the pages it names, and leaves the pages with work of their own as they were', async ({
   page,
 }) => {
