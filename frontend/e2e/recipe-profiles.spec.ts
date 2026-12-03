@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { MESSAGES } from '../src/shared/messages';
 import {
   createBook,
@@ -7,6 +7,7 @@ import {
   uploadFolder,
   writePagesFolder,
 } from './support/account';
+import { ownAccountTest as test } from './support/fixtures';
 import { closeStepsWindow, openStepsWindow, windowStepOf } from './support/steps';
 
 /**

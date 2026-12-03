@@ -5,7 +5,7 @@ import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { DEFAULT_LANDING } from '../../src/features/auth/redirect';
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '../../src/shared/http/csrf';
-import { SERVER_LOG } from './env';
+import { workerServer } from './env';
 import { platePng, sheetPng, solidPng } from './png';
 
 /**
@@ -29,8 +29,8 @@ const SUFFIX_LENGTH = 8;
  * Wait for a mail to the given address in the server log and return the link of the given page that it holds.
  *
  * The log mailer writes one record for each mail, which begins with `Mail to <address>:` and holds the whole body, so
- * the link is read from the record of that address and never from whatever mail was written last. The scenarios share
- * one server, and two of them register at the same time.
+ * the link is read from the record of that address and never from whatever mail was written last, even though the
+ * scenarios of one worker, which share its server, run one after another.
  *
  * @param email The address the mail was sent to.
  * @param route The page the link opens, such as `verify-email` or `reset-password`.
@@ -41,7 +41,7 @@ export async function mailedLink(email: string, route: string): Promise<string> 
   let link = '';
   await expect
     .poll(async () => {
-      const log = await readFile(SERVER_LOG, 'utf8').catch(() => '');
+      const log = await readFile(workerServer().log, 'utf8').catch(() => '');
       // Each record starts at its own "Mail to", so a chunk of the log never holds the link of another record
       const records = log.split(/(?=Mail to )/).filter((record) => record.startsWith(recordStart));
       link = records.map((record) => record.match(linkPattern)?.[0] ?? '').findLast(Boolean) ?? '';

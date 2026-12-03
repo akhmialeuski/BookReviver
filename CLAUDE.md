@@ -9,9 +9,8 @@ gate describe the structure the code keeps, and the OpenAPI schema in `docs/open
 ## Commands
 
 ```bash
-uv sync                                  # backend environment
-uv sync --extra cv                       # with OpenCV, for the plugins split.spread and geometry.deskew
-                                         # the uv-sync hook syncs every extra after a checkout, merge or rebase
+uv sync                                  # backend environment with the group dev, OpenCV and the plugins included
+                                         # the uv-sync hook syncs it after a checkout, merge or rebase
 uv run bookreviver-migrate upgrade head  # apply the migrations of the catalogue of the settings, by hand only
 uv run fastapi dev                       # API on http://127.0.0.1:8000, data in ./data, needs .env and migrations
 uv run bookreviver-migrate make-migrations --autogenerate -m "Add the recipes table."  # catalogue revision
@@ -32,7 +31,7 @@ npm --prefix frontend run dev            # frontend on http://127.0.0.1:5173, pr
 npm --prefix frontend run build          # frontend/dist, which the backend serves at / when the directory exists
 npm --prefix frontend run generate       # frontend/src/api again, after docs/openapi.json changes
 npm --prefix frontend run check          # Biome, tsc and Vitest
-npm --prefix frontend run e2e            # builds, then Playwright against a real backend with an empty database```
+npm --prefix frontend run e2e            # builds, then Playwright, each worker against a backend of its own```
 
 ## Reuse before writing
 
@@ -185,6 +184,9 @@ npm --prefix frontend run e2e            # builds, then Playwright against a rea
   enforces it, and a failure is fixed by moving what is shared down, never by editing the rule. Code outside the tests
   imports another directory only through the `@/` alias, which the rule refuses otherwise, since it sees the import as
   written. A test may put features of any layer together.
+- A frontend test of a component (`*.test.tsx`) runs in jsdom and a test of logic (`*.test.ts`) in Node, the two
+  projects of Vitest in `frontend/vite.config.ts`. A file that needs the other environment says so on its first line
+  with `// @vitest-environment jsdom` or `node`.
 - The frontend client in `frontend/src/api/` is generated from the committed OpenAPI schema and never edited by hand.
   Every text the interface shows is in `frontend/src/shared/messages.ts`, and TypeScript runs without `any` or
   suppressions.

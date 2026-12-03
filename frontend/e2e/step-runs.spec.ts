@@ -106,10 +106,13 @@ test('the Geometry recipe is run through its first step on all pages, checked, a
     await expect(steps.nth(index)).toHaveAttribute('data-open', 'true');
   };
 
-  /** Run the recipe up to a step on all pages with the step open, and wait for the run to end. */
+  /**
+   * Run the recipe up to a step on all pages with the step open, and wait for the run to end. With the last step open
+   * the run goes through the whole stage, and the menu offers no choice of how far it goes.
+   */
   const runThrough = async (index: number): Promise<void> => {
     await openStep(index);
-    await runPages(page, { throughOpenStep: true });
+    await runPages(page, { throughOpenStep: index < stepCount - 1 });
   };
 
   await test.step('a book opens on the Geometry stage, whose recipe has several steps', async () => {
@@ -173,7 +176,7 @@ test('the Geometry recipe is run through its first step on all pages, checked, a
   await rm(path.dirname(folder), { recursive: true, force: true });
 });
 
-// A scenario of its own, so that each of the two keeps within its time on a machine busy with the other workers
+// A scenario of its own, so that each of the two keeps within its time on a busy machine
 test('the footer runs exactly the pages it names, and leaves the pages with work of their own as they were', async ({
   page,
 }) => {

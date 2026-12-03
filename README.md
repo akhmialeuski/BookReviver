@@ -14,8 +14,6 @@ The application is a JSON API with a React frontend. `docs/openapi.json` describ
   interface. Install it before the first start, and again after the frontend changes.
 - DjVuLibre reads DjVu books. Install it before the first start, or at the latest before the first DjVu upload, with
   `sudo scripts/install-system-deps.sh`.
-- OpenCV, the optional group `cv`, runs the processing steps that split a spread and straighten a page. Install it only
-  when you use those steps, with `uv sync --extra cv`.
 - An SMTP server sends real confirmation and password reset mail. It is optional, and without it the mail is written to
   the server log. Set `BOOKREVIVER_MAIL__*` in `.env`, see [Mail](#mail).
 - Google and Facebook keys switch on the sign-in buttons of the two providers. They are optional, until other people
@@ -93,9 +91,8 @@ Run these once on a new machine, in this order, from the root of the repository.
   `uv run bookreviver-migrate move-book-directories` once, with the server stopped, together with `upgrade head` for the
   catalogue. The command renames every book directory into `data/storage/books/`, refuses to overwrite one that is
   there, and does nothing when `projects/` is gone, so running it again is harmless.
-- A change of `pyproject.toml` or `uv.lock` needs `uv sync --extra cv`. Plain `uv sync` removes OpenCV, and the server
-  then starts without the steps that split a spread and straighten a page. With the pre-commit hooks installed, the
-  `uv-sync` hook does this by itself after every checkout, merge and rebase, with every optional group.
+- A change of `pyproject.toml` or `uv.lock` needs `uv sync`. With the pre-commit hooks installed, the `uv-sync` hook
+  does this by itself after every checkout, merge and rebase.
 - A change under `frontend/` needs `npm --prefix frontend ci` and `npm --prefix frontend run build`.
 - A new route or schema of the API needs `uv run bookreviver-openapi`, then `npm --prefix frontend run generate`, and
   both results are committed.
@@ -107,15 +104,9 @@ Run these once on a new machine, in this order, from the root of the repository.
 `uv run fastapi dev` restarts the server when the code changes and is meant for development. `uv run fastapi run` is the
 same server without the reload. Settings are read from `BOOKREVIVER_*` environment variables or a `.env` file.
 
-The processing steps `split.spread` and `geometry.deskew` need OpenCV, the optional group `cv`. Start the server with
-the group, so that `uv` keeps it installed:
-
-```bash
-uv run --extra cv fastapi dev
-```
-
-A plain `uv run` or `uv sync` installs the environment without the group and removes OpenCV again, so do not mix the
-two forms in one checkout. The rest of the application works without it.
+OpenCV, onnxruntime and doxapy, which the processing steps are built on, are ordinary dependencies of the project, so
+`uv sync` installs them with everything else. A built-in plugin that cannot be imported stops the server at the start,
+since it means a broken environment. A plugin of another package that cannot be imported is left out with a warning.
 
 ## Frontend
 
@@ -132,19 +123,25 @@ npm --prefix frontend run check   # Biome, the type check and the unit tests
 npm --prefix frontend run generate  # rebuilds frontend/src/api from docs/openapi.json
 ```
 
-`npm --prefix frontend run e2e` builds the frontend and runs the Playwright scenarios against a real server, started
-on port 8765 with an empty database in `frontend/.e2e-data`, which is also where the confirmation mail is read from.
-It needs Playwright's Chromium (`npx --prefix frontend playwright install --with-deps chromium`), or another one named
-in `BOOKREVIVER_E2E_CHROMIUM`.
+`npm --prefix frontend run e2e` builds the frontend and runs the Playwright scenarios against real servers, one for
+each Playwright worker, started on port 8765 and the ports after it, each with an empty database in
+`frontend/.e2e-data/server-<slot>`, which is also where its confirmation mail is read from. It needs Playwright's
+Chromium (`npx --prefix frontend playwright install --with-deps chromium`), or another one named in
+`BOOKREVIVER_E2E_CHROMIUM`.
 
-The scenario files run side by side on the one server and its database, three at a time. `BOOKREVIVER_E2E_WORKERS`
-sets how many, and `1` runs them one after the other. Every scenario registers an account of its own and finds its
+The scenarios run side by side, each on the server of its worker, so no scenario waits for the event loop, the writer
+of a database or a step process of another. There are three workers for four cores, at least two and at most six;
+`BOOKREVIVER_E2E_WORKERS` sets how many, and `1` runs the scenarios one after the other. The scenarios of a worker
+share an account of the worker, and a scenario about the account itself registers one of its own and finds its
 confirmation link in the log by the address it registered, so the scenarios do not depend on each other. The server of
-the end-to-end run lifts the limit on sign-in attempts, which production keeps at ten a minute for each address.
+the end-to-end run lifts the limit on sign-in attempts, which production keeps at ten a minute for each address. An
+action such as a click waits at most 15 s for its element, so a scenario whose element never comes fails then, and not
+at the end of its time.
 
-A scenario that fails keeps a screenshot and a trace, and a scenario can capture a key state with `snap` from
-`frontend/e2e/support/account.ts`. All of them land in the folder of the scenario under `frontend/test-results/`.
-A trace opens with `npx --prefix frontend playwright show-trace frontend/test-results/<scenario>/trace.zip`.
+A scenario that fails keeps a screenshot, and a scenario can capture a key state with `snap` from
+`frontend/e2e/support/account.ts`. Both land in the folder of the scenario under `frontend/test-results/`. Traces are
+recorded only in CI, as recording them takes a quarter of the run; `-- --trace retain-on-failure` records them on a
+desk, and a trace opens with `npx --prefix frontend playwright show-trace frontend/test-results/<scenario>/trace.zip`.
 
 ## Mail
 
@@ -301,13 +298,14 @@ uv run bookreviver-trace-report path/to/spans.jsonl
 ```
 
 To measure a full end-to-end run, export the two variables with a path outside `frontend/.e2e-data`, which the server
-command deletes at its start, run the scenarios and read the report. Playwright stops the server with `SIGTERM`, so the
-last spans are written before the file is read:
+commands delete at their start, run the scenarios and read the report. The server of each worker writes a file of its
+own, `e2e-spans-<slot>.jsonl` beside the path, and the report reads one of them. Playwright stops the servers with
+`SIGTERM`, so the last spans are written before the files are read:
 
 ```bash
 export BOOKREVIVER_TRACING__ENABLED=true BOOKREVIVER_TRACING__EXPORT_PATH=/path/to/e2e-spans.jsonl
 npm --prefix frontend run e2e
-uv run bookreviver-trace-report /path/to/e2e-spans.jsonl
+uv run bookreviver-trace-report /path/to/e2e-spans-0.jsonl
 ```
 
 The option `--check` compares the run with two budgets, a preview job on the visible page under 1 s and the 99th
@@ -319,6 +317,20 @@ a line for each budget and exits with 1 when a budget is exceeded:
 uv run bookreviver-trace-report --check path/to/spans.jsonl
 ```
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`, in four jobs side by side, each with the
+commands of this file:
+
+- `gate`: `pre-commit run --all-files`, then `bookreviver-openapi`, which must leave `docs/openapi.json` unchanged.
+- `pytest`: `tools/crap-gate.sh`, with the base branch of the pull request as the base of the changed-line coverage.
+- `frontend`: Biome, `tsc`, `npm run generate`, which must leave `frontend/src/api` unchanged, and Vitest.
+- `e2e`: `npm --prefix frontend run e2e`, split into three shards (`--shard`) on three machines at once. A failed shard
+  keeps the HTML report, the traces, the screenshots and the logs of the servers as the artifact `playwright-<shard>`.
+
+The jobs install the environment once with `uv sync --locked` and every extra and group, so a dependency added to
+`pyproject.toml` needs no change of the workflow, and the lock file must match it.
+
 ## Development
 
 ```bash
@@ -327,14 +339,10 @@ uv run pre-commit install --install-hooks
 uv run pre-commit run --all-files
 ```
 
-The `ty` hook needs OpenCV to resolve the processing plugins. Run the checks in an environment made with
-`uv sync --extra cv`, and tell `uv run` not to change it with `UV_NO_SYNC=1`. The `uv-sync` hook keeps every optional
-group installed after a checkout, a merge or a rebase, so a change of branch does not take OpenCV away:
-
-```bash
-uv sync --extra cv
-UV_NO_SYNC=1 uv run pre-commit run --all-files
-```
+The tools of development and the checks (pytest, the type checkers, ruff, import-linter and pre-commit) are the
+dependency group `dev`, which `uv sync` and `uv run` install by default and a build of the package leaves out. The
+`uv-sync` hook syncs the environment after a checkout, a merge or a rebase, so a dependency a branch adds is there
+before the checks run.
 
 ## License
 

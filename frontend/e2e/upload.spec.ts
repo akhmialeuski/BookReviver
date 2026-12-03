@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { confirmationLink, PASSWORD, uniqueTitle } from './support/account';
+import { ownAccountTest as test } from './support/fixtures';
 import { pageIds } from './support/page-work';
 import { solidPng } from './support/png';
 
