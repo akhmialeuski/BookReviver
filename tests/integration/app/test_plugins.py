@@ -2,6 +2,7 @@
 
 import logging
 from importlib.metadata import EntryPoint
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,6 +13,7 @@ from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.processors import WorkerPool
 from bookreviver.domain.step_measures import StepMeasure
 from bookreviver.plugins.kit.base import ModelProcessor
+from bookreviver.ports.processing import ProcessorSettings
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -161,6 +163,21 @@ class TestEntryPointCatalog:
         registered = [entry_point('geometry.broken', 'bookreviver.plugins.geometry.not_installed:Processor')]
         with pytest.raises(ImportError):
             EntryPointCatalog(pools=set(WorkerPool), registered=registered)
+
+    def test_entry_point_of_something_that_is_no_processor_is_rejected(self) -> None:
+        """Reject an entry point whose class is not a processor, since the catalogue could not run it as a step."""
+        with pytest.raises(TypeError, match='which is no processor'):
+            EntryPointCatalog(pools=set(WorkerPool), registered=[entry_point('geometry.dict', 'builtins:dict')])
+
+    def test_every_loaded_processor_is_given_the_settings_of_the_application(self) -> None:
+        """Verify the catalogue hands each processor it loads what the application says about the machine."""
+        settings = ProcessorSettings(models_dir=Path('models'))
+        catalog = EntryPointCatalog(
+            pools=set(WorkerPool),
+            registered=[entry_point('geometry.fake', f'{FAKE_MODULE}:FakeProcessor')],
+            settings=settings,
+        )
+        assert catalog.get('geometry.fake').settings is settings
 
     def test_processor_registered_under_another_name_is_rejected(self) -> None:
         """Reject a registration whose name is not the key of its processor, since a recipe addresses it by the name."""
