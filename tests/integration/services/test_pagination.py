@@ -46,6 +46,7 @@ ROMAN_4: str = 'iv'
 SECTION_NAME: str = 'Text'
 STALE_LABEL: str = 'old'
 HAND_WRITTEN: str = '12a'
+NOTES: str = 'Library stamp'
 ROMAN_LIMIT: int = 3999
 FIRST_NUMBER: int = 10
 PLATE_PREFIX: str = 'Plate '
@@ -1070,11 +1071,11 @@ class TestNumberPages:
         fx_actor: Actor,
         fx_open_book: BookOpener,
     ) -> None:
-        """Verify a numbering asked behind the change of a page label waits for it, and then reads the label written.
+        """Verify a numbering asked behind a change of a page waits for it, and then numbers the page as it was written.
 
-        The book is held, the change of the label of the fifth page asks for it first and the numbering second. The
-        numbering waits for the held book, so it cannot read the old label, and it numbers the page it finds
-        afterwards.
+        The book is held, the change of the label and the notes of the fifth page asks for it first and the numbering
+        second. The numbering waits for the held book and drops the label of the page it finds afterwards, so the notes
+        stay. A numbering that read the page before it waited would write the old page back over the notes.
 
         :param fx_catalogue: Function opening a new catalogue database over the database of the test.
         :type fx_catalogue: CatalogueDatabaseFactory
@@ -1098,14 +1099,14 @@ class TestNumberPages:
         fx_page_writes.start()
 
         def label_a_page(repos: BookRepositories, _book_record: BookRecord) -> None:
-            """Write a hand label of the fifth page.
+            """Write a hand label and notes of the fifth page.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
             :param _book_record: The record of the book as the change finds it, which the work does not need.
             :type _book_record: BookRecord
             """
-            repos.pages.update(evolve(repos.pages.get(pages[4].id), manual_label=HAND_WRITTEN))
+            repos.pages.update(evolve(repos.pages.get(pages[4].id), manual_label=HAND_WRITTEN, notes=NOTES))
 
         async with anyio.create_task_group() as group, hold_book_in_thread(fx_open_book.databases.open(book_id)):
             group.start_soon(fx_open_book.databases.open(book_id).change, label_a_page)
@@ -1117,6 +1118,7 @@ class TestNumberPages:
         # The numbering drops the hand label of the pages it counts, so it ran after the label was written
         stored = await fx_open_book.databases.open(book_id).read(lambda repos: repos.pages.get(pages[4].id))
         expect(stored.manual_label is None)
+        expect(stored.notes == NOTES)
         assert_expectations()
 
 
