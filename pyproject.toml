@@ -116,10 +116,22 @@ markers = [
     "timing: asserts a time limit, which a machine busy with every core holds only by chance, so the crap gate runs it alone",
 ]
 testpaths = ["tests"]
-# A deprecation raised from the project's own modules fails the run, since the project can fix it. One raised inside a
-# dependency, such as the `declarative_mixin` call of advanced-alchemy under SQLAlchemy 2.1, is only the dependency's
-# to fix, so the scope is the module field, which pytest matches as a regular expression from the start of the name
-filterwarnings = ["error::DeprecationWarning:bookreviver"]
+# Every deprecation fails the run, from the project and from a dependency alike, and so does a pending deprecation and
+# a warning of a future change of behaviour, so a call to an API that a release is about to remove or change is found
+# when it is made. A later line wins over an earlier one, and each `ignore` below lets through one warning that only its
+# dependency can take away: the message and the module are regular expressions that match from the start, and the line
+# goes once the release named above it is locked
+filterwarnings = [
+    "error::DeprecationWarning",
+    "error::PendingDeprecationWarning",
+    "error::FutureWarning",
+    # advanced-alchemy 1.11.0 marks its mixins with `declarative_mixin`, which SQLAlchemy 2.1 deprecates. Removed by
+    # https://github.com/litestar-org/advanced-alchemy/pull/805, which ships in advanced-alchemy 1.13.0
+    "ignore:The declarative_mixin decorator:sqlalchemy.exc.SADeprecationWarning:advanced_alchemy\\.mixins\\.",
+    # slowapi 0.1.10, its latest release, calls `asyncio.iscoroutinefunction`, which Python 3.14 deprecates. Reported in
+    # https://github.com/laurentS/slowapi/issues/263, with no release that fixes it yet
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:slowapi\\.extension$",
+]
 
 [tool.importlinter]
 root_package = "bookreviver"
