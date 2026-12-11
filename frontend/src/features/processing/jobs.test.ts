@@ -6,7 +6,7 @@ import {
   jobLabel,
   jobMoment,
   latestActiveJob,
-} from '@/features/workspace/jobs';
+} from '@/features/processing/jobs';
 
 function job(id: string, state: JobSchema['state'], startedAt: string | null): JobSchema {
   return {
