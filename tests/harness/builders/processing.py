@@ -45,6 +45,7 @@ from bookreviver.services.recipes import DefaultRecipes, RecipeBook, RecipeTempl
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.stage_runs import StageRuns
 from bookreviver.services.stage_summaries import StageSummaries
+from bookreviver.services.stage_upkeep import StageUpkeep
 from bookreviver.services.stage_work import StageEngine
 from bookreviver.services.steps import StepRunner
 from tests.harness.adapters.manual_board import ManualJobBoard
@@ -83,6 +84,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.recipes import Recipe, RecipeDraft
     from bookreviver.domain.slices import Slice
     from bookreviver.domain.sources import Scan
+    from bookreviver.domain.stages import WrittenInputs
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase, PageVersionRepository
     from bookreviver.ports.runtime import JobControl
@@ -179,8 +181,27 @@ class ProcessingKit:
             tiler=self.tiler,
         )
         self.recipes = RecipeBook(processors=self.processors, defaults=defaults, order=RecipeOrder(self.processors))
+        # Every change of a book of the test judges the stage records against the processors of the kit
+        self.upkeep = StageUpkeep(processors=self.processors)
+        self.databases.keep_with(self._keep_checked)
         self.records = StageRecords()
         self.starter = JobStarter(config=self._config())
+
+    def _keep_checked(self, repos: BookRepositories, written: WrittenInputs) -> None:
+        """Keep the stage records of a change, and check that the records it did not judge needed no judging.
+
+        The upkeep judges only the records that may read what a change wrote. Judging every record of the book after
+        it must find nothing left to write, or the change wrote an input of a stage the database of the book did not
+        report, and a book would show a stale result as up to date. What is found fails the test when it ends.
+
+        :param repos: Repositories of the transaction of the change.
+        :type repos: BookRepositories
+        :param written: What the change wrote of the things the stages of the pages read.
+        :type written: WrittenInputs
+        """
+        self.upkeep.keep(repos, written)
+        if missed := self.upkeep.out_of_step(repos, self.upkeep.every_record(repos)):
+            self.databases.missed.append(f'The upkeep of {written} left records out of step: {missed}')
 
     def service(self) -> ProcessingService:
         """Build the processing service over a new catalogue database.
@@ -270,8 +291,8 @@ class ProcessingKit:
         engine = StageEngine(runner=self._runner, processors=self.processors, tracer=self.tracer, config=self._config())
         return ProcessingJobs(
             runs=StageRuns(engine=engine, recipes=self.recipes, records=self.records, order_keys=FractionalOrderKeys()),
-            detector=ContentDetector(runner=self._runner, processors=self.processors, records=self.records),
-            measure=BookMeasure(recipes=self.recipes, records=self.records),
+            detector=ContentDetector(runner=self._runner, processors=self.processors),
+            measure=BookMeasure(recipes=self.recipes),
             starter=self.starter,
             pages=self._pages(),
         )
@@ -331,7 +352,7 @@ class ProcessingKit:
         :returns: The service.
         :rtype: EditService
         """
-        return EditService(processors=self.processors, records=self.records)
+        return EditService(processors=self.processors)
 
     def page_settings(self) -> PageSettingsService:
         """Build the page settings service over a new catalogue database.
@@ -339,7 +360,7 @@ class ProcessingKit:
         :returns: The service.
         :rtype: PageSettingsService
         """
-        return PageSettingsService(processors=self.processors, records=self.records)
+        return PageSettingsService(processors=self.processors)
 
     def page_history(self) -> PageHistoryService:
         """Build the page history service over a new catalogue database.

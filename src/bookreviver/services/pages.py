@@ -147,7 +147,7 @@ class PageService:
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> PageOverview:
-            """Write the changed page, mark the stages its change makes stale, and renumber the pages.
+            """Write the changed page and renumber the pages.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
@@ -165,12 +165,6 @@ class PageService:
             # A page that stops being blank gets its scan back in place of the leaf, so the leaf is no longer current
             if before.blank_fill is not BlankFill.SCAN and page.blank_fill is BlankFill.SCAN:
                 records.clear(repos, PageStageKey(page_id, Stage.PAGE_ORDER))
-            # The kind of the page decides which recipe of the stages after the page order processes it
-            if before.recipe_kind is not page.recipe_kind:
-                records.mark_content_stale(repos, page_id)
-            # A page takes the values its group has for a step, so joining or leaving a group changes what it runs with
-            if before.group_label != page.group_label:
-                records.mark_group_stale(repos, page_id, {before.group_label, page.group_label})
             # A label, a kind or an inclusion changes what the sections give the pages, the page itself included
             if any(field is not None for field in (changes.label, changes.kind, changes.included)):
                 pages.settle()
@@ -260,8 +254,7 @@ class PageService:
             leaves = self._leaves(pages)
             size = (new_page.size or leaves.size()) if blank else None
             page = pages.places.new(new_page, datetime.now(UTC))
-            with pages.watching_sides():
-                repos.pages.add(page)
+            repos.pages.add(page)
             if size is not None:
                 repos.page_versions.add(leaves.added(page, size, book_record))
             pages.settle()
@@ -314,8 +307,7 @@ class PageService:
             leaves = self._leaves(pages)
             median = leaves.size_for(new_pages)
             batch = pages.places.batch(new_pages, datetime.now(UTC))
-            with pages.watching_sides():
-                repos.pages.add_many(batch)
+            repos.pages.add_many(batch)
 
             added = []
             for page, new_page in zip(batch, new_pages, strict=True):
@@ -462,8 +454,7 @@ class PageService:
             pages = self._pages(repos)
             page = repos.pages.get(page_id)
             pages.settle(leaving=[page.id])
-            with pages.watching_sides():
-                repos.pages.delete(page.id)
+            repos.pages.delete(page.id)
             return page
 
         page = await book.change(work)
@@ -528,9 +519,8 @@ class PageService:
                 )
             if taken:
                 pages.settle(leaving=[page.id for page in taken])
-            with pages.watching_sides():
-                for page in taken:
-                    repos.pages.delete(page.id)
+            for page in taken:
+                repos.pages.delete(page.id)
             moment = datetime.now(UTC)
             # The label the source printed on the scan becomes a manual label of a page its sections leave unnumbered
             shown = pages.numbering([placeholder]).labels[placeholder.id]
@@ -579,7 +569,7 @@ class PageService:
     async def move(self, book: Book, page_id: PageId, anchor: PageAnchor) -> PageOverview:
         """Put one page before or after another, and renumber the pages whose number the sections now give differently.
 
-        The pages that turn over to the other side of the book, odd or even, are marked stale where a side has values.
+        The pages that turn over to the other side of the book, odd or even, read stale where a side has values.
 
         :param book: The open book.
         :type book: Book
@@ -606,9 +596,8 @@ class PageService:
             :raises ConflictError: If the anchor is the page itself.
             """
             pages = self._pages(repos)
-            with pages.watching_sides():
-                [moved] = pages.places.moved([repos.pages.get(page_id)], anchor)
-                repos.pages.update(moved)
+            [moved] = pages.places.moved([repos.pages.get(page_id)], anchor)
+            repos.pages.update(moved)
             pages.settle()
             return pages.overviews.one(moved)
 
@@ -617,7 +606,7 @@ class PageService:
     async def move_group(self, book: Book, page_ids: Collection[PageId], anchor: PageAnchor) -> None:
         """Put several pages in a run before or after another page, keeping the order they have in the book.
 
-        The pages that turn over to the other side of the book, odd or even, are marked stale where a side has values.
+        The pages that turn over to the other side of the book, odd or even, read stale where a side has values.
 
         :param book: The open book.
         :type book: Book

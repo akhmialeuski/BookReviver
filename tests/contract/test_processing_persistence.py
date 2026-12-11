@@ -880,7 +880,8 @@ class TestPageStageRepository:
         :type fx_databases: BookDatabasesFactory
         """
         book_id, page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
-        stale = make_page_stage(page_id=page_id, state=StageState.STALE)
+        # The basis is what the inputs of the stage gave when its version was accepted, which the record keeps
+        stale = evolve(make_page_stage(page_id=page_id, state=StageState.STALE), basis_id=PageVersionId('b' * 16))
 
         def save_twice(repos: BookRepositories, _book_record: BookRecord) -> None:
             """Save a record of the stage and then a stale one in its place.
@@ -1069,10 +1070,10 @@ class TestPageStageRepository:
         with pytest.raises(NotFoundError):
             await fx_databases().open(book_id).change(lambda repos, _book_record: repos.page_stages.save(record))
 
-    async def test_queries_by_recipe_and_by_stage_of_a_book(
+    async def test_query_by_stage_of_a_book(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
     ) -> None:
-        """Verify the records of a recipe and of a stage are found, and neither another stage nor another book.
+        """Verify the records of a stage are found, and neither those of another stage nor of another book.
 
         :param fx_catalogue: Function opening a new catalogue database over the database of the test.
         :type fx_catalogue: CatalogueDatabaseFactory
@@ -1105,39 +1106,10 @@ class TestPageStageRepository:
             await fx_databases()
             .open(book_id)
             .read(
-                lambda repos: (
-                    repos.page_stages.list_for_recipe(recipe.id),
-                    repos.page_stages.list_for_stage(Stage.GEOMETRY),
-                ),
+                lambda repos: repos.page_stages.list_for_stage(Stage.GEOMETRY),
             )
         )
-        assert found == ([mine], [mine])
-
-    async def test_list_fresh_returns_the_fresh_records_of_the_book(
-        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
-    ) -> None:
-        """Verify the fresh records are listed in the order of the stages, and no stale or failed one is in.
-
-        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
-        :type fx_catalogue: CatalogueDatabaseFactory
-        :param fx_new_owner: Function creating an account the database accepts as an owner.
-        :type fx_new_owner: OwnerFactory
-        :param fx_databases: Function opening a new opener of the databases of the books of the test.
-        :type fx_databases: BookDatabasesFactory
-        """
-        book_id, page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
-        fresh = [
-            make_page_stage(page_id=page_id, stage=Stage.CLEANUP),
-            make_page_stage(page_id=page_id, stage=Stage.GEOMETRY),
-        ]
-        stale = make_page_stage(page_id=page_id, stage=Stage.PAGE_SPLIT, state=StageState.STALE)
-        failed = make_page_stage(page_id=page_id, stage=Stage.PAGE_ORDER, state=StageState.FAILED)
-        await fx_databases().open(book_id).change(partial(_save_records, records=[*fresh, stale, failed]))
-        order = list(Stage)
-
-        listed = await fx_databases().open(book_id).read(lambda repos: repos.page_stages.list_fresh())
-
-        assert list(listed) == sorted(fresh, key=lambda record: order.index(record.stage))
+        assert found == [mine]
 
     async def test_list_replaced_returns_the_records_made_by_another_version_of_the_processor_in_any_state(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory

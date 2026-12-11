@@ -81,34 +81,28 @@ class RunsProvider(Provider):
         return StageRuns(engine=engine, recipes=recipes, records=records, order_keys=order_keys)
 
     @provide(scope=Scope.APP)
-    def content_detector(
-        self, runner: StepRunner, processors: ProcessorCatalog, records: StageRecords
-    ) -> ContentDetector:
+    def content_detector(self, runner: StepRunner, processors: ProcessorCatalog) -> ContentDetector:
         """Build the detection of the content of the pages, which keeps no state of a job.
 
         :param runner: Runner of processors.
         :type runner: StepRunner
         :param processors: The processors the application can run.
         :type processors: ProcessorCatalog
-        :param records: Writer of the stage records.
-        :type records: StageRecords
         :returns: The detector.
         :rtype: ContentDetector
         """
-        return ContentDetector(runner=runner, processors=processors, records=records)
+        return ContentDetector(runner=runner, processors=processors)
 
     @provide(scope=Scope.APP)
-    def book_measure(self, recipes: RecipeBook, records: StageRecords) -> BookMeasure:
+    def book_measure(self, recipes: RecipeBook) -> BookMeasure:
         """Build the measure of a book, which keeps no state of a job.
 
         :param recipes: The recipes of the books, into which the measure is written.
         :type recipes: RecipeBook
-        :param records: Writer of the stage records.
-        :type records: StageRecords
         :returns: The measure.
         :rtype: BookMeasure
         """
-        return BookMeasure(recipes=recipes, records=records)
+        return BookMeasure(recipes=recipes)
 
     @provide(scope=Scope.REQUEST)
     def processing_jobs(

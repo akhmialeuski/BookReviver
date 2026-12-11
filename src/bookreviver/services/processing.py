@@ -1,7 +1,7 @@
 """Use cases of the processing framework a request makes: recipes, runs, previews and page versions.
 
 A stage has one recipe for each kind of page, and a page is processed by the recipe of its kind. The use cases here
-change a recipe, which writes rows in one ``Book.change`` and marks the pages it affects stale, or start a job: heavy
+change a recipe, which writes rows in one ``Book.change`` and leaves the pages it affects stale, or start a job: heavy
 work, a run, a preview, a cut of tiles, a collection or a measure of the book, or the choice of the current version of
 a stage, which waits behind the jobs that may read the versions. Starting one records a job with its parameters,
 queues it and answers at once, since a request handler never blocks on CPU-bound
@@ -9,9 +9,10 @@ work. A use case that starts heavy work holds no transaction itself: it finds th
 of its own when the stage has none, and then the job starter records the job in a ``change`` of its own. Neither runs
 a processor. The workers do, through ``ProcessingJobs``, and the files of a step are written by ``StepRunner``.
 
-Editing a recipe does not process any page again. It marks the stage stale on every page the recipe processed, and the
-user starts the run. The one recipe of each kind of a stage is kept by the database with a unique key. The type of a
-step is replaced by an operation of its own, which ``StepTypes`` does, and never by saving the steps of a recipe.
+Editing a recipe does not process any page again. It leaves the stage stale on every page whose result the new steps
+would not make, and the user starts the run. The one recipe of each kind of a stage is kept by the database with a
+unique key. The type of a step is replaced by an operation of its own, which ``StepTypes`` does, and never by saving
+the steps of a recipe.
 
 Versions are not deleted when they stop being current, so going back to earlier parameters stays possible. The job
 ``collect-versions``, which a run queues when it ends and the owner of the book starts by hand, deletes the ones that
@@ -127,9 +128,9 @@ class ProcessingService:
         return Slice(items=recipes[request.offset : request.offset + request.limit], total=len(recipes))
 
     async def save_recipe(self, book: Book, key: RecipeKey, draft: RecipeDraft) -> Recipe:
-        """Replace the steps of a recipe of a stage, and mark the pages it processed stale, in one transaction.
+        """Replace the steps of a recipe of a stage, which leaves the pages it processed stale, in one transaction.
 
-        It opens a ``Book.change`` of its own, in which the ownership, the recipe and the stale marks are read and
+        It opens a ``Book.change`` of its own, in which the ownership and the recipe are read and
         written together. The browser is told after the transaction.
 
         :param book: The open book.
@@ -146,7 +147,7 @@ class ProcessingService:
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> Recipe:
-            """Store the new steps of the recipe, and mark the pages it processed stale.
+            """Store the new steps of the recipe, which leaves the pages it processed stale.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
@@ -159,9 +160,7 @@ class ProcessingService:
                                             usual order.
             """
             recipe = self._recipes.get(repos, key.recipe_id, stage=key.stage)
-            changed = self._recipes.rewrite(repos, recipe, draft)
-            self._records.mark_recipe_stale(repos, recipe.id)
-            return changed
+            return self._recipes.rewrite(repos, recipe, draft)
 
         return await book.change(work)
 
@@ -171,7 +170,7 @@ class ProcessingService:
         The step keeps its identifier and its place. Each recipe keeps the parameters of the earlier type and runs the
         step with those it kept for the new type, or the defaults of its processor. What the pages keep for the earlier
         type stays, unread, and comes back with it. The history of every page that keeps a setting or an edit of the
-        step under either type gains the replacement, one batch, and the pages that run the step are marked stale. A
+        step under either type gains the replacement, one batch, and the pages that run the step read stale. A
         type that is the one the step has changes nothing.
 
         :param book: The open book.
@@ -190,7 +189,7 @@ class ProcessingService:
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> Recipe:
-            """Replace the type of the step, keep it in the histories, and mark the pages that run the step stale.
+            """Replace the type of the step and keep it in the histories, which leaves the pages that run it stale.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
@@ -380,7 +379,7 @@ class ProcessingService:
         return await self._starter.enqueue(book, JobKind.CHOOSE_VERSION, choice)
 
     async def make_current(self, book: Book, job: Job, control: JobControl) -> JobEnd:
-        """Run a ``choose-version`` job: make the version current and mark the later stages of the page stale.
+        """Run a ``choose-version`` job: make the version current, which leaves the later stages of the page stale.
 
         The job runs when the jobs put before it have ended, so the version is checked again inside the transaction
         that makes it current, and a version that stopped being choosable meanwhile, or is gone, fails the job with

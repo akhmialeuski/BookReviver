@@ -35,7 +35,9 @@ from bookreviver.adapters.persistence.sqlalchemy.tables import (
     BookRecordRow,
     PageHistoryRow,
     PageRow,
+    PageStageRow,
     PageVersionRow,
+    RecipeRow,
     ScanRow,
     SourceRow,
 )
@@ -44,9 +46,10 @@ from bookreviver.app.container import build_container
 from bookreviver.app.main import create_app
 from bookreviver.app.providers.database import MIGRATE_COMMAND, MIGRATE_DOWNGRADE_COMMAND, RUN, SCHEMA_AT
 from bookreviver.domain.history import ChangeSource, PageHistoryEntry
-from bookreviver.domain.ids import BookId, ChangeBatchId, PageHistoryEntryId, PageId
+from bookreviver.domain.ids import BookId, ChangeBatchId, PageHistoryEntryId, PageId, PageVersionId, RecipeId
 from bookreviver.domain.page_steps import StepLayer
 from bookreviver.domain.spans import BlockKind
+from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
 from tests.harness.builders.domain import (
@@ -56,6 +59,7 @@ from tests.harness.builders.domain import (
     make_book_place,
     make_page,
     make_page_history_entry,
+    make_page_stage,
     make_page_step_state,
     make_recipe,
     make_step_values,
@@ -99,6 +103,8 @@ BOOK_KEYED: tuple[str, ...] = ('sources', 'scans', 'pages', 'book_places')
 BEFORE_SCAN_COUNT: str = '2b10e694550f'
 # The revision before the one that calls the history of a page page_history
 BEFORE_HISTORY: str = '179088fbcd7b'
+# The revision before the stage records keep what their result was accepted under
+BEFORE_BASIS: str = '9de43a6c0594'
 # The revision before the one that keeps the groups of the pages as rows
 BEFORE_GROUPS: str = '6c4ad9b7af37'
 # The group the test of that revision puts a page, its values and a change of them in
@@ -722,6 +728,60 @@ class TestScanCountRevision:
         await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_SCAN_COUNT)
         with _session(fx_empty_book) as session:
             assert session.scalars(text('SELECT scan_count FROM sources')).all() == [1]
+
+
+class TestBasisRevision:
+    """Tests for the revision that keeps what the result of a stage was accepted under."""
+
+    async def test_the_records_get_the_basis_of_their_state_and_the_book_is_checked_again(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify a fresh record of a recipe gets its version as its basis, a stale one the empty basis, another none.
+
+        The first opening of the book judges every record when the processors it was checked against are not the
+        installed ones, which the revision makes sure of by emptying them. The record of the recipe is stale then if
+        its inputs no longer give its version, the record no recipe made takes its basis, and no inputs give the empty
+        basis of the stale one.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _commit_book(fx_empty_book)
+        with _session(fx_empty_book) as session:
+            page_id = PageId(session.scalars(select(PageRow.id)).one())
+            version_id = PageVersionId(session.scalars(select(PageVersionRow.id)).one())
+            recipe_id = RecipeId(session.scalars(select(RecipeRow.id)).one())
+
+        def store_records(session: Session) -> None:
+            """Store the records of the page, and the processors the book was checked against.
+
+            :param session: Session of the transaction.
+            :type session: Session
+            """
+            repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+            repos.page_stages.save_many(
+                [
+                    make_page_stage(page_id=page_id, stage=Stage.PAGE_SPLIT, head_version_id=version_id),
+                    make_page_stage(
+                        page_id=page_id, stage=Stage.GEOMETRY, head_version_id=version_id, recipe_id=recipe_id
+                    ),
+                    make_page_stage(page_id=page_id, stage=Stage.CLEANUP, recipe_id=recipe_id, state=StageState.STALE),
+                ]
+            )
+            repos.book_record.update(evolve(repos.book_record.get(), checked_processors=frozenset({DESKEW})))
+
+        await fx_empty_book.write(
+            store_records, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
+        )
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_BASIS)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        with _session(fx_empty_book) as session:
+            rows = session.execute(select(PageStageRow.stage, PageStageRow.basis_id)).all()
+            bases = {row.stage: row.basis_id for row in rows}
+            expect(bases == {Stage.PAGE_SPLIT: None, Stage.GEOMETRY: version_id, Stage.CLEANUP: ''})
+            expect(session.scalars(select(BookRecordRow.checked_processors)).one() == [])
+        assert_expectations()
 
 
 class TestHistoryRevision:

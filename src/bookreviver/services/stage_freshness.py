@@ -11,9 +11,11 @@ processor, the hash follows, and a page whose inputs went back to what they were
 
 What the book gives a step that reads it, the fields its parameters leave to the book, depends on the other pages and
 is not worked out again here: those fields are taken from the version of the step on the way to the current version, so
-a change of another page leaves the page as it was, which is what a stored mark did as well. A stage done by hand and
-the page split have no recipe of the book's pages to work out, and a record whose processor is not installed cannot be
-worked out, so all of them are taken as they stand. A record that failed stays failed: its freshness is not asked.
+a change of another page leaves the page as it was, which is what a stored mark did as well. The page split reads the
+scan of the page, so its first step reads no version, and a step that makes a page of each half of the scan makes them
+by what the left half keeps for it, which ``PageLayers.half_inputs`` works out for the split and for this module
+alike. A stage done by hand has no recipe to work out, and a record whose processor is not installed cannot be worked
+out, so both are taken as they stand. A record that failed stays failed: its freshness is not asked.
 
 The reads are synchronous and go through the repositories of the caller, a fixed number of queries for any number of
 records: the pages, the order of the book, the values of its parts, the recipes, the states of the steps and the inputs
@@ -29,6 +31,8 @@ from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import InvalidParametersError, NotFoundError
 from bookreviver.domain.ids import PageVersionId
 from bookreviver.domain.page_steps import PageStepKey
+from bookreviver.domain.pages import Page
+from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.services.book_steps import BookSteps
 from bookreviver.services.step_params import PageLayers, StepRead
@@ -37,10 +41,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from bookreviver.core.plugins import Processor, ProcessorCatalog
-    from bookreviver.domain.ids import PageId, RecipeId
+    from bookreviver.domain.ids import PageId, RecipeId, ScanId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepState
-    from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Recipe, RecipeKind, Step
     from bookreviver.domain.stages import PageStage, PageStageKey
     from bookreviver.domain.step_values import StepValues
@@ -71,6 +74,20 @@ class StageFreshness:
         """
         return FreshnessWork(self, repos, records).stale()
 
+    def expected(self, repos: BookRepositories, records: Sequence[PageStage]) -> dict[PageStageKey, PageVersionId]:
+        """Work out the identifier the current version of each record would have if its stage ran now.
+
+        :param repos: Repositories of the transaction the caller runs in, which are only read.
+        :type repos: BookRepositories
+        :param records: Records read in that transaction.
+        :type records: Sequence[PageStage]
+        :returns: The identifier of each record that can be worked out, which is empty for a stage that would reach no
+                  version at all. A record that failed, one of a stage done by hand and one whose processor is not
+                  installed are left out.
+        :rtype: dict[PageStageKey, PageVersionId]
+        """
+        return FreshnessWork(self, repos, records).expected()
+
 
 class FreshnessWork:
     """The freshness of the records of one transaction, over what is read for all of them once."""
@@ -88,31 +105,39 @@ class FreshnessWork:
         self.freshness = freshness
         self.repos = repos
         self.records = [
-            record
-            for record in records
-            if record.state is not StageState.FAILED
-            and record.head_version_id is not None
-            and not record.stage.manual
-            and record.stage is not Stage.PAGE_SPLIT
+            record for record in records if record.state is not StageState.FAILED and not record.stage.manual
         ]
         self._checked: dict[tuple[str, str], MetadataMap] = {}
         self._parts: list[StepValues] | None = None
         self._positions: dict[PageId, int] | None = None
 
     def stale(self) -> set[PageStageKey]:
-        """Judge every record, a stage at a time.
+        """Judge every record against its current version.
 
         :returns: The keys of the records that are out of date.
         :rtype: set[PageStageKey]
         """
+        expected = self.expected()
+        return {
+            record.key
+            for record in self.records
+            if record.key in expected and expected[record.key] != record.head_version_id
+        }
+
+    def expected(self) -> dict[PageStageKey, PageVersionId]:
+        """Work out what the inputs of every record give now, a stage at a time.
+
+        :returns: The identifier of each record that can be worked out.
+        :rtype: dict[PageStageKey, PageVersionId]
+        """
         if not self.records:
-            return set()
+            return {}
         pages = {page.id: page for page in self.repos.pages.list_by_ids({record.page_id for record in self.records})}
-        stale: set[PageStageKey] = set()
+        expected: dict[PageStageKey, PageVersionId] = {}
         for stage in {record.stage for record in self.records}:
             of_stage = [record for record in self.records if record.stage is stage and record.page_id in pages]
-            stale |= StageJudgement(self, stage, of_stage, pages).stale()
-        return stale
+            expected.update(StageJudgement(self, stage, of_stage, pages).expected_ids())
+        return expected
 
     def check(self, processor: Processor, params: MetadataMap) -> MetadataMap:
         """Check the parameters of a processor once for every set of them, since most pages share theirs.
@@ -161,8 +186,8 @@ class FreshnessWork:
         if self._parts is None:
             self._parts = list(self.repos.step_values.list_all())
         position = None
-        # One page counts its place by one query, and many read the order of the book once
-        if self._parts and len(self.records) > 1:
+        # One record counts the place of its page by one query, and many read the order of the book once
+        if len(self.records) > 1:
             if self._positions is None:
                 order = self.repos.pages.order().page_ids
                 self._positions = {page_id: place + 1 for place, page_id in enumerate(order)}
@@ -198,17 +223,17 @@ class StageJudgement:
         self.inputs = BookContent(repos).pages.inputs(stage, [record.page_id for record in records])
         self._states: dict[PageStepKey, PageStepState] = {}
         self._states_read: set[RecipeId] = set()
+        self._left_halves: dict[ScanId, Page] | None = None
 
-    def stale(self) -> set[PageStageKey]:
-        """Judge the records of the stage.
+    def expected_ids(self) -> dict[PageStageKey, PageVersionId]:
+        """Work out what the inputs of the records of the stage give now.
 
-        :returns: The keys of those that are out of date.
-        :rtype: set[PageStageKey]
+        :returns: The identifier of each record that can be worked out.
+        :rtype: dict[PageStageKey, PageVersionId]
         """
         chains = BookChains(self)
-        return {
-            record.key for record in self.records if self.expected(record, chains) not in {record.head_version_id, None}
-        }
+        expected = {record.key: self.expected(record, chains) for record in self.records}
+        return {key: version_id for key, version_id in expected.items() if version_id is not None}
 
     def expected(self, record: PageStage, chains: BookChains) -> PageVersionId | None:
         """Work out the identifier the current version of a record would have if the stage ran now.
@@ -217,19 +242,23 @@ class StageJudgement:
         :type record: PageStage
         :param chains: The versions on the way to the step that reads the book, of the records that have one.
         :type chains: BookChains
-        :returns: The identifier, the current version itself when it cannot be worked out, or an empty identifier
-                  when the stage would not reach a version at all, which is never the current one.
+        :returns: The identifier, None when it cannot be worked out, or an empty identifier when the stage would not
+                  reach a version at all, which is never the current one.
         :rtype: PageVersionId | None
         """
         page = self.pages[record.page_id]
         if (recipe := self.recipes.get(page.recipe_kind)) is None:
             return None
         steps = self.steps(record, recipe)
-        if not steps or (source := self.inputs.get(record.page_id)) is None:
+        source = self.inputs.get(record.page_id)
+        # The page split reads the scan of the page, so its first step reads no version
+        if not steps or (source is None and self.stage is not Stage.PAGE_SPLIT):
             return PageVersionId('')
         layers = self.work.layers(page)
-        input_id: PageVersionId | None = source.id
+        input_id: PageVersionId | None = None if source is None else source.id
         try:
+            if self.stage is Stage.PAGE_SPLIT and self._splits(steps[0]):
+                return self._of_half(page, recipe, steps[0])
             for place, step in enumerate(steps):
                 processor = self.work.freshness.processors.get(step.processor_key)
                 read = StepRead(input_id=input_id, book=chains.book_of(record, place, step, processor))
@@ -240,6 +269,55 @@ class StageJudgement:
         except InvalidParametersError:
             return PageVersionId('')
         return input_id
+
+    def _splits(self, step: Step) -> bool:
+        """Tell whether a step of the page split makes a page of each half of the scan.
+
+        :param step: The first step of the recipe that is on.
+        :type step: Step
+        :returns: Whether the processor of the step is of the scope ``split``.
+        :rtype: bool
+        :raises NotFoundError: If the processor of the step is not in the catalogue.
+        """
+        return self.work.freshness.processors.get(step.processor_key).spec.scope is ProcessorScope.SPLIT
+
+    def _of_half(self, page: Page, recipe: Recipe, step: Step) -> PageVersionId | None:
+        """Work out the identifier of the version the split of a scan makes of the half a page is.
+
+        Both halves are made by what the left half keeps for the step, so the left half of the scan is read for a right
+        one: the halves of every scan of the book once for many records, and those of its scan for one.
+
+        :param page: The page, either half of its scan.
+        :type page: Page
+        :param recipe: The recipe of the kind of the page.
+        :type recipe: Recipe
+        :param step: The step that splits.
+        :type step: Step
+        :returns: The identifier, or None for a page that has no scan or whose left half is gone.
+        :rtype: PageVersionId | None
+        :raises NotFoundError: If the processor of the step is not in the catalogue.
+        :raises InvalidParametersError: If the parameters do not fit the processor.
+        """
+        if page.scan_id is None:
+            return None
+        left: Page | None = page
+        if page.slot != Page.LEFT_HALF:
+            if self._left_halves is None:
+                pages = self.work.repos.pages
+                book = pages.list_all() if len(self.records) > 1 else pages.list_for_scan(page.scan_id)
+                self._left_halves = {
+                    each.scan_id: each for each in book if each.scan_id is not None and each.slot == Page.LEFT_HALF
+                }
+            left = self._left_halves.get(page.scan_id)
+        if left is None:
+            return None
+        processor = self.work.freshness.processors.get(step.processor_key)
+        if left.id in self.pages:
+            state = self.state(left.id, recipe, step)
+        else:
+            # The left half of a right one that is judged alone is no page of the records, so it is read by itself
+            state = self.work.repos.page_step_states.find(PageStepKey(left.id, self.stage, step.step_id))
+        return self.work.layers(left).half_inputs(self.work.repos, step, processor, state, page.id).identify()
 
     def steps(self, record: PageStage, recipe: Recipe) -> tuple[Step, ...]:
         """Give the steps a run of the recipe made the current version of a record by.

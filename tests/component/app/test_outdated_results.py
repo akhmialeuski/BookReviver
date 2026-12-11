@@ -1,4 +1,4 @@
-"""Tests for the opening of a book: the results a replaced version of a processor made are marked stale then.
+"""Tests for the opening of a book: the results a replaced version of a processor made are found stale then.
 
 The application starts without opening a book, so the outdated results of a book are found when a request first opens
 the book, whether the user opens it or the library shows it, and the record of the book keeps the processors it was
@@ -13,13 +13,16 @@ from delayed_assert import assert_expectations, expect
 from fastapi import status
 
 from bookreviver.core.plugins import ProcessorCatalog
+from bookreviver.domain.ids import PageVersionId
 from bookreviver.domain.images import Renditions
+from bookreviver.domain.recipes import Step
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.versions import VersionState
 from tests.harness.builders.domain import (
     make_page,
     make_page_stage,
     make_page_version,
+    make_recipe,
     make_record,
     make_scan,
     make_source,
@@ -53,6 +56,8 @@ BOOKS_PATH: str = '/api/v1/books'
 BOOK_PATH: str = '/api/v1/books/{book_id}'
 # A version of the geometry processor that is older than the one of the catalogue of the fakes, which has the version 1
 OUTDATED_GEOMETRY = evolve(FakeProcessor.spec.ref, version='0')
+# What the inputs of the geometry stage gave when that older version made the result of the page
+OUTDATED_BASIS_ID: PageVersionId = PageVersionId('0' * 16)
 
 
 class Book(NamedTuple):
@@ -104,7 +109,11 @@ def fx_book() -> Book:
         versions=(base, geometry),
         records=(
             make_page_stage(page_id=page.id, stage=Stage.PAGE_SPLIT, head_version_id=base.id),
-            make_page_stage(page_id=page.id, stage=Stage.GEOMETRY, head_version_id=geometry.id),
+            # The basis is what the inputs gave under the version that made the result, which they give no longer
+            evolve(
+                make_page_stage(page_id=page.id, stage=Stage.GEOMETRY, head_version_id=geometry.id),
+                basis_id=OUTDATED_BASIS_ID,
+            ),
         ),
     )
 
@@ -147,13 +156,14 @@ async def fx_extra_providers(
     )
 
     def save_records(repos: BookRepositories, _book_record: BookRecord) -> None:
-        """Save the fresh records of the book.
+        """Save the recipe of the geometry stage and the fresh records of the book.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
         :param _book_record: Record of the book, which the work does not need.
         :type _book_record: BookRecord
         """
+        repos.recipes.add(evolve(make_recipe(), steps=(Step(processor_key=FakeProcessor.spec.key),)))
         for record in fx_book.records:
             repos.page_stages.save(record)
 

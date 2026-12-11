@@ -48,7 +48,7 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.runs import RunOutcome
 from bookreviver.domain.sides import Side
 from bookreviver.domain.stages import PageStageKey, Stage
-from bookreviver.domain.versions import PageVersion, VersionData, VersionInputs, VersionScale, VersionState
+from bookreviver.domain.versions import PageVersion, VersionData, VersionScale, VersionState
 from bookreviver.services.page_labels import PageLabels
 from bookreviver.services.step_params import PageLayers
 from bookreviver.services.steps import StepRun
@@ -58,8 +58,9 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.domain.page_steps import PageEdit, PageStepState
+    from bookreviver.domain.page_steps import PageStepState
     from bookreviver.domain.recipes import Recipe
+    from bookreviver.domain.versions import VersionInputs
     from bookreviver.ports.ordering import OrderKeys
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.processing import StepOutput
@@ -250,9 +251,8 @@ class SpreadSplit:
         :type undoing: Unsplit
         """
         self.labels.settle(repos, leaving=[right.id for right in undoing.rights])
-        with self.records.watching_sides(repos):
-            for right in undoing.rights:
-                repos.pages.delete(right.id)
+        for right in undoing.rights:
+            repos.pages.delete(right.id)
         repos.pages.update(evolve(undoing.page, slot=Page.WHOLE_SCAN, updated_at=datetime.now(UTC)))
 
     async def finish_unsplit(self, undoing: Unsplit) -> None:
@@ -385,12 +385,13 @@ class PageSplit:
         page, step = self.page, self.step
         state_key = PageStepKey(page.id, Stage.PAGE_SPLIT, step.step_id)
         state = repos.page_step_states.find(state_key)
-        params = self.processor.validate_params(
-            PageLayers(page).lay(repos, step.step_id, step.params, None if state is None else state.params)
-        )
         halves = self.spread.halves(repos, page)
-        edit = None if state is None else state.edit
-        templates = [self._template(half, params, edit) for half in (halves.left, halves.right)]
+        layers = PageLayers(page)
+        made_from = [
+            layers.half_inputs(repos, step, self.processor, state, half.id) for half in (halves.left, halves.right)
+        ]
+        params = made_from[0].params
+        templates = [self._template(inputs) for inputs in made_from]
         return SplitBasis(
             halves=halves,
             params=params,
@@ -412,31 +413,25 @@ class PageSplit:
         """
         return self.spread.undoing(repos, self.page, self.recipe, confirmed=self.confirmed)
 
-    def _template(self, half: Page, params: MetadataMap, edit: PageEdit | None) -> PageVersion:
+    @staticmethod
+    def _template(inputs: VersionInputs) -> PageVersion:
         """Build the version a half would have, which is running and has no files yet.
 
-        :param half: The page of the half.
-        :type half: Page
-        :param params: Parameters of the step after the check.
-        :type params: MetadataMap
-        :param edit: Manual cut line of the step, or None.
-        :type edit: PageEdit | None
-        :returns: The version, whose identifier follows from what it depends on.
+        :param inputs: What the version of the half is made from, which names the half, the step and its parameters.
+        :type inputs: VersionInputs
+        :returns: The version, with the identifier its inputs give.
         :rtype: PageVersion
         """
-        ref = self.processor.spec.ref
-        edit_hash = '' if edit is None else edit.edit_hash
-        inputs = VersionInputs(page_id=half.id, processor=ref, params=params, input_id=None, edit_hash=edit_hash)
         return PageVersion(
             id=inputs.identify(),
-            page_id=half.id,
+            page_id=inputs.page_id,
             stage=Stage.PAGE_SPLIT,
-            processor=ref,
-            params=params,
+            processor=inputs.processor,
+            params=inputs.params,
             renditions=None,
             state=VersionState.RUNNING,
             scale=VersionScale.FULL,
-            edit_hash=edit_hash,
+            edit_hash=inputs.edit_hash,
             created_at=datetime.now(UTC),
         )
 
@@ -634,10 +629,8 @@ class MadeSplit:
         """
         made, spread = self.made, self.split.spread
         pages = (halves.left, halves.right)[: len(made)]
-        # The new half moves the pages after it on, which turns some of them over to the other side of the book
-        with spread.records.watching_sides(repos):
-            if len(made) > 1 and halves.right_is_new:
-                repos.pages.add(halves.right)
+        if len(made) > 1 and halves.right_is_new:
+            repos.pages.add(halves.right)
         if len(made) > 1 and halves.left_changes:
             repos.pages.update(halves.left)
         if len(made) > 1 and halves.right_is_new:

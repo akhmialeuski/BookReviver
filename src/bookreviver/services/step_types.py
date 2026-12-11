@@ -10,7 +10,7 @@ when its type comes back and never over another type's.
 A replacement is a batch of the history: one change of the type, which every page that keeps a setting or an edit of
 the step under the type it leaves or the type it takes names, since what the page runs with changes on each of them, so
 the undo of the batch brings the earlier type back whole. The pages that run the step, through a
-recipe that has it switched on, are marked stale as a change of the recipe marks them, and no page is processed.
+recipe that has it switched on, read stale as after a change of the recipe, and no page is processed.
 
 ``StepRetyping`` is the replacement of the type of one step inside one transaction, which ``StepTypes`` opens from the
 work of a ``Book.change``.
@@ -43,7 +43,7 @@ class StepTypes:
     """Replaces the types of the steps of a book, in the transactions it is handed.
 
     :ivar recipes: The recipes of the book and the check of their steps.
-    :ivar records: Writer of the stage records, which a replacement marks stale.
+    :ivar records: Writer of the stage records, which the clear of a step reaches through the types.
     """
 
     def __init__(self, *, recipes: RecipeBook, records: StageRecords) -> None:
@@ -146,7 +146,7 @@ class StepRetyping:
         self._write(processor_key, OrderMode.FREE)
 
     def _write(self, processor_key: str, order: OrderMode) -> StepTypeChange:
-        """Check the new type in every recipe that holds the step, store it, and mark the pages that run the step stale.
+        """Check the new type in every recipe that holds the step and store it, so the pages that run it read stale.
 
         :param processor_key: Key of the processor of the new type.
         :type processor_key: str
@@ -164,9 +164,6 @@ class StepRetyping:
         }
         change = StepTypeChange(step_id=self.step_id, processor_key=processor_key, params=params, moment=self.moment)
         self.repos.recipes.replace_type(change)
-        for recipe in self.holders:
-            if self._step_in(recipe).enabled:
-                self.types.records.mark_recipe_stale(self.repos, recipe.id)
         return change
 
     def _checked(self, recipe: Recipe, processor_key: str, kept: MetadataMap | None, order: OrderMode) -> Step:

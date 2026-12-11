@@ -18,8 +18,10 @@ from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.ports.persistence import BookDatabase
+from tests.harness.adapters.database import keeps_nothing
 from tests.harness.builders.domain import make_page_stage, open_for
 from tests.harness.builders.processing import open_book
+from tests.harness.builders.spreads import run_stage
 from tests.harness.fakes.processors import FAILING_PARAMETER, STRENGTH_PARAMETER, FakeProcessor
 
 if TYPE_CHECKING:
@@ -404,14 +406,11 @@ class TestSaveRecipe:
         """
         actor, book_id = await fx_kit.seed_book()
         first, _ = await fx_kit.seed_scan_page(book_id, order_key='a0')
-        second, _ = await fx_kit.seed_scan_page(book_id, order_key='a1')
+        second, _ = await fx_kit.seed_scan_page(book_id, order_key='a1', kind=PageKind.PLATE)
+        for page in (first, second):
+            await fx_kit.seed_base_version(book_id, page)
         recipes = await recipes_of(fx_kit, actor, book_id, Stage.GEOMETRY)
-        await save_stage_records(
-            book_id,
-            make_page_stage(page_id=first.id, recipe_id=recipes[RecipeKind.TEXT].id),
-            make_page_stage(page_id=second.id, recipe_id=recipes[RecipeKind.BW_PICTURE].id),
-            databases=fx_open_book.databases,
-        )
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         draft = RecipeDraft(steps=[Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: 9})])
         await fx_kit.service().save_recipe(
             fx_open_book(actor, book_id), RecipeKey(Stage.GEOMETRY, recipes[RecipeKind.TEXT].id), draft
@@ -419,10 +418,10 @@ class TestSaveRecipe:
         states = [await geometry_state(book_id, page, databases=fx_open_book.databases) for page in (first, second)]
         assert states == [StageState.STALE, StageState.FRESH]
 
-    async def test_switching_a_step_off_keeps_its_parameters_and_marks_the_pages_stale(
+    async def test_a_step_added_switched_off_keeps_its_parameters_and_leaves_the_pages_up_to_date(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify a step that is switched off stays in the recipe with its checked parameters, and changes the recipe.
+        """Verify a step that is switched off stays in the recipe with its checked parameters, and no page reads it.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -433,11 +432,9 @@ class TestSaveRecipe:
         page, _ = await fx_kit.seed_scan_page(book_id)
         await fx_kit.seed_base_version(book_id, page)
         recipe = (await recipes_of(fx_kit, actor, book_id, Stage.GEOMETRY))[RecipeKind.TEXT]
-        await save_stage_records(
-            book_id, make_page_stage(page_id=page.id, recipe_id=recipe.id), databases=fx_open_book.databases
-        )
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         steps = [
-            Step(processor_key=FAKE_KEY),
+            Step(step_id=recipe.steps[0].step_id, processor_key=FAKE_KEY),
             Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: 9}, enabled=False),
         ]
         await fx_kit.service().save_recipe(
@@ -445,8 +442,34 @@ class TestSaveRecipe:
         )
         stored = (await recipes_of(fx_kit, actor, book_id, Stage.GEOMETRY))[RecipeKind.TEXT]
         expect([(step.enabled, step.params[STRENGTH_PARAMETER]) for step in stored.steps] == [(True, 1), (False, 9)])
-        expect(await geometry_state(book_id, page, databases=fx_open_book.databases) is StageState.STALE)
+        expect(await geometry_state(book_id, page, databases=fx_open_book.databases) is StageState.FRESH)
         assert_expectations()
+
+    async def test_switching_a_step_off_makes_the_pages_that_ran_it_stale(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a page that ran a step is stale once the step is switched off, and up to date when it is on again.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id = await fx_kit.seed_book()
+        page, _ = await fx_kit.seed_scan_page(book_id)
+        await fx_kit.seed_base_version(book_id, page)
+        recipe = (await recipes_of(fx_kit, actor, book_id, Stage.GEOMETRY))[RecipeKind.TEXT]
+        key = RecipeKey(Stage.GEOMETRY, recipe.id)
+        kept = Step(step_id=recipe.steps[0].step_id, processor_key=FAKE_KEY)
+        switched = Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: 9})
+        await fx_kit.service().save_recipe(fx_open_book(actor, book_id), key, RecipeDraft(steps=[kept, switched]))
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        states: list[StageState] = []
+        for enabled in (False, True):
+            draft = RecipeDraft(steps=[kept, evolve(switched, enabled=enabled)])
+            await fx_kit.service().save_recipe(fx_open_book(actor, book_id), key, draft)
+            states.append(await geometry_state(book_id, page, databases=fx_open_book.databases))
+        assert states == [StageState.STALE, StageState.FRESH]
 
     async def test_recipe_of_another_stage_is_not_found_and_stays_as_it_was(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
@@ -588,7 +611,9 @@ class ReadGate:
             :returns: The database of the book.
             :rtype: BookDatabase
             """
-            database = SqlAlchemyBookDatabase(dir_name, books=books, order_keys=FractionalOrderKeys())
+            database = SqlAlchemyBookDatabase(
+                dir_name, books=books, order_keys=FractionalOrderKeys(), upkeep=keeps_nothing
+            )
             self._hold_first_read(database, monkeypatch)
             return database
 
@@ -649,7 +674,9 @@ class TestDefaultRecipesInChanges:
         BookDatabase.register(gate.opener(fx_books, monkeypatch))
         books = [await open_book(fx_kit, book_id) for _ in range(TASKS)]
         BookDatabase.register(
-            lambda dir_name: SqlAlchemyBookDatabase(dir_name, books=fx_books, order_keys=FractionalOrderKeys())
+            lambda dir_name: SqlAlchemyBookDatabase(
+                dir_name, books=fx_books, order_keys=FractionalOrderKeys(), upkeep=keeps_nothing
+            )
         )
         stored_sets: list[int] = []
         add_many = SqlAlchemyRecipeRepository.add_many

@@ -644,7 +644,7 @@ class TestValuesForPartsOfTheBook:
     async def test_a_page_that_changes_its_group_goes_stale_only_where_a_group_has_a_value(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify joining or leaving a group marks the stage stale when that group has a value, and not otherwise.
+        """Verify a page is stale while it is in a group that has a value it did not run with, and not otherwise.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -658,24 +658,20 @@ class TestValuesForPartsOfTheBook:
         )
         await run_stage(fx_kit, actor, book_id, GEOMETRY_RUN)
 
-        async def moved(page: Page, labels: set[str]) -> list[StageState]:
-            """Mark the stage of a page for a change between groups, commit it and read the stages of the book.
+        async def moved(label: str) -> list[StageState]:
+            """Put the first page of the book in a group, and read the stages of the book.
 
-            :param page: The page that changed its group.
-            :type page: Page
-            :param labels: The groups it left and joined.
-            :type labels: set[str]
+            :param label: The group the page joins.
+            :type label: str
             :returns: The state of the stage of each page of the book.
             :rtype: list[StageState]
             """
-            records = fx_kit.records
-            await fx_open_book.databases.open(book_id).change(
-                lambda repos, _book_record: records.mark_group_stale(repos, page.id, labels),
-            )
+            await put_in_group(book_id, pages[0], label, databases=fx_open_book.databases)
             return await stages_of(book_id, pages, databases=fx_open_book.databases)
 
-        expect(await moved(pages[0], {'', 'Plates'}) == [StageState.FRESH, StageState.FRESH])
-        expect(await moved(pages[0], {'', GROUP}) == [StageState.STALE, StageState.FRESH])
+        expect(await moved('Plates') == [StageState.FRESH, StageState.FRESH])
+        expect(await moved(GROUP) == [StageState.STALE, StageState.FRESH])
+        expect(await moved('') == [StageState.FRESH, StageState.FRESH])
         assert_expectations()
 
     async def test_books_built_from_one_profile_keep_their_values_apart(
