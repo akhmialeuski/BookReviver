@@ -3,14 +3,14 @@ import { ActivityIcon, AlertCircleIcon, CheckCircle2Icon, Loader2Icon, XIcon } f
 import { useState } from 'react';
 import type { JobSchema } from '@/api';
 import { cancelJobApiV1BooksBookIdJobsJobIdDeleteMutation } from '@/api/@tanstack/react-query.gen';
-import { useActiveJobs, useRecentJobs } from '@/features/processing/stageQueries';
 import {
   formatTime,
   isStoppable,
   jobLabel,
   jobMoment,
   latestActiveJob,
-} from '@/features/workspace/jobs';
+} from '@/features/processing/jobs';
+import { useActiveJobs, useRecentJobs } from '@/features/processing/stageQueries';
 import { describeError } from '@/shared/http/problem';
 import { cn } from '@/shared/lib/utils';
 import { MESSAGES } from '@/shared/messages';
