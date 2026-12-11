@@ -47,6 +47,8 @@ from bookreviver.services.stage_runs import StageRuns
 from bookreviver.services.stage_summaries import StageSummaries
 from bookreviver.services.stage_work import StageEngine
 from bookreviver.services.steps import StepRunner
+from tests.harness.adapters.manual_board import ManualJobBoard
+from tests.harness.adapters.recording_events import RecordingEventBus
 from tests.harness.builders.domain import (
     EPOCH,
     SPLIT_NONE,
@@ -59,9 +61,7 @@ from tests.harness.builders.domain import (
 )
 from tests.harness.builders.page_services import FakeTiler, make_page_service
 from tests.harness.builders.seeding import commit_account, store_book
-from tests.harness.fakes.board import FakeJobBoard
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
-from tests.harness.fakes.jobs import RecordingEventBus
 from tests.harness.fakes.processing import (
     IMAGE_SIZE_PX,
     FakeCatalogue,
@@ -163,7 +163,7 @@ class ProcessingKit:
         self.databases = stores.databases
         self.files = stores.files
         self.events = RecordingEventBus.current()
-        self.board = FakeJobBoard(runner=self._run_job)
+        self.board = ManualJobBoard(runner=self._run_job)
         BookJobs.register(self.board.open)
         self.fake = FakeProcessor()
         self.cleanup = CleanupProcessor()

@@ -18,7 +18,7 @@ from bookreviver.domain.sources import FileType, RejectionReason, SourceKind, So
 from tests.harness.builders.books import IMAGE, SCANS_PER_SOURCE, on_disk
 from tests.harness.builders.domain import make_job, make_record, make_scan, make_source
 from tests.harness.builders.seeding import store_book
-from tests.harness.fakes.jobs import FakeBoardProvider
+from tests.harness.fakes.jobs import BoardProvider
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,8 +30,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.sources import Source
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory, LocatedBookDatabases
+    from tests.harness.adapters.manual_board import ManualJobBoard
     from tests.harness.builders.books import Book
-    from tests.harness.fakes.board import FakeJobBoard
 
 pytestmark = pytest.mark.anyio
 
@@ -55,15 +55,15 @@ def _sources_path(book: Book) -> str:
 
 
 @pytest.fixture
-def fx_extra_providers(fx_board: FakeJobBoard) -> Sequence[Provider]:
+def fx_extra_providers(fx_board: ManualJobBoard) -> Sequence[Provider]:
     """Replace the application's job board with ``fx_board``, so a test can hold an import active.
 
     :param fx_board: Board of the test.
-    :type fx_board: FakeJobBoard
+    :type fx_board: ManualJobBoard
     :returns: One provider that supplies the board.
     :rtype: Sequence[Provider]
     """
-    return (FakeBoardProvider(fx_board),)
+    return (BoardProvider(fx_board),)
 
 
 async def _add_unimported(
@@ -287,14 +287,14 @@ class TestDeleteSource:
         assert (await fx_client.delete(path)).status_code == status.HTTP_404_NOT_FOUND
 
     async def test_import_in_progress_is_a_conflict_and_removes_nothing(
-        self, fx_client: httpx.AsyncClient, fx_board: FakeJobBoard, fx_book: Book, fx_storage_root: Path
+        self, fx_client: httpx.AsyncClient, fx_board: ManualJobBoard, fx_book: Book, fx_storage_root: Path
     ) -> None:
         """Verify a source cannot be deleted while the book imports, and keeps its files.
 
         :param fx_client: Client of the running application.
         :type fx_client: httpx.AsyncClient
         :param fx_board: Board of the application.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         :param fx_storage_root: Storage root of the application.
@@ -359,14 +359,14 @@ class TestDeleteUnimportedSources:
         assert_expectations()
 
     async def test_import_in_progress_is_a_conflict(
-        self, fx_client: httpx.AsyncClient, fx_board: FakeJobBoard, fx_book: Book, fx_databases: BookDatabasesFactory
+        self, fx_client: httpx.AsyncClient, fx_board: ManualJobBoard, fx_book: Book, fx_databases: BookDatabasesFactory
     ) -> None:
         """Verify the report of an import that still runs is not closed, and its rows stay.
 
         :param fx_client: Client of the running application.
         :type fx_client: httpx.AsyncClient
         :param fx_board: Board of the application.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         :param fx_databases: Function opening a new opener of the databases of the books of the test.

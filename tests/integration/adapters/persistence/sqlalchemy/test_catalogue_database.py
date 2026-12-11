@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory
-    from tests.harness.fakes.jobs import RecordingEventBus
+    from tests.harness.adapters.recording_events import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 

@@ -19,7 +19,7 @@ from bookreviver.domain.sources import RejectionReason, SourceStatus
 from tests.harness.adapters.imports import djvu_uploads, image_upload, pdf_upload, stored_book
 from tests.harness.builders.domain import make_job, make_record, new_account_id
 from tests.harness.builders.seeding import commit_record
-from tests.harness.fakes.jobs import FakeBoardProvider, JobFakesProvider
+from tests.harness.fakes.jobs import BoardProvider, JobFakesProvider
 from tests.harness.http.sse import EventStreamReader
 from tests.harness.images.documents import DjvuPage, requires_djvulibre, write_djvu_indirect
 
@@ -404,7 +404,7 @@ class TestUploadIsRefusedBeforeItsBodyIsRead:
         :returns: The providers of the fakes and of their board.
         :rtype: Sequence[Provider]
         """
-        return (JobFakesProvider(fx_fakes), FakeBoardProvider(fx_fakes.board))
+        return (JobFakesProvider(fx_fakes), BoardProvider(fx_fakes.board))
 
     async def test_book_of_another_account_is_refused_unread(
         self,

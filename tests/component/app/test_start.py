@@ -16,7 +16,7 @@ from bookreviver.domain.ids import JobId, SourceId
 from tests.harness.adapters.storage import upload
 from tests.harness.builders.domain import directory_of, make_record
 from tests.harness.builders.seeding import store_book
-from tests.harness.fakes.jobs import FakeBoardProvider, JobFakesProvider
+from tests.harness.fakes.jobs import BoardProvider, JobFakesProvider
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -113,7 +113,7 @@ async def fx_uploads(fx_settings: Settings, fx_open_book: BookOpener, fx_actor: 
 
 @pytest.fixture
 def fx_extra_providers(fx_fakes: JobFakes, fx_uploads: Uploads) -> Sequence[Provider]:
-    """Give the application the fakes and the fake board, once the uploads are in place.
+    """Give the application the job adapters and the manual board, once the uploads are in place.
 
     :param fx_fakes: Adapters of the test.
     :type fx_fakes: JobFakes
@@ -123,7 +123,7 @@ def fx_extra_providers(fx_fakes: JobFakes, fx_uploads: Uploads) -> Sequence[Prov
     :rtype: Sequence[Provider]
     """
     del fx_uploads
-    return (JobFakesProvider(fx_fakes), FakeBoardProvider(fx_fakes.board))
+    return (JobFakesProvider(fx_fakes), BoardProvider(fx_fakes.board))
 
 
 async def is_staged(sources: SourceStore, job_id: JobId) -> bool:

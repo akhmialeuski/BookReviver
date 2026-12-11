@@ -24,6 +24,7 @@ from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import PageSize, VersionData, VersionState
 from bookreviver.services.page_images import PAGES_FAILED, UNEXPECTED_FAILURE
 from tests.harness.adapters.imports import stored_book
+from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.storage import book_directory
 from tests.harness.builders.books import IMAGE
 from tests.harness.builders.domain import (
@@ -52,7 +53,6 @@ from tests.harness.builders.seeding import (
 )
 from tests.harness.concurrency.book_hold import hold_book_in_thread
 from tests.harness.fakes.acting_renditions import ActingRenditionWriter
-from tests.harness.fakes.board import FakeJobBoard
 from tests.harness.fakes.processing import FakeRenditionWriter
 
 if TYPE_CHECKING:
@@ -72,10 +72,10 @@ if TYPE_CHECKING:
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory, LocatedBookDatabases
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.adapters.storage import SharedBookDirectories
     from tests.harness.builders.domain import BookOpener
     from tests.harness.builders.seeding import SeededBook
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 
@@ -258,29 +258,29 @@ async def fx_stranger(fx_database: SqlDatabase, fx_actor: Actor) -> Actor:
     return evolve(fx_actor, account_id=await commit_account(fx_database))
 
 
-def _job_kinds(board: FakeJobBoard) -> list[tuple[JobKind, JobState]]:
+def _job_kinds(board: ManualJobBoard) -> list[tuple[JobKind, JobState]]:
     """Read the kind and the state, as the board holds it now, of every job put on the board.
 
     :param board: Board that records the jobs put on it.
-    :type board: FakeJobBoard
+    :type board: ManualJobBoard
     :returns: Kind and state of each job, in the order the jobs were put.
     :rtype: list[tuple[JobKind, JobState]]
     """
     return [(job.kind, board.get(job.id).state) for job in board.put_jobs]
 
 
-def _prepare_jobs(board: FakeJobBoard) -> list[Job]:
+def _prepare_jobs(board: ManualJobBoard) -> list[Job]:
     """Read the ``prepare-pages`` jobs put on the board, as the board holds them now.
 
     :param board: Board that records the jobs put on it.
-    :type board: FakeJobBoard
+    :type board: ManualJobBoard
     :returns: The jobs, in the order they were put.
     :rtype: list[Job]
     """
     return [board.get(job.id) for job in board.put_jobs if job.kind is JobKind.PREPARE_PAGES]
 
 
-def _board_that_runs(service: Callable[[], PageService]) -> FakeJobBoard:
+def _board_that_runs(service: Callable[[], PageService]) -> ManualJobBoard:
     """Build a board that runs a ``prepare-pages`` job through the page service a test built, and ends any other at once.
 
     The service puts its jobs on a board, and the board runs them through the service, so a test builds the service
@@ -289,7 +289,7 @@ def _board_that_runs(service: Callable[[], PageService]) -> FakeJobBoard:
     :param service: Function building the page service that runs a job.
     :type service: Callable[[], PageService]
     :returns: The board, which runs its queues when a test calls ``run_queued``.
-    :rtype: FakeJobBoard
+    :rtype: ManualJobBoard
     """
 
     async def run(dir_name: BookDirectoryName, job: Job, control: JobControl) -> JobEnd:
@@ -308,7 +308,7 @@ def _board_that_runs(service: Callable[[], PageService]) -> FakeJobBoard:
             return JobEnd(state=JobState.SUCCEEDED)
         return await service().prepare_images(Book(dir_name), job, control)
 
-    return FakeJobBoard(runner=run)
+    return ManualJobBoard(runner=run)
 
 
 class TestAddPlaceholder:
@@ -319,7 +319,7 @@ class TestAddPlaceholder:
         fx_service: Callable[[], PageService],
         fx_directories: SharedBookDirectories,
         fx_actor: Actor,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_open_book: BookOpener,
     ) -> None:
         """Verify a placeholder is a page with its fields and no version, after the last page.
@@ -331,7 +331,7 @@ class TestAddPlaceholder:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_runtime: The recording bus and the job board of the test.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
@@ -452,7 +452,7 @@ class TestAddBlank:
         fx_service: Callable[[], PageService],
         fx_directories: SharedBookDirectories,
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify width, height and resolution are medians taken apart, in a pending ``pages.blank`` version.
@@ -466,7 +466,7 @@ class TestAddBlank:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
@@ -574,7 +574,7 @@ class TestAddBlank:
         fx_service: Callable[[], PageService],
         fx_catalogue: CatalogueDatabaseFactory,
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify an empty book gives a blank leaf no size to take, so nothing is stored or queued.
@@ -586,7 +586,7 @@ class TestAddBlank:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
@@ -612,7 +612,7 @@ class TestAttachScan:
         fx_service: Callable[[], PageService],
         fx_directories: SharedBookDirectories,
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify the page shows the whole scan, keeps its kind and notes, takes the scan's label, and waits for a job.
@@ -624,7 +624,7 @@ class TestAttachScan:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
@@ -656,7 +656,7 @@ class TestAttachScan:
         self,
         fx_catalogue: CatalogueDatabaseFactory,
         fx_directories: SharedBookDirectories,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_actor: Actor,
         fx_open_book: BookOpener,
     ) -> None:
@@ -671,7 +671,7 @@ class TestAttachScan:
         :param fx_directories: Opens the source store and the asset store of a book of the test.
         :type fx_directories: SharedBookDirectories
         :param fx_runtime: The recording bus and the job board the service reports through.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1127,7 +1127,7 @@ class TestPrepareImages:
         self,
         fx_service: Callable[[], PageService],
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_storage_root: Path,
         fx_open_book: BookOpener,
     ) -> None:
@@ -1138,7 +1138,7 @@ class TestPrepareImages:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_storage_root: Storage root of the test.
         :type fx_storage_root: Path
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1169,7 +1169,7 @@ class TestPrepareImages:
         self,
         fx_directories: SharedBookDirectories,
         fx_actor: Actor,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_storage_root: Path,
         fx_open_book: BookOpener,
     ) -> None:
@@ -1180,7 +1180,7 @@ class TestPrepareImages:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_runtime: The recording bus and the job board of the test.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_storage_root: Storage root of the test.
         :type fx_storage_root: Path
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1206,7 +1206,7 @@ class TestPrepareImages:
         self,
         fx_service: Callable[[], PageService],
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_events: RecordingEventBus,
         fx_open_book: BookOpener,
     ) -> None:
@@ -1217,7 +1217,7 @@ class TestPrepareImages:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_events: Recording event bus of the test.
         :type fx_events: RecordingEventBus
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1306,7 +1306,7 @@ class TestPrepareImages:
         fx_service: Callable[[], PageService],
         fx_directories: SharedBookDirectories,
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify a bound page whose source was deleted before the job ran has nothing to copy, and says so.
@@ -1318,7 +1318,7 @@ class TestPrepareImages:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
@@ -1342,7 +1342,7 @@ class TestPrepareImages:
         self,
         fx_service: Callable[[], PageService],
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_events: RecordingEventBus,
         fx_open_book: BookOpener,
     ) -> None:
@@ -1353,7 +1353,7 @@ class TestPrepareImages:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_events: Recording event bus of the test.
         :type fx_events: RecordingEventBus
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1384,7 +1384,7 @@ class TestPrepareImages:
         self,
         fx_catalogue: CatalogueDatabaseFactory,
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_databases: BookDatabasesFactory,
     ) -> None:
         """Verify a job that finds no pending or failed version ends succeeded with no steps.
@@ -1394,7 +1394,7 @@ class TestPrepareImages:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_databases: Function opening a new opener of the databases of the books of the test.
         :type fx_databases: BookDatabasesFactory
         """
@@ -1449,7 +1449,7 @@ class TestPrepareImagesWhileTheBookChanges:
     async def fx_leaves(
         self,
         fx_actor: Actor,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_storage_root: Path,
         fx_open_book: BookOpener,
     ) -> TwoLeaves:
@@ -1458,7 +1458,7 @@ class TestPrepareImagesWhileTheBookChanges:
         :param fx_actor: Account owning the book.
         :type fx_actor: Actor
         :param fx_runtime: The recording bus and the job board of the test.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_storage_root: Storage root of the test.
         :type fx_storage_root: Path
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1481,7 +1481,7 @@ class TestPrepareImagesWhileTheBookChanges:
     @pytest.mark.parametrize('victim', [WRITTEN_VICTIM, 'other'])
     async def test_a_page_deleted_while_the_job_runs_is_nothing_to_make_and_not_a_failure(
         self,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_leaves: TwoLeaves,
         victim: str,
         fx_open_book: BookOpener,
@@ -1492,7 +1492,7 @@ class TestPrepareImagesWhileTheBookChanges:
         the page being written, whose version is gone when the job stores it, and in the other the page that comes
         next, which is gone when the job reaches it.
         :param fx_runtime: The recording bus and the job board of the test.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_leaves: The book and its two leaves.
         :type fx_leaves: TwoLeaves
         :param victim: Whether the page deleted is the one being written or the other one.
@@ -1667,7 +1667,7 @@ class TestPrepareImagesWhileTheBookChanges:
         fx_service: Callable[[], PageService],
         fx_catalogue: CatalogueDatabaseFactory,
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify a job queued or running is waited for by later pages, since a book has one such job at a time.
@@ -1679,7 +1679,7 @@ class TestPrepareImagesWhileTheBookChanges:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_open_book: Opens the books of the test with their databases and their files.
         :type fx_open_book: BookOpener
         """
@@ -1802,7 +1802,7 @@ class TestAddMany:
     async def test_adds_the_whole_list_at_the_end_in_order_in_one_change_and_one_key_call(
         self,
         fx_directories: SharedBookDirectories,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_actor: Actor,
         fx_book_changes: RecordingEventBus,
         fx_open_book: BookOpener,
@@ -1812,7 +1812,7 @@ class TestAddMany:
         :param fx_directories: Opens the source store and the asset store of a book of the test.
         :type fx_directories: SharedBookDirectories
         :param fx_runtime: The recording bus and the job board.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_book_changes: Where the test collects the changes of the books.
@@ -1847,7 +1847,7 @@ class TestAddMany:
         self,
         fx_catalogue: CatalogueDatabaseFactory,
         fx_directories: SharedBookDirectories,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_actor: Actor,
         fx_open_book: BookOpener,
     ) -> None:
@@ -1858,7 +1858,7 @@ class TestAddMany:
         :param fx_directories: Opens the source store and the asset store of a book of the test.
         :type fx_directories: SharedBookDirectories
         :param fx_runtime: The recording bus and the job board.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1901,7 +1901,7 @@ class TestAddMany:
         fx_service: Callable[[], PageService],
         fx_directories: SharedBookDirectories,
         fx_actor: Actor,
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify blank leaves take the median size once, a given size is kept, and one job is queued for all.
@@ -1913,7 +1913,7 @@ class TestAddMany:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """

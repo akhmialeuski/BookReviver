@@ -34,8 +34,8 @@ if TYPE_CHECKING:
     from bookreviver.services.pagination import PaginationService
     from tests.harness.adapters.database import CatalogueDatabaseFactory, LocatedBookDatabases
     from tests.harness.adapters.page_writes import PageWrites
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 
