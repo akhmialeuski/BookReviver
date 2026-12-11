@@ -3,13 +3,15 @@
 The levels are the directories right under ``tests``, so ``-m unit`` selects the unit tests and nothing
 else. A test anywhere else has no level, so its collection stops the run instead of leaving it unmarked. A test that
 takes a fixture its level refuses, such as a unit test taking ``tmp_path``, fails at setup before any fixture runs.
-The plugin sees only fixtures, so a test that opens a file or starts a process by itself is left to review. It also
+The plugin sees only fixtures, so a test that opens a file or starts a process by itself is left to review. A test
+marked ``timing`` asserts a time limit, so a worker of a parallel run skips it and a run in one process runs it. It also
 loads the fixtures that tests of several levels share, and pytester for its own tests.
 """
 
 from typing import TYPE_CHECKING
 
 import pytest
+import xdist
 
 from bookreviver.domain.labels import LabeledStrEnum
 
@@ -55,21 +57,34 @@ REFUSED_FIXTURES: Mapping[Level, frozenset[str]] = {
     Level.INTEGRATION: APP_FIXTURES,
 }
 LEVEL_KEY: pytest.StashKey[Level] = pytest.StashKey[Level]()
+# The marker of a test that asserts a time limit, and why a parallel run skips it
+TIMING: str = 'timing'
+TIMING_LINE: str = (
+    f'{TIMING}: asserts a time limit, which a machine busy with every core holds only by chance, so a parallel run '
+    'skips it and `pytest -n 0 -m timing` runs it alone'
+)
+TIMING_SKIP: str = 'a time limit holds only on free cores, so this test runs alone: pytest -n 0 -m timing'
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the marker of every level, so that ``--strict-markers`` accepts it.
+    """Register the marker of every level and the marker of a time limit, so that ``--strict-markers`` accepts them.
 
     :param config: Configuration of the run.
     :type config: pytest.Config
     """
     for level in Level:
         config.addinivalue_line('markers', f'{level}: {level.label}')
+    config.addinivalue_line('markers', TIMING_LINE)
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(session: pytest.Session, config: pytest.Config, items: list[pytest.Item]) -> None:
     """Mark every collected test with the level of the directory under ``tests`` that holds it.
 
+    A worker of a parallel run also skips every test that asserts a time limit, because the other workers keep every
+    core busy, which is what pytest-benchmark does with its benchmarks under xdist. A run in one process runs them.
+
+    :param session: The session of the run, which xdist tells to be one of its workers.
+    :type session: pytest.Session
     :param config: Configuration of the run, whose root holds the directory of the tests.
     :type config: pytest.Config
     :param items: The collected tests.
@@ -77,6 +92,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     :raises pytest.UsageError: When a test lies outside the directories of the levels.
     """
     tests_dir = config.rootpath / TESTS_DIR
+    in_parallel = xdist.is_xdist_worker(session)
     for item in items:
         parts = item.path.relative_to(tests_dir).parts if item.path.is_relative_to(tests_dir) else ()
         if not parts or parts[0] not in Level:
@@ -86,6 +102,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         item.stash[LEVEL_KEY] = Level(parts[0])
         # The name of a marker travels to the controller of a parallel run, which serialises a plain string only
         item.add_marker(item.stash[LEVEL_KEY].value)
+        if in_parallel and item.get_closest_marker(TIMING) is not None:
+            item.add_marker(pytest.mark.skip(reason=TIMING_SKIP))
 
 
 @pytest.hookimpl(tryfirst=True)
