@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from bookreviver.domain.books import BookRecord
+    from bookreviver.domain.stages import WrittenInputs
 
 
 # How long, in seconds, a change waits for another change of the same book before it gives up with ``BookBusyError``
@@ -29,6 +30,10 @@ DEFAULT_CHANGE_WAIT_SECONDS: float = 30.0
 # with ``BookBusyError``. The container chooses it per scope, a shorter one for a catalogue database that serves an HTTP
 # request than for one of a job, and hands it to the adapter that builds the catalogue database
 ChangeWaitSeconds = NewType('ChangeWaitSeconds', float)
+# What a change of a book runs once its work is done and before it commits, to keep what the book derives from what the
+# change wrote: the repositories of the transaction and what it wrote of the things the stages of the pages read.
+# ``app`` hands the upkeep of the book to the adapter that builds the database of a book
+type BookUpkeep = Callable[[BookRepositories, WrittenInputs], None]
 
 
 class NoChangeOpenError(RuntimeError):

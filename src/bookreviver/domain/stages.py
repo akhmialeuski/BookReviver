@@ -119,6 +119,27 @@ class ReviewReason(LabeledStrEnum):
     HIGH_RESIDUAL = 'high-residual', 'The lines of the page are still bent after dewarping'
 
 
+@frozen(kw_only=True)
+class WrittenInputs:
+    """What a change of a book wrote of the things the stages of its pages read, by which their records are judged.
+
+    :ivar page_ids: The pages of which the change wrote a row a stage reads: the page itself, a version of it, the
+                    record of a stage of it or what it keeps for a step.
+    :ivar moved_from: The lowest order key among the pages the change added, removed or moved, or None when no page
+                      changed its place. Every page from that key on may stand on the other side of the book now.
+    :ivar book: Whether the change wrote what many pages read: a recipe, a step or a value of a part of the book.
+    """
+
+    page_ids: frozenset[PageId] = frozenset()
+    moved_from: str | None = None
+    book: bool = False
+
+    @property
+    def nothing(self) -> bool:
+        """Whether the change wrote nothing a stage reads."""
+        return not self.page_ids and self.moved_from is None and not self.book
+
+
 @frozen
 class PageStageKey:
     """The key of the record of a stage of a page, which a repository takes as one value.
@@ -136,18 +157,25 @@ class PageStage:
     """The current version of one stage of one page, and whether it still matches the stage's inputs.
 
     The record keeps the last version of the recipe the page was processed by, so a version knows nothing of whether it
-    is current. A change of an earlier stage marks the later ones stale and deletes none of their versions, so the
-    interface shows the old result until it is recomputed.
+    is current. The record also keeps what its current version was accepted under, ``basis_id``: the identifier the
+    inputs of the stage gave when a run made the version or the user chose it. While the inputs give the same
+    identifier the record is up to date, and when they give another it is stale and none of its versions is deleted, so
+    the interface shows the old result until it is recomputed. Inputs that go back to what they were make the record
+    up to date again.
 
     :ivar page_id: Page the record belongs to.
     :ivar stage: The stage.
     :ivar recipe_id: Recipe the page was processed by, or None when the recipe was deleted or none ran yet.
     :ivar head_version_id: Last version of the recipe's steps, which is the current version of the stage, or None.
-    :ivar state: Whether the current version matches the inputs of the stage.
+    :ivar state: Whether the current version matches the inputs of the stage, kept by the upkeep of the book when a
+                 change of the book commits, and by nothing else but the write of a failure.
     :ivar through_step_id: The last step of the recipe the page was run through, when that is before the last step
                            that is on, so the page is not ready for the next stage. None for a page run through every
                            step that is on, and for a record no recipe made. The record names the step, never its
                            place, so a step that moves in the recipe stays the step the page stopped at.
+    :ivar basis_id: The identifier the inputs of the stage gave when the current version was accepted, or None for a
+                    record whose version was accepted by the change that is still open, and for a record whose inputs
+                    cannot be worked out.
     :ivar updated_at: When the record last changed.
     """
 
@@ -157,6 +185,7 @@ class PageStage:
     head_version_id: PageVersionId | None = None
     state: StageState = StageState.FRESH
     through_step_id: StepId | None = None
+    basis_id: PageVersionId | None = None
     updated_at: datetime
 
     @property

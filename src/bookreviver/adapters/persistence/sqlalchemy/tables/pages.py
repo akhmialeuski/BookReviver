@@ -238,6 +238,8 @@ class PageStageRow(BookTable):
     :ivar state: Whether the current version matches the inputs of the stage, stored by value.
     :ivar through_step_id: The last step of the recipe the page was run through when that is before the last step that
                            is on, or null for a page run through all of them.
+    :ivar basis_id: The identifier the inputs of the stage gave when the current version was accepted, or null. It
+                    is the hash of inputs and no reference: the version it names may never have been made.
     :ivar updated_at: Time the record last changed.
     :ivar page: Page owning the record, never loaded implicitly.
     """
@@ -256,6 +258,7 @@ class PageStageRow(BookTable):
     through_step_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(f'{STEPS_TABLE}.{ID_COLUMN}', ondelete=SET_NULL), index=True
     )
+    basis_id: Mapped[str | None] = mapped_column(String(VERSION_ID_LENGTH))
     updated_at: Mapped[datetime]
 
     page: Mapped[PageRow] = relationship(back_populates=Relation.STAGES, lazy=NO_IMPLICIT_LOAD)

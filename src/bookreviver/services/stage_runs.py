@@ -17,7 +17,7 @@ top of ``stage_work``, ``page_work``, ``step_work`` and ``spread_splits``.
 
 A run reads the current version of the nearest earlier stage of the page, or the scan itself for the page split, and
 makes one version for each step of the recipe, each reading the one before. ``PageRun`` ends a page's run by making the
-last version the current one of the stage, which marks the later stages of the page stale, and by cutting its tile
+last version the current one of the stage, which leaves the later stages of the page stale, and by cutting its tile
 pyramid. A run may stop at one step of the recipe, and the page is then recorded as stopped there. If the earlier
 stage of the page is stale, or stopped short of its last step, it is run again first by its own recipe, which finds its
 versions in the cache when nothing changed. ``PreviewRun`` runs the steps of a form on the previews of the images and

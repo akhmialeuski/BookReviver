@@ -15,7 +15,7 @@ run has replaced them, without the user asking. A run of the page split that mad
 of the content of the pages that have none.
 
 A measure of the book asks the plugins that read the whole book what their steps found on every page, and writes it
-into the parameters of those steps in every recipe that has one, which marks the pages of those recipes stale.
+into the parameters of those steps in every recipe that has one, which leaves the pages of those recipes stale.
 
 A book processes one thing at a time, so a collection never overlaps a run that may be reusing the versions it
 deletes. A collection chooses the versions and hands them in batches to ``VersionClearing``, readers first, which marks

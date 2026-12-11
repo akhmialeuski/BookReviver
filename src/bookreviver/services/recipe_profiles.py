@@ -7,7 +7,7 @@ the book and changes no step. A profile reaches another book as a file only. The
 dependency of the API opens the book, and a use case works on the ``Book`` it is given.
 
 Applying a profile to a book puts its steps into the recipe of one kind of page of the stage and links the recipe to the
-profile, through the use cases of ``ProcessingService``, which also mark the pages the recipe processed stale. A
+profile, through the use cases of ``ProcessingService``, which leaves the pages the recipe processed stale. A
 processor that is not installed on the server is left out of the recipe and named in the result, so one profile serves
 several machines.
 
@@ -398,7 +398,7 @@ class RecipeProfiles:
         return AppliedProfile(recipe=applied, missing_processors=missing)
 
     async def reset(self, book: Book, key: RecipeKey) -> Recipe:
-        """Put the steps a recipe starts with back into it, and mark the pages it processed stale.
+        """Put the steps a recipe starts with back into it, which leaves the pages it processed stale.
 
         The steps are those of the built-in template of the kind of the recipe, which are the steps the stage would have
         had on its first opening. The recipe keeps its identifier and its kind, while every step is new, so the

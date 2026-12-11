@@ -198,30 +198,26 @@ class ProcessingProvider(Provider):
         return RecipeProfiles(recipes=recipes, processing=processing)
 
     @provide(scope=Scope.REQUEST)
-    def edit_service(self, processors: ProcessorCatalog, records: StageRecords) -> EditService:
+    def edit_service(self, processors: ProcessorCatalog) -> EditService:
         """Build the edit service of a request.
 
         :param processors: The processors the application can run.
         :type processors: ProcessorCatalog
-        :param records: Writer of the stage records.
-        :type records: StageRecords
         :returns: The edit service.
         :rtype: EditService
         """
-        return EditService(processors=processors, records=records)
+        return EditService(processors=processors)
 
     @provide(scope=Scope.REQUEST)
-    def page_settings_service(self, processors: ProcessorCatalog, records: StageRecords) -> PageSettingsService:
+    def page_settings_service(self, processors: ProcessorCatalog) -> PageSettingsService:
         """Build the page settings service of a request.
 
         :param processors: The processors the application can run.
         :type processors: ProcessorCatalog
-        :param records: Writer of the stage records.
-        :type records: StageRecords
         :returns: The page settings service.
         :rtype: PageSettingsService
         """
-        return PageSettingsService(processors=processors, records=records)
+        return PageSettingsService(processors=processors)
 
     @provide(scope=Scope.REQUEST)
     def run_impact_service(self, recipes: RecipeBook) -> RunImpactService:
@@ -235,15 +231,13 @@ class ProcessingProvider(Provider):
         return RunImpactService(recipes=recipes)
 
     @provide(scope=Scope.REQUEST)
-    def carry_over_service(self, records: StageRecords) -> CarryOverService:
+    def carry_over_service(self) -> CarryOverService:
         """Build the carry-over service of a request.
 
-        :param records: Writer of the stage records.
-        :type records: StageRecords
         :returns: The carry-over service.
         :rtype: CarryOverService
         """
-        return CarryOverService(records=records)
+        return CarryOverService()
 
     @provide(scope=Scope.REQUEST)
     def page_history_service(

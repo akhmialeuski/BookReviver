@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import (
         PageId,
         PageVersionId,
-        RecipeId,
     )
     from bookreviver.domain.stage_summaries import StageTally, StepTally
     from bookreviver.domain.stages import Stage
@@ -44,24 +43,6 @@ class PageStageRepository(KeyedRepository[PageStage, PageStageKey]):
         :param page_ids: Pages whose records are read.
         :type page_ids: Collection[PageId]
         :returns: Every record of those pages.
-        :rtype: Sequence[PageStage]
-        """
-
-    @abstractmethod
-    def list_for_recipe(self, recipe_id: RecipeId) -> Sequence[PageStage]:
-        """Return the records of the pages a recipe processed, by page identifier.
-
-        :param recipe_id: Recipe whose pages are listed.
-        :type recipe_id: RecipeId
-        :returns: Every record that names the recipe.
-        :rtype: Sequence[PageStage]
-        """
-
-    @abstractmethod
-    def list_fresh(self) -> Sequence[PageStage]:
-        """Return the records of the pages of the book whose current version is up to date.
-
-        :returns: The records in the fresh state, by page identifier and then in the order of the stages.
         :rtype: Sequence[PageStage]
         """
 

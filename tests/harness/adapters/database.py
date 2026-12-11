@@ -29,7 +29,7 @@ from bookreviver.adapters.tracing.null import NullTracer
 from bookreviver.domain.keys import KeySegment
 from bookreviver.domain.spans import BlockKind
 from bookreviver.domain.stages import Stage
-from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
+from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS, BookDatabase
 from bookreviver.ports.storage import BookDirectory
 from tests.harness.builders.domain import DESKEW, EPOCH, directory_of, step_of_stage
 
@@ -42,7 +42,8 @@ if TYPE_CHECKING:
     from bookreviver.app.settings import Settings
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookDirectoryName, BookId
-    from bookreviver.ports.persistence import CatalogueDatabase
+    from bookreviver.domain.stages import WrittenInputs
+    from bookreviver.ports.persistence import BookRepositories, BookUpkeep, CatalogueDatabase
 
 NO_DATABASE_FILE: str = (
     'The settings name a catalogue without a file, so there is nowhere to copy the schema template to.'
@@ -127,6 +128,16 @@ def waiting(books: BookRegistry, wait_seconds: float) -> BookRegistry:
     return books if books.wait_seconds == wait_seconds else WaitingBookRegistry(books, wait_seconds=wait_seconds)
 
 
+def keeps_nothing(_repos: BookRepositories, _written: WrittenInputs) -> None:
+    """Leave the stage records of a change as its work wrote them, for a test that judges none.
+
+    :param _repos: Repositories of the transaction of the change, which are not read.
+    :type _repos: BookRepositories
+    :param _written: What the change wrote of the things the stages of the pages read, which is not looked at.
+    :type _written: WrittenInputs
+    """
+
+
 class LocatedBookDatabases:
     """The databases of the books of a test, each opened over a registry of the test.
 
@@ -134,8 +145,15 @@ class LocatedBookDatabases:
     test that needs another limit, or another registry over the same files, opens the database of a book here instead,
     over a registry with that limit.
 
+    The databases keep nothing when a change commits until ``keep_with`` gives them the upkeep of the stage records,
+    which the processing kit of a test does with its own processors. A test of the adapter writes the records as it
+    means them to be read, so it gives none.
+
     :ivar books: The registry of the databases of the books of the test.
     :ivar root: The storage root of the test, which holds the directories of the books and their database files.
+    :ivar upkeep: What every change of a book runs before it commits.
+    :ivar missed: What an upkeep that checks itself found it had left out of step, which fails the test when it ends,
+                  since a job turns an error of its change into a failed page and goes on.
     """
 
     def __init__(self, books: BookRegistry, *, root: Path) -> None:
@@ -148,6 +166,27 @@ class LocatedBookDatabases:
         """
         self.books = books
         self.root = root
+        self.upkeep: BookUpkeep = keeps_nothing
+        self.missed: list[str] = []
+
+    def keep_with(self, upkeep: BookUpkeep) -> None:
+        """Run the upkeep before every change of a book commits, for the databases opened here and by the books.
+
+        :param upkeep: The upkeep of the stage records, built over the processors of the test.
+        :type upkeep: BookUpkeep
+        """
+        self.upkeep = upkeep
+        BookDatabase.register(self._of_directory)
+
+    def _of_directory(self, dir_name: BookDirectoryName) -> SqlAlchemyBookDatabase:
+        """Return the database of the book of a directory, which keeps what the databases of the test keep.
+
+        :param dir_name: Name of the directory of the book.
+        :type dir_name: BookDirectoryName
+        :returns: The database of the book.
+        :rtype: SqlAlchemyBookDatabase
+        """
+        return SqlAlchemyBookDatabase(dir_name, books=self.books, order_keys=FractionalOrderKeys(), upkeep=self.upkeep)
 
     def open(self, book_id: BookId) -> SqlAlchemyBookDatabase:
         """Return the database of a book, from the file of its directory.
@@ -157,7 +196,7 @@ class LocatedBookDatabases:
         :returns: The database of the book.
         :rtype: SqlAlchemyBookDatabase
         """
-        return SqlAlchemyBookDatabase(directory_of(book_id), books=self.books, order_keys=FractionalOrderKeys())
+        return self._of_directory(directory_of(book_id))
 
     def path(self, book_id: BookId) -> Path:
         """Name the database file of a book, which may not exist yet.

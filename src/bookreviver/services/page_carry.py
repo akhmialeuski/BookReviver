@@ -13,7 +13,7 @@ recipe. A page that shows a leaf the program drew passes every step unchanged, s
 pages the user selected are written as they are chosen.
 
 All the changes are one batch of the history, from a carry-over, so one undo takes the shape back from every page. The
-carry-over marks the stage of each page that changed stale and processes nothing, like any change of an edit.
+carry-over leaves the stage of each page that changed stale and processes nothing, like any change of an edit.
 """
 
 from datetime import UTC, datetime
@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.page_steps import CarryRequest, PageStepKey
     from bookreviver.domain.pages import Page
     from bookreviver.ports.persistence import BookRepositories
-    from bookreviver.services.stage_records import StageRecords
 
 SELECTED_NEEDS_PAGES: str = 'A carry-over to the selected pages names at least one page.'
 MASK_NOT_CARRIED: str = 'The edit of this step is a mask painted on one page, which no other page can take.'
@@ -43,14 +42,6 @@ MASK_NOT_CARRIED: str = 'The edit of this step is a mask painted on one page, wh
 
 class CarryOverService:
     """Carries the shape a page has set by hand over to the following, the selected or the same kind pages."""
-
-    def __init__(self, *, records: StageRecords) -> None:
-        """Work over the ports of one request.
-
-        :param records: Writer of the stage records, which a changed edit marks stale.
-        :type records: StageRecords
-        """
-        self._records = records
 
     async def carry(self, book: Book, request: CarryRequest) -> CarryOver:
         """Write the shape a page has set by hand for a step to other pages, as one batch.
@@ -68,7 +59,7 @@ class CarryOverService:
         key = request.key
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> CarryOver:
-            """Write the shape to every target page as one batch, and mark their stages stale.
+            """Write the shape to every target page as one batch, which leaves their stages stale.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
@@ -104,8 +95,6 @@ class CarryOverService:
             for state in carried:
                 batch.write(state, StepLayer.HAND, shape)
             changes = batch.flush()
-            for change in changes:
-                self._records.mark_stale(repos, change.page_id, change.stage)
             return CarryOver(batch_id=batch.batch_id, changes=tuple(changes), skipped=tuple(skipped))
 
         return await book.change(work)

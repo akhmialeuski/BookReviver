@@ -19,6 +19,7 @@ from tests.harness.adapters.database import (
     copy_schema_template,
     create_schema_template,
     database_file,
+    keeps_nothing,
     waiting,
 )
 from tests.harness.adapters.manual_board import ManualJobBoard
@@ -91,7 +92,9 @@ def fx_book_parts(fx_directories: SharedBookDirectories, fx_books: BookRegistry)
     """
     BookDirectory.register(fx_directories.open)
     BookDatabase.register(
-        lambda dir_name: SqlAlchemyBookDatabase(dir_name, books=fx_books, order_keys=FractionalOrderKeys())
+        lambda dir_name: SqlAlchemyBookDatabase(
+            dir_name, books=fx_books, order_keys=FractionalOrderKeys(), upkeep=keeps_nothing
+        )
     )
     with RecordingEventBus().installed() as bus:
         BookJobs.register(ManualJobBoard(runner=ScriptedRunner()).open)
@@ -227,8 +230,10 @@ def fx_databases(
 @pytest.fixture
 def fx_open_book(
     fx_catalogue: CatalogueDatabaseFactory, fx_databases: BookDatabasesFactory, fx_directories: SharedBookDirectories
-) -> BookOpener:
-    """Return the opener of the books of the test, which opens a book of an account with its database.
+) -> Iterator[BookOpener]:
+    """Give the opener of the books of the test, which opens a book of an account with its database.
+
+    The test fails when it ends if an upkeep of the stage records that checks itself left a record out of step.
 
     :param fx_catalogue: Function opening a new catalogue database over the catalogue and the books of the test.
     :type fx_catalogue: CatalogueDatabaseFactory
@@ -236,10 +241,12 @@ def fx_open_book(
     :type fx_databases: BookDatabasesFactory
     :param fx_directories: Opens the source store and the asset store of a book of the test.
     :type fx_directories: SharedBookDirectories
-    :returns: The opener, called with the actor and the identifier of the book.
-    :rtype: BookOpener
+    :returns: Iterator yielding the opener, called with the actor and the identifier of the book.
+    :rtype: Iterator[BookOpener]
     """
-    return BookOpener(catalogue=fx_catalogue, databases=fx_databases(), files=fx_directories)
+    opener = BookOpener(catalogue=fx_catalogue, databases=fx_databases(), files=fx_directories)
+    yield opener
+    assert not opener.databases.missed, '\n'.join(opener.databases.missed)
 
 
 @pytest.fixture
