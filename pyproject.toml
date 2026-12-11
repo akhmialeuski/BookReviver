@@ -112,9 +112,6 @@ source = ["src"]
 [tool.pytest.ini_options]
 # Tests run in parallel, one worker per CPU; `-n 0` runs them in one process, as a debugger needs
 addopts = "--strict-markers --strict-config -n auto"
-markers = [
-    "timing: asserts a time limit, which a machine busy with every core holds only by chance, so the crap gate runs it alone",
-]
 testpaths = ["tests"]
 # Every deprecation fails the run, from the project and from a dependency alike, and so does a pending deprecation and
 # a warning of a future change of behaviour, so a call to an API that a release is about to remove or change is found
