@@ -39,8 +39,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.jobs import Job
     from bookreviver.ports.persistence import CatalogueDatabase
     from bookreviver.ports.runtime import JobControl
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 # Long enough that a block which wrongly waits for a lock that is never given fails the test, and does not hang it
 TRACED_WAIT_SECONDS: float = 10.0

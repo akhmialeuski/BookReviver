@@ -27,10 +27,10 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId, PageId
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.database import CatalogueDatabaseFactory
+    from tests.harness.adapters.manual_board import ManualJobBoard
     from tests.harness.adapters.page_writes import PageWrites
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.board import FakeJobBoard
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 
@@ -259,7 +259,7 @@ class TestMove:
         self,
         fx_catalogue: CatalogueDatabaseFactory,
         fx_actor: Actor,
-        fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+        fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
         fx_open_book: BookOpener,
     ) -> None:
         """Verify a move that would give a page the key of another page is refused, as a lost race is.
@@ -269,7 +269,7 @@ class TestMove:
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_runtime: The recording bus and the job board of the test.
-        :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """

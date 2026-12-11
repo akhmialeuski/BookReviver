@@ -14,7 +14,7 @@ from bookreviver.domain.jobs import ContentDetection, JobKind, JobState
 from bookreviver.domain.pages import ContentSource, ContentType, PageKind
 from tests.harness.builders.domain import make_job, make_page, make_record, new_account_id
 from tests.harness.builders.seeding import BookLayout, PageLayout, commit_record, seed_book
-from tests.harness.fakes.jobs import FakeBoardProvider
+from tests.harness.fakes.jobs import BoardProvider
 from tests.harness.http.pages import read_page
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.pages import Page as BookPage
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory
-    from tests.harness.fakes.board import FakeJobBoard
+    from tests.harness.adapters.manual_board import ManualJobBoard
 
 pytestmark = pytest.mark.anyio
 
@@ -69,15 +69,15 @@ class Book(NamedTuple):
 
 
 @pytest.fixture
-def fx_extra_providers(fx_board: FakeJobBoard) -> Sequence[Provider]:
+def fx_extra_providers(fx_board: ManualJobBoard) -> Sequence[Provider]:
     """Replace the application's job board with ``fx_board``, so a detection stays queued.
 
     :param fx_board: Board of the test.
-    :type fx_board: FakeJobBoard
+    :type fx_board: ManualJobBoard
     :returns: One provider that supplies the board.
     :rtype: Sequence[Provider]
     """
-    return (FakeBoardProvider(fx_board),)
+    return (BoardProvider(fx_board),)
 
 
 @pytest.fixture
@@ -188,7 +188,7 @@ class TestDetectContent:
         assert_expectations()
 
     async def test_a_request_that_names_pages_queues_a_job_for_those(
-        self, fx_client: httpx.AsyncClient, fx_book: Book, fx_board: FakeJobBoard
+        self, fx_client: httpx.AsyncClient, fx_book: Book, fx_board: ManualJobBoard
     ) -> None:
         """Verify the pages named are the parameters the job is put on the board with.
 
@@ -197,7 +197,7 @@ class TestDetectContent:
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         :param fx_board: Board of the application.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         """
         named = [str(fx_book.pages[0].id), str(fx_book.pages[1].id)]
 
@@ -210,14 +210,14 @@ class TestDetectContent:
         assert_expectations()
 
     async def test_a_second_request_while_the_job_is_queued_is_a_409_problem(
-        self, fx_client: httpx.AsyncClient, fx_board: FakeJobBoard, fx_book: Book
+        self, fx_client: httpx.AsyncClient, fx_board: ManualJobBoard, fx_book: Book
     ) -> None:
         """Verify one detection of the book at a time, which the request is told of while one is queued.
 
         :param fx_client: Client of the running application.
         :type fx_client: httpx.AsyncClient
         :param fx_board: Board of the application.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         """

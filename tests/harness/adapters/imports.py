@@ -43,10 +43,11 @@ from bookreviver.services.recipes import RecipeBook
 from bookreviver.services.scan_cuts import ScanCutter
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.steps import StepRunner
+from tests.harness.adapters.recording_events import RecordingEventBus
 from tests.harness.adapters.storage import SharedBookDirectories, upload
 from tests.harness.builders.processing import DEFAULTS, PREVIEW_LONG_SIDE_PX, PREVIEW_RETENTION_HOURS
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
-from tests.harness.fakes.jobs import JobFakes, RecordingEventBus
+from tests.harness.fakes.jobs import JobFakes
 from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.images.documents import PdfPage, ScanImage, write_image, write_pdf
 

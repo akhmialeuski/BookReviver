@@ -18,12 +18,12 @@ from bookreviver.domain.sources import RejectionReason, SourceStatus
 from bookreviver.ports.runtime import BookJobs
 from bookreviver.ports.storage import BookDirectory
 from bookreviver.services.sources import SourceService
+from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.storage import SharedBookDirectories, book_directory
 from tests.harness.builders.books import SCANS_PER_SOURCE, on_disk
 from tests.harness.builders.domain import make_job, make_record, make_source
 from tests.harness.builders.seeding import store_book
 from tests.harness.concurrency.scripted_runner import ScriptedRunner
-from tests.harness.fakes.board import FakeJobBoard
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,9 +36,9 @@ if TYPE_CHECKING:
     from bookreviver.domain.sources import Source
     from bookreviver.ports.persistence import BookRepositories
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory, LocatedBookDatabases
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.books import Book
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 
@@ -80,17 +80,17 @@ class SourceStoreFailingOnce(LocalSourceStore):
 
 
 @pytest.fixture
-def fx_import_board(fx_book_parts: RecordingEventBus) -> FakeJobBoard:
+def fx_import_board(fx_book_parts: RecordingEventBus) -> ManualJobBoard:
     """Build a job board that holds the jobs a test puts on it, and runs them to their end when the test says so.
 
     :param fx_book_parts: The bus and the job board registered as the parts of the books, which this board is
                           registered over.
     :type fx_book_parts: RecordingEventBus
     :returns: Board the books of the test open their job queues on.
-    :rtype: FakeJobBoard
+    :rtype: ManualJobBoard
     """
     del fx_book_parts
-    board = FakeJobBoard(runner=ScriptedRunner())
+    board = ManualJobBoard(runner=ScriptedRunner())
     BookJobs.register(board.open)
     return board
 
@@ -445,7 +445,7 @@ class TestDelete:
     async def test_import_in_progress_is_a_conflict_and_removes_nothing(
         self,
         fx_service: Callable[[], SourceService],
-        fx_import_board: FakeJobBoard,
+        fx_import_board: ManualJobBoard,
         fx_book: Book,
         fx_storage_root: Path,
         fx_open_own_book: Callable[[BookId], OpenedBook],
@@ -457,7 +457,7 @@ class TestDelete:
         :param fx_service: Function building the service for one request.
         :type fx_service: Callable[[], SourceService]
         :param fx_import_board: Board the service reads the jobs of a book from.
-        :type fx_import_board: FakeJobBoard
+        :type fx_import_board: ManualJobBoard
         :param fx_book: Book of the acting account.
         :type fx_book: Book
         :param fx_storage_root: Storage root both stores share.
@@ -477,7 +477,7 @@ class TestDelete:
     async def test_finished_import_does_not_block_the_deletion(
         self,
         fx_service: Callable[[], SourceService],
-        fx_import_board: FakeJobBoard,
+        fx_import_board: ManualJobBoard,
         fx_book: Book,
         fx_actor: Actor,
         fx_open_book: BookOpener,
@@ -487,7 +487,7 @@ class TestDelete:
         :param fx_service: Function building the service for one request.
         :type fx_service: Callable[[], SourceService]
         :param fx_import_board: Board the service reads the jobs of a book from.
-        :type fx_import_board: FakeJobBoard
+        :type fx_import_board: ManualJobBoard
         :param fx_book: Book of the acting account.
         :type fx_book: Book
         :param fx_actor: Account the service acts for.
@@ -577,7 +577,7 @@ class TestDeleteUnimported:
     async def test_import_in_progress_is_a_conflict_and_keeps_the_report(
         self,
         fx_service: Callable[[], SourceService],
-        fx_import_board: FakeJobBoard,
+        fx_import_board: ManualJobBoard,
         fx_book: Book,
         fx_unimported: tuple[Source, Source],
         fx_open_own_book: Callable[[BookId], OpenedBook],
@@ -587,7 +587,7 @@ class TestDeleteUnimported:
         :param fx_service: Function building the service for one request.
         :type fx_service: Callable[[], SourceService]
         :param fx_import_board: Board the service reads the jobs of a book from.
-        :type fx_import_board: FakeJobBoard
+        :type fx_import_board: ManualJobBoard
         :param fx_book: Book of the acting account.
         :type fx_book: Book
         :param fx_unimported: The rejected file and the skipped file recorded in the book.

@@ -47,8 +47,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.library import BookOverview
     from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 
