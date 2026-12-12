@@ -240,6 +240,26 @@ class TestWrittenInputs:
         deleted = await fx_watched.wrote(lambda repos, _book_record: repos.page_versions.delete_many([version.id]))
         assert (added, deleted) == (evolve(NOTHING, page_ids=frozenset({version.page_id})), WHOLE_BOOK)
 
+    async def test_what_the_book_gave_a_version_names_its_page_and_its_comment_does_not(
+        self, fx_watched: WatchedBook
+    ) -> None:
+        """Verify a version written again with other fields by the book names its page, which a comment does not.
+
+        :param fx_watched: A book whose changes are watched.
+        :type fx_watched: WatchedBook
+        """
+        version = make_page_version(page_id=fx_watched.pages[0].id)
+        await fx_watched.wrote(lambda repos, _book_record: repos.page_versions.add(version))
+        given = await fx_watched.wrote(
+            lambda repos, _book_record: repos.page_versions.update(evolve(version, book={'page_width': 1}))
+        )
+        noted = await fx_watched.wrote(
+            lambda repos, _book_record: repos.page_versions.update(
+                evolve(version, book={'page_width': 1}, comment='looked at')
+            )
+        )
+        assert (given, noted) == (evolve(NOTHING, page_ids=frozenset({version.page_id})), NOTHING)
+
     async def test_whether_the_user_set_what_a_page_shows_names_the_page(self, fx_watched: WatchedBook) -> None:
         """Verify the page is named when only the mark of the hand changes, since the recipe of a plate follows it.
 

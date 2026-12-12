@@ -12,7 +12,7 @@ has no basis and takes the inputs the book has at that opening. A record that is
 inputs of a stage that reaches a version give, so it stays stale until its stage is run again.
 
 Revision ID: ee864ad01b15
-Revises: 9de43a6c0594
+Revises: 317c6435ad9c
 Create Date: 2026-12-11 20:52:17.693643
 """
 
@@ -29,7 +29,7 @@ __all__ = ('data_downgrades', 'data_upgrades', 'downgrade', 'schema_downgrades',
 
 # Revision identifiers, used by Alembic
 revision: str = 'ee864ad01b15'
-down_revision: str | Sequence[str] | None = '9de43a6c0594'
+down_revision: str | Sequence[str] | None = '317c6435ad9c'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
