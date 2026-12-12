@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { type Browser, type BrowserContext, expect } from '@playwright/test';
+import { type Browser, type BrowserContext, expect, type Request } from '@playwright/test';
 import {
   createBook,
   openBookId,
@@ -93,13 +93,27 @@ test('twenty open tabs of a book do not hinder saving the reading place and edit
       const second = (await pageIds(page))[1] ?? '';
       expect(second).not.toBe('');
       const placePath = `/api/v1/books/${bookId}/place`;
-      // Every save of the place the screen sends, so a failure can tell a save that named another page from none
+      // Every save of the place the screen sends, so a failure can tell a save that named another page from none,
+      // and every request the screen makes from here on that has no answer yet, with the time it has waited. A
+      // browser lends a host six connections and the event stream, opened earlier, holds one, so five or more others
+      // at a failure are a save that waited in the browser, and the save alone is a save that waited in the server
       const saves: string[] = [];
+      const waiting = new Map<Request, number>();
       page.on('request', (request) => {
+        waiting.set(request, Date.now());
         if (request.method() === 'PUT' && request.url().endsWith(placePath)) {
           saves.push(request.postData() ?? '');
         }
       });
+      page.on('requestfinished', (request) => waiting.delete(request));
+      page.on('requestfailed', (request) => waiting.delete(request));
+      const unanswered = (): string =>
+        JSON.stringify(
+          [...waiting].map(
+            ([request, began]) =>
+              `${request.method()} ${new URL(request.url()).pathname} for ${Date.now() - began} ms`,
+          ),
+        );
       // One clock runs from before the click to the answer, and the request is awaited apart from its answer, so a
       // failure says which of the two did not come in time
       const clicked = Date.now();
@@ -118,7 +132,7 @@ test('twenty open tabs of a book do not hinder saving the reading place and edit
       if (request === null) {
         throw new Error(
           `The screen sent no save of the place of the second page in ${SAVE_TIMEOUT_MS} ms. ` +
-            `The saves it sent: ${JSON.stringify(saves)}`,
+            `The saves it sent: ${JSON.stringify(saves)}. The requests without an answer: ${unanswered()}`,
         );
       }
       const left = Math.max(SAVE_TIMEOUT_MS - (Date.now() - clicked), 0);
@@ -126,9 +140,7 @@ test('twenty open tabs of a book do not hinder saving the reading place and edit
         request.response(),
         new Promise<typeof LATE>((resolve) => setTimeout(() => resolve(LATE), left)),
       ]);
-      // The times are counted from the moment the browser took the request up: a late `requestStart` is a wait for a
-      // connection in the browser, and no `responseStart` after it is a wait in the server
-      const times = `The times of the save: ${JSON.stringify(request.timing())}, its failure: ${request.failure()?.errorText ?? 'none'}`;
+      const times = `The save had no answer ${Date.now() - clicked} ms after the click. The requests without an answer: ${unanswered()}`;
       expect(answer, times).not.toBe(LATE);
       expect(answer !== LATE && answer?.ok(), times).toBe(true);
       expect((await readPlace(page, bookId)).place?.page_id).toBe(second);
