@@ -1,17 +1,21 @@
 """Tests for the freshness of a stage worked out from its inputs, with no mark written by the change of an input."""
 
 from typing import TYPE_CHECKING, Any, cast, override
+from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import InvalidParametersError
+from bookreviver.domain.ids import StepId
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.recipes import RecipeDraft
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.step_values import ValueScope
+from bookreviver.domain.versions import VersionState
 from bookreviver.plugins.geometry.normalize_book import NormalizeBook
 from bookreviver.services.stage_freshness import StageFreshness
 from tests.harness.builders.page_batches import PageValues
@@ -44,6 +48,8 @@ STRONGER: int = 4
 # The pages of the small book and of the large book whose reads are counted
 SMALL_BOOK: int = 3
 LARGE_BOOK: int = 30
+# A size of the page the recipe gives in full, which is not the one the book works out for the sheets
+GIVEN_SIZE_PX: tuple[int, int] = (1_000, 1_400)
 
 
 async def stale_pages(
@@ -489,3 +495,156 @@ class TestFreshnessOfAStepThatReadsTheBook:
         expect(ran == [False] * len(pages))
         expect(await stale_pages(fx_cv_kit, book_id, pages) == [True] * len(pages))
         assert_expectations()
+
+    async def test_a_size_given_in_full_and_then_left_to_the_book_makes_every_page_stale(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a page made with a size the recipe gave is out of date once the recipe leaves the size to the book.
+
+        The version holds the size the recipe gave, which is not what the book would work out, so it must not be taken
+        for what the book gave.
+
+        :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seed_book(fx_cv_kit)
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        [by_the_book] = recipe.steps
+        given = {NormalizeParam.PAGE_WIDTH.value: GIVEN_SIZE_PX[0], NormalizeParam.PAGE_HEIGHT.value: GIVEN_SIZE_PX[1]}
+        in_full = evolve(by_the_book, params={**by_the_book.params, **given})
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        ran = await stale_pages(fx_cv_kit, book_id, pages)
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[by_the_book]))
+        expect(ran == [False] * len(pages))
+        expect(await stale_pages(fx_cv_kit, book_id, pages) == [True] * len(pages))
+        assert_expectations()
+
+    async def test_a_size_the_book_gave_and_the_recipe_then_gives_in_full_stays_fresh(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a page sized by the book is up to date when the recipe gives the very size the book gave.
+
+        :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seed_book(fx_cv_kit)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        made = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        [by_the_book] = recipe.steps
+        sizes = (NormalizeParam.PAGE_WIDTH.value, NormalizeParam.PAGE_HEIGHT.value)
+        same = {name: made.params[name] for name in sizes}
+        in_full = evolve(by_the_book, params={**by_the_book.params, **same})
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
+        assert await stale_pages(fx_cv_kit, book_id, pages) == [False] * len(pages)
+
+    async def test_a_version_found_made_says_what_the_book_gave_the_run_that_found_it(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a version the recipe sized in full, found by a run that takes the same size from the book, is fresh.
+
+        The two runs make one version, since the parameters are the same, and the version says what the last run was
+        given by the book, so the record of that run is judged by it.
+
+        :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seed_book(fx_cv_kit)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        by_book = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        [by_the_book] = recipe.steps
+        sizes = (NormalizeParam.PAGE_WIDTH.value, NormalizeParam.PAGE_HEIGHT.value)
+        same = {name: by_book.params[name] for name in sizes}
+        in_full = evolve(by_the_book, params={**by_the_book.params, **same})
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        given_in_full = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[by_the_book]))
+        left_again = await stale_pages(fx_cv_kit, book_id, pages)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        found = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+        expect(set(sizes) <= set(by_book.book or {}))
+        expect(given_in_full.id == by_book.id)
+        expect(given_in_full.book is not None and not set(sizes) & set(given_in_full.book))
+        expect(left_again == [True] * len(pages))
+        expect((found.id, found.book) == (by_book.id, by_book.book))
+        expect(await stale_pages(fx_cv_kit, book_id, pages) == [False] * len(pages))
+        assert_expectations()
+
+    async def test_a_version_made_before_it_kept_what_the_book_gave_is_judged_by_its_parameters(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a version that says nothing of the book gives the fields its step leaves to the book now.
+
+        :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seed_book(fx_cv_kit)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        def forget(repos: BookRepositories, _book: object) -> None:
+            """Take what the book gave out of the current versions, as a version of an earlier release has it.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            """
+            for record in repos.page_stages.list_for_stage(Stage.GEOMETRY):
+                assert record.head_version_id is not None
+                repos.page_versions.update(evolve(repos.page_versions.get(record.head_version_id), book=None))
+
+        await (await open_book(fx_cv_kit, book_id)).change(forget)
+        assert await stale_pages(fx_cv_kit, book_id, pages) == [False] * len(pages)
+
+    async def test_two_steps_that_read_the_book_are_both_given_what_the_run_gave_them(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a recipe with the step that reads the book twice reads fresh after its run.
+
+        A run lays what the book gives over every step that reads it, so the freshness gives it to both as well.
+
+        :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seed_book(fx_cv_kit)
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        [normalize] = recipe.steps
+        again = evolve(normalize, step_id=StepId(uuid4()))
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[normalize, again]))
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        heads = [await head_of(fx_cv_kit, book_id, page, Stage.GEOMETRY) for page in pages]
+        expect(all(head.state is VersionState.READY for head in heads))
+        expect(await stale_pages(fx_cv_kit, book_id, pages) == [False] * len(pages))
+        assert_expectations()
+
+    async def test_the_place_of_no_page_is_counted_for_a_step_that_reads_the_side_of_the_page(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify judging the pages of a book with no values of its parts reads the order once and counts no place.
+
+        :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seed_book(fx_cv_kit)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        freshness = StageFreshness(processors=fx_cv_kit.processors)
+
+        def work(repos: BookRepositories) -> tuple[int, int]:
+            """Judge every page while the reads of the order and of the places are counted.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :returns: The reads of the order of the book, and the counts of the place of a page.
+            :rtype: tuple[int, int]
+            """
+            records = list(repos.page_stages.list_for_stage(Stage.GEOMETRY))
+            with (
+                patch.object(repos.pages, 'order', wraps=repos.pages.order) as order,
+                patch.object(repos.pages, 'count_before', wraps=repos.pages.count_before) as count_before,
+            ):
+                freshness.stale(repos, records)
+            return order.call_count, count_before.call_count
+
+        assert len(pages) > 1
+        assert await (await open_book(fx_cv_kit, book_id)).read(work) == (1, 0)

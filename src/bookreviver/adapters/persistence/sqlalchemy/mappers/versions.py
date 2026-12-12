@@ -53,6 +53,7 @@ class PageVersionMapper(RowMapper[PageVersion, PageVersionRow]):
             created_at=row.created_at,
             mark=row.mark,
             comment=row.comment,
+            book=row.book,
         )
 
     @override
@@ -84,6 +85,7 @@ class PageVersionMapper(RowMapper[PageVersion, PageVersionRow]):
             created_at=entity.created_at,
             mark=entity.mark,
             comment=entity.comment,
+            book=None if entity.book is None else dict(entity.book),
         )
 
     @staticmethod

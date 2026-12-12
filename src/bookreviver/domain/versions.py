@@ -287,6 +287,12 @@ class PageVersion:
     :ivar mark: What the user judged of the result, or None while it is not judged. The mark and the comment are the
                 user's notes on the result, not an input of the step, so neither changes the identifier.
     :ivar comment: What the user wrote about the result, or empty.
+    :ivar book: The fields of the parameters the book gave a step that reads it, when a run last made the version or
+                found it made, by name with their values, and none when the book gave it nothing. A field of ``params``
+                that is not among them was given by the recipe, the page or a part of the book. Like the mark, it is
+                no input of the step and does not change the identifier: a size the recipe gives in full and the same
+                size given by the book make one version. None for a version of a step that does not read the book, for
+                one made before the book was asked, and for one made before this was kept.
     """
 
     id: PageVersionId
@@ -306,6 +312,7 @@ class PageVersion:
     created_at: datetime
     mark: ResultMark | None = None
     comment: str = ''
+    book: MetadataMap | None = None
 
     @property
     def origin(self) -> VersionOrigin:
