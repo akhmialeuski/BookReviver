@@ -27,6 +27,8 @@ const TABS = 20;
 // A save that waits for a connection of the pool fails after the 30 s of its timeout, so one that arrives sooner did not wait
 const SAVE_TIMEOUT_MS = 15_000;
 const NOTE = 'Seen with twenty tabs open';
+// What stands for the answer of a save that did not come in time
+const LATE = 'late';
 
 /**
  * Open the book in a browser context of its own for each tab, signed in as the reader, and wait until the server has
@@ -90,16 +92,45 @@ test('twenty open tabs of a book do not hinder saving the reading place and edit
     await test.step('the reading place is saved in the normal time', async () => {
       const second = (await pageIds(page))[1] ?? '';
       expect(second).not.toBe('');
-      const saved = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'PUT' &&
-          response.url().endsWith(`/api/v1/books/${bookId}/place`) &&
-          (response.request().postData() ?? '').includes(second),
-        { timeout: SAVE_TIMEOUT_MS },
-      );
+      const placePath = `/api/v1/books/${bookId}/place`;
+      // Every save of the place the screen sends, so a failure can tell a save that named another page from none
+      const saves: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() === 'PUT' && request.url().endsWith(placePath)) {
+          saves.push(request.postData() ?? '');
+        }
+      });
+      // One clock runs from before the click to the answer, and the request is awaited apart from its answer, so a
+      // failure says which of the two did not come in time
+      const clicked = Date.now();
+      const asked = page
+        .waitForRequest(
+          (request) =>
+            request.method() === 'PUT' &&
+            request.url().endsWith(placePath) &&
+            (request.postData() ?? '').includes(second),
+          { timeout: SAVE_TIMEOUT_MS },
+        )
+        .catch(() => null);
       await page.getByTestId('strip-page').nth(1).click();
       await expect(page.getByTestId('canvas-caption')).toContainText(`2 of ${PAGES}`);
-      expect((await saved).ok()).toBe(true);
+      const request = await asked;
+      if (request === null) {
+        throw new Error(
+          `The screen sent no save of the place of the second page in ${SAVE_TIMEOUT_MS} ms. ` +
+            `The saves it sent: ${JSON.stringify(saves)}`,
+        );
+      }
+      const left = Math.max(SAVE_TIMEOUT_MS - (Date.now() - clicked), 0);
+      const answer = await Promise.race([
+        request.response(),
+        new Promise<typeof LATE>((resolve) => setTimeout(() => resolve(LATE), left)),
+      ]);
+      // The times are counted from the moment the browser took the request up: a late `requestStart` is a wait for a
+      // connection in the browser, and no `responseStart` after it is a wait in the server
+      const times = `The times of the save: ${JSON.stringify(request.timing())}, its failure: ${request.failure()?.errorText ?? 'none'}`;
+      expect(answer, times).not.toBe(LATE);
+      expect(answer !== LATE && answer?.ok(), times).toBe(true);
       expect((await readPlace(page, bookId)).place?.page_id).toBe(second);
     });
 
