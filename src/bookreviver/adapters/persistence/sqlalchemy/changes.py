@@ -93,9 +93,16 @@ UNREAD_OF_PAGE: Final[frozenset[str]] = frozenset(
         PageRow.updated_at,
     )
 )
-# The columns of a version a stage reads once the version is stored: whether its image is there to be read
+# The columns of a version a stage reads once the version is stored: whether its image is there to be read, and what
+# the book gave it, which a run that finds the version made writes again
 READ_OF_VERSION: Final[frozenset[str]] = frozenset(
-    column.key for column in (PageVersionRow.state, PageVersionRow.renditions_ready, PageVersionRow.renditions_full)
+    column.key
+    for column in (
+        PageVersionRow.state,
+        PageVersionRow.renditions_ready,
+        PageVersionRow.renditions_full,
+        PageVersionRow.book,
+    )
 )
 # The events of the session the parts are found from
 AFTER_FLUSH: Final = 'after_flush'

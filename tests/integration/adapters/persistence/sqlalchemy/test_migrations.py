@@ -104,7 +104,7 @@ BEFORE_SCAN_COUNT: str = '2b10e694550f'
 # The revision before the one that calls the history of a page page_history
 BEFORE_HISTORY: str = '179088fbcd7b'
 # The revision before the stage records keep what their result was accepted under
-BEFORE_BASIS: str = '9de43a6c0594'
+BEFORE_BASIS: str = '317c6435ad9c'
 # The revision before the one that keeps the groups of the pages as rows
 BEFORE_GROUPS: str = '6c4ad9b7af37'
 # The group the test of that revision puts a page, its values and a change of them in
