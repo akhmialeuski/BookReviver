@@ -192,6 +192,7 @@ class PageVersionRow(BookTable):
     :ivar created_at: Time the version was created.
     :ivar mark: What the user judged of the result, stored by value, or null while it is not judged.
     :ivar comment: What the user wrote about the result, or empty.
+    :ivar book: The fields of the parameters the book gave, as JSON, or null for a version made before they were kept.
     :ivar page: Page owning the version, never loaded implicitly.
     """
 
@@ -221,6 +222,7 @@ class PageVersionRow(BookTable):
     created_at: Mapped[datetime]
     mark: Mapped[ResultMark | None] = mapped_column(enum_by_value(ResultMark))
     comment: Mapped[str] = mapped_column(server_default=EMPTY_TEXT)
+    book: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     page: Mapped[PageRow] = relationship(back_populates=Relation.VERSIONS, lazy=NO_IMPLICIT_LOAD)
 
