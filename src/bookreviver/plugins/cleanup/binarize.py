@@ -129,6 +129,13 @@ class CommonParams(Params):
     mode: Annotated[OutputMode, labelled(OutputMode)] = Field(
         default=OutputMode.BW, title='Output', description='What the page is made into'
     )
+    stain_strength: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=2.0,
+        title='Suppress colour stains',
+        description='For black ink on tinted paper in BW or mixed output. Try 1. Leave at 0 for coloured ink.',
+    )
     thickness: int = Field(
         default=0,
         ge=-THICKNESS_LIMIT,
@@ -325,6 +332,28 @@ class InkMask:
         return np.asarray(soft > cut, dtype=np.bool_)
 
 
+def _ink_plane(page: Samples, gray: Samples, strength: float) -> Samples:
+    """Lift coloured marks relative to the local paper before finding dark ink.
+
+    :param page: Original pixels, also used independently for pictures.
+    :type page: Samples
+    :param gray: Unmodified brightness.
+    :type gray: Samples
+    :param strength: Weight of the channel spread after paper compensation.
+    :type strength: float
+    :returns: Brightness for thresholding.
+    :rtype: Samples
+    """
+    if not strength or page.ndim != COLOR_PLANES:
+        return gray
+    balanced = level_light(image=page)
+    blue, green, red = cv2.split(balanced)
+    high = cv2.max(cv2.max(blue, green), red)
+    low = cv2.min(cv2.min(blue, green), red)
+    tone = cv2.cvtColor(balanced, cv2.COLOR_BGR2GRAY)
+    return np.asarray(cv2.addWeighted(tone, 1.0, cv2.subtract(high, low), strength, 0.0), dtype=np.uint8)
+
+
 class Binarize(ModelProcessor):
     """Makes a page black and white, or levels its light, by the method the user chose."""
 
@@ -357,20 +386,19 @@ class Binarize(ModelProcessor):
         scan = read_samples(step_input.image)
         facts = step_input.input_data
         enlargement = self._enlargement(params, step_input)
-        enlarged = enlargement > 1.0
         page = self._enlarged(scan, enlargement)
         gray = np.asarray(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8)
-        ink = InkMask(gray, params, window_factor=step_input.scale * enlargement, sigma_factor=enlargement).find()
         zones: list[dict[str, object]] = []
-        match params.mode:
-            case OutputMode.BW:
-                result = self._paint(ink)
-            case OutputMode.GRAY:
-                result = level_light(gray)
-            case OutputMode.COLOR:
-                result = level_light(page)
-            case OutputMode.MIXED:
+        if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
+            result = level_light(gray if params.mode is OutputMode.GRAY else page)
+        else:
+            plane = _ink_plane(page=page, gray=gray, strength=params.stain_strength)
+            ink = InkMask(plane, params, window_factor=step_input.scale * enlargement, sigma_factor=enlargement).find()
+            if params.mode is OutputMode.MIXED:
                 result, zones = self._mixed(page, gray, ink, step_input, enlargement)
+            else:
+                result = self._paint(ink)
+            gray = plane
         color_mode = self._color_mode(result)
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         write_png(result, target)
@@ -379,7 +407,7 @@ class Binarize(ModelProcessor):
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
         transform = Transform()
-        if enlarged:
+        if enlargement > 1.0:
             data[VersionData.DPI] = params.output_dpi
             transform = Transform(
                 kind=TransformKind.SCALE, matrix=(enlargement, 0.0, 0.0, 0.0, enlargement, 0.0, 0.0, 0.0, 1.0)
@@ -454,7 +482,7 @@ class Binarize(ModelProcessor):
         :returns: A plane of black and white samples.
         :rtype: Samples
         """
-        return np.where(ink, BLACK, WHITE).astype(np.uint8)
+        return np.multiply(~ink, WHITE, dtype=np.uint8)
 
     @staticmethod
     def _mixed(

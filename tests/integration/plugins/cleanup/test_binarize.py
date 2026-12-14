@@ -72,7 +72,7 @@ WINDOW_FIELDS: dict[str, set[str]] = {
     'su': {WINDOW},
     'bradley': {WINDOW},
 }
-COMMON_FIELDS: set[str] = {MODE, 'thickness', 'smooth', OUTPUT_DPI_PARAM, METHOD}
+COMMON_FIELDS: set[str] = {MODE, 'stain_strength', 'thickness', 'smooth', OUTPUT_DPI_PARAM, METHOD}
 # The names of the work directories of the tests that run a step twice, and the frame the crop recorded
 GLOBAL_DIR: str = 'global'
 REMOVED_DIR: str = 'removed'
@@ -127,6 +127,39 @@ def _rectangle(rows: slice, columns: slice, mode: ZoneMode) -> Regions:
 
 class TestBinarize:
     """Tests for Binarize."""
+
+    def test_stain_suppression_separates_brown_dirt_from_gray_ink(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Draw marks of equal brightness, compare defaults and suppression, then check a protected picture.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Output directory.
+        :type tmp_path: Path
+        """
+        scan = Image.new('RGB', (600, 800), (245, 220, 160))
+        stain = (180, 80, 35)
+        stroke = (105, 105, 105)
+        scan.paste(stain, (40, 50, 45, 55))
+        scan.paste(stroke, (60, 50, 65, 55))
+        scan.paste(stain, (150, 150, 155, 155))
+        image = save(image=scan, path=tmp_path / PAGE_NAME)
+        original = run_step(processor=fx_binarize, image=image, workdir=tmp_path)
+        assert original.image is not None
+        before = read_gray(path=original.image)
+        expect(before[52, 42] == before[52, 62] == INK)
+        output = run_step(
+            processor=fx_binarize,
+            image=image,
+            workdir=tmp_path,
+            params={MODE: MIXED, 'stain_strength': 1.0},
+            edit=_rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD),
+        )
+        assert output.image is not None
+        after = read_gray(path=output.image)
+        expect(after[52, 42] == PAPER)
+        expect(after[52, 62] == INK)
+        expect(INK < after[152, 152] < PAPER)
+        assert_expectations()
 
     def test_spec_is_the_first_step_of_the_cleanup_stage_with_the_regions_editor(self, fx_binarize: Processor) -> None:
         """Verify the spec: the key, the stage, the page scope and the editor of the picture zones.
