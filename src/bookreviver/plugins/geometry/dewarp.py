@@ -123,6 +123,14 @@ class PageEdgesParams(ResidualParams):
 
     model_config = ConfigDict(title='Top and bottom edges of the sheet')
 
+    gutter_percent: int = Field(
+        default=0,
+        ge=0,
+        le=50,
+        title='Width of gutter bend (%)',
+        description='Try 20 for a local curl on either side. Zero fits the whole sheet with cubic curves.',
+    )
+
     method: Literal[DewarpMethod.PAGE_EDGES] = Field(
         default=DewarpMethod.PAGE_EDGES,
         title=METHOD_TITLE,
@@ -221,9 +229,10 @@ class Dewarp(ModelProcessor):
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
         found: Flattening | Unfound
+        local = isinstance(params, PageEdgesParams) and params.gutter_percent > 0
         if manual is not None:
             found = Flattening(
-                field=FlatteningField.from_mesh(manual, image.shape[1]),
+                field=FlatteningField.from_mesh(manual, image.shape[1], local=local),
                 mesh=manual,
                 lines=len(manual.rows),
                 confidence=MANUAL_CONFIDENCE,
@@ -234,7 +243,7 @@ class Dewarp(ModelProcessor):
             data |= {VersionData.LINES: found.lines, VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
             self._record_mesh(data, found.mesh, step_input.scale)
             return self._unchanged(step_input, color_mode, data, found.reason)
-        bend = found.field.bend()
+        bend = found.field.bend(convergence=local)
         data |= {VersionData.BEND: bend, VersionData.LINES: found.lines}
         if found.residual is not None:
             data[VersionData.RESIDUAL] = found.residual
@@ -269,7 +278,9 @@ class Dewarp(ModelProcessor):
             case TextLinesParams():
                 return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find()
             case PageEdgesParams():
-                return PageEdgesMethod(image, max_residual=params.max_residual).find()
+                return PageEdgesMethod(
+                    image, max_residual=params.max_residual, gutter_percent=params.gutter_percent
+                ).find()
             case _:
                 if self._uvdoc is None:
                     raise ConflictError(NOT_CONFIGURED)

@@ -17,7 +17,7 @@ import numpy as np
 
 from bookreviver.domain.geometry import Mesh, Point
 from bookreviver.domain.stages import ReviewReason
-from bookreviver.plugins.geometry.mesh_warp import CURVE_DEGREE, Flattening, FlatteningField, Unfound
+from bookreviver.plugins.geometry.mesh_warp import CURVE_DEGREE, MIN_ROW_GAP_PX, Flattening, FlatteningField, Unfound
 from bookreviver.plugins.geometry.text_lines import (
     BAND_WIDTH_PX,
     MIN_BANDS,
@@ -173,17 +173,89 @@ class TextLinesMethod:
         return CurveSet(lines, width).flattening(self._max_residual)
 
 
+class GutterFit:
+    """Fit independent edge slopes and quadratic curls joined tangentially to the flat centre."""
+
+    def __init__(self, edges: Sequence[LineSample], percent: int) -> None:
+        """Fit both edges sampled in the same bands.
+
+        :param edges: Top and bottom of the sheet.
+        :type edges: Sequence[LineSample]
+        :param percent: Width of each curved end as a percentage of the sheet.
+        :type percent: int
+        """
+        x = edges[0].x
+        half_band = float(np.median(np.diff(x))) / 2
+        self._left = edges[0].left - half_band
+        self._span = edges[0].right + half_band - self._left
+        self._reach = percent / 100
+        measured = np.column_stack([edge.y for edge in edges])
+        basis = self._basis(x)
+        # Linear least squares fits both measured edges without assuming that the curls have the same sign.
+        # Squared hinges vanish with zero first derivative at the joins, so the straight centre has no kink.
+        self._fit, _, self._rank, _ = np.linalg.lstsq(basis, measured, rcond=None)
+        self._error = float(np.sqrt(np.mean((basis @ self._fit - measured) ** 2, axis=0)).max())
+
+    def _basis(self, x: Floats) -> Floats:
+        """Evaluate the straight and curved terms, extending the ends level beyond the paper.
+
+        :param x: Column positions.
+        :type x: Floats
+        :returns: Intercept, slope and the two independent bends.
+        :rtype: Floats
+        """
+        place = np.clip((x - self._left) / self._span, 0, 1)
+        left = np.maximum(0, self._reach - place)
+        right = np.maximum(0, place - (1 - self._reach))
+        return np.column_stack((np.ones_like(place), place, left**2, right**2))
+
+    def flattening(self, width: int, max_residual: float) -> Flattening | Unfound:
+        """Construct the vertical field directly, avoiding a second global polynomial fit.
+
+        :param width: Width of the scan.
+        :type width: int
+        :param max_residual: Maximum error in pixels per thousand of width.
+        :type max_residual: float
+        :returns: Flattening or a review request for an unreliable fit.
+        :rtype: Flattening | Unfound
+        """
+        profiles = self._basis(np.arange(width, dtype=np.float64)) @ self._fit
+        residual = self._error * RESIDUAL_WIDTH_PX / width
+        if (
+            self._rank < len(self._fit)
+            or np.any(profiles[:, 1] - profiles[:, 0] < MIN_ROW_GAP_PX)
+            or residual > max_residual
+        ):
+            return Unfound(lines=MIN_CURVES, reason=ReviewReason.HIGH_RESIDUAL)
+        targets = (self._basis(np.array([(width - 1) / 2])) @ self._fit)[0]
+        offsets = np.zeros((MIN_CURVES, width, 2))
+        offsets[:, :, 1] = (profiles - targets).T
+        nodes = np.round(np.linspace(0, width - 1, FULL_COLUMNS)).astype(int)
+        rows = tuple(tuple(Point(x=float(x), y=float(profile[x])) for x in nodes) for profile in profiles.T)
+        return Flattening(
+            field=FlatteningField(targets=targets, offsets=offsets),
+            mesh=Mesh(rows=rows),
+            lines=MIN_CURVES,
+            residual=residual,
+            confidence=max(0.0, 1 - residual / (RESIDUAL_CONFIDENCE_FACTOR * max_residual)),
+        )
+
+
 class PageEdgesMethod:
     """Finds how a page is bent by the top and the bottom edge of its sheet, for pages with few lines of text."""
 
-    def __init__(self, image: Samples, *, max_residual: float) -> None:
+    def __init__(self, image: Samples, *, max_residual: float, gutter_percent: int = 0) -> None:
         """Shrink the page and keep the limit.
+
+        :param gutter_percent: Share of each end to fit locally, zero for global curves.
+        :type gutter_percent: int
 
         :param image: The samples of the page.
         :type image: Samples
         :param max_residual: Residual above which the page is marked for review, in pixels per thousand of the width.
         :type max_residual: float
         """
+        self._gutter_percent = gutter_percent
         height, width = image.shape[:2]
         shrink = min(1.0, SEARCH_WIDTH_PX / width)
         size = (max(1, round(width * shrink)), max(1, round(height * shrink)))
@@ -211,6 +283,8 @@ class PageEdgesMethod:
         sheet = sheet_of(self._brightness, split.threshold)
         if sheet is None:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
+        if self._gutter_percent:
+            return self._local_fit(sheet=sheet)
         tops: list[tuple[float, float]] = []
         bottoms: list[tuple[float, float]] = []
         for start in range(0, sheet.shape[1] - BAND_WIDTH_PX + 1, BAND_WIDTH_PX):
@@ -224,6 +298,26 @@ class PageEdgesMethod:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
         edges = [self._edge(points) for points in (tops, bottoms)]
         return CurveSet(edges, self._width).flattening(self._max_residual)
+
+    def _local_fit(self, sheet: Samples) -> Flattening | Unfound:
+        """Use column extrema because band centres bias steep curves near a partial end band.
+
+        :param sheet: Binary mask of the largest sheet.
+        :type sheet: Samples
+        :returns: The local fit or a request for review.
+        :rtype: Flattening | Unfound
+        """
+        columns = np.flatnonzero(sheet.any(axis=0))
+        if len(columns) < MIN_BANDS * BAND_WIDTH_PX:
+            return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
+        # Map the pixel centres horizontally and the boundaries between pixels vertically.
+        x = (columns + 0.5) * self._to_page[0] - 0.5
+        top = sheet.argmax(axis=0)[columns]
+        bottom = sheet.shape[0] - sheet[::-1].argmax(axis=0)[columns]
+        edges = [LineSample(x=x, y=rows * self._to_page[1] - 0.5) for rows in (top, bottom)]
+        return GutterFit(edges=edges, percent=self._gutter_percent).flattening(
+            width=self._width, max_residual=self._max_residual
+        )
 
     def _edge(self, points: Sequence[tuple[float, float]]) -> LineSample:
         """Turn the points of an edge in the shrunk page into the points of a line of the page.
