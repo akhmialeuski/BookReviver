@@ -96,6 +96,7 @@ class SpeckFinder:
         :type params: DespeckleParams
         """
         self._params = params
+        # Eight-connected labelling keeps diagonal strokes intact when testing the area of a component.
         _, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
         self._labels = np.asarray(labels, dtype=np.int32)
         self._areas = stats[:, cv2.CC_STAT_AREA]
@@ -120,6 +121,8 @@ class SpeckFinder:
             letters[0] = False
             reach = 2 * round(PROTECT_REACH_SHARE * self.line_height) + 1
             across = 2 * round(self._params.side_reach * self.line_height) + 1
+            # Rectangular dilation tests horizontal and vertical distance separately. Reducing side reach
+            # removes dust between stems while keeping the vertical allowance for dots and accents.
             kernel = np.ones((reach, across), dtype=np.uint8)
             near = cv2.dilate(letters.astype(np.uint8)[self._labels], kernel)
             # Protect the entire component even if only one pixel touches a letter's neighbourhood.

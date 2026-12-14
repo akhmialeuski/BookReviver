@@ -72,7 +72,16 @@ WINDOW_FIELDS: dict[str, set[str]] = {
     'su': {WINDOW},
     'bradley': {WINDOW},
 }
-COMMON_FIELDS: set[str] = {MODE, 'stain_strength', 'thickness', 'smooth', OUTPUT_DPI_PARAM, METHOD}
+COMMON_FIELDS: set[str] = {
+    MODE,
+    'stain_strength',
+    'stain_rgb',
+    'original_pictures',
+    'thickness',
+    'smooth',
+    OUTPUT_DPI_PARAM,
+    METHOD,
+}
 # The names of the work directories of the tests that run a step twice, and the frame the crop recorded
 GLOBAL_DIR: str = 'global'
 REMOVED_DIR: str = 'removed'
@@ -125,8 +134,8 @@ def _rectangle(rows: slice, columns: slice, mode: ZoneMode) -> Regions:
     return Regions(zones=(Zone(mode=mode, points=tuple(Point(x=x, y=y) for x, y in corners)),))
 
 
-class TestBinarize:
-    """Tests for Binarize."""
+class TestStainSeparation:
+    """Tests for optical density and protected picture zones."""
 
     def test_stain_suppression_separates_brown_dirt_from_gray_ink(self, fx_binarize: Processor, tmp_path: Path) -> None:
         """Draw marks of equal brightness, compare defaults and suppression, then check a protected picture.
@@ -160,6 +169,70 @@ class TestBinarize:
         expect(after[52, 62] == INK)
         expect(INK < after[152, 152] < PAPER)
         assert_expectations()
+
+    @pytest.mark.parametrize('sample', ['#888888', 'brown', '#11223Z'])
+    def test_invalid_stain_reference_is_rejected(self, fx_binarize: Processor, sample: str) -> None:
+        """Reject neutral and malformed reference colours.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param sample: Invalid reference.
+        :type sample: str
+        """
+        with pytest.raises(InvalidParametersError):
+            fx_binarize.validate_params({'stain_rgb': sample})
+
+    def test_ink_crossing_a_blue_stain_is_continuous(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Draw a calibrated stain over a faint stroke, separate them, and verify the entire ink mask.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        page = np.full((800, 600, 3), PAPER, dtype=np.uint8)
+        page[390:400, 80:520] = (63, 127, 223)
+        page[300:500, 298:302] = 127
+        page[390:400, 298:302] = (31, 63, 111)
+        source = save(image=Image.fromarray(page), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            processor=fx_binarize,
+            image=source,
+            workdir=tmp_path,
+            params={'stain_strength': 1.0, 'stain_rgb': '#3F7FDF'},
+        )
+        assert output.image is not None
+        expected = np.full(page.shape[:2], PAPER, dtype=np.uint8)
+        expected[300:500, 298:302] = INK
+        np.testing.assert_array_equal(read_gray(path=output.image), expected)
+
+    def test_original_picture_pixels_survive_stain_removal(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Compare a protected gradient with the input pixel for pixel after stain separation.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        pixels = np.full((800, 600, 3), (245, 220, 160), dtype=np.uint8)
+        pixels[DRAWN_ROWS, DRAWN_COLUMNS, 0] = np.arange(300).astype(np.uint8)
+        source = save(image=Image.fromarray(pixels), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            processor=fx_binarize,
+            image=source,
+            workdir=tmp_path,
+            params={MODE: MIXED, 'stain_strength': 1.0, 'original_pictures': True},
+            edit=_rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD),
+        )
+        assert output.image is not None
+        with Image.open(output.image) as result:
+            np.testing.assert_array_equal(
+                np.asarray(result)[DRAWN_ROWS, DRAWN_COLUMNS], pixels[DRAWN_ROWS, DRAWN_COLUMNS]
+            )
+
+
+class TestBinarize:
+    """Tests for Binarize."""
 
     def test_spec_is_the_first_step_of_the_cleanup_stage_with_the_regions_editor(self, fx_binarize: Processor) -> None:
         """Verify the spec: the key, the stage, the page scope and the editor of the picture zones.
