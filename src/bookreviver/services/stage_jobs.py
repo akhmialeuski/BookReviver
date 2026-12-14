@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from bookreviver.core.book import Book
     from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.ids import PageId, RecipeId
+    from bookreviver.domain.ids import PageId
     from bookreviver.domain.jobs import StageRun
     from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Recipe
@@ -141,13 +141,15 @@ class PagesRun:
         if not pages:
             return
         recipes, through_step_id = self.recipes, self.job.run.through_step_id
-        made: dict[RecipeId, dict[PageId, PageVersion]] = {}
+        # Pool by processor: text and plates can use different recipes for the same physical sheet.
+        # Keep blank measurements too, so a previous box on a now empty page cannot pin the size.
+        made: dict[str, dict[PageId, PageVersion]] = {}
         versions = await WorkerGroup(self.job.runs.engine.parallel_pages).run(pages, self._measured)
         for page, version in zip(pages, versions, strict=True):
             if version is not None:
-                made.setdefault(recipes[page.id].id, {})[page.id] = version
+                made.setdefault(version.processor.key, {})[page.id] = version
         for recipe in {recipes[page.id].id: recipes[page.id] for page in pages}.values():
-            await self.executor.settle_book(recipe, made.get(recipe.id, {}), through_step_id=through_step_id)
+            await self.executor.settle_book(recipe, made, through_step_id=through_step_id)
 
     async def page(self, page: Page) -> RunOutcome:
         """Run the recipe on one page, so that whatever goes wrong on it fails the page and not the job.
