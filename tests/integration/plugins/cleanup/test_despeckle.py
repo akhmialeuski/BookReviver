@@ -48,6 +48,36 @@ def _paint_dust(page: np.ndarray, *, side: int = DUST_SIDE_PX) -> None:
 class TestDespeckle:
     """Tests for Despeckle."""
 
+    def test_narrow_side_protection_spares_the_dots_but_removes_dust_between_letters(
+        self, fx_despeckle: Processor, tmp_path: Path
+    ) -> None:
+        """Draw dust beside a stem, narrow the protection, and check the marks and removal mask.
+
+        :param fx_despeckle: Processor under test.
+        :type fx_despeckle: Processor
+        :param tmp_path: Output directory.
+        :type tmp_path: Path
+        """
+        line, dots = marks_line()
+        row = line.shape[0] // 2
+        gap = (dots[0][1] + dots[1][1]) // 2
+        line[row, gap] = INK
+        image = save(image=Image.fromarray(line), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            processor=fx_despeckle,
+            image=image,
+            workdir=tmp_path,
+            params={STRENGTH: MAX_STRENGTH, 'side_reach': 0.15},
+        )
+        assert output.image is not None
+        assert output.mask is not None
+        cleaned = read_gray(path=output.image)
+        expect(all(cleaned[dot] == INK for dot in dots))
+        expect(cleaned[row, gap] == PAPER)
+        expect(read_gray(path=output.mask)[row, gap] == PAPER)
+        expect(output.data[VersionData.SPECKS] == 1)
+        assert_expectations()
+
     def test_spec_is_a_step_of_the_cleanup_stage_that_writes_an_image_and_a_mask(self, fx_despeckle: Processor) -> None:
         """Verify the spec: the key, the stage, the page scope and the outputs.
 

@@ -11,7 +11,7 @@ line height, a twentieth of it for strength 1, a eleventh for 2 and a seventh fo
 the two dots of ``ё``, an accent, a quotation mark and a full stop are as small as dust, and a strong setting would take
 them. With ``protect_diacritics`` a speck is kept when a letter lies within half a line height of it, above, below or
 beside it, which is where every one of those marks stands. A speck farther from any letter than that, in a margin or a
-wide gap, is removed.
+wide gap, is removed. A narrow side reach can remove dust between letters while keeping the full vertical reach.
 
 Gray areas are left alone: only pure black is ink, so the tones of a picture on a mixed page are never taken for dust.
 The pixels that were removed are painted white, and written to ``mask.png`` as white on black, so the interface can show
@@ -29,7 +29,7 @@ from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
 from bookreviver.plugins.kit.base import Params
-from bookreviver.plugins.kit.cv_image import BLACK, WHITE, write_png
+from bookreviver.plugins.kit.cv_image import WHITE, write_png
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -67,10 +67,17 @@ class DespeckleParams(Params):
         title='Strength',
         description='How large a speck may be to be removed: 1 is careful, 3 is aggressive',
     )
+    side_reach: float = Field(
+        default=PROTECT_REACH_SHARE,
+        ge=0.0,
+        le=1.0,
+        title='Side protection in letter heights',
+        description='Reduce to 0.15 for dust between letters. Check punctuation and slanted accents.',
+    )
     protect_diacritics: bool = Field(
         default=True,
         title='Protect dots and accents',
-        description='Keep a speck that lies within half a line of a letter, such as the dot over i or an accent',
+        description='Protect dots and accents up to half a letter height above or below the ink',
     )
 
 
@@ -89,10 +96,10 @@ class SpeckFinder:
         :type params: DespeckleParams
         """
         self._params = params
-        self._count, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
-        self._labels = np.asarray(labels, dtype=np.intp)
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
+        self._labels = np.asarray(labels, dtype=np.int32)
         self._areas = stats[:, cv2.CC_STAT_AREA]
-        heights = stats[:, cv2.CC_STAT_HEIGHT]
+        heights = stats[1:, cv2.CC_STAT_HEIGHT]
         page_height = ink.shape[0]
         letters = heights[(heights >= LETTER_MIN_SHARE * page_height) & (heights <= LETTER_MAX_SHARE * page_height)]
         self.line_height = (
@@ -109,11 +116,15 @@ class SpeckFinder:
         specks = self._areas <= limit
         specks[0] = False  # Label 0 is the background
         if self._params.protect_diacritics and specks.any():
-            letters = (~specks)[self._labels] & (self._labels > 0)
+            letters = ~specks
+            letters[0] = False
             reach = 2 * round(PROTECT_REACH_SHARE * self.line_height) + 1
-            near = cv2.dilate(letters.astype(np.uint8), np.ones((reach, reach), dtype=np.uint8))
-            protected = np.bincount(self._labels.ravel(), weights=near.ravel(), minlength=self._count) > 0
-            specks &= ~protected
+            across = 2 * round(self._params.side_reach * self.line_height) + 1
+            kernel = np.ones((reach, across), dtype=np.uint8)
+            near = cv2.dilate(letters.astype(np.uint8)[self._labels], kernel)
+            # Protect the entire component even if only one pixel touches a letter's neighbourhood.
+            touching = specks[self._labels] & (near != 0)
+            specks[self._labels[touching]] = False
         return np.asarray(specks[self._labels], dtype=np.bool_), int(specks.sum())
 
 
@@ -159,5 +170,5 @@ class Despeckle(InkProcessor):
         target = step_input.workdir / DESPECKLED_IMAGE_NAME
         write_png(cleaned, target)
         mask = step_input.workdir / MASK_IMAGE_NAME
-        write_png(np.where(removed, WHITE, BLACK).astype(np.uint8), mask)
+        write_png(np.multiply(removed, WHITE, dtype=np.uint8), mask)
         return self.finish(step_input, shown=target, samples=cleaned, data={VersionData.SPECKS: count}, mask=mask)
