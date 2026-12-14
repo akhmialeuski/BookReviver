@@ -23,6 +23,7 @@ the enlarged page, with the window enlarged in step. A page whose resolution is 
 is a preview, which is made to be fast.
 """
 
+from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, override
 
 import cv2
@@ -37,6 +38,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
+from bookreviver.plugins.cleanup.density import ink_weights, separate_ink
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
     METHOD_TITLE,
@@ -121,6 +123,9 @@ class CommonParams(Params):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
+    :ivar stain_strength: Amount of estimated stain removed from the optical density.
+    :ivar stain_rgb: Reference colour of the stain after paper compensation.
+    :ivar original_pictures: Keep the original colour and brightness within mixed picture zones.
     :ivar thickness: How much thinner (below zero) or thicker (above zero) the strokes come out.
     :ivar smooth: Whether the staircase of the edges is rounded.
     :ivar output_dpi: Resolution in dots per inch of a black and white page, or zero to keep the one of the scan.
@@ -135,6 +140,17 @@ class CommonParams(Params):
         le=2.0,
         title='Suppress colour stains',
         description='For black ink on tinted paper in BW or mixed output. Try 1. Leave at 0 for coloured ink.',
+    )
+    stain_rgb: str = Field(
+        default='#BB5D38',
+        pattern=r'^#[0-9a-fA-F]{6}$',
+        title='Stain colour on white paper',
+        description='Sample #RRGGBB from a stain in colour output after paper correction. Avoid near-grey colours.',
+    )
+    original_pictures: bool = Field(
+        default=False,
+        title='Keep original picture colours',
+        description='In mixed output, copy the picture pixels without paper or stain correction.',
     )
     thickness: int = Field(
         default=0,
@@ -151,6 +167,20 @@ class CommonParams(Params):
         title='Output resolution, dpi',
         description=f'Resolution of a black and white page, {KEEP_RESOLUTION} keeps the one of the scan',
     )
+
+    @field_validator('stain_rgb')
+    @classmethod
+    def _check_stain(cls, value: str) -> str:
+        """Check that the two densities can be separated before running a batch.
+
+        :param value: Reference colour.
+        :type value: str
+        :returns: The validated colour.
+        :rtype: str
+        :raises ValueError: If the reference is neutral.
+        """
+        ink_weights(sample=value)
+        return value
 
     @field_validator('output_dpi')
     @classmethod
@@ -332,26 +362,41 @@ class InkMask:
         return np.asarray(soft > cut, dtype=np.bool_)
 
 
-def _ink_plane(page: Samples, gray: Samples, strength: float) -> Samples:
-    """Lift coloured marks relative to the local paper before finding dark ink.
+class ScanTones:
+    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations."""
 
-    :param page: Original pixels, also used independently for pictures.
-    :type page: Samples
-    :param gray: Unmodified brightness.
-    :type gray: Samples
-    :param strength: Weight of the channel spread after paper compensation.
-    :type strength: float
-    :returns: Brightness for thresholding.
-    :rtype: Samples
-    """
-    if not strength or page.ndim != COLOR_PLANES:
-        return gray
-    balanced = level_light(image=page)
-    blue, green, red = cv2.split(balanced)
-    high = cv2.max(cv2.max(blue, green), red)
-    low = cv2.min(cv2.min(blue, green), red)
-    tone = cv2.cvtColor(balanced, cv2.COLOR_BGR2GRAY)
-    return np.asarray(cv2.addWeighted(tone, 1.0, cv2.subtract(high, low), strength, 0.0), dtype=np.uint8)
+    def __init__(self, page: Samples, params: CommonParams) -> None:
+        """Keep the input at output resolution.
+
+        :param page: Original page.
+        :type page: Samples
+        :param params: Choices for stain removal and pictures.
+        :type params: CommonParams
+        """
+        self.page = page
+        self.params = params
+        self.gray = np.asarray(
+            cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8
+        )
+
+    @cached_property
+    def balanced(self) -> Samples:
+        """Compute the full colour correction at most once and only when needed.
+
+        :returns: Paper-normalised samples.
+        :rtype: Samples
+        """
+        return level_light(image=self.page)
+
+    def ink_plane(self) -> Samples:
+        """Apply stain separation before the selected threshold, only to the text layer.
+
+        :returns: A single channel for the threshold algorithm.
+        :rtype: Samples
+        """
+        if not self.params.stain_strength or self.page.ndim != COLOR_PLANES:
+            return self.gray
+        return separate_ink(balanced=self.balanced, sample=self.params.stain_rgb, strength=self.params.stain_strength)
 
 
 class Binarize(ModelProcessor):
@@ -386,19 +431,18 @@ class Binarize(ModelProcessor):
         scan = read_samples(step_input.image)
         facts = step_input.input_data
         enlargement = self._enlargement(params, step_input)
-        page = self._enlarged(scan, enlargement)
-        gray = np.asarray(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8)
+        tones = ScanTones(page=self._enlarged(scan, enlargement), params=params)
+        gray = tones.gray
         zones: list[dict[str, object]] = []
         if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
-            result = level_light(gray if params.mode is OutputMode.GRAY else page)
+            result = level_light(gray) if params.mode is OutputMode.GRAY else tones.balanced
         else:
-            plane = _ink_plane(page=page, gray=gray, strength=params.stain_strength)
-            ink = InkMask(plane, params, window_factor=step_input.scale * enlargement, sigma_factor=enlargement).find()
+            gray = tones.ink_plane()
+            ink = InkMask(gray, params, window_factor=step_input.scale * enlargement, sigma_factor=enlargement).find()
             if params.mode is OutputMode.MIXED:
-                result, zones = self._mixed(page, gray, ink, step_input, enlargement)
+                result, zones = self._mixed(tones, ink, step_input, enlargement)
             else:
                 result = self._paint(ink)
-            gray = plane
         color_mode = self._color_mode(result)
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         write_png(result, target)
@@ -486,14 +530,12 @@ class Binarize(ModelProcessor):
 
     @staticmethod
     def _mixed(
-        page: Samples, gray: Samples, ink: NDArray[np.bool_], step_input: StepInput, enlargement: float
+        scan: ScanTones, ink: NDArray[np.bool_], step_input: StepInput, enlargement: float
     ) -> tuple[Samples, list[dict[str, object]]]:
         """Make the text black and white and keep the pictures in their tones, with their light levelled.
 
-        :param page: The samples of the page.
-        :type page: Samples
-        :param gray: The same page in one plane.
-        :type gray: Samples
+        :param scan: The separate sources for picture detection and compositing.
+        :type scan: ScanTones
         :param ink: True where the pixel is ink.
         :type ink: NDArray[np.bool_]
         :param step_input: The step input, which may hold the regions edit.
@@ -506,17 +548,17 @@ class Binarize(ModelProcessor):
         ratio = step_input.scale * enlargement
         edit = step_input.edit
         drawn = edit.geometry.scaled(ratio) if edit is not None and isinstance(edit.geometry, Regions) else None
-        search = PictureZones(level_light(gray))
+        search = PictureZones(level_light(scan.gray) if scan.page.ndim == COLOR_PLANES else scan.balanced)
         found = search.find()
         picture = search.mask(found, drawn).astype(np.bool_)
         zones = [zone.scaled(1 / ratio).to_data() for zone in found]
         text = Binarize._paint(ink)
         if not picture.any():
             return text, zones
-        tones = level_light(page)
+        tones = scan.page if scan.params.original_pictures else scan.balanced
         if tones.ndim == COLOR_PLANES:
             picture, text = picture[..., np.newaxis], text[..., np.newaxis]
-        return np.where(picture, tones, text).astype(np.uint8), zones
+        return np.asarray(np.where(picture, tones, text), dtype=np.uint8), zones
 
     @staticmethod
     def _color_mode(result: Samples) -> ColorMode:
