@@ -433,19 +433,25 @@ class RecipeRun(StageWork):
         return await PageRun(self, page, recipe, through_step_id=through_step_id).measured()
 
     async def settle_book(
-        self, recipe: Recipe, fresh: Mapping[PageId, PageVersion], *, through_step_id: StepId | None = None
+        self,
+        recipe: Recipe,
+        measurements: Mapping[str, Mapping[PageId, PageVersion]],
+        *,
+        through_step_id: StepId | None = None,
     ) -> None:
         """Work out what the book gives the step that reads it, for every page run by the recipe.
 
         :param recipe: Recipe of the stage the pages are run by.
         :type recipe: Recipe
-        :param fresh: The versions of the step on the pages the run has just taken as far as it.
-        :type fresh: Mapping[PageId, PageVersion]
+        :param measurements: Fresh versions from every recipe, grouped by the processor that made them.
+        :type measurements: Mapping[str, Mapping[PageId, PageVersion]]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
         """
-        fields = self.engine.book_fields([step for _, step in recipe.indexed_steps_through(through_step_id)])
+        steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
+        fields = self.engine.book_fields(steps)
         if fields is not None:
+            fresh = measurements.get(steps[fields.position].processor_key, {})
             self.books[recipe.id] = await self.book.read(
                 lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, fields.params, fresh),
             )
