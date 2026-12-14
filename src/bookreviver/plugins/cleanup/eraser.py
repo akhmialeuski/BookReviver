@@ -141,7 +141,7 @@ class Eraser(ModelProcessor):
         if margins is not None:
             self._whiten_outside(result, margins.scaled(step_input.scale))
         target = step_input.workdir / ERASED_IMAGE_NAME
-        write_png(result, target)
+        write_png(result, target, facts=step_input.input_data)
         data[VersionData.SKIPPED] = False
         review = settle_review(data, None, facts)
         return StepResult(outputs=[StepOutput(image=target, color_mode=color_mode, data=data, review=review)])

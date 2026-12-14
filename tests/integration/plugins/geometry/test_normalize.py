@@ -818,10 +818,8 @@ class TestNormalizeContentBox:
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == SHEET_SIZE_PX[0])
         assert_expectations()
 
-    def test_a_sheet_with_no_ink_is_placed_whole_and_unscaled_and_marked(
-        self, fx_normalize: Processor, tmp_path: Path
-    ) -> None:
-        """Verify a page with no content to find a box by is not scaled, and says it was not sure.
+    def test_a_sheet_with_no_ink_fits_the_frame_and_is_marked(self, fx_normalize: Processor, tmp_path: Path) -> None:
+        """Verify the whole blank sheet fits inside the same margins as a printed page.
 
         :param fx_normalize: The processor under test.
         :type fx_normalize: Processor
@@ -837,7 +835,9 @@ class TestNormalizeContentBox:
             facts=SCAN,
         )
         expect(output.review is ReviewReason.NOT_APPLIED)
-        expect(Rect.from_data(output.data[VersionData.FRAME]).width == pytest.approx(SHEET_SIZE_PX[0]))
+        placed = Rect.from_data(output.data[VersionData.FRAME])
+        expect(placed.width == pytest.approx(PAGE_WIDTH_PX - MARGIN_INNER_PX - MARGIN_OUTER_PX))
+        expect(placed.width / placed.height == pytest.approx(SHEET_SIZE_PX[0] / SHEET_SIZE_PX[1]))
         expect(VersionData.CONTENT_BOX not in output.data)
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(0.0))
         assert_expectations()
@@ -1002,10 +1002,10 @@ class TestNormalizeUncutInput:
         expect(found.width == pytest.approx(frame.width, abs=1))
         assert_expectations()
 
-    def test_the_block_stands_on_the_page_as_the_content_frame_of_the_steps_after_it(
+    def test_the_placed_block_and_the_reserved_frame_are_recorded_separately(
         self, fx_normalize: Processor, tmp_path: Path
     ) -> None:
-        """Verify the frame the step records for the cleanup is the place of the block on the page, not the one of its input.
+        """Verify Cleanup receives the reserved work area and the ink keeps its own placement.
 
         The margins at the two sides differ, so the block is not in the middle of the page, and a frame worked out from
         the size of the page would be wrong.
@@ -1028,14 +1028,27 @@ class TestNormalizeUncutInput:
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX, ALIGN_X: HorizontalAlign.OUTER},
+            params={
+                **PAGE,
+                NormalizeParam.BOOK_DPI: TEST_DPI,
+                LINE_HEIGHT: TARGET_LINE_PX,
+                ALIGN_X: HorizontalAlign.OUTER,
+            },
             facts=facts,
             side=PageSide.RIGHT,
         )
         assert output.image is not None
-        placed = Rect.from_data(output.data[VersionData.CONTENT_FRAME])
+        placed = Rect.from_data(output.data[VersionData.FRAME])
         left, top, right, bottom = ink_box(output.image)
-        expect(output.data[VersionData.CONTENT_FRAME] == output.data[VersionData.FRAME])
+        expect(
+            Rect.from_data(output.data[VersionData.CONTENT_FRAME])
+            == Rect(
+                left=MARGIN_INNER_PX,
+                top=MARGIN_TOP_PX,
+                width=PAGE_WIDTH_PX - MARGIN_INNER_PX - MARGIN_OUTER_PX,
+                height=PAGE_HEIGHT_PX - MARGIN_TOP_PX - MARGIN_BOTTOM_PX,
+            )
+        )
         expect(abs(placed.left - left) <= SEARCH_TOLERANCE_PX)
         expect(abs(placed.top - top) <= SEARCH_TOLERANCE_PX)
         expect(abs(placed.left + placed.width - right) <= SEARCH_TOLERANCE_PX)

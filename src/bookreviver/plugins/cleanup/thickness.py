@@ -107,5 +107,5 @@ class Thickness(InkProcessor):
         else:
             changed[ink & (cv2.erode(ink.astype(np.uint8), kernel) == 0)] = WHITE
         target = step_input.workdir / THICKENED_IMAGE_NAME
-        write_png(changed, target)
+        write_png(changed, target, facts=step_input.input_data)
         return self.finish(step_input, shown=target, samples=image, data={VersionData.SKIPPED: False})

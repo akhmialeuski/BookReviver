@@ -171,7 +171,7 @@ class Despeckle(InkProcessor):
         cleaned = image.copy()
         cleaned[removed] = WHITE
         target = step_input.workdir / DESPECKLED_IMAGE_NAME
-        write_png(cleaned, target)
+        write_png(cleaned, target, facts=step_input.input_data)
         mask = step_input.workdir / MASK_IMAGE_NAME
         write_png(np.multiply(removed, WHITE, dtype=np.uint8), mask)
         return self.finish(step_input, shown=target, samples=cleaned, data={VersionData.SPECKS: count}, mask=mask)

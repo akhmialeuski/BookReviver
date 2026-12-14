@@ -445,17 +445,17 @@ class Binarize(ModelProcessor):
                 result = self._paint(ink)
         color_mode = self._color_mode(result)
         target = step_input.workdir / BINARIZED_IMAGE_NAME
-        write_png(result, target)
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, gray, zones)
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
         transform = Transform()
         if enlargement > 1.0:
-            data[VersionData.DPI] = params.output_dpi
+            data[VersionData.DPI] = float(facts[VersionData.DPI]) * enlargement
             transform = Transform(
                 kind=TransformKind.SCALE, matrix=(enlargement, 0.0, 0.0, 0.0, enlargement, 0.0, 0.0, 0.0, 1.0)
             )
+        write_png(result, target, facts=data)
         review = settle_review(data, None, facts)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
