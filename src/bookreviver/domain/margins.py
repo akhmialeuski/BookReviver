@@ -35,6 +35,9 @@ class NormalizeParam(LabeledStrEnum):
     """Names of the parameters of the step ``geometry.normalize`` that measuring the book reads or writes."""
 
     MARGINS_SOURCE = 'margins_source', 'Who sets the margins'
+    BOOK_DPI = 'book_dpi', 'Resolution of the finished book'
+    LETTER_HEIGHT = 'letter_height', 'Height of body type in output pixels'
+    KEEP_TYPE = 'keep_type', 'Keep the physical type size of this page'
     LINE_HEIGHT = 'line_height', 'Distance between the lines of text, in pixels'
     MAX_SCALE_CHANGE = 'max_scale_change', 'Largest change of the size of the text, in percent'
     PAGE_WIDTH = 'page_width', 'Width of the page, in pixels'

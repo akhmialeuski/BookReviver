@@ -1,10 +1,11 @@
-"""The factor a page is scaled by to bring the distance between its lines to the one of the book, and when it is not.
+"""Combine scan resolution and type measurements for book sizing and final placement.
 
-``geometry.normalize`` scales the content box of a page so that its lines stand as far apart as the target line height,
-unless the page is too far from the target, which means the lines were not measured right: such a page is left at its
-own size. The measure of the book sizes the page of the book by the boxes the step will give the pages, so it asks the
-same question, and the answer is worked out here, once, for the two of them.
+Both passes share the same uniform scale. DPI conversion is independent of the limit on type correction.
 """
+
+from attrs import frozen
+
+from bookreviver.domain.stages import ReviewReason
 
 # The change of size, in percent of the target line height, that a page may be brought through, as the step starts with
 DEFAULT_MAX_SCALE_CHANGE: float = 25.0
@@ -30,3 +31,48 @@ def scale_factor(measured: float, wanted: float, max_change: float) -> float | N
     if abs(measured - wanted) / wanted * PERCENT > max_change:
         return None
     return wanted / measured
+
+
+@frozen(kw_only=True)
+class TypeTarget:
+    """A physical scale followed by an optional correction for the measured type size."""
+
+    dpi: float
+    letters: float
+    pitch: float
+    limit: float
+
+    def resolution(self, source: float) -> float:
+        """Convert input pixels to book pixels without imposing a limit intended for type differences.
+
+        :param source: Input resolution, zero if unknown.
+        :type source: float
+        :returns: Uniform DPI conversion.
+        :rtype: float
+        """
+        return self.dpi / source if self.dpi and source > 0 else 1.0
+
+    def factor(self, source: float, letters: float, pitch: float, *, keep: bool) -> tuple[float, ReviewReason | None]:
+        """Compose the two similarities before sampling, so small strokes are interpolated only once.
+
+        :param source: Scan resolution, zero if unknown.
+        :type source: float
+        :param letters: Measured height of the type or zero.
+        :type letters: float
+        :param pitch: Measured line spacing or zero.
+        :type pitch: float
+        :param keep: Preserve the physical type size of a special page.
+        :type keep: bool
+        :returns: Uniform scale and an optional request to inspect the type.
+        :rtype: tuple[float, ReviewReason | None]
+        """
+        base = self.resolution(source=source)
+        measured, wanted = (letters, self.letters) if self.letters else (pitch, self.pitch)
+        if keep or not wanted:
+            return base, None
+        if measured <= 0:
+            return base, ReviewReason.LOW_CONFIDENCE
+        correction = scale_factor(measured=measured * base, wanted=wanted, max_change=self.limit)
+        if correction is None:
+            return base, ReviewReason.TEXT_SIZE
+        return wanted / measured, None

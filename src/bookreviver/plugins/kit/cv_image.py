@@ -11,10 +11,12 @@ rotated black-and-white page does not become a gray one.
 """
 
 from typing import TYPE_CHECKING
+from zlib import Z_BEST_SPEED
 
 import cv2
 import numpy as np
 from attrs import frozen
+from PIL import Image
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
@@ -193,15 +195,26 @@ def to_bilevel(image: Samples) -> Samples:
     return np.where(image >= BILEVEL_THRESHOLD, WHITE, BLACK).astype(np.uint8)
 
 
-def write_png(image: Samples, path: Path) -> None:
+def write_png(image: Samples, path: Path, *, facts: MetadataMap | None = None) -> None:
     """Write samples as a PNG.
 
     :param image: The samples to write.
     :type image: Samples
     :param path: Local path of the file to make.
     :type path: Path
-    :raises ConflictError: If OpenCV cannot write the file.
+    :param facts: Output metadata for a page that has a physical print resolution.
+    :type facts: MetadataMap | None
+    :raises ConflictError: If the file cannot be written.
     """
+    dpi = facts.get(VersionData.DPI) if facts else None
+    if isinstance(dpi, int | float) and dpi > 0:
+        # OpenCV drops physical resolution. Pillow writes the PNG pHYs chunk in the same encoding pass.
+        pixels = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) if image.ndim == COLOR_PLANES else image
+        try:
+            Image.fromarray(np.asarray(pixels)).save(path, format='PNG', dpi=(dpi, dpi), compress_level=Z_BEST_SPEED)
+        except OSError as error:
+            raise ConflictError(UNWRITABLE_IMAGE.format(path=path.name)) from error
+        return
     if not cv2.imwrite(str(path), image):
         raise ConflictError(UNWRITABLE_IMAGE.format(path=path.name))
 
