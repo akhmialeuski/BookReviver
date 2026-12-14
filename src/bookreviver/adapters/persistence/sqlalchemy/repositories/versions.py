@@ -267,7 +267,9 @@ class SqlAlchemyReadPageVersionRepository(SqlAlchemyPageVersionRepository):
         :rtype: Sequence[PageVersion]
         """
         asked = set(version_ids)
-        if missing := asked - self._known.keys():
+        # Chain walkers often ask for one parent. Probe the hash table once per requested ID
+        # so a deep chain never pays for a scan of all previously cached versions at each step.
+        if missing := {version_id for version_id in asked if version_id not in self._known}:
             self._known.update((version.id, version) for version in super().list_by_ids(missing))
         found = [self._known[version_id] for version_id in asked if version_id in self._known]
         return sorted(found, key=lambda version: (version.created_at, version.id))
