@@ -8,6 +8,7 @@ tests measure how far the middle of the ink of a line wanders from band to band 
 import json
 from typing import TYPE_CHECKING
 
+import cv2
 import httpx
 import numpy as np
 import pytest
@@ -22,6 +23,7 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.dewarp_methods import check_text_lines, oriented_grid
+from bookreviver.plugins.geometry.uvdoc import INPUT_SIZE_PX, SAMPLE_MAX, model_input
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import LINE_PITCH_PX, MARGIN_PX, WORD_HEIGHT_PX, save, text_page
@@ -712,6 +714,24 @@ class TestDewarpPageEdges:
 
 class TestDewarpUvDoc:
     """Tests for Dewarp with the UVDoc network, whose model is downloaded and is not in the repository."""
+
+    @pytest.mark.parametrize('mode', ['L', 'RGB'])
+    def test_model_input_matches_full_colour_conversion(self, mode: str) -> None:
+        """Compare all samples of the packed input against conversion to RGB at the original size.
+
+        :param mode: Colour mode of the input scan.
+        :type mode: str
+        """
+        page = text_page(*PAGE_SIZE_PX).convert(mode)
+        if mode == 'RGB':
+            page.paste(COLOUR_TINT, (0, 0, page.width // 2, page.height))
+        samples = np.asarray(page)
+        bgr = cv2.cvtColor(samples, cv2.COLOR_RGB2BGR) if mode == 'RGB' else samples
+        resized = cv2.resize(np.asarray(page.convert('RGB')), INPUT_SIZE_PX, interpolation=cv2.INTER_AREA)
+        reference = np.transpose(resized.astype(np.float32) / SAMPLE_MAX, (2, 0, 1))[None]
+        actual = model_input(np.asarray(bgr, dtype=np.uint8))
+        assert actual.flags.c_contiguous
+        np.testing.assert_array_equal(actual, reference)
 
     def test_a_cell_with_one_inverted_corner_is_rejected(self) -> None:
         """Verify an inverted far corner is caught even when both edges at the origin are correct."""
