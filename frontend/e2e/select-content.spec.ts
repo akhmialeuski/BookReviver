@@ -142,11 +142,11 @@ test('a border of the content is dragged on Select content without the picture l
   });
   const banner = page.getByTestId('stale-banner');
   // An edit starts a run of the stage on the page, and the next change waits until that run is over: the server has no
-  // active job, and the screen itself shows no editor busy, no run in the summary and no page out of date
+  // active job, and the screen itself shows no editor busy, no job named at the foot and no page out of date
   const settled = async (): Promise<void> => {
     await expect(page.getByTestId('editor-busy')).toHaveCount(0, { timeout: RUN_TIMEOUT_MS });
     await waitForIdleJobs(page, bookId);
-    await expect(page.getByTestId('run-summary-running')).toHaveCount(0, {
+    await expect(page.getByTestId('run-held')).toHaveCount(0, {
       timeout: RUN_TIMEOUT_MS,
     });
     await expect(banner).toHaveCount(0, { timeout: RUN_TIMEOUT_MS });

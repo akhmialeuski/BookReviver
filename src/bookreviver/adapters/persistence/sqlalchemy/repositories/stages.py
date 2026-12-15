@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.ids import (
         PageId,
-        RecipeId,
     )
     from bookreviver.domain.versions import ProcessorRef
 
@@ -91,29 +90,6 @@ class SqlAlchemyPageStageRepository(
         order = list(Stage)
         rows = self._rows.get_many_in(PageStageRow.page_id, page_ids)
         records = [self._mapper.to_entity(row) for row in rows]
-        return sorted(records, key=lambda record: (str(record.page_id), order.index(record.stage)))
-
-    @override
-    def list_for_recipe(self, recipe_id: RecipeId) -> Sequence[PageStage]:
-        """Return the records that name the recipe, by page identifier.
-
-        :param recipe_id: Recipe whose pages are listed.
-        :type recipe_id: RecipeId
-        :returns: Every record that names the recipe.
-        :rtype: Sequence[PageStage]
-        """
-        rows = self._rows.get_many(order_by=PageStageRow.page_id.asc(), recipe_id=recipe_id)
-        return [self._mapper.to_entity(row) for row in rows]
-
-    @override
-    def list_fresh(self) -> Sequence[PageStage]:
-        """Return the records in the fresh state, by page and then in the order of the stages.
-
-        :returns: The fresh records of the book.
-        :rtype: Sequence[PageStage]
-        """
-        order = list(Stage)
-        records = [self._mapper.to_entity(row) for row in self._rows.get_many(state=StageState.FRESH)]
         return sorted(records, key=lambda record: (str(record.page_id), order.index(record.stage)))
 
     @override

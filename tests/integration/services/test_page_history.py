@@ -22,7 +22,7 @@ from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from tests.harness.builders.domain import make_page_step_state, open_for
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book, started_after, stored_job
-from tests.harness.builders.spreads import run_stage
+from tests.harness.builders.spreads import run_stage, stage_of
 from tests.harness.fakes.processors import FAILING_PARAMETER, STRENGTH_PARAMETER, FakeProcessor
 from tests.integration.services.test_processing_versions import previewed, ran_geometry, ran_two_steps
 
@@ -342,7 +342,7 @@ class TestUndo:
         assert_expectations()
 
     async def test_the_stage_goes_stale(self, fx_kit: ProcessingKit, fx_open_book: BookOpener) -> None:
-        """Verify an undo marks the stage of the page stale, like the change it takes back.
+        """Verify an undo makes a stage that ran with the value stale, since the page no longer has what it ran with.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -352,24 +352,30 @@ class TestUndo:
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-
-        def make_fresh(repos: BookRepositories, _book_record: BookRecord) -> None:
-            """Mark the record of the geometry stage fresh, as a run leaves it.
-
-            :param repos: Repositories of the transaction.
-            :type repos: BookRepositories
-            :param _book_record: The record of the book as the change finds it, which the work does not need.
-            :type _book_record: BookRecord
-            """
-            record = repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
-            repos.page_stages.save(evolve(record, state=StageState.FRESH))
-
-        await fx_open_book.databases.open(book_id).change(make_fresh)
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
         await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
         stored = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
         )
         assert stored.state is StageState.STALE
+
+    async def test_the_stage_is_up_to_date_again_when_the_undo_gives_back_what_it_ran_with(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify taking back a change made after the run leaves the stage as the run left it, with nothing computed.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, _ = await ran_geometry(fx_kit)
+        key = await step_key(fx_kit, book_id, page)
+        await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
+        states = [(await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)).state]
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        states.append((await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)).state)
+        assert states == [StageState.STALE, StageState.FRESH]
 
     async def test_a_layer_that_changed_since_cannot_be_taken_back(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener

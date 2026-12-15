@@ -11,7 +11,6 @@ from bookreviver.services.book_opening import BookOpening
 from bookreviver.services.book_steps import BookSteps
 from bookreviver.services.books import BooksService
 from bookreviver.services.freshness import BookFreshness
-from bookreviver.services.outdated_results import OutdatedResults
 from bookreviver.services.pages import PageService
 from bookreviver.services.pages_work import PageKeeping
 from bookreviver.services.pagination import PaginationService
@@ -19,6 +18,7 @@ from bookreviver.services.places import PlaceService
 from bookreviver.services.sources import SourceService
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.stage_summaries import StageSummaries
+from bookreviver.services.stage_upkeep import StageUpkeep
 from bookreviver.services.steps import StepRunner
 
 
@@ -115,30 +115,28 @@ class BooksProvider(Provider):
         return PageService(keeping=keeping)
 
     @provide(scope=Scope.APP)
-    def outdated_results(self, processors: ProcessorCatalog) -> OutdatedResults:
-        """Build the finder of the results a replaced version of a processor made, which works on the book it is given.
+    def stage_upkeep(self, processors: ProcessorCatalog) -> StageUpkeep:
+        """Build the upkeep of the stage records, which every change of a book runs before it commits.
 
-        :param processors: The processors the application can run, with the versions that are installed.
+        :param processors: The processors the application can run, with the versions installed.
         :type processors: ProcessorCatalog
-        :returns: The outdated results service.
-        :rtype: OutdatedResults
+        :returns: The upkeep.
+        :rtype: StageUpkeep
         """
-        return OutdatedResults(processors=processors)
+        return StageUpkeep(processors=processors)
 
     @provide(scope=Scope.APP)
-    def book_opening(self, processors: ProcessorCatalog, outdated: OutdatedResults, pages: PageService) -> BookOpening:
+    def book_opening(self, processors: ProcessorCatalog, pages: PageService) -> BookOpening:
         """Build the opening of the books, built once, since it keeps which books the process has prepared.
 
         :param processors: The processors the application can run, which the books are checked against.
         :type processors: ProcessorCatalog
-        :param outdated: What marks the stages a replaced version of a processor made stale.
-        :type outdated: OutdatedResults
         :param pages: The page service, which makes again the leaves a replaced version made.
         :type pages: PageService
         :returns: The opening of the books.
         :rtype: BookOpening
         """
-        return BookOpening(processors=processors, outdated=outdated, pages=pages)
+        return BookOpening(processors=processors, pages=pages)
 
     @provide(scope=Scope.APP)
     def pagination(self) -> PaginationService:

@@ -124,6 +124,14 @@ test('a reload of the page in the middle of a run shows the same run, which goes
       await expect(chip).toContainText('Geometry');
     });
 
+    await test.step('the chip alone counts the pages of the run, and the foot of the panel names the run', async () => {
+      await expect(chip).toContainText(new RegExp(`Geometry run · \\d+ of ${RELOADED_RUN_PAGES}`));
+      const held = page.getByTestId('run-held');
+      await expect(held).toContainText('Geometry run is still going');
+      await expect(held).not.toContainText(` of ${RELOADED_RUN_PAGES}`);
+      await expect(page.getByTestId('run-start')).toBeDisabled();
+    });
+
     await test.step('after a reload the chip shows the same run still going, as the server holds it', async () => {
       await page.reload();
       await expect(chip).toHaveAttribute('data-busy', 'true');

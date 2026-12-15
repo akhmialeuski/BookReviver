@@ -237,6 +237,8 @@ class TestChooseVersion:
         :type fx_open_book: BookOpener
         """
         actor, book_id, page, first = await ran_geometry(fx_kit)
+        # The cleanup stage is judged by its recipe, which the book gets when the recipes of the stage are first read
+        await fx_kit.recipe_of(actor, book_id, Stage.CLEANUP)
         second = evolve(first, id=PageVersionId(CHOSEN_VERSION_ID), params={STRENGTH_PARAMETER: 7})
 
         def add_second(repos: BookRepositories, _book_record: BookRecord) -> None:

@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
-    from bookreviver.services.stage_records import StageRecords
     from bookreviver.services.steps import StepRunner
 
 logger = logging.getLogger(__name__)
@@ -54,26 +53,22 @@ class ContentDetector:
     """Detects the content of the pages of one job and writes it into them.
 
     The work is a chain of classes: ``DetectionWork`` is one job on one book, and ``PageDetection`` one page of it,
-    which reaches the book, the runner and the records through the job it belongs to.
+    which reaches the book and the runner through the job it belongs to.
 
     :ivar runner: The runner of the processor that finds the content of an image.
     :ivar processors: The processors the application can run.
-    :ivar records: Writer of the stage records, which marks the stages of a page stale.
     """
 
-    def __init__(self, *, runner: StepRunner, processors: ProcessorCatalog, records: StageRecords) -> None:
+    def __init__(self, *, runner: StepRunner, processors: ProcessorCatalog) -> None:
         """Detect content through the processors of the application.
 
         :param runner: The runner of the processor that finds the content of an image.
         :type runner: StepRunner
         :param processors: The processors the application can run.
         :type processors: ProcessorCatalog
-        :param records: Writer of the stage records, which marks the stages of a page stale.
-        :type records: StageRecords
         """
         self.runner = runner
         self.processors = processors
-        self.records = records
 
     async def run(self, book: Book, job: Job, control: JobControl) -> tuple[int, int]:
         """Detect the content of the pages of a running job, a task for each page.
@@ -104,7 +99,7 @@ class DetectionWork:
 
     :cvar KINDS: The kinds of page a job that names no pages goes over: the others are a role the user gave the page.
     :cvar WINDOW: How many pages are read from the database at once.
-    :ivar detector: What the job is run with: the runner, the processors and the records.
+    :ivar detector: What the job is run with: the runner and the processors.
     :ivar book: The open book of the job.
     :ivar detection: What the job was asked to detect.
     """
@@ -250,7 +245,7 @@ class PageDetection:
         return ContentType(output.data[VersionData.CONTENT_TYPE])
 
     def _write(self, content: ContentType, repos: BookRepositories, _book_record: BookRecord) -> bool:
-        """Write what was detected into the page, and mark its later stages stale when its kind changed.
+        """Write what was detected into the page, which leaves its stages stale when another recipe processes it now.
 
         It is the work of one short ``Book.change``, which reads the page again first, so a change of another request
         that committed after the probe stays. Nothing is written when the page is gone, when the user set its content
@@ -276,6 +271,4 @@ class PageDetection:
         if after == evolve(before, updated_at=after.updated_at):
             return False
         repos.pages.update(after)
-        if before.recipe_kind is not after.recipe_kind:
-            self.work.detector.records.mark_content_stale(repos, page_id)
         return True

@@ -239,7 +239,7 @@ async def state_of_stage(kit: ProcessingKit, book_id: BookId, page: Page) -> Sta
 
 
 async def make_fresh(kit: ProcessingKit, book_id: BookId, page: Page) -> None:
-    """Mark the record of the geometry of a page fresh, as a run leaves it.
+    """Write the record of the geometry of a page as a run leaves it: up to date, accepted under what it reads now.
 
     :param kit: What the processing services of the test share.
     :type kit: ProcessingKit
@@ -250,7 +250,7 @@ async def make_fresh(kit: ProcessingKit, book_id: BookId, page: Page) -> None:
     """
 
     def work(repos: BookRepositories, _book_record: BookRecord) -> None:
-        """Write the record fresh.
+        """Write the record fresh with no basis, which the upkeep of the book fills as the change commits.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
@@ -258,7 +258,7 @@ async def make_fresh(kit: ProcessingKit, book_id: BookId, page: Page) -> None:
         :type _book_record: BookRecord
         """
         record = repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
-        repos.page_stages.save(evolve(record, state=StageState.FRESH))
+        repos.page_stages.save(evolve(record, state=StageState.FRESH, basis_id=None))
 
     await kit.databases.open(book_id).change(work)
 

@@ -2,9 +2,10 @@ import type { JobSchema, JobState } from '@/api';
 import { MESSAGES } from '@/shared/messages';
 
 /**
- * Picking and describing the jobs of a book for the activity chip and its list.
+ * Picking and describing the jobs of a book for the activity chip, its list and the foot of the panel of a stage.
  *
- * The wording is in `MESSAGES.activity`; this module decides which job the chip shows and which facts a row gives.
+ * The wording is in `MESSAGES.activity`; this module decides which job the chip shows and which facts a row gives. The
+ * foot of the panel names the job that holds a run back with the same name, so a job is called one thing everywhere.
  */
 
 const ACTIVE_STATES: ReadonlySet<JobState> = new Set<JobState>(['queued', 'running']);
@@ -16,7 +17,7 @@ export function isStoppable(job: Pick<JobSchema, 'state'>): boolean {
 }
 
 /**
- * Name a job for its row and for the chip: a stage run by its stage, such as `Geometry run`, any other job by its kind.
+ * Name a job for its row, for the chip and for the foot of the panel: a stage run by its stage, such as `Geometry run`, any other job by its kind.
  *
  * @param job The job.
  */

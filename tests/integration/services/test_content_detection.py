@@ -15,25 +15,25 @@ from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.ids import PageId
 from bookreviver.domain.jobs import ContentDetection, JobKind, JobState, StageRun
-from bookreviver.domain.pages import ContentSource, ContentType, PageKind
+from bookreviver.domain.pages import ContentSource, ContentType, PageKind, RecipeKind
+from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.services.content_detection import PageDetection
-from tests.harness.builders.domain import make_job, make_page, make_page_stage, open_for
+from tests.harness.builders.domain import make_job, make_page, open_for
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.processing import ProcessingKit, stored_job
-from tests.harness.fakes.processors import FakeContentProbe
+from tests.harness.builders.spreads import run_stage
+from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeContentProbe, FakeProcessor
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
     from bookreviver.domain.accounts import Actor
-    from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.jobs import Job
     from bookreviver.domain.pages import Page
-    from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.database import BookDatabasesFactory, LocatedBookDatabases
     from tests.harness.builders.domain import BookOpener
@@ -51,6 +51,8 @@ def fx_probe_kit(
     fx_open_book: BookOpener,
 ) -> ProbeKitFactory:
     """Return a function building the processing kit with the fake processor that tells what an image shows.
+
+    The kit has a fake processor of the Geometry stage too, so that stage can run on the pages of a test.
 
     :param fx_database: Database of the test.
     :type fx_database: SqlDatabase
@@ -70,7 +72,7 @@ def fx_probe_kit(
         :rtype: tuple[ProcessingKit, FakeContentProbe]
         """
         probe = FakeContentProbe(answers)
-        return ProcessingKit(fx_database, fx_open_book, processors=[SplitNone(), probe]), probe
+        return ProcessingKit(fx_database, fx_open_book, processors=[SplitNone(), probe, FakeProcessor()]), probe
 
     return build
 
@@ -130,29 +132,23 @@ async def keep(
     )
 
 
-async def geometry_records(book_id: BookId, pages: list[Page], *, databases: LocatedBookDatabases) -> None:
-    """Store a fresh record of the Geometry stage for each of the pages.
+async def geometry_records(kit: ProcessingKit, actor: Actor, book_id: BookId) -> None:
+    """Run the Geometry stage on every page of a book, so each has an up-to-date record of it.
 
+    The recipes of the pictures get a strength of their own first, so a page that turns out a picture is processed
+    otherwise than the text page it was run as.
+
+    :param kit: What the processing services of the test share, whose upkeep judges the records of the book.
+    :type kit: ProcessingKit
+    :param actor: Account owning the book.
+    :type actor: Actor
     :param book_id: Identifier of the book owning the pages.
     :type book_id: BookId
-    :param pages: Pages that have been through the Geometry stage.
-    :type pages: list[Page]
-    :param databases: Opens the databases of the books of the test.
-    :type databases: LocatedBookDatabases
     """
-
-    def save_records(repos: BookRepositories, _book_record: BookRecord) -> None:
-        """Save the records.
-
-        :param repos: Repositories of the transaction.
-        :type repos: BookRepositories
-        :param _book_record: Record of the book, which the work does not need.
-        :type _book_record: BookRecord
-        """
-        for page in pages:
-            repos.page_stages.save(make_page_stage(page_id=page.id, stage=Stage.GEOMETRY))
-
-    await databases.open(book_id).change(save_records)
+    of_pictures = RecipeDraft(steps=[Step(processor_key=FakeProcessor.spec.key, params={STRENGTH_PARAMETER: 2})])
+    for kind in (RecipeKind.BW_PICTURE, RecipeKind.COLOR_PICTURE):
+        await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, of_pictures, kind)
+    await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
 
 
 async def detect(kit: ProcessingKit, actor: Actor, book_id: BookId, page_ids: list[PageId] | None = None) -> Job:
@@ -378,7 +374,7 @@ class TestDetectionJob:
         """
         kit, _ = fx_probe_kit([ContentType.BW_PICTURE, ContentType.TEXT])
         actor, book_id, pages = await book_of(kit, [PageKind.TEXT, PageKind.TEXT])
-        await geometry_records(book_id, pages, databases=fx_databases())
+        await geometry_records(kit, actor, book_id)
 
         await detect(kit, actor, book_id)
 
@@ -523,7 +519,7 @@ class TestChangeOfContent:
         """
         kit, _ = fx_probe_kit([])
         actor, book_id, pages = await book_of(kit, [PageKind.TEXT])
-        await geometry_records(book_id, pages, databases=fx_open_book.databases)
+        await geometry_records(kit, actor, book_id)
 
         overview = await pages_of(kit).update(
             fx_open_book(actor, book_id), pages[0].id, PageChanges(content_type=ContentType.COLOR_PICTURE)
@@ -533,6 +529,32 @@ class TestChangeOfContent:
         expect(overview.page.content_source is ContentSource.HAND)
         expect(await geometry_state(book_id, pages[0], databases=fx_open_book.databases) is StageState.STALE)
         assert_expectations()
+
+    async def test_a_plate_the_user_says_is_text_is_stale_though_the_detection_said_text_too(
+        self, fx_probe_kit: ProbeKitFactory, fx_open_book: BookOpener
+    ) -> None:
+        """Verify the hand alone moves a plate to the recipe of text, so the stage that ran it as a picture is stale.
+
+        A plate is processed as a picture whatever the detection found on it, until the user says what it shows. The
+        type stays text, and only whose word it is changes.
+
+        :param fx_probe_kit: Function building the processing kit with the fake processor.
+        :type fx_probe_kit: ProbeKitFactory
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        kit, _ = fx_probe_kit([])
+        actor, book_id, pages = await book_of(kit, [PageKind.PLATE])
+        await keep(book_id, pages[0], ContentType.TEXT, databases=fx_open_book.databases)
+        await geometry_records(kit, actor, book_id)
+        before = await geometry_state(book_id, pages[0], databases=fx_open_book.databases)
+
+        await pages_of(kit).update(
+            fx_open_book(actor, book_id), pages[0].id, PageChanges(content_type=ContentType.TEXT)
+        )
+
+        after = await geometry_state(book_id, pages[0], databases=fx_open_book.databases)
+        assert (before, after) == (StageState.FRESH, StageState.STALE)
 
     async def test_a_type_that_changes_nothing_for_the_steps_leaves_the_stages_up_to_date(
         self, fx_probe_kit: ProbeKitFactory, fx_open_book: BookOpener
@@ -546,7 +568,7 @@ class TestChangeOfContent:
         """
         kit, _ = fx_probe_kit([])
         actor, book_id, pages = await book_of(kit, [PageKind.TEXT])
-        await geometry_records(book_id, pages, databases=fx_open_book.databases)
+        await geometry_records(kit, actor, book_id)
 
         await pages_of(kit).update(
             fx_open_book(actor, book_id), pages[0].id, PageChanges(content_type=ContentType.TEXT)

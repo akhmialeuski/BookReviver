@@ -32,6 +32,7 @@ class PageStageMapper(RowMapper[PageStage, PageStageRow]):
             head_version_id=None if row.head_version_id is None else PageVersionId(row.head_version_id),
             state=row.state,
             through_step_id=None if row.through_step_id is None else StepId(row.through_step_id),
+            basis_id=None if row.basis_id is None else PageVersionId(row.basis_id),
             updated_at=row.updated_at,
         )
 
@@ -51,5 +52,6 @@ class PageStageMapper(RowMapper[PageStage, PageStageRow]):
             head_version_id=entity.head_version_id,
             state=entity.state,
             through_step_id=entity.through_step_id,
+            basis_id=entity.basis_id,
             updated_at=entity.updated_at,
         )

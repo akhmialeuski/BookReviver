@@ -279,6 +279,7 @@ class TestApplyProfile:
         """
         actor, book_id = await fx_kit.seed_book()
         page, _ = await fx_kit.seed_scan_page(book_id)
+        await fx_kit.seed_base_version(book_id, page)
         recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         seeded = make_page_stage(page_id=page.id, recipe_id=recipe.id)
         await fx_open_book.databases.open(book_id).change(lambda repos, _book_record: repos.page_stages.save(seeded))

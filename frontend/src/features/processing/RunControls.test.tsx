@@ -178,24 +178,23 @@ describe('RunControls', () => {
     );
   });
 
-  it('says the stage is running, with its progress, while a run of the stage is going', async () => {
+  /** Answer the jobs of the book that are queued or running. */
+  function going(...jobs: { kind: string; stage: string | null }[]): void {
+    const items = jobs.map((job, index) => ({
+      id: `job-${index}`,
+      state: 'running',
+      progress: { done: 2, total: 4 },
+      created_at: '2026-01-01T10:00:00Z',
+      started_at: '2026-01-01T10:00:00Z',
+      ...job,
+    }));
     sdk.jobs.mockResolvedValue({
-      data: {
-        items: [
-          {
-            id: 'run',
-            kind: 'run-stage',
-            stage: processing().stage,
-            state: 'running',
-            progress: { done: 2, total: 4 },
-          },
-        ],
-        total: 1,
-        page: 1,
-        size: 20,
-        pages: 1,
-      },
+      data: { items, total: items.length, page: 1, size: 20, pages: 1 },
     });
+  }
+
+  it('names the run of the stage that is going and leaves its counter to the activity of the header', async () => {
+    going({ kind: 'run-stage', stage: processing().stage });
     render(
       processing(),
       new Set(),
@@ -205,12 +204,54 @@ describe('RunControls', () => {
       ),
     );
 
-    // The pages read up to date while the run still places them, so the summary waits for the run to end
     await vi.waitFor(() =>
-      expect(container.querySelector('[data-testid="run-summary"]')?.textContent).toBe(
-        'Running the stage: 2 of 4',
+      expect(text('run-held')).toBe(
+        'Geometry run is still going. Activity at the top shows its progress and stops it.',
       ),
     );
+    // The pages read up to date while the run still places them, so they are not counted until the run ends
+    expect(text('run-summary')).toBeUndefined();
+    expect(container.textContent).not.toContain('2 of 4');
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="run-start"]')?.disabled).toBe(
+      true,
+    );
+  });
+
+  it('says which job of another stage holds the run back, and still counts the pages of this stage', async () => {
+    going({ kind: 'run-stage', stage: 'cleanup' });
+    render();
+
+    await vi.waitFor(() =>
+      expect(text('run-held')).toBe(
+        'Cleanup run is still going. Activity at the top shows its progress and stops it.',
+      ),
+    );
+    expect(text('run-summary')).toBe('1 page out of date1 failed');
+  });
+
+  it('names a preview that holds the run back the way the activity names it', async () => {
+    going({ kind: 'preview-step', stage: null });
+    render();
+
+    await vi.waitFor(() =>
+      expect(text('run-held')).toBe(
+        'Preview is still going. Activity at the top shows its progress and stops it.',
+      ),
+    );
+  });
+
+  it('says a run is starting from the press until its job is listed', async () => {
+    sdk.run.mockReturnValue(new Promise(() => {}));
+    render();
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector<HTMLButtonElement>('[data-testid="run-start"]')?.disabled,
+      ).toBe(false),
+    );
+
+    await start();
+
+    await vi.waitFor(() => expect(text('run-held')).toBe('A run is starting.'));
   });
 
   it('leaves the pages that stopped short out of the footer, which the strip filter and the page section name', async () => {

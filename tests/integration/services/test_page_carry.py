@@ -15,7 +15,8 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import CarryRequest, CarryScope, NewPageEdit, StepLayer
 from bookreviver.domain.pages import PageKind
 from bookreviver.domain.stages import Stage, StageState
-from tests.harness.builders.page_batches import PageValues, carry_over
+from bookreviver.services.page_carry import CarryOverService
+from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.spreads import run_stage, stage_of
 from tests.harness.fakes.processors import FAILING_PARAMETER, STRENGTH_PARAMETER, FakeProcessor
 
@@ -122,7 +123,7 @@ class TestShapeSetByHand:
         actor, book_id, pages, keys = await carry_book(fx_kit)
         await PageValues(fx_kit, actor, book_id).set(keys[2], FAILING_PARAMETER, NOT_FAILING)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
-        carried = await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
+        carried = await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         expect(sorted(change.page_id for change in carried.changes) == sorted(page.id for page in pages[2:]))
         expect(
             [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys]
@@ -148,7 +149,7 @@ class TestShapeSetByHand:
         actor, book_id, pages, keys = await carry_book(fx_kit)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], OWN_SHAPE, None)
-        carried = await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
+        carried = await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         expect(carried.skipped == (pages[2].id,))
         expect([change.page_id for change in carried.changes] == [pages[3].id])
         expect(
@@ -170,7 +171,7 @@ class TestShapeSetByHand:
         actor, book_id, pages, keys = await carry_book(fx_kit)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], SHAPE, None)
-        carried = await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
+        carried = await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         expect(carried.skipped == ())
         expect([change.page_id for change in carried.changes] == [pages[3].id])
         assert_expectations()
@@ -188,7 +189,7 @@ class TestShapeSetByHand:
         actor, book_id, pages, keys = await carry_book(fx_kit)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], OWN_SHAPE, None)
-        carried = await carry_over(fx_kit).carry(
+        carried = await CarryOverService().carry(
             fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], overwrite=True)
         )
         written = next(change for change in carried.changes if change.page_id == pages[2].id)
@@ -212,7 +213,7 @@ class TestShapeSetByHand:
         """
         actor, book_id, _, keys = await carry_book(fx_kit)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
-        await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], CarryScope.KIND))
+        await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], CarryScope.KIND))
         assert [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys] == [SHAPE_ANGLE] * len(
             keys
         )
@@ -232,7 +233,7 @@ class TestShapeSetByHand:
         plate, _ = await fx_kit.seed_scan_page(book_id, order_key='a1', kind=PageKind.PLATE)
         keys = [await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY) for page in (*text, plate)]
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[0], SHAPE, None)
-        await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(keys[0], CarryScope.KIND))
+        await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[0], CarryScope.KIND))
         assert [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys] == [
             SHAPE_ANGLE,
             SHAPE_ANGLE,
@@ -252,7 +253,7 @@ class TestShapeSetByHand:
         actor, book_id, pages, keys = await carry_book(fx_kit)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], OWN_SHAPE, None)
-        carried = await carry_over(fx_kit).carry(
+        carried = await CarryOverService().carry(
             fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], overwrite=True)
         )
         # The undo is asked on the last page, so it names the change written there
@@ -280,7 +281,7 @@ class TestShapeSetByHand:
             await fx_kit.seed_base_version(book_id, page)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
-        await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
+        await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         states = [
             (await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)).state for page in pages
         ]
@@ -298,7 +299,7 @@ class TestShapeSetByHand:
         """
         actor, book_id, _, keys = await carry_book(fx_kit)
         with pytest.raises(NotFoundError):
-            await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
+            await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
 
 
 class TestSelected:
@@ -321,7 +322,7 @@ class TestSelected:
             scope=CarryScope.SELECTED,
             page_ids=(pages[0].id, pages[SOURCE_INDEX].id, pages[3].id),
         )
-        carried = await carry_over(fx_kit).carry(fx_open_book(actor, book_id), request)
+        carried = await CarryOverService().carry(fx_open_book(actor, book_id), request)
         expect(sorted(change.page_id for change in carried.changes) == sorted([pages[0].id, pages[3].id]))
         expect(
             [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys]
@@ -342,7 +343,7 @@ class TestSelected:
         actor, book_id, _, keys = await carry_book(fx_kit)
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
         with pytest.raises(InvalidParametersError):
-            await carry_over(fx_kit).carry(
+            await CarryOverService().carry(
                 fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], CarryScope.SELECTED)
             )
 
@@ -364,7 +365,7 @@ class TestSelected:
             key=keys[SOURCE_INDEX], scope=CarryScope.SELECTED, page_ids=(pages[3].id, stranger_page.id)
         )
         with pytest.raises(NotFoundError):
-            await carry_over(fx_kit).carry(fx_open_book(actor, book_id), request)
+            await CarryOverService().carry(fx_open_book(actor, book_id), request)
         assert await angle_of(book_id, keys[3], databases=fx_open_book.databases) is None
 
 
@@ -383,7 +384,7 @@ class TestRefusals:
         await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
         unknown = evolve(keys[SOURCE_INDEX], step_id=StepId(uuid4()))
         with pytest.raises(NotFoundError):
-            await carry_over(fx_kit).carry(fx_open_book(actor, book_id), shape_of(unknown))
+            await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(unknown))
         assert [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys] == [
             None,
             SHAPE_ANGLE,

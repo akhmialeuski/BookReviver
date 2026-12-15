@@ -3,30 +3,46 @@
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
+from attrs import evolve
+from delayed_assert import assert_expectations, expect
 
+from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import NewPage, NewPageOrigin, PageAnchor, PageKind
 from bookreviver.domain.sides import Side
 from bookreviver.domain.stages import Stage, StageState
-from bookreviver.domain.step_values import ValueScope
-from tests.harness.builders.domain import make_page_stage, make_step_values
-from tests.harness.builders.seeding import BookLayout, seed_book
+from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
+from tests.harness.builders.domain import open_for
+from tests.harness.builders.spreads import run_stage
+from tests.harness.fakes.processors import STRENGTH_PARAMETER
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from bookreviver.domain.accounts import Actor
-    from bookreviver.domain.books import BookRecord
-    from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase
+    from bookreviver.domain.ids import BookId
+    from bookreviver.domain.pages import Page
     from bookreviver.services.pages import PageService
-    from tests.harness.adapters.database import CatalogueDatabaseFactory, LocatedBookDatabases
+    from tests.harness.adapters.database import LocatedBookDatabases
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.builders.seeding import SeededBook
+    from tests.harness.builders.processing import ProcessingKit
 
 pytestmark = pytest.mark.anyio
 
 PAGE_COUNT: int = 4
 CHECKED_STAGES: tuple[Stage, ...] = (Stage.GEOMETRY, Stage.CLEANUP)
 GROUP: str = 'Index'
+STRONGER: int = 3
+
+
+class RanBook(NamedTuple):
+    """A book whose checked stages ran on every page.
+
+    :ivar book_id: The book.
+    :ivar pages: Its pages, by the place they were seeded at.
+    """
+
+    book_id: BookId
+    pages: list[Page]
 
 
 class Reordering(NamedTuple):
@@ -36,11 +52,11 @@ class Reordering(NamedTuple):
     :ivar turned: Indexes of the pages whose place changed by an odd number.
     """
 
-    act: Callable[[PageService, Actor, SeededBook, BookOpener], Awaitable[None]]
+    act: Callable[[PageService, Actor, RanBook, BookOpener], Awaitable[None]]
     turned: set[int]
 
 
-async def _move(service: PageService, actor: Actor, book: SeededBook, opener: BookOpener) -> None:
+async def _move(service: PageService, actor: Actor, book: RanBook, opener: BookOpener) -> None:
     """Put the first page after the third, so the second and the third move up by one place.
 
     :param service: The page service.
@@ -48,7 +64,7 @@ async def _move(service: PageService, actor: Actor, book: SeededBook, opener: Bo
     :param actor: Owner of the book.
     :type actor: Actor
     :param book: The book.
-    :type book: SeededBook
+    :type book: RanBook
     :param opener: Opens the books of the test with their databases and their files.
     :type opener: BookOpener
     """
@@ -59,7 +75,7 @@ async def _move(service: PageService, actor: Actor, book: SeededBook, opener: Bo
     )
 
 
-async def _move_group(service: PageService, actor: Actor, book: SeededBook, opener: BookOpener) -> None:
+async def _move_group(service: PageService, actor: Actor, book: RanBook, opener: BookOpener) -> None:
     """Put the second and the third page after the fourth, so they move down by one place.
 
     :param service: The page service.
@@ -67,7 +83,7 @@ async def _move_group(service: PageService, actor: Actor, book: SeededBook, open
     :param actor: Owner of the book.
     :type actor: Actor
     :param book: The book.
-    :type book: SeededBook
+    :type book: RanBook
     :param opener: Opens the books of the test with their databases and their files.
     :type opener: BookOpener
     """
@@ -75,7 +91,7 @@ async def _move_group(service: PageService, actor: Actor, book: SeededBook, open
     await service.move_group(opener(actor, book.book_id), [book.pages[1].id, book.pages[2].id], anchor)
 
 
-async def _delete(service: PageService, actor: Actor, book: SeededBook, opener: BookOpener) -> None:
+async def _delete(service: PageService, actor: Actor, book: RanBook, opener: BookOpener) -> None:
     """Delete the first page, so every page after it moves up by one place.
 
     :param service: The page service.
@@ -83,14 +99,14 @@ async def _delete(service: PageService, actor: Actor, book: SeededBook, opener: 
     :param actor: Owner of the book.
     :type actor: Actor
     :param book: The book.
-    :type book: SeededBook
+    :type book: RanBook
     :param opener: Opens the books of the test with their databases and their files.
     :type opener: BookOpener
     """
     await service.delete(opener(actor, book.book_id), book.pages[0].id)
 
 
-async def _insert(service: PageService, actor: Actor, book: SeededBook, opener: BookOpener) -> None:
+async def _insert(service: PageService, actor: Actor, book: RanBook, opener: BookOpener) -> None:
     """Add a placeholder before the second page, so every page from it on moves down by one place.
 
     :param service: The page service.
@@ -98,7 +114,7 @@ async def _insert(service: PageService, actor: Actor, book: SeededBook, opener: 
     :param actor: Owner of the book.
     :type actor: Actor
     :param book: The book.
-    :type book: SeededBook
+    :type book: RanBook
     :param opener: Opens the books of the test with their databases and their files.
     :type opener: BookOpener
     """
@@ -118,55 +134,41 @@ REORDERINGS: dict[str, Reordering] = {
 }
 
 
-async def _seed_checked_book(
-    catalogue: CatalogueDatabase,
-    actor: Actor,
-    valued: tuple[ValueScope, Stage] | None,
-    *,
-    databases: LocatedBookDatabases,
-) -> SeededBook:
-    """Seed a book of four pages with a fresh record of each checked stage, and one value for a step of a stage.
+async def _ran_book(kit: ProcessingKit, valued: ValueScope | None) -> RanBook:
+    """Seed a book of four text pages, give a part of them a value in the geometry stage, and run both checked stages.
 
-    :param catalogue: Catalogue database to commit through, over a database that stores the account of the owner.
-    :type catalogue: CatalogueDatabase
-    :param actor: Owner of the book.
-    :type actor: Actor
-    :param valued: The part of the pages and the stage of the one value the book has for a step, or None for no value.
-    :type valued: tuple[ValueScope, Stage] | None
-    :param databases: Opens the databases of the books of the test.
-    :type databases: LocatedBookDatabases
-    :returns: The book.
-    :rtype: SeededBook
+    The value is set before the stages run, so every record is up to date with it when the test changes the places.
+
+    :param kit: What the processing services of the test share, whose upkeep judges the records of the book.
+    :type kit: ProcessingKit
+    :param valued: The part of the pages that has a value for the step of the geometry stage, or None for no value.
+    :type valued: ValueScope | None
+    :returns: The book and its pages, by place.
+    :rtype: RanBook
     """
-    book = await seed_book(
-        catalogue, BookLayout.of_placeholders(PAGE_COUNT), owner=actor.account_id, databases=databases
-    )
-
-    def save_records(repos: BookRepositories, _book_record: BookRecord) -> None:
-        """Save a record for every checked stage of every page, and the value of the part of the pages when given.
-
-        :param repos: Repositories of the transaction.
-        :type repos: BookRepositories
-        :param _book_record: The record of the book as the change finds it, which the work does not need.
-        :type _book_record: BookRecord
-        """
-        for page in book.pages:
-            for stage in CHECKED_STAGES:
-                repos.page_stages.save(make_page_stage(page_id=page.id, stage=stage))
-        if valued is not None:
-            scope, stage = valued
-            group_label = GROUP if scope is ValueScope.GROUP else ''
-            repos.step_values.save(make_step_values(scope=scope, group_label=group_label, stage=stage))
-
-    await databases.open(book.book_id).change(save_records)
-    return book
+    actor, book_id = await kit.seed_book()
+    pages = [(await kit.seed_scan_page(book_id, order_key=f'a{number}'))[0] for number in range(PAGE_COUNT)]
+    for page in pages:
+        await kit.seed_base_version(book_id, page)
+    if valued is ValueScope.GROUP:
+        # A group has a value only while a page is in it, and the last page keeps its place in every reordering
+        grouped = evolve(pages[-1], group_label=GROUP)
+        await kit.databases.open(book_id).change(lambda repos, _book_record: repos.pages.update(grouped))
+    if valued is not None:
+        step = (await kit.recipe_of(actor, book_id, Stage.GEOMETRY)).steps[0]
+        target = ValueTarget(scope=valued, group_label=GROUP if valued is ValueScope.GROUP else '')
+        field = ValueField(stage=Stage.GEOMETRY, step_id=step.step_id, name=STRENGTH_PARAMETER, target=target)
+        await kit.page_settings().change(open_for(actor, book_id), field, STRONGER)
+    for stage in CHECKED_STAGES:
+        await run_stage(kit, actor, book_id, StageRun(stage=stage))
+    return RanBook(book_id=book_id, pages=pages)
 
 
-async def _stale(book: SeededBook, *, databases: LocatedBookDatabases) -> set[tuple[int, Stage]]:
+async def _stale(book: RanBook, *, databases: LocatedBookDatabases) -> set[tuple[int, Stage]]:
     """Read which stages of which pages are stale.
 
     :param book: The book.
-    :type book: SeededBook
+    :type book: RanBook
     :param databases: Opens the databases of the books of the test.
     :type databases: LocatedBookDatabases
     :returns: The index of the page in the original book order and the stage, of each stale record.
@@ -183,18 +185,18 @@ class TestPagesTurnedOver:
     @pytest.mark.parametrize('reordering', REORDERINGS.values(), ids=REORDERINGS.keys())
     async def test_the_pages_that_turned_over_go_stale_where_the_odd_pages_have_a_value(
         self,
+        fx_kit: ProcessingKit,
         fx_service: Callable[[], PageService],
-        fx_catalogue: CatalogueDatabaseFactory,
         fx_actor: Actor,
         reordering: Reordering,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify a page whose place changed by an odd number goes stale in the stage of the value, and no other does.
 
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
         :param fx_service: Function building the service for one request.
         :type fx_service: Callable[[], PageService]
-        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
-        :type fx_catalogue: CatalogueDatabaseFactory
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param reordering: The change of the places and the pages it turns over.
@@ -202,60 +204,66 @@ class TestPagesTurnedOver:
         :param fx_open_book: Opens the books of the test with their databases and their files.
         :type fx_open_book: BookOpener
         """
-        book = await _seed_checked_book(
-            fx_catalogue(), fx_actor, (ValueScope.ODD, Stage.GEOMETRY), databases=fx_open_book.databases
-        )
+        book = await _ran_book(fx_kit, ValueScope.ODD)
         await reordering.act(fx_service(), fx_actor, book, fx_open_book)
         assert await _stale(book, databases=fx_open_book.databases) == {
             (place, Stage.GEOMETRY) for place in reordering.turned
         }
 
-    async def test_only_the_stages_that_have_a_value_for_a_side_go_stale(
+    async def test_a_page_that_goes_back_to_its_side_is_up_to_date_again(
         self,
+        fx_kit: ProcessingKit,
         fx_service: Callable[[], PageService],
-        fx_catalogue: CatalogueDatabaseFactory,
         fx_actor: Actor,
         fx_open_book: BookOpener,
     ) -> None:
-        """Verify the stage the even pages have a value in is marked, and the stage that has none is left fresh.
+        """Verify the pages a move turned over are up to date again once the page is moved back to its place.
 
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
         :param fx_service: Function building the service for one request.
         :type fx_service: Callable[[], PageService]
-        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
-        :type fx_catalogue: CatalogueDatabaseFactory
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
         :param fx_open_book: Opens the books of the test with their databases and their files.
         :type fx_open_book: BookOpener
         """
-        book = await _seed_checked_book(
-            fx_catalogue(), fx_actor, (ValueScope.EVEN, Stage.CLEANUP), databases=fx_open_book.databases
-        )
+        book = await _ran_book(fx_kit, ValueScope.EVEN)
         await _move(fx_service(), fx_actor, book, opener=fx_open_book)
-        assert await _stale(book, databases=fx_open_book.databases) == {(1, Stage.CLEANUP), (2, Stage.CLEANUP)}
+        turned = await _stale(book, databases=fx_open_book.databases)
 
-    @pytest.mark.parametrize('valued', [None, (ValueScope.GROUP, Stage.GEOMETRY)], ids=['no-value', 'group-value'])
-    async def test_a_book_with_no_value_for_a_side_marks_nothing(
+        await fx_service().move(
+            fx_open_book(fx_actor, book.book_id),
+            book.pages[0].id,
+            PageAnchor(page_id=book.pages[1].id, side=Side.BEFORE),
+        )
+
+        expect(turned == {(1, Stage.GEOMETRY), (2, Stage.GEOMETRY)})
+        expect(await _stale(book, databases=fx_open_book.databases) == set())
+        assert_expectations()
+
+    @pytest.mark.parametrize('valued', [None, ValueScope.GROUP], ids=['no-value', 'group-value'])
+    async def test_a_book_with_no_value_for_a_side_leaves_every_page_up_to_date(
         self,
+        fx_kit: ProcessingKit,
         fx_service: Callable[[], PageService],
-        fx_catalogue: CatalogueDatabaseFactory,
         fx_actor: Actor,
-        valued: tuple[ValueScope, Stage] | None,
+        valued: ValueScope | None,
         fx_open_book: BookOpener,
     ) -> None:
         """Verify moving a page leaves every stage fresh when no value is for the odd or the even pages.
 
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
         :param fx_service: Function building the service for one request.
         :type fx_service: Callable[[], PageService]
-        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
-        :type fx_catalogue: CatalogueDatabaseFactory
         :param fx_actor: Account the service acts for.
         :type fx_actor: Actor
-        :param valued: The one value the book has, or None.
-        :type valued: tuple[ValueScope, Stage] | None
+        :param valued: The part of the pages the one value of the book is for, or None.
+        :type valued: ValueScope | None
         :param fx_open_book: Opens the books of the test with their databases and their files.
         :type fx_open_book: BookOpener
         """
-        book = await _seed_checked_book(fx_catalogue(), fx_actor, valued, databases=fx_open_book.databases)
+        book = await _ran_book(fx_kit, valued)
         await _move(fx_service(), fx_actor, book, opener=fx_open_book)
         assert await _stale(book, databases=fx_open_book.databases) == set()

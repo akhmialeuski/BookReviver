@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from bookreviver.core.plugins import Processor
-    from bookreviver.domain.ids import PageVersionId, StepId
+    from bookreviver.domain.ids import PageId, PageVersionId, StepId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepState
     from bookreviver.domain.pages import Page
@@ -110,6 +110,42 @@ class PageLayers:
         parts = [values for values in self._parts if values.step_id == step_id]
         position = self.position(repos) if parts else 0
         return StepValueLayers(parts).lay_over(params, group_label=self.page.group_label, position=position, own=own)
+
+    def half_inputs(
+        self,
+        repos: BookRepositories,
+        step: Step,
+        processor: Processor,
+        state: PageStepState | None,
+        half_id: PageId,
+    ) -> VersionInputs:
+        """Work out what the version the split of the scan of the page makes of one of its halves is made from.
+
+        The page is the left half of its scan, and both halves are made by what it keeps for the step: its settings,
+        laid over the parameters of the step with the values of the parts of the book it is in, and its cut line. The
+        split and the freshness of the page split work the inputs out by this one method, as ``inputs`` serves the
+        steps that read a version.
+
+        :param repos: Repositories of the transaction the caller runs in, which are only read.
+        :type repos: BookRepositories
+        :param step: The step that splits.
+        :type step: Step
+        :param processor: The processor of the step.
+        :type processor: Processor
+        :param state: What the left half keeps for the step, its own settings and its cut line, or None.
+        :type state: PageStepState | None
+        :param half_id: The page of the half the version is of.
+        :type half_id: PageId
+        :returns: The inputs of the version.
+        :rtype: VersionInputs
+        :raises InvalidParametersError: If the parameters do not fit the processor.
+        """
+        laid = self.lay(repos, step.step_id, step.params, None if state is None else state.params)
+        params = processor.validate_params(laid) if self._check is None else self._check(processor, laid)
+        edit_hash = '' if state is None or state.edit is None else state.edit.edit_hash
+        return VersionInputs(
+            page_id=half_id, processor=processor.spec.ref, params=params, input_id=None, edit_hash=edit_hash
+        )
 
     def inputs(
         self, repos: BookRepositories, step: Step, processor: Processor, state: PageStepState | None, read: StepRead

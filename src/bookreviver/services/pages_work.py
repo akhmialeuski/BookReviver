@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.base_versions import BaseVersions
     from bookreviver.services.book_steps import BookSteps
-    from bookreviver.services.stage_records import SideWatch, StageRecords
+    from bookreviver.services.stage_records import StageRecords
     from bookreviver.services.steps import StepRunner
 
 ANCHOR_NOT_IN_BOOK: str = 'the page it is put next to is not a page of the book.'
@@ -143,14 +143,6 @@ class PagesWork:
         :rtype: Numbering
         """
         return self.keeping.labels.numbering(self.repos, pages)
-
-    def watching_sides(self) -> SideWatch:
-        """Mark stale the pages that turn over to the other side of the book while the block changes the order.
-
-        :returns: The block inside which pages are added, deleted or moved.
-        :rtype: SideWatch
-        """
-        return self.keeping.records.watching_sides(self.repos)
 
     def found(self, page_id: PageId) -> Page | None:
         """Read a page that may have been deleted since a job looked at it.
@@ -424,8 +416,7 @@ class PagePlaces:
         moved = self.moved(pages, anchor)
         if not moved:
             return
-        with self.work.watching_sides():
-            self.work.repos.pages.update_many(moved)
+        self.work.repos.pages.update_many(moved)
         self.work.settle()
 
     @staticmethod
