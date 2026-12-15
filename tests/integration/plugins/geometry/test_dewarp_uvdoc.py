@@ -103,3 +103,23 @@ class TestDewarpUvDoc:
         assert first.mesh is not None
         assert second.mesh is not None
         assert first.mesh.read_text(encoding=ENCODING) == second.mesh.read_text(encoding=ENCODING)
+
+    @pytest.mark.parametrize('scan', [CLEAN_PAGE, SCANS_DIR / 'book_scan_on_binding.jpg'])
+    def test_verified_text_keeps_scans_the_network_would_bend(
+        self, fx_uvdoc: Processor, tmp_path: Path, scan: Path
+    ) -> None:
+        """Verify a prediction that disturbs the printed rows is discarded before writing the mesh.
+
+        :param fx_uvdoc: Processor with the pinned model.
+        :type fx_uvdoc: Processor
+        :param tmp_path: Directory for the output.
+        :type tmp_path: Path
+        :param scan: Page with nearly level lines.
+        :type scan: Path
+        """
+        output = run_on(fx_uvdoc, scan, tmp_path, {**UVDOC_PARAMS, 'verify_text': True})
+        expect(output.image == scan)
+        expect(output.review is not None)
+        expect(output.data[VersionData.SKIPPED] is True)
+        expect(output.mesh is None)
+        assert_expectations()

@@ -35,7 +35,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.dewarp_methods import PageEdgesMethod, TextLinesMethod, UvDocMethod
+from bookreviver.plugins.geometry.dewarp_methods import PageEdgesMethod, TextLinesMethod, UvDocMethod, check_text_lines
 from bookreviver.plugins.geometry.mesh_warp import Flattening, FlatteningField, Unfound
 from bookreviver.plugins.geometry.uvdoc import UvDocModel
 from bookreviver.plugins.kit.base import METHOD_TITLE, ModelProcessor, Params, method_discriminator
@@ -142,10 +142,17 @@ class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
     :ivar method: The UVDoc network.
+    :ivar verify_text: Require a measurable improvement of the rows of a text page.
     """
 
     model_config = ConfigDict(title='UVDoc network')
 
+    verify_text: bool = Field(
+        default=False,
+        title='Verify text lines',
+        description='For text pages, keep the original for review unless the same number of lines is found '
+        'and the median deviation from horizontal decreases',
+    )
     method: Literal[DewarpMethod.UVDOC] = Field(
         default=DewarpMethod.UVDOC,
         title=METHOD_TITLE,
@@ -171,7 +178,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='1',
+        version='2',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -254,7 +261,12 @@ class Dewarp(ModelProcessor):
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, ReviewReason.NOT_APPLIED)
         target = step_input.workdir / DEWARPED_IMAGE_NAME
-        write_png(found.field.remap(image, color_mode), target)
+        flat = found.field.remap(image, color_mode)
+        verify = manual is None and isinstance(params, UvDocParams) and params.verify_text
+        if verify and (reason := check_text_lines(image, flat)):
+            data[VersionData.SKIPPED] = True
+            return self._unchanged(step_input, color_mode, data, reason)
+        write_png(flat, target, facts=data)
         mesh_file = step_input.workdir / MESH_FILE_NAME
         found.field.write(image.shape[0], mesh_file)
         data[VersionData.SKIPPED] = False
