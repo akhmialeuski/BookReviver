@@ -1,14 +1,22 @@
 """Tests for the finder of the steps of recipes whose plugin reads the whole book."""
 
+from typing import TYPE_CHECKING
+
+import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.recipes import Step
 from bookreviver.services.book_steps import BookSteps
 from tests.harness.builders.domain import make_recipe
 from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import BOOK_SIZED_KEY, BookSizedProcessor, FakeProcessor
+
+if TYPE_CHECKING:
+    from bookreviver.domain.ids import RecipeId
+    from bookreviver.domain.metadata import MetadataMap
 
 PLAIN_KEY: str = FakeProcessor.spec.key
 MISSING_KEY: str = 'geometry.not-installed'
@@ -90,3 +98,35 @@ class TestLeavesToBook:
         expect(steps.leaves_to_book(recipe, through_step_id=recipe.steps[1].step_id))
         expect(not steps.leaves_to_book(off))
         assert_expectations()
+
+
+class TestSharedExtents:
+    """Tests for shared dimensions across active recipes."""
+
+    def test_an_explicit_width_preserves_the_automatic_height(self) -> None:
+        """Verify each dimension is resolved independently, ignoring disabled steps."""
+        width, height = NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT
+        step = Step(processor_key=BOOK_SIZED_KEY)
+        auto = evolve(make_recipe(), steps=(step,))
+        fixed = evolve(make_recipe(), steps=(evolve(step, params={width: PAGE_WIDTH_PX}),))
+        off = evolve(make_recipe(), steps=(evolve(step, params=ALL_GIVEN, enabled=False),))
+        fields: dict[RecipeId, MetadataMap] = {
+            auto.id: {width: PAGE_HEIGHT_PX, height: PAGE_WIDTH_PX},
+            fixed.id: {height: PAGE_HEIGHT_PX},
+        }
+        finder().share_extents([auto, fixed, off], fields, None)
+        expect(fields[auto.id] == {width: PAGE_WIDTH_PX, height: PAGE_HEIGHT_PX})
+        expect(fields[fixed.id] == {height: PAGE_HEIGHT_PX})
+        assert_expectations()
+
+    def test_two_incompatible_explicit_widths_have_no_automatic_solution(self) -> None:
+        """Verify recipe order cannot decide between conflicting widths."""
+        width = NormalizeParam.PAGE_WIDTH
+        step = Step(processor_key=BOOK_SIZED_KEY)
+        auto = evolve(make_recipe(), steps=(step,))
+        fixed = [
+            evolve(make_recipe(), steps=(evolve(step, params={width: value}),))
+            for value in (PAGE_WIDTH_PX, PAGE_HEIGHT_PX)
+        ]
+        with pytest.raises(ConflictError, match='page_width'):
+            finder().share_extents([*fixed, auto], {auto.id: {width: PAGE_WIDTH_PX}}, None)

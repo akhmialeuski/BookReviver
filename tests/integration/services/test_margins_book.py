@@ -194,8 +194,14 @@ class TestOnePageSizeForTheBook:
         expect(params[NormalizeParam.PAGE_WIDTH] == 0 and params[NormalizeParam.PAGE_HEIGHT] == 0)
         assert_expectations()
 
-    async def test_plate_and_text_share_the_first_automatic_measurement(self, fx_cv_kit: ProcessingKit) -> None:
-        """Verify the largest block in another recipe determines the sheet even on the first run.
+    @pytest.mark.parametrize('fixed_plate', [False, True])
+    async def test_plate_and_text_share_the_first_automatic_measurement(
+        self, fx_cv_kit: ProcessingKit, *, fixed_plate: bool
+    ) -> None:
+        """Verify a plate can determine the sheet by measurement or explicit format on the first run.
+
+        :param fixed_plate: Whether the plate has a complete format and skips the measuring pass.
+        :type fixed_plate: bool
 
         :param fx_cv_kit: The processing kit with the real OpenCV plugins.
         :type fx_cv_kit: ProcessingKit
@@ -208,12 +214,16 @@ class TestOnePageSizeForTheBook:
                 params = {}
                 if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
                     params[NormalizeParam.MARGIN_TOP.value] = MARGIN_TOP_BY_HAND
+                    if fixed_plate:
+                        params.update(page_width=SHEET_SIZE_PX[0], page_height=SHEET_SIZE_PX[1], line_height=30.0)
                 draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
                 await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
         pages = await book_of(book_id, databases=fx_cv_kit.databases)
         text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
         expect(size_of(text) == size_of(plate))
+        if fixed_plate:
+            expect(size_of(text) == SHEET_SIZE_PX)
         expect(size_of(text)[0] >= Rect.from_data(plate.data[VersionData.CONTENT_BOX]).width)
         assert_expectations()
 

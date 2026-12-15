@@ -7,13 +7,14 @@ the half itself what it leaves to the book.
 
 from typing import TYPE_CHECKING
 
-from bookreviver.domain.errors import NotFoundError
+from bookreviver.domain.errors import ConflictError, NotFoundError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from bookreviver.core.plugins import BookStep, ProcessorCatalog
-    from bookreviver.domain.ids import StepId
+    from bookreviver.domain.ids import RecipeId, StepId
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import Recipe, Step
     from bookreviver.domain.stages import Stage
 
@@ -78,3 +79,60 @@ class BookSteps:
             (book_step := self.of(step)) is not None and book_step.leaves_to_book(step.params)
             for _, step in recipe.indexed_steps_through(through_step_id)
         )
+
+    def share_extents(
+        self, recipes: Sequence[Recipe], books: dict[RecipeId, MetadataMap], through_step_id: StepId | None
+    ) -> None:
+        """Resolve each shared dimension once across the recipes participating in the run.
+
+        :param recipes: Distinct recipes including those with all dimensions already set.
+        :type recipes: Sequence[Recipe]
+        :param books: Automatic fields by recipe, updated before rendering.
+        :type books: dict[RecipeId, MetadataMap]
+        :param through_step_id: Final enabled step of this run, or None for all steps.
+        :type through_step_id: StepId | None
+        :raises ConflictError: If an automatic field has contradictory explicit references.
+        """
+        fixed: dict[tuple[str, str], set[int | float]] = {}
+        automatic: dict[tuple[str, str], list[RecipeId]] = {}
+        for recipe in recipes:
+            for _, step in recipe.indexed_steps_through(through_step_id):
+                plugin = self.of(step)
+                if plugin is None:
+                    continue
+                for name in plugin.shared_extents:
+                    key = (step.processor_key, name)
+                    value = step.params.get(name)
+                    if isinstance(value, int | float) and value > 0:
+                        fixed.setdefault(key, set()).add(value)
+                    elif name in books.get(recipe.id, {}):
+                        automatic.setdefault(key, []).append(recipe.id)
+                break
+        self._resolve_extents(books, fixed, automatic)
+
+    @staticmethod
+    def _resolve_extents(
+        books: dict[RecipeId, MetadataMap],
+        fixed: dict[tuple[str, str], set[int | float]],
+        automatic: dict[tuple[str, str], list[RecipeId]],
+    ) -> None:
+        """Apply the common format independently along each axis.
+
+        :param books: Computed fields to update.
+        :type books: dict[RecipeId, MetadataMap]
+        :param fixed: Requested dimensions by processor and field.
+        :type fixed: dict[tuple[str, str], set[int | float]]
+        :param automatic: Recipes inheriting each dimension.
+        :type automatic: dict[tuple[str, str], list[RecipeId]]
+        :raises ConflictError: If an inherited dimension has incompatible constraints.
+        """
+        # One explicit dimension is an equality constraint. Otherwise the maximum
+        # is the smallest extent containing every block with its own margins.
+        for (processor, name), group in automatic.items():
+            values = fixed.get((processor, name), set())
+            if len(values) > 1:
+                message = f'Conflicting {name} values for {processor} across page kinds: {sorted(values)}.'
+                raise ConflictError(message)
+            extent = next(iter(values)) if values else max(books[key][name] for key in group)
+            for recipe_id in group:
+                books[recipe_id] = {**books[recipe_id], name: extent}

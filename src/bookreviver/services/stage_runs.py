@@ -394,7 +394,6 @@ class RecipeRun(StageWork):
         self.runs = runs
         self.splits = runs.splits(self)
         self.books: dict[RecipeId, MetadataMap] = {}
-        self._groups: dict[str, list[RecipeId]] = {}
 
     async def run(
         self,
@@ -457,16 +456,6 @@ class RecipeRun(StageWork):
             self.books[recipe.id] = await self.book.read(
                 lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, fields.params, fresh),
             )
-            # All recipes are settled before the first final render. The coordinate-wise maximum
-            # is the smallest common sheet containing every measured block with its own margins.
-            group = self._groups.setdefault(processor, [])
-            group.append(recipe.id)
-            for name in fields.book_step.shared_extents:
-                automatic = [key for key in group if name in self.books[key]]
-                if automatic:
-                    extent = max(self.books[key][name] for key in automatic)
-                    for key in automatic:
-                        self.books[key] = {**self.books[key], name: extent}
 
     @override
     async def refresh(self, page: Page, stage: Stage) -> None:
