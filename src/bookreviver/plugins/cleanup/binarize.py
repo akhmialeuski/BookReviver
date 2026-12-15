@@ -40,6 +40,7 @@ from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
 from bookreviver.plugins.cleanup.density import ink_weights, separate_ink
+from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
     METHOD_TITLE,
@@ -319,6 +320,20 @@ class BradleyParams(WindowParams):
     method: Literal[BinarizationMethod.BRADLEY] = _method(BinarizationMethod.BRADLEY)
 
 
+class NeuralParams(CommonParams):
+    """SBB ink probabilities on overlapping colour patches."""
+
+    model_config = ConfigDict(title='SBB neural network')
+    method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
+    probability: float = Field(
+        default=0.5,
+        gt=0,
+        lt=1,
+        title='Minimum ink probability',
+        description='Equal odds at 0.5. Lower to retain faint strokes. The model downloads once and runs locally.',
+    )
+
+
 BinarizeChoice = Annotated[
     Annotated[OtsuParams, Tag(BinarizationMethod.OTSU)]
     | Annotated[SauvolaParams, Tag(BinarizationMethod.SAUVOLA)]
@@ -327,7 +342,8 @@ BinarizeChoice = Annotated[
     | Annotated[SuParams, Tag(BinarizationMethod.SU)]
     | Annotated[GatosParams, Tag(BinarizationMethod.GATOS)]
     | Annotated[NickParams, Tag(BinarizationMethod.NICK)]
-    | Annotated[BradleyParams, Tag(BinarizationMethod.BRADLEY)],
+    | Annotated[BradleyParams, Tag(BinarizationMethod.BRADLEY)]
+    | Annotated[NeuralParams, Tag(BinarizationMethod.NEURAL)],
     method_discriminator(DEFAULT_METHOD),
 ]
 
@@ -372,7 +388,16 @@ class InkMask:
         binarization.initialize(self._gray)
         binary = np.empty_like(self._gray)
         binarization.to_binary(binary, options)
-        ink = binary == BLACK
+        return self.finish(binary == BLACK)
+
+    def finish(self, ink: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """Apply the same requested edge treatment to all classifiers.
+
+        :param ink: Predicted ink mask.
+        :type ink: NDArray[np.bool_]
+        :returns: Ink after optional edge shifts and smoothing.
+        :rtype: NDArray[np.bool_]
+        """
         if self._params.thickness == 0 and not self._params.smooth:
             return ink
         sigma = (SMOOTH_SIGMA_PX if self._params.smooth else SHIFT_SIGMA_PX) * self._sigma_factor
@@ -429,7 +454,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='4',
+        version='5',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -463,7 +488,7 @@ class Binarize(ModelProcessor):
             result = level_light(gray) if params.mode is OutputMode.GRAY else tones.balanced
         else:
             gray = tones.ink_plane()
-            ink = InkMask(gray, params, window_factor=step_input.scale * enlargement, sigma_factor=enlargement).find()
+            ink = self._ink(tones, gray, enlargement, step_input.scale)
             if params.mode is OutputMode.MIXED:
                 result, zones, pictures = self._mixed(tones, ink, step_input, enlargement)
             else:
@@ -489,6 +514,27 @@ class Binarize(ModelProcessor):
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
         )
+
+    def _ink(self, tones: ScanTones, gray: Samples, enlargement: float, scale: float) -> NDArray[np.bool_]:
+        """Keep colour as SBB evidence unless the user selected calibrated ink separation.
+
+        :param tones: Input layers.
+        :type tones: ScanTones
+        :param gray: Threshold plane after optional stain separation.
+        :type gray: Samples
+        :param enlargement: Output scaling.
+        :type enlargement: float
+        :param scale: Preview scaling.
+        :type scale: float
+        :returns: Foreground mask.
+        :rtype: NDArray[np.bool_]
+        """
+        params = tones.params
+        mask = InkMask(gray, params, window_factor=scale * enlargement, sigma_factor=enlargement)
+        if isinstance(params, NeuralParams):
+            source = gray if params.stain_strength else tones.page
+            return mask.finish(predict(source, self.settings, params.probability))
+        return mask.find()
 
     @staticmethod
     def _enlarged(scan: Samples, enlargement: float) -> Samples:

@@ -6,6 +6,7 @@ import {
   openBookId,
   openLibrary,
   readPlace,
+  snap,
   uploadFolder,
   writePagesFolder,
 } from './support/account';
@@ -79,6 +80,11 @@ test('a reader works through the stages of a book', async ({ page }) => {
     await expect(page).toHaveURL(/\/stages\/layout\/steps\/[0-9a-f-]{36}$/);
     await expect(page.getByTestId('stage-title')).toHaveText('Layout');
     await expect(page.getByTestId('step-panel-title')).toHaveText('Page regions');
+
+    await snap(page, 'layout-settings');
+    await bar.getByRole('link', { name: /^Background/ }).click();
+    await expect(page.getByTestId('step-panel-title')).toHaveText('Paper and illumination');
+    await snap(page, 'paper-settings');
 
     // Alt and a digit go to a stage by its place in the bar
     await page.keyboard.press('Alt+4');

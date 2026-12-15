@@ -36,7 +36,17 @@ const SCENARIO_TIMEOUT_MS = 300_000;
 const RUN_TIMEOUT_MS = 120_000;
 const BRUSH_FROM = { x: 120, y: 150 };
 const BRUSH_BY = { x: 160, y: 40 };
-const METHODS = ['Otsu', 'Sauvola', 'Wolf', 'ISauvola', 'Su', 'Gatos', 'NICK', 'Bradley'];
+const METHODS = [
+  'Otsu',
+  'Sauvola',
+  'Wolf',
+  'ISauvola',
+  'Su',
+  'Gatos',
+  'NICK',
+  'Bradley',
+  'SBB neural network',
+];
 
 const ERASER_INDEX = 3;
 const ZONES = 'Picture zones';
@@ -176,6 +186,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await method.click();
     const offered = await page.getByRole('listbox').getByRole('option').allTextContents();
     expect(offered.map((name) => name.trim())).toEqual(METHODS);
+    await snap(page, 'cleanup-neural-choice');
     await page.getByRole('option', { name: 'Su', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Window, px' })).toBeVisible();
     await expect(page.getByRole('slider', { name: 'Coefficient k' })).toHaveCount(0);

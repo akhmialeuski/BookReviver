@@ -18,18 +18,21 @@ The pixels that were removed are painted white, and written to ``mask.png`` as w
 what the step did.
 """
 
-from typing import TYPE_CHECKING, override
+import unicodedata
+from typing import TYPE_CHECKING, cast, override
 
 import cv2
 import numpy as np
+from PIL import Image
 from pydantic import Field
+from tesserocr import RIL, iterate_level
 
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
-from bookreviver.plugins.kit.base import Params
 from bookreviver.plugins.kit.cv_image import WHITE, write_png
+from bookreviver.plugins.kit.tess import LanguageParams, tesseract
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -53,7 +56,7 @@ UPPER_QUARTILE: float = 75.0
 PROTECT_REACH_SHARE: float = 0.5
 
 
-class DespeckleParams(Params):
+class DespeckleParams(LanguageParams):
     """How much is taken for dust, and whether the marks that belong to the letters are kept.
 
     :ivar strength: 1 removes the smallest specks, 3 the largest.
@@ -73,6 +76,11 @@ class DespeckleParams(Params):
         le=1.0,
         title='Side protection in letter heights',
         description='Reduce to 0.15 for dust between letters. Check punctuation and slanted accents.',
+    )
+    protect_symbols: bool = Field(
+        default=False,
+        title='Protect recognized punctuation and accents',
+        description='Use Tesseract to preserve the ink of recognized punctuation and accents.',
     )
     protect_diacritics: bool = Field(
         default=True,
@@ -107,9 +115,11 @@ class SpeckFinder:
             float(np.percentile(letters, UPPER_QUARTILE)) if letters.size else FALLBACK_LINE_SHARE * page_height
         )
 
-    def find(self) -> tuple[NDArray[np.bool_], int]:
+    def find(self, protected: NDArray[np.bool_] | None = None) -> tuple[NDArray[np.bool_], int]:
         """Find the specks to remove.
 
+        :param protected: Recognized marks in original coordinates.
+        :type protected: NDArray[np.bool_] | None
         :returns: True for each pixel of a speck to remove, and the number of specks.
         :rtype: tuple[NDArray[np.bool_], int]
         """
@@ -128,7 +138,26 @@ class SpeckFinder:
             # Protect the entire component even if only one pixel touches a letter's neighbourhood.
             touching = specks[self._labels] & (near != 0)
             specks[self._labels[touching]] = False
+        if protected is not None:
+            # Keep complete connected components even when only part of a mark lies in the OCR box.
+            specks[self._labels[protected]] = False
         return np.asarray(specks[self._labels], dtype=np.bool_), int(specks.sum())
+
+
+def is_mark(text: str) -> bool:
+    """Recognize punctuation, combining marks and inherently dotted letters.
+
+    :param text: OCR symbol.
+    :type text: str
+    :returns: Whether to retain its disconnected ink.
+    :rtype: bool
+    """
+    # Canonical decomposition exposes the accent on precomposed letters such as ё, ї and й.
+    return any(
+        c in 'ij\N{CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I}\N{CYRILLIC SMALL LETTER JE}'
+        or unicodedata.category(c).startswith(('M', 'P'))
+        for c in unicodedata.normalize('NFD', text)
+    )
 
 
 class Despeckle(InkProcessor):
@@ -137,7 +166,7 @@ class Despeckle(InkProcessor):
     params_model = DespeckleParams
     spec = ProcessorSpec(
         key='cleanup.despeckle',
-        version='2',
+        version='3',
         title='Despeckle',
         summary='Removes dust and specks from the page',
         stage=Stage.CLEANUP,
@@ -155,6 +184,26 @@ class Despeckle(InkProcessor):
         ),
     )
 
+    def _recognized(self, ink: NDArray[np.bool_], language: str) -> NDArray[np.bool_]:
+        """Locate disconnected marks on the binary text layer without pictures.
+
+        :param ink: Text pixels.
+        :type ink: NDArray[np.bool_]
+        :param language: Installed OCR language.
+        :type language: str
+        :returns: Mask of protected OCR symbols.
+        :rtype: NDArray[np.bool_]
+        """
+        protected = np.zeros_like(ink)
+        with tesseract(self.settings, language) as engine:
+            engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
+            if engine.Recognize() and (iterator := engine.GetIterator()):
+                for item in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
+                    if is_mark(item.GetUTF8Text(RIL.SYMBOL) or '') and (box := item.BoundingBox(RIL.SYMBOL)):
+                        left, top, right, bottom = box
+                        protected[top:bottom, left:right] = True
+        return protected
+
     @override
     def process(self, step_input: StepInput, image: Samples) -> StepResult:
         """Remove the specks and write the mask of what was removed.
@@ -168,7 +217,8 @@ class Despeckle(InkProcessor):
         """
         params = DespeckleParams.model_validate(step_input.params)
         ink, _ = self.ink_of(image, step_input)
-        removed, count = SpeckFinder(ink, params).find()
+        protected = self._recognized(ink, params.language) if params.protect_symbols else None
+        removed, count = SpeckFinder(ink, params).find(protected)
         cleaned = image.copy()
         cleaned[removed] = WHITE
         target = step_input.workdir / DESPECKLED_IMAGE_NAME

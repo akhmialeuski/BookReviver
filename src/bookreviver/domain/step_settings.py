@@ -94,7 +94,7 @@ class OutputMode(LabeledStrEnum):
 class BinarizationMethod(LabeledStrEnum):
     """How ``cleanup.binarize`` parts the ink of a page from its paper.
 
-    ``NEURAL`` is declared for the plugin of a model that comes in the ``gpu`` group, and no step offers it yet.
+    ``NEURAL`` uses the SBB document model on overlapping colour patches.
     """
 
     OTSU = 'otsu', 'Otsu, one threshold for the page'
