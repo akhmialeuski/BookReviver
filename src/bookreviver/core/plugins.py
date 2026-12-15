@@ -45,6 +45,9 @@ class BookStep(ABC):
     through the content of the transaction its caller runs in.
     """
 
+    # Numeric dimensions whose automatic values must accommodate every recipe of this processor.
+    shared_extents: ClassVar[tuple[str, ...]] = ()
+
     @abstractmethod
     def leaves_to_book(self, params: MetadataMap) -> bool:
         """Tell whether the parameters leave a field to the book, so the result of a page depends on the other pages.

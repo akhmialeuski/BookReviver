@@ -52,6 +52,8 @@ class VersionData(LabeledStrEnum):
     CUT_EDGES = 'cut_edges', 'Sides of the sheet that lie on the edge of the scan, where the paper was cut'
     REVIEW = 'review', 'Reason an earlier step of the recipe marked the page for a second look'
     LINES = 'lines', 'Number of lines of text or edges of the sheet a dewarping followed'
+    DEWARP_CHOICE = 'dewarp_choice', 'Method with the smallest verified horizontal line error'
+    DEWARP_RMS = 'dewarp_rms', 'Median row RMS by candidate with unchanged line count'
     BEND = 'bend', 'How far the lines of the page were bent, in pixels for each thousand of its width'
     RESIDUAL = 'residual', 'How far the lines still deviate from straight after dewarping, in pixels per thousand'
     MESH = 'mesh', 'The nodes of the curves a dewarping followed, in the pixels of the full image, for its editor'
