@@ -14,6 +14,15 @@ import {
 } from '@/features/processing/results';
 
 describe('readResult', () => {
+  it('reads ordered block frames without copying confidence into a manual edit', () => {
+    const block = { kind: 'title', rect: { left: 20, top: 40, width: 500, height: 60 } };
+    const found = readChainResult([
+      { data: { layout_blocks: [{ ...block, score: 0.9 }] } },
+      { data: {} },
+    ]);
+    expect(found?.blocks).toEqual([block]);
+    expect(readResult({ data: { layout_blocks: [] } }).blocks).toEqual([]);
+  });
   it('reads the angle, the confidence and whether the step left the page alone', () => {
     const result = readResult({ data: { angle: -2.4, confidence: 0.18, skipped: true } });
 
@@ -70,6 +79,7 @@ describe('readResult', () => {
       sourceHeightPx: null,
       method: null,
       threshold: null,
+      blocks: null,
       zones: null,
       specks: null,
       contentBox: null,

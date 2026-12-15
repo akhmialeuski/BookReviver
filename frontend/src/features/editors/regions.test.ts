@@ -104,3 +104,14 @@ describe('the zones as the server stores them', () => {
     expect(readRegions(null)).toBeNull();
   });
 });
+
+describe('manual reading order', () => {
+  it('preserves a manually empty page and typed blocks through picture edits', () => {
+    const blocks = [{ kind: 'footnote', rect: { left: 10, top: 80, width: 120, height: 15 } }];
+    const shape = addZone({ zones: [], blocks }, newZone(ZoneMode.Add, SIZE));
+    const moved = moveCorner(shape, 0, 0, { x: 15, y: 15 }, SIZE);
+    expect(readRegions(writeRegions(removeZone(moved, 0)))).toEqual({ zones: [], blocks });
+    expect(readRegions(writeRegions({ zones: [], blocks: [] }))).toEqual({ zones: [], blocks: [] });
+    expect(readRegions({ zones: [], blocks: [{ kind: 'text', rect: {} }] })).toBeNull();
+  });
+});

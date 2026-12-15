@@ -35,6 +35,9 @@ export function factsOf(result: PageResult, unsure: boolean): Fact[] {
   if (result.threshold !== null) {
     facts.push({ label: labels.threshold, value: labels.thresholdValue(result.threshold) });
   }
+  if (result.blocks !== null) {
+    facts.push({ label: labels.blocks, value: String(result.blocks.length) });
+  }
   if (result.zones !== null) {
     facts.push({ label: labels.pictures, value: String(result.zones.length) });
   }

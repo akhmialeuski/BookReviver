@@ -82,8 +82,28 @@ export interface ZoneShape {
   points: Point[];
 }
 
+/** A classified frame in the ordered layout. Hand edits carry no model confidence. */
+export interface LayoutBlock {
+  kind: string;
+  rect: RectShape;
+}
+
+export function readBlocks(value: unknown): LayoutBlock[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: LayoutBlock[] = [];
+  for (const item of value) {
+    const block = recordOf(item);
+    const rect = readRect(recordOf(block?.rect));
+    if (typeof block?.kind !== 'string' || !block.kind || rect === null) return null;
+    result.push({ kind: block.kind, rect });
+  }
+  return result;
+}
+
 /** The picture zones the reader added to those the step found, or removed from them, in the order they were drawn. */
 export interface RegionsShape {
+  /** Omitted for automatic order. An empty array explicitly removes every block. */
+  blocks?: LayoutBlock[];
   zones: ZoneShape[];
 }
 
@@ -299,12 +319,18 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
     return null;
   }
   const zones = stored.map(readZone);
-  return zones.every((zone) => zone !== null) ? { zones } : null;
+  if (!zones.every((zone) => zone !== null)) return null;
+  if (geometry?.blocks === undefined) return { zones };
+  const blocks = readBlocks(geometry.blocks);
+  return blocks === null ? null : { zones, blocks };
 }
 
 /** Write the zones the way the server reads them. */
 export function writeRegions(regions: RegionsShape): Geometry {
   return {
+    ...(regions.blocks === undefined
+      ? {}
+      : { blocks: regions.blocks.map(({ kind, rect }) => ({ kind, rect: writeRect(rect) })) }),
     zones: regions.zones.map((zone) => ({
       mode: zone.mode,
       points: zone.points.map((point) => ({ x: point.x, y: point.y })),

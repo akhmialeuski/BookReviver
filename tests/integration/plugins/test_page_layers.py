@@ -72,3 +72,28 @@ def test_wide_white_margins_do_not_vote_for_paper_colour(tmp_path: Path) -> None
         facts={VersionData.CONTENT_FRAME: Rect(left=50, top=50, width=60, height=120).to_data()},
     )
     assert output.data[VersionData.PAPER_SAMPLE] == '#d0b090'
+
+
+def test_manual_reading_order_survives_a_preview_and_protects_only_artwork(tmp_path: Path) -> None:
+    """Verify explicit order, typed frames and mask coordinates without a downloaded graph."""
+    source = tmp_path / 'preview.png'
+    Image.new('RGB', (100, 100), 'white').save(source)
+    blocks = [
+        {'kind': 'text', 'rect': Rect(left=80, top=50, width=70, height=90).to_data()},
+        {'kind': 'picture', 'rect': Rect(left=10, top=20, width=30, height=40).to_data()},
+    ]
+    manual = Regions.from_data({'zones': [], 'blocks': blocks})
+    result = run_on(Layout(), source, tmp_path, edit=manual, scale=0.5)
+    assert result.data[VersionData.BLOCKS] == blocks
+    assert manual.scaled(0.5).scaled(2).to_data() == manual.to_data()
+    [zone] = Regions.from_data(result.data[VersionData.PICTURE_REGIONS]).zones
+    assert zone.points[0].to_data() == {'x': 10, 'y': 20}
+
+
+def test_explicitly_empty_layout_is_distinct_from_automatic_detection(tmp_path: Path) -> None:
+    """Removing the last block must not trigger another model run."""
+    source = tmp_path / 'empty.png'
+    Image.new('L', (100, 100), 'white').save(source)
+    result = run_on(Layout(), source, tmp_path, edit=Regions(blocks=()))
+    assert result.data[VersionData.BLOCKS] == []
+    assert Regions().to_data() == {'zones': []}

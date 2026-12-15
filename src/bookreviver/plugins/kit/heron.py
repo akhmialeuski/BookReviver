@@ -66,7 +66,7 @@ class Block:
 
     kind: str
     rect: Rect
-    score: float
+    score: float | None
 
     def zone(self) -> Zone:
         """Convert exclusive detection bounds to inclusive mask pixels.
@@ -148,7 +148,7 @@ def detect(
     # suppression keeps its strongest interpretation, even when labels disagree.
     indices = cv2.dnn.NMSBoxes(
         [(b.rect.left, b.rect.top, b.rect.width, b.rect.height) for b in candidates],
-        [b.score for b in candidates],
+        [b.score or 0.0 for b in candidates],
         0.0,
         overlap,
     )

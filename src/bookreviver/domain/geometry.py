@@ -455,6 +455,22 @@ class Zone:
 
 
 @frozen(kw_only=True)
+class LayoutRegion:
+    """One manually classified frame in the reading order of a page."""
+
+    kind: str = field(validator=validators.and_(validators.instance_of(str), validators.min_len(1)))
+    rect: Rect
+
+    def to_data(self) -> dict[str, object]:
+        """Write this block without assigning a machine confidence to a hand edit.
+
+        :returns: The block kind and frame.
+        :rtype: dict[str, object]
+        """
+        return {'kind': self.kind, 'rect': self.rect.to_data()}
+
+
+@frozen(kw_only=True)
 class Regions:
     """The picture zones the user added to the ones a step found, or removed from them, in the order they drew them.
 
@@ -466,6 +482,8 @@ class Regions:
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
 
     zones: tuple[Zone, ...] = ()
+    # None requests detection. An explicitly empty tuple describes a page with no blocks.
+    blocks: tuple[LayoutRegion, ...] | None = None
 
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.
@@ -475,7 +493,12 @@ class Regions:
         :returns: The regions with every zone scaled.
         :rtype: Self
         """
-        return type(self)(zones=tuple(zone.scaled(factor) for zone in self.zones))
+        blocks = (
+            None
+            if self.blocks is None
+            else tuple(LayoutRegion(kind=b.kind, rect=b.rect.scaled(factor)) for b in self.blocks)
+        )
+        return type(self)(zones=tuple(zone.scaled(factor) for zone in self.zones), blocks=blocks)
 
     def to_data(self) -> dict[str, Any]:
         """Return the regions as JSON data.
@@ -483,7 +506,11 @@ class Regions:
         :returns: The zones as a list.
         :rtype: dict[str, Any]
         """
-        return {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
+        data: dict[str, Any] = {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
+        # Preserve the serialized representation and edit hashes of picture-only corrections.
+        if self.blocks is not None:
+            data['blocks'] = [block.to_data() for block in self.blocks]
+        return data
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> Self:
@@ -494,7 +521,10 @@ class Regions:
         :returns: The regions.
         :rtype: Self
         """
-        return cls(zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]))
+        blocks = None
+        if 'blocks' in data:
+            blocks = tuple(LayoutRegion(kind=b['kind'], rect=Rect.from_data(b['rect'])) for b in data['blocks'])
+        return cls(zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]), blocks=blocks)
 
 
 @frozen(kw_only=True)
