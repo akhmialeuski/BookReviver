@@ -44,7 +44,7 @@ FIXED_THRESHOLD: int = 128
 SCAN_DPI: int = 300
 OUTPUT_DPI: int = 600
 MIDDLE_TONES: int = 20
-METHODS_OFFERED: set[str] = {method.value for method in BinarizationMethod} - {BinarizationMethod.NEURAL.value}
+METHODS_OFFERED: set[str] = {method.value for method in BinarizationMethod}
 # The names of the parameters, and the methods the tests choose
 METHOD: str = 'method'
 MODE: str = 'mode'
@@ -64,6 +64,7 @@ CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
     'otsu': set(),
+    'neural': {'probability'},
     'sauvola': {WINDOW, K},
     'wolf': {WINDOW, K},
     'isauvola': {WINDOW, K},
@@ -364,10 +365,8 @@ class TestBinarize:
         expect(spec.editor is EditorKind.REGIONS)
         assert_expectations()
 
-    def test_form_offers_every_method_but_the_neural_one_and_each_shows_only_its_own_fields(
-        self, fx_binarize: Processor
-    ) -> None:
-        """Verify the schema is a ``oneOf`` over the methods that lists the fields of each and leaves out ``neural``.
+    def test_form_offers_every_method_and_each_shows_only_its_own_fields(self, fx_binarize: Processor) -> None:
+        """Verify the schema is a ``oneOf`` over the methods that lists the fields of each.
 
         :param fx_binarize: The processor under test.
         :type fx_binarize: Processor
@@ -399,8 +398,13 @@ class TestBinarize:
 
     @pytest.mark.parametrize(
         'raw',
-        [{METHOD: 'neural'}, {METHOD: OTSU, K: 0.3}, {METHOD: SAUVOLA, WINDOW: 2}, {OUTPUT_DPI_PARAM: 50}],
-        ids=['neural-not-offered', 'otsu-has-no-k', 'window-too-small', 'resolution-too-low'],
+        [
+            {METHOD: 'neural', 'probability': 1.1},
+            {METHOD: OTSU, K: 0.3},
+            {METHOD: SAUVOLA, WINDOW: 2},
+            {OUTPUT_DPI_PARAM: 50},
+        ],
+        ids=['invalid-probability', 'otsu-has-no-k', 'window-too-small', 'resolution-too-low'],
     )
     def test_parameters_that_do_not_fit_the_method_are_refused(
         self, fx_binarize: Processor, raw: dict[str, object]
@@ -436,7 +440,7 @@ class TestBinarize:
         expect(output.color_mode is ColorMode.BILEVEL)
         assert_expectations()
 
-    @pytest.mark.parametrize('method', sorted(METHODS_OFFERED - {OTSU}))
+    @pytest.mark.parametrize('method', sorted(METHODS_OFFERED - {OTSU, BinarizationMethod.NEURAL.value}))
     def test_every_local_method_beats_the_one_threshold_of_otsu_on_the_page_lit_unevenly(
         self, fx_binarize: Processor, tmp_path: Path, method: str
     ) -> None:
