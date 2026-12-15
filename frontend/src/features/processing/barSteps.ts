@@ -9,7 +9,12 @@ import type { FigureState, ProcessorSchema, RecipeSchema, Stage, StagePageSchema
  */
 
 /** The stages whose steps have a bar and a workspace of their own. */
-const STAGES_WITH_STEP_BAR: ReadonlySet<Stage> = new Set<Stage>(['geometry', 'cleanup']);
+const STAGES_WITH_STEP_BAR: ReadonlySet<Stage> = new Set<Stage>([
+  'geometry',
+  'cleanup',
+  'layout',
+  'background',
+]);
 
 /** Tell whether a stage shows the bar of its steps. */
 export function hasStepBar(stage: Stage): boolean {

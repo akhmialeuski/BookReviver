@@ -1,0 +1,58 @@
+"""Page segmentation, shading correction and colour protection."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from bookreviver.app.settings import ProcessingSettings
+from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.background.paper import Paper
+from bookreviver.plugins.background.paper_book import book_colour
+from bookreviver.plugins.kit.heron import Block, reading_order
+from bookreviver.plugins.layout.blocks import Layout
+from bookreviver.ports.processing import ProcessorSettings
+from tests.harness.images.runner import run_on
+from tests.harness.images.scans import SCANS_DIR
+
+MODELS = ProcessingSettings().models_dir.resolve()
+
+
+def test_spanning_heading_precedes_whole_columns() -> None:
+    """Read all of the first column before moving right."""
+    heading = Block('title', Rect(left=0, top=0, width=100, height=10), 1)
+    left = Block('text', Rect(left=0, top=15, width=40, height=20), 1)
+    foot = Block('footnote', Rect(left=0, top=50, width=40, height=10), 1)
+    right = Block('text', Rect(left=55, top=13, width=40, height=25), 1)
+    assert reading_order([right, foot, heading, left]) == [heading, left, foot, right]
+
+
+def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
+    """A dark stroke survives both shading removal and a book-wide change of paper."""
+    image = np.full((80, 100, 3), (240, 220, 200), dtype=np.uint8)
+    image[:, :50] //= 2
+    image[10:40, 20:23] = 0
+    image[15:55, 60:90] = [200, 20, 130]
+    source = tmp_path / 'scan.png'
+    Image.fromarray(image).save(source)
+    picture = Block('picture', Rect(left=60, top=15, width=30, height=40), 1)
+    facts = {VersionData.PICTURE_REGIONS.value: Regions(zones=(picture.zone(),)).to_data()}
+    reference = book_colour(['#ecdcc0', '#f0e0c8', '#ffffff'])
+    output = run_on(Paper(), source, tmp_path, {'surface': 'book', 'book_colour': reference, 'span': 7}, facts=facts)
+    assert output.image is not None
+    with Image.open(output.image) as page:
+        expected = np.full_like(image, (240, 224, 200))
+        expected[10:40, 20:23] = 0
+        expected[15:55, 60:90] = image[15:55, 60:90]
+        np.testing.assert_array_equal(np.asarray(page), expected)
+
+
+@pytest.mark.skipif(not (MODELS / 'heron.onnx').exists(), reason='Heron weights are not installed')
+def test_real_page_contains_a_footnote(tmp_path: Path) -> None:
+    """Detect the footnote below the body on the reference page."""
+    processor = Layout()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    output = run_on(processor, SCANS_DIR / 'book_clean_page.jpg', tmp_path)
+    assert output.data[VersionData.BLOCKS][-1]['kind'] == 'footnote'

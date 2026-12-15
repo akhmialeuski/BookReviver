@@ -76,6 +76,8 @@ bookreviver-trace-report = "bookreviver.app.trace_report:main"
 "cleanup.binarize" = "bookreviver.plugins.cleanup.binarize:Binarize"
 "cleanup.despeckle" = "bookreviver.plugins.cleanup.despeckle:Despeckle"
 "cleanup.eraser" = "bookreviver.plugins.cleanup.eraser:Eraser"
+"layout.blocks" = "bookreviver.plugins.layout.blocks:Layout"
+"background.paper" = "bookreviver.plugins.background.paper:Paper"
 "cleanup.thickness" = "bookreviver.plugins.cleanup.thickness:Thickness"
 
 # What develops and checks the project, which uv installs with the project and leaves out of the package. The build

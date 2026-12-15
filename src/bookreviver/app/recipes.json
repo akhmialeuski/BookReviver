@@ -166,5 +166,65 @@
       },
       "off": []
     }
+  },
+  "layout": {
+    "text": {
+      "processor_keys": [
+        "layout.blocks"
+      ],
+      "params": {},
+      "off": []
+    },
+    "color-picture": {
+      "processor_keys": [
+        "layout.blocks"
+      ],
+      "params": {},
+      "off": []
+    },
+    "bw-picture": {
+      "processor_keys": [
+        "layout.blocks"
+      ],
+      "params": {},
+      "off": []
+    },
+    "blank": {
+      "processor_keys": [
+        "layout.blocks"
+      ],
+      "params": {},
+      "off": []
+    }
+  },
+  "background": {
+    "text": {
+      "processor_keys": [
+        "background.paper"
+      ],
+      "params": {},
+      "off": []
+    },
+    "color-picture": {
+      "processor_keys": [
+        "background.paper"
+      ],
+      "params": {},
+      "off": []
+    },
+    "bw-picture": {
+      "processor_keys": [
+        "background.paper"
+      ],
+      "params": {},
+      "off": []
+    },
+    "blank": {
+      "processor_keys": [
+        "background.paper"
+      ],
+      "params": {},
+      "off": []
+    }
   }
 }
