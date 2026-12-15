@@ -416,7 +416,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='2',
+        version='3',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -445,13 +445,14 @@ class Binarize(ModelProcessor):
         tones = ScanTones(page=self._enlarged(scan, enlargement), params=params)
         gray = tones.gray
         zones: list[dict[str, object]] = []
+        pictures = Regions()
         if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
             result = level_light(gray) if params.mode is OutputMode.GRAY else tones.balanced
         else:
             gray = tones.ink_plane()
             ink = InkMask(gray, params, window_factor=step_input.scale * enlargement, sigma_factor=enlargement).find()
             if params.mode is OutputMode.MIXED:
-                result, zones = self._mixed(tones, ink, step_input, enlargement)
+                result, zones, pictures = self._mixed(tones, ink, step_input, enlargement)
             else:
                 result = self._paint(ink)
         color_mode = self._color_mode(result)
@@ -459,6 +460,10 @@ class Binarize(ModelProcessor):
         write_png(result, target)
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, gray, zones)
+        if pictures.zones:
+            # The editor needs detections in input space. Later ink steps need the final ordered
+            # polygons in output space, including manual exclusions and any DPI enlargement.
+            data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
         transform = Transform()
@@ -542,7 +547,7 @@ class Binarize(ModelProcessor):
     @staticmethod
     def _mixed(
         scan: ScanTones, ink: NDArray[np.bool_], step_input: StepInput, enlargement: float
-    ) -> tuple[Samples, list[dict[str, object]]]:
+    ) -> tuple[Samples, list[dict[str, object]], Regions]:
         """Make the text black and white and keep the pictures in their tones, with their light levelled.
 
         :param scan: The separate sources for picture detection and compositing.
@@ -553,23 +558,24 @@ class Binarize(ModelProcessor):
         :type step_input: StepInput
         :param enlargement: Size of the page over the size of the scan.
         :type enlargement: float
-        :returns: The page, and the zones the search found in the pixels of the full image the step read.
-        :rtype: tuple[Samples, list[dict[str, object]]]
+        :returns: The page, detections in full input pixels and effective picture regions in current raster pixels.
+        :rtype: tuple[Samples, list[dict[str, object]], Regions]
         """
         ratio = step_input.scale * enlargement
         edit = step_input.edit
         drawn = edit.geometry.scaled(ratio) if edit is not None and isinstance(edit.geometry, Regions) else None
         search = PictureZones(level_light(scan.gray) if scan.page.ndim == COLOR_PLANES else scan.balanced)
         found = search.find()
-        picture = search.mask(found, drawn).astype(np.bool_)
+        pictures = Regions(zones=tuple(found) + (() if drawn is None else drawn.zones))
+        picture = PictureZones.paint(ink.shape, pictures).astype(np.bool_)
         zones = [zone.scaled(1 / ratio).to_data() for zone in found]
         text = Binarize._paint(ink)
         if not picture.any():
-            return text, zones
+            return text, zones, pictures
         tones = scan.page if scan.params.original_pictures else scan.balanced
         if tones.ndim == COLOR_PLANES:
             picture, text = picture[..., np.newaxis], text[..., np.newaxis]
-        return np.asarray(np.where(picture, tones, text), dtype=np.uint8), zones
+        return np.asarray(np.where(picture, tones, text), dtype=np.uint8), zones, pictures
 
     @staticmethod
     def _color_mode(result: Samples) -> ColorMode:
