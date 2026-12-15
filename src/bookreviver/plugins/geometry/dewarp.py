@@ -37,6 +37,7 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.dewarp_methods import (
+    MAX_GUTTER_PERCENT,
     MIN_CURVES,
     PageEdgesMethod,
     TextLinesMethod,
@@ -61,6 +62,7 @@ from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
     from bookreviver.domain.images import ColorMode
+    from bookreviver.plugins.geometry.text_lines import LineSample
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import ProcessorSettings, StepInput
 
@@ -131,10 +133,15 @@ class PageEdgesParams(ResidualParams):
 
     model_config = ConfigDict(title='Top and bottom edges of the sheet')
 
+    auto_gutter: bool = Field(
+        default=False,
+        title='Measure gutter width',
+        description='Fit the top and bottom curl widths independently. Overrides the manual width.',
+    )
     gutter_percent: int = Field(
         default=0,
         ge=0,
-        le=50,
+        le=MAX_GUTTER_PERCENT,
         title='Width of gutter bend (%)',
         description='Try 20 for a local curl on either side. Zero fits the whole sheet with cubic curves.',
     )
@@ -160,10 +167,15 @@ class UvDocParams(BendParams):
         title='Select the straightest text',
         description='Keep the lowest median row RMS with the original line count.',
     )
+    auto_gutter: bool = Field(
+        default=False,
+        title='Measure gutter width',
+        description='Fit the top and bottom curl widths independently. Overrides the manual width.',
+    )
     gutter_percent: int = Field(
         default=0,
         ge=0,
-        le=50,
+        le=MAX_GUTTER_PERCENT,
         title='Local gutter width (%)',
         description='Compare local edge curves. Zero fits the whole sheet.',
     )
@@ -198,7 +210,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='3',
+        version='4',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -256,7 +268,7 @@ class Dewarp(ModelProcessor):
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
         found: Flattening | Unfound
-        local = isinstance(params, PageEdgesParams) and params.gutter_percent > 0
+        local = isinstance(params, PageEdgesParams) and (params.auto_gutter or params.gutter_percent > 0)
         if manual is not None:
             found = Flattening(
                 field=FlatteningField.from_mesh(manual, image.shape[1], local=local),
@@ -266,7 +278,7 @@ class Dewarp(ModelProcessor):
             )
         elif isinstance(params, UvDocParams) and params.compare_methods:
             found = self._compare(params, image, color_mode, data)
-            local = data[VersionData.DEWARP_CHOICE] == DewarpMethod.PAGE_EDGES and params.gutter_percent > 0
+            local = isinstance(found, Flattening) and found.gutter_widths is not None
         else:
             found = self._search(params, image)
         if isinstance(found, Unfound):
@@ -306,6 +318,8 @@ class Dewarp(ModelProcessor):
         :param found: Selected mapping.
         :type found: Flattening
         """
+        if found.gutter_widths is not None:
+            data[VersionData.GUTTER_WIDTHS] = list(found.gutter_widths)
         if found.residual is not None:
             data[VersionData.RESIDUAL] = found.residual
         if found.confidence is not None:
@@ -337,9 +351,14 @@ class Dewarp(ModelProcessor):
         scores = {'original': best}
         data[VersionData.DEWARP_RMS] = scores
         winner: Flattening | Unfound = Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL)
-        for choice in (TextLinesParams(), PageEdgesParams(gutter_percent=params.gutter_percent), params):
-            fit = self._search(choice, image)
-            local = isinstance(choice, PageEdgesParams) and choice.gutter_percent > 0
+        for choice in (
+            TextLinesParams(),
+            PageEdgesParams(gutter_percent=params.gutter_percent, auto_gutter=params.auto_gutter),
+            params,
+        ):
+            # Reuse the exact samples that established the original RMS and line count.
+            fit = self._search(choice, image, rows)
+            local = isinstance(choice, PageEdgesParams) and (choice.auto_gutter or choice.gutter_percent > 0)
             if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
                 continue
             measured = TextLineSearch(fit.field.remap(image, mode)).find()
@@ -352,23 +371,32 @@ class Dewarp(ModelProcessor):
                 data[VersionData.DEWARP_CHOICE] = choice.method.value
         return winner
 
-    def _search(self, params: TextLinesParams | PageEdgesParams | UvDocParams, image: Samples) -> Flattening | Unfound:
+    def _search(
+        self,
+        params: TextLinesParams | PageEdgesParams | UvDocParams,
+        image: Samples,
+        rows: list[LineSample] | None = None,
+    ) -> Flattening | Unfound:
         """Find how the page is bent by the method of the step.
 
         :param params: The parameters of the step, which name its method.
         :type params: TextLinesParams | PageEdgesParams | UvDocParams
         :param image: The samples of the page.
         :type image: Samples
+        :param rows: Lines already measured on this image.
+        :type rows: list[LineSample] | None
         :returns: What the method found, or why it found nothing.
         :rtype: Flattening | Unfound
         :raises ConflictError: If the method is ``uvdoc`` and the processor was not given a models directory.
         """
         match params:
             case TextLinesParams():
-                return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find()
+                return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find(rows)
             case PageEdgesParams():
                 return PageEdgesMethod(
-                    image, max_residual=params.max_residual, gutter_percent=params.gutter_percent
+                    image,
+                    max_residual=params.max_residual,
+                    gutter_percent=None if params.auto_gutter else params.gutter_percent,
                 ).find()
             case _:
                 if self._uvdoc is None:

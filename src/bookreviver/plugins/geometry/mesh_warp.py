@@ -63,6 +63,7 @@ class Flattening:
     :ivar mesh: Five rows at most of five nodes each on the curves the field was made of, which the editor of the mesh
                 starts from, or None for a field that is not made of curves.
     :ivar lines: How many lines or edges the curves follow.
+    :ivar gutter_widths: Fitted widths at the upper and lower ends of the gutter in percent of paper width.
     :ivar residual: How far the points the curves were fitted to are from them, in pixels per thousand of the width of
                     the page, or None for a method that has no such points.
     :ivar confidence: How sure the method is of the field, from 0 to 1, or None for a method that cannot tell.
@@ -73,6 +74,7 @@ class Flattening:
     mesh: Mesh | None = None
     lines: int = 0
     residual: float | None = None
+    gutter_widths: tuple[int, int] | None = None
     confidence: float | None = None
     review: ReviewReason | None = None
 

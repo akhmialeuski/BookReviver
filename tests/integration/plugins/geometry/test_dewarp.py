@@ -555,13 +555,15 @@ class TestGutterEdges:
     """Check the two edges independently on a sheet with known geometry."""
 
     @staticmethod
-    def sheet(top: int, bottom: int, *, left: bool) -> Image.Image:
+    def sheet(top: int, bottom: int, *, left: bool, widths: tuple[float, float] = (0.2, 0.2)) -> Image.Image:
         """Draw a sheet with a tilted top and a different slope at the bottom.
 
         :param top: Local displacement of the upper edge.
         :type top: int
         :param bottom: Local displacement of the lower edge.
         :type bottom: int
+        :param widths: Fractions of the sheet affected at the top and bottom.
+        :type widths: tuple[float, float]
         :param left: Mirror the curl to the left.
         :type left: bool
         :returns: A sheet with a dark horizontal rule halfway down.
@@ -570,9 +572,9 @@ class TestGutterEdges:
         width, height = PAGE_SIZE_PX
         x = np.arange(width)
         place = (x - 50) / 900
-        curl = np.maximum(0, 1 - (place if left else 1 - place) / 0.2) ** 2
-        upper = 80 + 20 * place + top * curl
-        lower = 1120 - 12 * place + bottom * curl
+        distance = place if left else 1 - place
+        upper = 80 + 20 * place + top * np.maximum(0, 1 - distance / widths[0]) ** 2
+        lower = 1120 - 12 * place + bottom * np.maximum(0, 1 - distance / widths[1]) ** 2
         y = np.arange(height)[:, None]
         paper = (x >= 50) & (x < 950) & (y >= upper) & (y <= lower)
         rule = np.abs(y - (upper + lower) / 2) < 3
@@ -603,6 +605,49 @@ class TestGutterEdges:
         expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
         expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
         expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        assert_expectations()
+
+    @pytest.mark.parametrize('side', ['left', 'right'])
+    def test_automatic_widths_follow_different_upper_and_lower_curls(
+        self, fx_dewarp: Processor, tmp_path: Path, side: str
+    ) -> None:
+        """Check both boundaries and a rule that was never used in the fit.
+
+        :param fx_dewarp: Processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param side: Curled side of the sheet.
+        :type side: str
+        """
+        sheet = self.sheet(top=45, bottom=-38, left=side == 'left', widths=(0.12, 0.36))
+        source = save(image=sheet, path=tmp_path / PAGE_NAME)
+        params = {METHOD: DewarpMethod.PAGE_EDGES, 'auto_gutter': True}
+        result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+        page = read_gray(output=result)[:, 55:945]
+        expect(result.review is None)
+        expect(result.data[VersionData.GUTTER_WIDTHS] == [12, 36])
+        expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        assert_expectations()
+
+    def test_level_edges_do_not_report_a_fictitious_width(self, fx_dewarp: Processor, tmp_path: Path) -> None:
+        """Check that an exactly horizontal edge has no inferred curl.
+
+        :param fx_dewarp: Processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        image = Image.new('L', PAGE_SIZE_PX, 0)
+        image.paste(255, (50, 80, 950, 1120))
+        source = save(image=image, path=tmp_path / PAGE_NAME)
+        params = {METHOD: DewarpMethod.PAGE_EDGES, 'auto_gutter': True}
+        result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+        expect(result.data[VersionData.GUTTER_WIDTHS] == [0, 0])
+        expect(result.data[VersionData.BEND] == 0)
+        expect(result.data[VersionData.SKIPPED])
         assert_expectations()
 
     @pytest.mark.parametrize('fault', ['none', 'reverse', 'cross'])
