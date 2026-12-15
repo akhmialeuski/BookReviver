@@ -385,9 +385,11 @@ class BookChains:
         book_step = None if first is None else work.freshness.book_steps.of(first)
         if first is None or made is None or book_step is None:
             return {}
+
         processor = work.freshness.processors.get(first.processor_key)
         params = work.check(processor, first.params)
         if not book_step.leaves_to_book(params):
             return {}
+
         gave = made.params if made.book is None else made.book
         return {name: gave[name] for name in processor.spec.book_fields if name in gave and not params.get(name)}
