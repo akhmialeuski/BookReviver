@@ -11,6 +11,7 @@ from bookreviver.domain.geometry import Rect, Regions
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.background.paper_book import book_colour
+from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.kit.heron import Block, reading_order
 from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import ProcessorSettings
@@ -97,3 +98,26 @@ def test_explicitly_empty_layout_is_distinct_from_automatic_detection(tmp_path: 
     result = run_on(Layout(), source, tmp_path, edit=Regions(blocks=()))
     assert result.data[VersionData.BLOCKS] == []
     assert Regions().to_data() == {'zones': []}
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('colour', [True, False])
+def test_monotone_gutter_shadow_reaches_the_sheet_edge(tmp_path: Path, *, reverse: bool, colour: bool) -> None:
+    """A monotone illumination ramp is exactly invariant under closing at either edge."""
+    gray = np.broadcast_to(np.arange(64, 240, dtype=np.uint8), (192, 176)).copy()
+    gray[20:150, 45:48] = 0
+    gray[40:160, 120:123] = 0
+    if reverse:
+        gray = np.fliplr(gray)
+    source = tmp_path / 'gutter.png'
+    samples = np.stack((gray, gray, gray // 2), axis=2) if colour else gray
+    Image.fromarray(samples).save(source)
+    expected = np.where(gray == 0, 0, 255).astype(np.uint8)
+    paper = run_on(Paper(), source, tmp_path, {'surface': 'white', 'span': 31})
+    assert paper.image is not None
+    with Image.open(paper.image) as restored:
+        np.testing.assert_array_equal(np.asarray(restored), np.repeat(expected[:, :, None], 3, axis=2))
+    cleaned = run_on(Binarize(), source, tmp_path, {'method': 'otsu', 'illumination_span': 31, 'smooth': False})
+    assert cleaned.image is not None
+    with Image.open(cleaned.image) as bw:
+        np.testing.assert_array_equal(np.asarray(bw.convert('L')), expected)

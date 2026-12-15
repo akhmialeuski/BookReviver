@@ -25,6 +25,7 @@ from bookreviver.plugins.kit.cv_image import (
     source_size_data,
     write_png,
 )
+from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import PictureZones
 from bookreviver.ports.processing import StepOutput, StepResult
 
@@ -105,10 +106,7 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     :rtype: tuple[Samples,Samples,str]
     """
     span = odd_size(params.span * scale)
-    # A rectangular morphological closing bridges dark strokes without blurring their edges.
-    # Dividing by the closing removes multiplicative light falloff, including a gutter shadow.
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (span, span))
-    background = cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel)
+    background = paper_field(image, span)
     tone = np.full(COLOR_PLANES, WHITE, dtype=np.uint8)
     sample = ''
     if params.surface in {'book', 'page', 'texture'} and not protected.all():
@@ -120,7 +118,9 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
         tone = np.frombuffer(bytes.fromhex(params.colour[1:]), dtype=np.uint8)[::-1]
     if params.surface == 'texture':
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
-        background = cv2.blur(background, (span, span))
+        background = np.asarray(
+            cv2.blur(background, (min(span, 2 * image.shape[1] - 1), min(span, 2 * image.shape[0] - 1))), dtype=np.uint8
+        )
     result = np.empty_like(image)
     for channel, value in enumerate(tone):
         result[..., channel] = cv2.divide(
@@ -136,7 +136,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key='background.paper',
-        version='2',
+        version='3',
         book_fields=('book_colour',),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,

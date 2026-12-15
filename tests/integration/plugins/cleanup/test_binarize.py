@@ -76,6 +76,7 @@ WINDOW_FIELDS: dict[str, set[str]] = {
 COMMON_FIELDS: set[str] = {
     MODE,
     'stain_strength',
+    'illumination_span',
     'stain_rgb',
     'ink_rgb',
     'original_pictures',

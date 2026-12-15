@@ -63,6 +63,7 @@ from bookreviver.plugins.kit.cv_image import (
     write_png,
 )
 from bookreviver.plugins.kit.heron import detect, picture_zones
+from bookreviver.plugins.kit.illumination import flatten_light
 from bookreviver.plugins.kit.pictures import PictureZones, level_light
 from bookreviver.ports.processing import StepOutput, StepResult
 
@@ -138,6 +139,12 @@ class CommonParams(Params):
 
     mode: Annotated[OutputMode, labelled(OutputMode)] = Field(
         default=OutputMode.BW, title='Output', description='What the page is made into'
+    )
+    illumination_span: int = Field(
+        default=0,
+        ge=0,
+        title='Correct shadows before thresholding, px',
+        description='Zero keeps the current tone method. Set wider than the largest stroke to remove gutter shading.',
     )
     stain_strength: float = Field(
         default=0.0,
@@ -409,16 +416,23 @@ class InkMask:
 class ScanTones:
     """Share the paper estimate within one page and keep a separate, unmodified source for illustrations."""
 
-    def __init__(self, page: Samples, params: CommonParams) -> None:
+    def __init__(self, page: Samples, params: CommonParams, scale: float) -> None:
         """Keep the input at output resolution.
 
         :param page: Original page.
         :type page: Samples
+        :param scale: Preview and output resolution relative to the source.
+        :type scale: float
         :param params: Choices for stain removal and pictures.
         :type params: CommonParams
         """
+        # Never overwrite the colour original. Mixed mode and Heron still need the source
+        # artwork even when the classifier reads corrected reflectance.
         self.page = page
         self.params = params
+        if params.illumination_span:
+            page = flatten_light(page, params.illumination_span * scale)
+        self.corrected = page
         self.gray = np.asarray(
             cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8
         )
@@ -430,7 +444,7 @@ class ScanTones:
         :returns: Paper-normalised samples.
         :rtype: Samples
         """
-        return level_light(image=self.page)
+        return self.corrected if self.params.illumination_span else level_light(image=self.page)
 
     def ink_plane(self) -> Samples:
         """Apply stain separation before the selected threshold, only to the text layer.
@@ -454,7 +468,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='5',
+        version='6',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -480,12 +494,16 @@ class Binarize(ModelProcessor):
         scan = read_samples(step_input.image)
         facts = step_input.input_data
         enlargement = self._enlargement(params, step_input)
-        tones = ScanTones(page=self._enlarged(scan, enlargement), params=params)
+        tones = ScanTones(page=self._enlarged(scan, enlargement), params=params, scale=step_input.scale * enlargement)
         gray = tones.gray
         zones: list[dict[str, object]] = []
         pictures = Regions()
         if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
-            result = level_light(gray) if params.mode is OutputMode.GRAY else tones.balanced
+            result = (
+                (gray if params.illumination_span else level_light(gray))
+                if params.mode is OutputMode.GRAY
+                else tones.balanced
+            )
         else:
             gray = tones.ink_plane()
             ink = self._ink(tones, gray, enlargement, step_input.scale)
@@ -532,7 +550,7 @@ class Binarize(ModelProcessor):
         params = tones.params
         mask = InkMask(gray, params, window_factor=scale * enlargement, sigma_factor=enlargement)
         if isinstance(params, NeuralParams):
-            source = gray if params.stain_strength else tones.page
+            source = gray if params.stain_strength else tones.corrected
             return mask.finish(predict(source, self.settings, params.probability))
         return mask.find()
 
@@ -621,7 +639,7 @@ class Binarize(ModelProcessor):
                 if b.kind == 'picture'
                 for zone in picture_zones(page, b, trace=scan.params.picture_contours)
             ]
-        search = PictureZones(level_light(scan.gray) if scan.page.ndim == COLOR_PLANES else scan.balanced)
+        search = PictureZones(scan.gray if scan.params.illumination_span else level_light(scan.gray))
         return search.find(contours=scan.params.picture_contours)
 
     def _mixed(
