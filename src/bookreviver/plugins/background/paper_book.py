@@ -1,10 +1,9 @@
 """One paper colour across page kinds, retaining the reference on partial runs."""
 
 from statistics import median
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 from bookreviver.core.plugins import BookStep
-from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.versions import VersionData, VersionState
 
 if TYPE_CHECKING:
@@ -31,6 +30,8 @@ def book_colour(samples: list[str]) -> str:
 
 class PaperBook(BookStep):
     """Combine per-page illumination estimates into a common paper reference."""
+
+    optional_measurement: ClassVar[bool] = True
 
     @override
     def leaves_to_book(self, params: MetadataMap) -> bool:
@@ -68,8 +69,9 @@ class PaperBook(BookStep):
             if v.state is VersionState.READY and v.data.get(VersionData.PAPER_SAMPLE)
         ]
         if not samples:
-            message = 'Run Background on at least one page with visible paper before measuring.'
-            raise ConflictError(message)
+            # Book measurement also runs before Cleanup. An unprocessed optional colour
+            # layer has no observation and must leave the existing palette unchanged.
+            return [{} for _ in steps]
         value = book_colour(samples)
         return [{'book_colour': value} if step.get('surface') == 'book' else {} for step in steps]
 

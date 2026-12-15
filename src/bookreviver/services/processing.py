@@ -299,7 +299,7 @@ class ProcessingService:
         :raises NotFoundError: If a stage whose steps measure the book has no recipe.
         """
         for stage in self._recipes.book_stages():
-            await self._recipes.recipes(book, stage)
+            await self._recipes.measurement_recipes(book, stage)
         return await self._starter.enqueue(book, JobKind.MEASURE_BOOK)
 
     async def start_preview(self, book: Book, preview: StepPreview) -> Job:

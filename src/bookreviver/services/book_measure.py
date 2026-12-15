@@ -81,9 +81,11 @@ class BookMeasure:
         :raises InvalidParametersError: If what was measured does not fit the bounds of the step.
         """
         holders = await self._holders(book)
-        if not holders:
-            raise ConflictError(NO_MEASURING_STEP)
         measured = await book.read(lambda repos: self._measured(BookContent(repos), holders))
+        # A plugin may have no observations yet. Check for writable measurements across
+        # all stages before opening the write transaction.
+        if not any(measured):
+            raise ConflictError(NO_MEASURING_STEP)
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> None:
             """Write the measured steps into the recipes that were not changed since they were read.
@@ -144,7 +146,7 @@ class BookMeasure:
         """
         holders: list[_Holder] = []
         for stage in self._recipes.book_stages():
-            for recipe in await self._recipes.recipes(book, stage):
+            for recipe in await self._recipes.measurement_recipes(book, stage):
                 if (found := self._recipes.book_step_of(recipe)) is not None:
                     position, book_step = found
                     holders.append(_Holder(recipe=recipe, position=position, book_step=book_step))

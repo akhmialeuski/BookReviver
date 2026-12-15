@@ -257,11 +257,14 @@ class TestMeasureBook:
         """
         actor, book_id = await fx_cv_kit.seed_book()
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        # Opening Background creates its recipes before there are any samples to measure.
+        paper = await fx_cv_kit.recipe_of(actor, book_id, Stage.BACKGROUND)
         for index, (width, height, line_height) in enumerate(BLOCKS):
             await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', block_data(width, height, line_height))
         before = await normalize_params(fx_cv_kit, actor, book_id)
         job = await measure(fx_cv_kit, actor, book_id)
         after = await normalize_params(fx_cv_kit, actor, book_id)
+        expect(await fx_cv_kit.recipe_of(actor, book_id, Stage.BACKGROUND) == paper)
         expect((job.kind, job.state) == (JobKind.MEASURE_BOOK, JobState.SUCCEEDED))
         # The reading of the boxes of every page is one task of the job
         expect((job.progress.done, job.progress.total) == (1, 1))

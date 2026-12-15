@@ -47,6 +47,8 @@ class BookStep(ABC):
 
     # Numeric dimensions whose automatic values must accommodate every recipe of this processor.
     shared_extents: ClassVar[tuple[str, ...]] = ()
+    # Optional layers join explicit book measurement only after their recipes exist.
+    optional_measurement: ClassVar[bool] = False
 
     @abstractmethod
     def leaves_to_book(self, params: MetadataMap) -> bool:
