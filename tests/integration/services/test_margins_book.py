@@ -162,7 +162,10 @@ class TestOnePageSizeForTheBook:
             await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
         for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
             for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
-                draft = RecipeDraft(steps=[Step(processor_key=key)])
+                params = {}
+                if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
+                    params[NormalizeParam.MARGIN_TOP.value] = MARGIN_TOP_BY_HAND
+                draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
                 await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
         pages = await book_of(book_id, databases=fx_cv_kit.databases)

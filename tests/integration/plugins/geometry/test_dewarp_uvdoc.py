@@ -123,3 +123,9 @@ class TestDewarpUvDoc:
         expect(output.data[VersionData.SKIPPED] is True)
         expect(output.mesh is None)
         assert_expectations()
+
+    def test_auto_uses_the_lowest_verified_row_error(self, fx_uvdoc: Processor, tmp_path: Path) -> None:
+        """Compare real candidate images and retain the winning field."""
+        output = run_on(fx_uvdoc, CLEAN_PAGE, tmp_path, {**UVDOC_PARAMS, 'compare_methods': True})
+        scores = output.data[VersionData.DEWARP_RMS]
+        assert output.data[VersionData.DEWARP_CHOICE] == min(scores, key=scores.__getitem__) == DewarpMethod.TEXT_LINES

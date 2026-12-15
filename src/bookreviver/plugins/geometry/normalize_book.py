@@ -445,6 +445,7 @@ class NormalizeBook(BookStep):
     """
 
     key: str
+    shared_extents: ClassVar[tuple[str, ...]] = (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
 
     @override
     def leaves_to_book(self, params: MetadataMap) -> bool:
