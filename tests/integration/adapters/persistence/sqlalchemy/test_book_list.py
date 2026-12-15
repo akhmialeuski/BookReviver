@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from bookreviver.api.access import WorkingBooks
 from bookreviver.core.book import Book
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.services.stage_summaries import StageSummaries
@@ -82,7 +83,9 @@ async def _statements_of_list(stores: BookOpener, owner_id: AccountId, window: i
     """List the owner's books as the list route does and count the statements every engine sends for their overviews.
 
     The window of the owner's books is read from the catalogue first, as ``Access.books`` reads it, and the
-    counter then listens on the ``Engine`` class, so the statements of the file of every book count.
+    counter then listens on the ``Engine`` class, so the statements of the file of every book count. Each overview is
+    read through ``WorkingBooks.glance``, which lets go of the book after, as the route does, so a book is opened
+    again for every listing and the count holds what opening it sends.
 
     :param stores: Opens the catalogue databases and the databases of the books of the test.
     :type stores: BookOpener
@@ -98,10 +101,11 @@ async def _statements_of_list(stores: BookOpener, owner_id: AccountId, window: i
     request = SliceRequest(limit=window)
     entries = await catalogue.read(lambda repos: repos.library.list_for_owner(owner_id, request))
     opened = [Book(entry.directory) for entry in entries.items]
+    working = WorkingBooks()
     counter = StatementCounter()
     event.listen(Engine, STATEMENT_EVENT, counter)
     try:
-        books = [await stages.overview(book) for book in opened]
+        books = [await working.glance(book, stages.overview) for book in opened]
     finally:
         event.remove(Engine, STATEMENT_EVENT, counter)
     assert len(books) == window
@@ -117,9 +121,9 @@ class TestBookList:
     ) -> None:
         """Verify the statements grow by the same amount for each book, from one book to two and from one to five.
 
-        A window is listed once before the count, so every connection and every book is open and the first read of a
-        file does not add statements of its own. The growth from one book to two, four times over, is then the growth
-        from one book to five.
+        A window is listed once before the count, so what the registry reads once for all its books is not counted.
+        Every book is let go of after it is read, so each listing opens each book again, as the route does. The growth
+        from one book to two, four times over, is then the growth from one book to five.
 
         :param fx_open_book: Opens the catalogue databases and the databases of the books of the test.
         :type fx_open_book: BookOpener
