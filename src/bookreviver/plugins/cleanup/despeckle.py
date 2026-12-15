@@ -13,7 +13,7 @@ them. With ``protect_diacritics`` a speck is kept when a letter lies within half
 beside it, which is where every one of those marks stands. A speck farther from any letter than that, in a margin or a
 wide gap, is removed. A narrow side reach can remove dust between letters while keeping the full vertical reach.
 
-Gray areas are left alone: only pure black is ink, so the tones of a picture on a mixed page are never taken for dust.
+Only pure black outside the picture regions is ink. This protects even black halftone dots on a mixed page.
 The pixels that were removed are painted white, and written to ``mask.png`` as white on black, so the interface can show
 what the step did.
 """
@@ -137,7 +137,7 @@ class Despeckle(InkProcessor):
     params_model = DespeckleParams
     spec = ProcessorSpec(
         key='cleanup.despeckle',
-        version='1',
+        version='2',
         title='Despeckle',
         summary='Removes dust and specks from the page',
         stage=Stage.CLEANUP,
@@ -167,7 +167,8 @@ class Despeckle(InkProcessor):
         :rtype: StepResult
         """
         params = DespeckleParams.model_validate(step_input.params)
-        removed, count = SpeckFinder(self.ink_of(image), params).find()
+        ink, _ = self.ink_of(image, step_input)
+        removed, count = SpeckFinder(ink, params).find()
         cleaned = image.copy()
         cleaned[removed] = WHITE
         target = step_input.workdir / DESPECKLED_IMAGE_NAME

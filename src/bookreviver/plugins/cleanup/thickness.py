@@ -6,8 +6,8 @@ edge away, which separates the letters that a heavy print or a low threshold ran
 page as it is. The change is a morphological dilation or erosion of the ink with a round kernel, so a stroke grows or
 shrinks by the same number of pixels on every side.
 
-The ink is every pixel that is pure black, as for ``cleanup.despeckle``, so the tones of a picture on a mixed page are
-not taken for strokes. The pixels that the dilation reaches are painted black and the ones that the erosion takes away
+The ink is every pure black pixel outside picture zones, as for ``cleanup.despeckle``.
+The pixels that the dilation reaches are painted black and the ones that the erosion takes away
 are painted white.
 """
 
@@ -54,7 +54,7 @@ class Thickness(InkProcessor):
     params_model = ThicknessParams
     spec = ProcessorSpec(
         key='cleanup.thickness',
-        version='1',
+        version='2',
         title='Thickness',
         summary='Makes the strokes of the text thinner or thicker',
         stage=Stage.CLEANUP,
@@ -96,14 +96,18 @@ class Thickness(InkProcessor):
         params = ThicknessParams.model_validate(step_input.params)
         if params.amount == 0:
             return self.finish(step_input, shown=step_input.image, samples=image, data={VersionData.SKIPPED: True})
-        ink = self.ink_of(image)
+        ink, protected = self.ink_of(image, step_input)
         # A preview reads a smaller picture, so the reach is scaled to it, and is at least a pixel to show the change
         reach = max(1, round(abs(params.amount) * step_input.scale))
         size = 2 * reach + 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
         changed = image.copy()
         if params.amount > 0:
-            changed[cv2.dilate(ink.astype(np.uint8), kernel) > 0] = BLACK
+            grown = cv2.dilate(ink.astype(np.uint8), kernel) > 0
+            # A letter touching the border must not grow into the illustration.
+            if protected is not None:
+                grown[protected] = False
+            changed[grown] = BLACK
         else:
             changed[ink & (cv2.erode(ink.astype(np.uint8), kernel) == 0)] = WHITE
         target = step_input.workdir / THICKENED_IMAGE_NAME

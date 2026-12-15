@@ -244,6 +244,83 @@ class TestStainSeparation:
         expected[300:500, 298:302] = INK
         np.testing.assert_array_equal(read_gray(path=output.image), expected)
 
+    @pytest.mark.parametrize('amount', [-1, 0, 1])
+    def test_mixed_halftone_survives_ink_steps_and_manual_exclusions(
+        self, fx_binarize: Processor, fx_despeckle: Processor, fx_thickness: Processor, tmp_path: Path, amount: int
+    ) -> None:
+        """Verify black dots, stroke edges and the valid text inside a hole in a protected picture.
+
+        :param fx_binarize: Mixed output processor.
+        :type fx_binarize: Processor
+        :param fx_despeckle: Dust removal processor.
+        :type fx_despeckle: Processor
+        :param fx_thickness: Stroke processor.
+        :type fx_thickness: Processor
+        :param tmp_path: Output folder.
+        :type tmp_path: Path
+        :param amount: Shrink, preserve or grow strokes.
+        :type amount: int
+        """
+        pixels = np.full((800, 600, 3), PAPER, dtype=np.uint8)
+        pixels[DRAWN_ROWS, DRAWN_COLUMNS] = (215, 193, 125)
+        pixels[120, 120] = INK
+        pixels[140:150, 130:140] = INK
+        pixels[140:150, 95:100] = INK
+        pixels[110:190, 200:300] = PAPER
+        pixels[150, 250] = INK
+        pixels[250:550:30, 60:540] = INK
+        source = save(image=Image.fromarray(pixels), path=tmp_path / PAGE_NAME)
+        add = _rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD)
+        exclude = _rectangle(slice(110, 189), slice(200, 299), ZoneMode.REMOVE)
+        mixed = run_step(
+            fx_binarize,
+            source,
+            tmp_path,
+            {MODE: MIXED, 'original_pictures': True},
+            edit=Regions(zones=add.zones + exclude.zones),
+        )
+        assert mixed.image is not None
+        cleaned = run_step(fx_despeckle, mixed.image, tmp_path, {'strength': 3}, facts=mixed.data)
+        assert cleaned.image is not None
+        assert cleaned.mask is not None
+        mask = read_gray(cleaned.mask)
+        expect(mask[120, 120] == INK)
+        expect(mask[150, 250] == PAPER)
+        changed = run_step(fx_thickness, cleaned.image, tmp_path, {'amount': amount}, facts=cleaned.data)
+        assert changed.image is not None
+        with Image.open(changed.image) as image:
+            np.testing.assert_array_equal(np.asarray(image)[DRAWN_ROWS, 100:200], pixels[DRAWN_ROWS, 100:200])
+        assert_expectations()
+
+    @pytest.mark.parametrize('scale', [1.0, 0.5])
+    def test_picture_coordinates_follow_output_dpi_and_preview_scale(
+        self, fx_binarize: Processor, tmp_path: Path, scale: float
+    ) -> None:
+        """Verify the saved polygons are in full output pixels, including on a preview.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param scale: Ratio of the input image to the full scan.
+        :type scale: float
+        """
+        width, height = 600, 800
+        scan = Image.new('L', (round(width * scale), round(height * scale)), PAPER)
+        source = save(image=scan, path=tmp_path / PAGE_NAME)
+        drawn = _rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD)
+        out = run_step(
+            fx_binarize,
+            source,
+            tmp_path,
+            {MODE: MIXED, OUTPUT_DPI_PARAM: OUTPUT_DPI},
+            edit=drawn,
+            scale=scale,
+            facts={VersionData.DPI: SCAN_DPI, VersionData.WIDTH_PX: width, VersionData.HEIGHT_PX: height},
+        )
+        factor = OUTPUT_DPI / SCAN_DPI if scale == 1 else 1.0
+        assert out.data[VersionData.PICTURE_REGIONS] == drawn.scaled(factor).to_data()
+
     def test_original_picture_pixels_survive_stain_removal(self, fx_binarize: Processor, tmp_path: Path) -> None:
         """Compare a protected gradient with the input pixel for pixel after stain separation.
 
@@ -532,6 +609,7 @@ class TestBinarize:
         expect(set(np.unique(text)) == {INK, PAPER})
         expect(output.color_mode is ColorMode.GRAY)
         expect(len(output.data[VersionData.ZONES]) == 1)
+        expect(output.data[VersionData.PICTURE_REGIONS] == {Regions.ZONES_KEY: output.data[VersionData.ZONES]})
         assert_expectations()
 
     def test_mixed_mode_of_a_page_with_no_picture_is_black_and_white(
