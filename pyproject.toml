@@ -48,6 +48,7 @@ dependencies = [
     "slowapi==0.1.10",
     "sqlalchemy==2.1.4",
     "starlette==1.7.0",
+    "tesserocr==2.13.0",
 ]
 
 [project.scripts]
@@ -70,6 +71,7 @@ bookreviver-trace-report = "bookreviver.app.trace_report:main"
 "geometry.deskew" = "bookreviver.plugins.geometry.deskew:Deskew"
 "geometry.dewarp" = "bookreviver.plugins.geometry.dewarp:Dewarp"
 "geometry.crop" = "bookreviver.plugins.geometry.crop:Crop"
+"geometry.text_size" = "bookreviver.plugins.geometry.text_size:TextSize"
 "geometry.normalize" = "bookreviver.plugins.geometry.normalize:Normalize"
 "cleanup.binarize" = "bookreviver.plugins.cleanup.binarize:Binarize"
 "cleanup.despeckle" = "bookreviver.plugins.cleanup.despeckle:Despeckle"

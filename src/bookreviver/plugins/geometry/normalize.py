@@ -428,16 +428,26 @@ class Placing:
             self._measured = None if pitch is None else pitch / self._scale
         dpi = step_input.input_data.get(VersionData.DPI)
         self._dpi = float(dpi) if isinstance(dpi, int | float) and dpi > 0 else 0.0
+        reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
+        self._match = bool(step_input.input_data.get(VersionData.MATCH_TYPE))
         self._letters = (
-            _letter_height(block=self._block, scale=self._scale, pitch=self._measured)
-            if content and not params.keep_type
-            else 0.0
+            float(reference)
+            if isinstance(reference, int | float)
+            else (
+                _letter_height(block=self._block, scale=self._scale, pitch=self._measured)
+                if content and not params.keep_type
+                else 0.0
+            )
         )
         target = TypeTarget(
             dpi=params.book_dpi, letters=params.letter_height, pitch=params.line_height, limit=params.max_scale_change
         )
         self.factor, self.review = target.factor(
-            source=self._dpi, letters=self._letters, pitch=self._measured or 0, keep=params.keep_type or content is None
+            source=self._dpi,
+            letters=self._letters,
+            pitch=self._measured or 0,
+            keep=params.keep_type or content is None,
+            match=self._match,
         )
         if content is None:
             self.review = ReviewReason.NOT_APPLIED
@@ -538,6 +548,7 @@ class Placing:
             VersionData.CONTENT_FRAME: self._plan.area.to_data(),
             VersionData.SCAN_DPI: self._dpi,
             VersionData.GLYPH_HEIGHT: self._letters,
+            VersionData.MATCH_TYPE: self._match,
             VersionData.CONFIDENCE: 0.0 if content is None else content.confidence,
             VersionData.SKIPPED: False,
         }
@@ -573,7 +584,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='4',
+        version='5',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
@@ -584,6 +595,7 @@ class Normalize(ModelProcessor):
         by_page_side=True,
         book_fields=tuple(name.value for name in BOOK_FIELDS),
         after=(
+            OrderRule(processor_key='geometry.text_size', reason='Measure type before placing it on the book sheet.'),
             OrderRule(
                 processor_key='geometry.perspective',
                 reason=(

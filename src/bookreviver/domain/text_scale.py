@@ -52,7 +52,9 @@ class TypeTarget:
         """
         return self.dpi / source if self.dpi and source > 0 else 1.0
 
-    def factor(self, source: float, letters: float, pitch: float, *, keep: bool) -> tuple[float, ReviewReason | None]:
+    def factor(
+        self, source: float, letters: float, pitch: float, *, keep: bool, match: bool = False
+    ) -> tuple[float, ReviewReason | None]:
         """Compose the two similarities before sampling, so small strokes are interpolated only once.
 
         :param source: Scan resolution, zero if unknown.
@@ -63,6 +65,8 @@ class TypeTarget:
         :type pitch: float
         :param keep: Preserve the physical type size of a special page.
         :type keep: bool
+        :param match: Trust a measured reference character over an unreliable resolution tag.
+        :type match: bool
         :returns: Uniform scale and an optional request to inspect the type.
         :rtype: tuple[float, ReviewReason | None]
         """
@@ -72,6 +76,8 @@ class TypeTarget:
             return base, None
         if measured <= 0:
             return base, ReviewReason.LOW_CONFIDENCE
+        if match and self.letters:
+            return wanted / measured, None
         correction = scale_factor(measured=measured * base, wanted=wanted, max_change=self.limit)
         if correction is None:
             return base, ReviewReason.TEXT_SIZE
