@@ -73,6 +73,31 @@ describe('ParamsForm', () => {
     expect(container.textContent).not.toContain('DeskewParams');
   });
 
+  it('keeps an incomplete RGB sample editable and sends the native picker value unchanged', () => {
+    const parameters = {
+      type: 'object',
+      properties: {
+        ink_rgb: {
+          title: 'Ink',
+          type: 'string',
+          format: 'color',
+          pattern: '^#[0-9a-fA-F]{6}$',
+          default: '#000000',
+        },
+      },
+    };
+    const onChange = render(binarize({ parameters }), { ink_rgb: '#7F5F1F' });
+    const picker = container.querySelector<HTMLInputElement>('input[type="color"]');
+    const hex = container.querySelector<HTMLInputElement>('input[type="text"]');
+    expect(picker?.value).toBe('#7f5f1f');
+    typeInto(hex as HTMLInputElement, '#7F');
+    expect(onChange).toHaveBeenLastCalledWith({ ink_rgb: '#7F' });
+    expect(hex?.value).toBe('#7F');
+    typeInto(picker as HTMLInputElement, '#123456');
+    expect(onChange).toHaveBeenLastCalledWith({ ink_rgb: '#123456' });
+    expect(hex?.value).toBe('#123456');
+  });
+
   it('names the millimetre in the label of each margin and shows the length typed in it', () => {
     render(margins(), { margin_top: 10, margin_inner: 12.5 });
 
