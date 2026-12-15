@@ -61,6 +61,8 @@ class VersionData(LabeledStrEnum):
     METHOD = 'method', 'Method that parted the ink from the paper'
     MODE = 'mode', 'What the page was made into'
     THRESHOLD = 'threshold', 'Threshold of the page when the method has one for the whole page'
+    BLOCKS = 'layout_blocks', 'Typed page blocks in reading order, in full page coordinates'
+    PAPER_SAMPLE = 'paper_sample', 'Median paper colour of a page in RGB'
     PICTURE_REGIONS = 'picture_regions', 'Ordered picture polygons in full output pixels, including manual edits'
     ZONES = 'zones', 'Picture zones of the page in the pixels of the full image the step read'
     SPECKS = 'specks', 'Number of specks the step removed'

@@ -64,7 +64,7 @@ test('a reader works through the stages of a book', async ({ page }) => {
     }
     await expect(bar.getByRole('link', { name: /^Order/ })).toHaveAttribute('aria-current', 'page');
     // A stage without a processor says so, and still opens
-    await expect(page.getByTestId('stage-layout')).toContainText('Soon');
+    await expect(page.getByTestId('stage-recognition')).toContainText('Soon');
     await expect(page.getByTestId('stage-page-order')).toContainText('Done');
     await expect(page.getByTestId('stage-import')).toHaveAttribute('data-status', 'done');
   });
@@ -76,8 +76,9 @@ test('a reader works through the stages of a book', async ({ page }) => {
     await expect(page.getByTestId('stage-summary')).toContainText('Straighten each page');
 
     await bar.getByRole('link', { name: /^Layout/ }).click();
-    await expect(page).toHaveURL(/\/stages\/layout$/);
-    await expect(page.getByTestId('stage-panel')).toContainText('Soon');
+    await expect(page).toHaveURL(/\/stages\/layout\/steps\/[0-9a-f-]{36}$/);
+    await expect(page.getByTestId('stage-title')).toHaveText('Layout');
+    await expect(page.getByTestId('step-panel-title')).toHaveText('Page regions');
 
     // Alt and a digit go to a stage by its place in the bar
     await page.keyboard.press('Alt+4');

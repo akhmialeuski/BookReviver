@@ -1,20 +1,18 @@
 """Local Tesseract LSTM models shared by the geometry, layout and cleanup processors."""
 
-import hashlib
-import threading
 from functools import lru_cache
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal
 
-import httpx
 from pydantic import Field
 from tesserocr import PyTessBaseAPI
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.plugins.kit.base import Params
+from bookreviver.plugins.kit.models import install_model
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from bookreviver.ports.processing import ProcessorSettings
 
 REVISION = '87416418657359cb625c412a48b6e1d6d41c29bd'
@@ -24,7 +22,6 @@ DIGESTS = {
     'bel': '9c6668a0b202f3dcfe074b64620d108e1902ca7498a40b5a11b4a3da6112d58f',
     'ukr': 'd59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b',
 }
-_DOWNLOAD = threading.Lock()
 
 
 class LanguageParams(Params):
@@ -49,37 +46,8 @@ def _model(directory: Path, language: str) -> Path:
     """
     target = directory / f'{language}.traineddata'
     url = f'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{REVISION}/{target.name}'
-    with _DOWNLOAD:
-        try:
-            _install(target, url, DIGESTS[language])
-        except (OSError, httpx.HTTPError) as error:
-            message = f'Cannot load {target.name}: {error}'
-            raise ConflictError(message) from error
+    install_model(target, url, DIGESTS[language])
     return directory
-
-
-def _install(target: Path, url: str, digest: str) -> None:
-    """Publish only complete, verified models.
-
-    :param target: Local trained data.
-    :type target: Path
-    :param url: Pinned upstream artifact.
-    :type url: str
-    :param digest: Expected SHA-256 digest.
-    :type digest: str
-    :raises ConflictError: If the artifact differs from the pinned model.
-    """
-    present = target.is_file()
-    content = target.read_bytes() if present else httpx.get(url, follow_redirects=True).raise_for_status().content
-    if hashlib.sha256(content).hexdigest() != digest:
-        message = f'Unexpected checksum for {target.name}.'
-        raise ConflictError(message)
-    if not present:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=target.parent) as temporary:
-            part = Path(temporary) / target.name
-            part.write_bytes(content)
-            part.replace(target)
 
 
 def tesseract(settings: ProcessorSettings | None, language: str) -> PyTessBaseAPI:

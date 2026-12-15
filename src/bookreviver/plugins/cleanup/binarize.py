@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, Self
 import cv2
 import doxapy
 import numpy as np
+from PIL import Image
 from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_validator
 
 from bookreviver.domain.errors import ConflictError
@@ -60,12 +61,14 @@ from bookreviver.plugins.kit.cv_image import (
     source_size_data,
     write_png,
 )
+from bookreviver.plugins.kit.heron import detect, picture_zones
 from bookreviver.plugins.kit.pictures import PictureZones, level_light
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
+    from bookreviver.domain.geometry import Zone
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
 
@@ -155,6 +158,16 @@ class CommonParams(Params):
         json_schema_extra={'format': 'color'},
         title='Stain colour on white paper',
         description='Sample a stain after paper correction. Choose a different hue from the ink.',
+    )
+    heron_pictures: bool = Field(
+        default=False,
+        title='Detect pictures with Docling Heron',
+        description='Use the local layout model in Mixed mode before thresholding. Downloads once.',
+    )
+    picture_contours: bool = Field(
+        default=False,
+        title='Trace picture contours',
+        description='In mixed output, follow the outer border of each detected illustration instead of its rectangle.',
     )
     original_pictures: bool = Field(
         default=False,
@@ -416,7 +429,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='3',
+        version='4',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -544,9 +557,29 @@ class Binarize(ModelProcessor):
         """
         return np.multiply(~ink, WHITE, dtype=np.uint8)
 
-    @staticmethod
+    def _illustrations(self, scan: ScanTones) -> list[Zone]:
+        """Find illustrations on the original scan while colour is still available.
+
+        :param scan: Colour or grayscale samples.
+        :type scan: ScanTones
+        :returns: Automatic protection polygons.
+        :rtype: list[Zone]
+        """
+        if scan.params.heron_pictures:
+            page = Image.fromarray(
+                cv2.cvtColor(scan.page, cv2.COLOR_BGR2RGB) if scan.page.ndim == COLOR_PLANES else scan.page
+            )
+            return [
+                zone
+                for b in detect(page, self.settings)
+                if b.kind == 'picture'
+                for zone in picture_zones(page, b, trace=scan.params.picture_contours)
+            ]
+        search = PictureZones(level_light(scan.gray) if scan.page.ndim == COLOR_PLANES else scan.balanced)
+        return search.find(contours=scan.params.picture_contours)
+
     def _mixed(
-        scan: ScanTones, ink: NDArray[np.bool_], step_input: StepInput, enlargement: float
+        self, scan: ScanTones, ink: NDArray[np.bool_], step_input: StepInput, enlargement: float
     ) -> tuple[Samples, list[dict[str, object]], Regions]:
         """Make the text black and white and keep the pictures in their tones, with their light levelled.
 
@@ -564,8 +597,7 @@ class Binarize(ModelProcessor):
         ratio = step_input.scale * enlargement
         edit = step_input.edit
         drawn = edit.geometry.scaled(ratio) if edit is not None and isinstance(edit.geometry, Regions) else None
-        search = PictureZones(level_light(scan.gray) if scan.page.ndim == COLOR_PLANES else scan.balanced)
-        found = search.find()
+        found = self._illustrations(scan)
         pictures = Regions(zones=tuple(found) + (() if drawn is None else drawn.zones))
         picture = PictureZones.paint(ink.shape, pictures).astype(np.bool_)
         zones = [zone.scaled(1 / ratio).to_data() for zone in found]

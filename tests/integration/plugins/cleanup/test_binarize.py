@@ -78,6 +78,8 @@ COMMON_FIELDS: set[str] = {
     'stain_rgb',
     'ink_rgb',
     'original_pictures',
+    'picture_contours',
+    'heron_pictures',
     'thickness',
     'smooth',
     OUTPUT_DPI_PARAM,
