@@ -91,6 +91,7 @@ class BlockMeasure:
     dpi: float | None = None
     letters: float = 0.0
     keep_type: bool = False
+    match: bool = False
 
     @classmethod
     def of(cls, version: PageVersion) -> Self | None:
@@ -126,6 +127,7 @@ class BlockMeasure:
             dpi=dpi,
             letters=float(version.data.get(VersionData.GLYPH_HEIGHT, 0)),
             keep_type=bool(version.params.get(NormalizeParam.KEEP_TYPE)),
+            match=bool(version.data.get(VersionData.MATCH_TYPE)),
         )
 
 
@@ -202,7 +204,7 @@ class BookSize:
         :type measures: Sequence[BlockMeasure]
         """
         self._measures = measures
-        dpis = [measure.dpi for measure in measures if measure.dpi]
+        dpis = [measure.dpi for measure in measures if measure.dpi and not measure.match]
         self._dpi = statistics.median(dpis) if dpis else 0.0
 
     def _target(self, current: MetadataMap, held: PageSetting | None = None) -> TypeTarget:
@@ -218,6 +220,7 @@ class BookSize:
         dpi = float(current.get(NormalizeParam.BOOK_DPI, 0)) or (held.dpi if held else self._dpi)
         pitches: list[float] = []
         heights: list[float] = []
+        uncalibrated: list[float] = []
         for block in self._measures:
             if block.keep_type:
                 continue
@@ -225,7 +228,14 @@ class BookSize:
             if block.line_height:
                 pitches.append(block.line_height * ratio)
             if block.letters:
-                heights.append(block.letters * ratio)
+                # Unknown resolutions have no physical unit. Only use their pixel heights if
+                # the book contains no calibrated reference at all.
+                if block.dpi and not block.match:
+                    heights.append(block.letters * ratio)
+                else:
+                    uncalibrated.append(block.letters)
+        if not heights:
+            heights = uncalibrated
         pitch = held.line_height if held else statistics.median(pitches) if pitches else 0.0
         letters = held.letters if held else statistics.median(heights) if heights else 0.0
         return TypeTarget(
@@ -342,6 +352,7 @@ class BookSize:
                 letters=measure.letters,
                 pitch=measure.line_height or 0,
                 keep=measure.keep_type,
+                match=measure.match,
             )
             width = max(width, measure.width * factor)
             height = max(height, measure.height * factor)
