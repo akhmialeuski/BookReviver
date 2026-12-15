@@ -332,6 +332,51 @@ class PageEdgesMethod:
         return LineSample(x=places[:, 0], y=places[:, 1])
 
 
+def check_text_lines(source: Samples, result: Samples) -> ReviewReason | None:
+    """Accept a text warp only when the typical row is closer to horizontal.
+
+    :param source: Original page.
+    :type source: Samples
+    :param result: Candidate of the same size.
+    :type result: Samples
+    :returns: Reason to keep the original, or None for an improvement.
+    :rtype: ReviewReason | None
+    """
+    before = TextLineSearch(source).find()
+    if len(before) < MIN_CURVES:
+        return ReviewReason.FEW_LINES
+    after = TextLineSearch(result).find()
+    # A changed count may indicate clipping or merged rows. A lower error on fewer rows is inconclusive.
+    if len(after) != len(before):
+        return ReviewReason.LOW_CONFIDENCE
+    # The least-squares horizontal line is the mean height, so its RMS error is the population
+    # standard deviation. Take the median to give each line one vote regardless of length.
+    original = np.median([np.std(line.y) for line in before])
+    candidate = np.median([np.std(line.y) for line in after])
+    return None if candidate < original else ReviewReason.HIGH_RESIDUAL
+
+
+def oriented_grid(grid: Floats) -> bool:
+    """Check that every bilinear cell preserves orientation throughout its interior.
+
+    :param grid: Source positions predicted for the output nodes.
+    :type grid: Floats
+    :returns: Whether all local mappings have a strictly positive Jacobian determinant.
+    :rtype: bool
+    """
+    if not np.isfinite(grid).all():
+        return False
+    # For a bilinear map a + bu + cv + duv the mixed term in the determinant cancels.
+    # The determinant is affine, so its minimum lies at one of the four corners.
+    across = np.diff(grid, axis=1)
+    down = np.diff(grid, axis=0)
+    return all(
+        np.all(horizontal[..., 0] * vertical[..., 1] > horizontal[..., 1] * vertical[..., 0])
+        for horizontal in (across[:-1], across[1:])
+        for vertical in (down[:, :-1], down[:, 1:])
+    )
+
+
 class UvDocMethod:
     """Finds how a page is bent with the UVDoc network."""
 
@@ -346,12 +391,15 @@ class UvDocMethod:
         self._image = image
         self._model = model
 
-    def find(self) -> Flattening:
+    def find(self) -> Flattening | Unfound:
         """Predict the grid of the page and make the field of it.
 
-        :returns: The flattening, which has no curves, and so no residual, no confidence and no summary for the editor.
-        :rtype: Flattening
+        :returns: The flattening, or a request for review if a cell folds over or collapses.
+        :rtype: Flattening | Unfound
         :raises ConflictError: If the model cannot be downloaded or is not the one that is expected.
         """
         height, width = self._image.shape[:2]
-        return Flattening(field=FlatteningField.from_grid(self._model.grid(self._image), width, height))
+        grid = self._model.grid(self._image)
+        if not oriented_grid(grid):
+            return Unfound(lines=0, reason=ReviewReason.LOW_CONFIDENCE)
+        return Flattening(field=FlatteningField.from_grid(grid, width, height))
