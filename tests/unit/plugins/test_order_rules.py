@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from bookreviver.app.recipe_defaults import load_default_recipes
 from bookreviver.app.settings import ProcessingSettings
+from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import Step
 from bookreviver.domain.stages import Stage
 from bookreviver.services.recipe_order import RecipeOrder
@@ -111,3 +112,12 @@ class TestOrderRules:
             for key in (MARGINS_KEY, DESPECKLE_KEY, THICKNESS_KEY)
         }
         assert required == {MARGINS_KEY: [CROP_KEY], DESPECKLE_KEY: [BINARIZE_KEY], THICKNESS_KEY: [BINARIZE_KEY]}
+
+    def test_every_kind_finishes_geometry_on_the_common_sheet(self) -> None:
+        """Guard the last active step of all shipped recipes, including empty pages."""
+        templates = load_default_recipes(ProcessingSettings().recipes_file).for_stage(Stage.GEOMETRY)
+        assert set(templates) == set(RecipeKind)
+        for template in templates.values():
+            active = [key for key in template.processor_keys if key not in template.off]
+            assert active[-1] == MARGINS_KEY
+            assert active.count(MARGINS_KEY) == 1

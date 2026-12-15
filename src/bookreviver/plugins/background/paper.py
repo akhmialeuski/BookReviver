@@ -29,6 +29,7 @@ from bookreviver.plugins.kit.pictures import PictureZones
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
+    from bookreviver.domain.geometry import Rect
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
 
@@ -67,6 +68,28 @@ class PaperParams(Params):
     )
 
 
+def _excluded(protected: Samples, frame: Rect | None, scale: float) -> Samples:
+    """Exclude artificial margins from the estimate of the original paper colour.
+
+    :param protected: Illustration exclusions.
+    :type protected: Samples
+    :param frame: Reserved text area in full-resolution pixels.
+    :type frame: Rect | None
+    :param scale: Preview scale.
+    :type scale: float
+    :returns: Sampling exclusions independent of the final artwork mask.
+    :rtype: Samples
+    """
+    if frame is None:
+        return protected
+    area = frame.scaled(scale)
+    excluded = np.ones_like(protected)
+    rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
+    columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
+    excluded[rows, columns] = protected[rows, columns]
+    return excluded
+
+
 def restore(image: Samples, protected: Samples, params: PaperParams, scale: float) -> tuple[Samples, Samples, str]:
     """Estimate unprinted paper and separate illumination from reflectance.
 
@@ -78,7 +101,7 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     :type params: PaperParams
     :param scale: Preview scale.
     :type scale: float
-    :returns: Restored page , BGR paper value and RGB sample.
+    :returns: Restored page, BGR paper value and RGB sample.
     :rtype: tuple[Samples,Samples,str]
     """
     span = odd_size(params.span * scale)
@@ -113,7 +136,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key='background.paper',
-        version='1',
+        version='2',
         book_fields=('book_colour',),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
@@ -147,8 +170,8 @@ class Paper(ModelProcessor):
         )
         regions = Regions(zones=found.zones + extra)
         protected = PictureZones.paint(image.shape, regions.scaled(step_input.scale))
-        page, tone, sample = restore(image, protected, params, step_input.scale)
         frame = content_frame_of(facts)
+        page, tone, sample = restore(image, _excluded(protected, frame, step_input.scale), params, step_input.scale)
         if params.clear_margins and frame:
             area = frame.scaled(step_input.scale)
             page[: round(area.top)] = tone
