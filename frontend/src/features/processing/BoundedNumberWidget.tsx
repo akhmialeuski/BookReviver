@@ -1,5 +1,6 @@
 import type { WidgetProps } from '@rjsf/utils';
 import { useState } from 'react';
+import { ColourSampleWidget } from '@/features/processing/ColourSampleWidget';
 import { BOUNDED_NUMBER_WIDGET, sliderSpecOf, snapToSlider } from '@/features/processing/schema';
 import { Input } from '@/shared/ui/input';
 import { Slider } from '@/shared/ui/slider';
@@ -72,4 +73,7 @@ export function BoundedNumberWidget({
 }
 
 /** The widgets every form of the settings of a step draws its fields with, by the name the `uiSchema` gives them. */
-export const FORM_WIDGETS = { [BOUNDED_NUMBER_WIDGET]: BoundedNumberWidget };
+export const FORM_WIDGETS = {
+  [BOUNDED_NUMBER_WIDGET]: BoundedNumberWidget,
+  ColorWidget: ColourSampleWidget,
+};

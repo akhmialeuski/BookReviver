@@ -299,6 +299,9 @@ class TestBinarize:
         fields = {properties[METHOD][CONST]: set(properties) for properties in options}
         offered = set(fields)
         expect(offered == METHODS_OFFERED)
+        for properties in options:
+            expect(properties['ink_rgb']['format'] == 'color')
+            expect(properties['stain_rgb']['format'] == 'color')
         for method, extra in WINDOW_FIELDS.items():
             expect(fields[method] == COMMON_FIELDS | extra)
         assert_expectations()

@@ -145,12 +145,14 @@ class CommonParams(Params):
     ink_rgb: str = Field(
         default='#000000',
         pattern=r'^#[0-9a-fA-F]{6}$',
+        json_schema_extra={'format': 'color'},
         title='Ink colour on white paper',
         description='Sample a clean stroke after paper correction. Keep black for neutral ink.',
     )
     stain_rgb: str = Field(
         default='#BB5D38',
         pattern=r'^#[0-9a-fA-F]{6}$',
+        json_schema_extra={'format': 'color'},
         title='Stain colour on white paper',
         description='Sample a stain after paper correction. Choose a different hue from the ink.',
     )
