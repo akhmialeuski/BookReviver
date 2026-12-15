@@ -29,6 +29,8 @@ from bookreviver.plugins.kit.cv_image import COLOR_PLANES
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from numpy.typing import NDArray
+
     from bookreviver.plugins.kit.cv_image import Floats, Samples
 
 # The revision of the repository of the export, so the files cannot change under a recipe
@@ -68,6 +70,24 @@ MODEL_FILES: tuple[ModelFile, ...] = (
 )
 
 
+def model_input(image: Samples) -> NDArray[np.float32]:
+    """Pack the reduced image in UVDoc's RGB tensor format without copying a full-size colour page.
+
+    :param image: Grey or BGR scan.
+    :type image: Samples
+    :returns: Normalised image in batch, channel, height, width order.
+    :rtype: NDArray[np.float32]
+    """
+    # Area resampling treats channels independently. Resize before expanding grey or swapping
+    # BGR to avoid a full-resolution RGB copy per worker. OpenCV packs contiguous NCHW for ONNX.
+    shrunk = cv2.resize(image, INPUT_SIZE_PX, interpolation=cv2.INTER_AREA)
+    colour = shrunk if image.ndim == COLOR_PLANES else cv2.cvtColor(shrunk, cv2.COLOR_GRAY2BGR)
+    blob = np.asarray(cv2.dnn.blobFromImage(colour, swapRB=True), dtype=np.float32)
+    # Divide in float32 as in the reference input. Scaling by a rounded reciprocal changes some samples.
+    blob /= SAMPLE_MAX
+    return blob
+
+
 class UvDocModel:
     """The UVDoc network, loaded the first time it is used and then shared by every thread that dewarps a page."""
 
@@ -98,10 +118,7 @@ class UvDocModel:
         """
         session = self._load()
         height, width = image.shape[:2]
-        colour = cv2.cvtColor(image, cv2.COLOR_BGR2RGB if image.ndim == COLOR_PLANES else cv2.COLOR_GRAY2RGB)
-        shrunk = cv2.resize(colour, INPUT_SIZE_PX, interpolation=cv2.INTER_AREA)
-        blob = np.transpose(shrunk.astype(np.float32) / SAMPLE_MAX, (2, 0, 1))[None]
-        grid = np.asarray(session.run(None, {INPUT_NAME: blob})[0], dtype=np.float64)[0]
+        grid = np.asarray(session.run(None, {INPUT_NAME: model_input(image)})[0], dtype=np.float64)[0]
         # The network gives -1 for the left and top edge of the picture and 1 for the right and bottom edge
         places = (np.transpose(grid, (1, 2, 0)) + 1) / 2 * np.array([width - 1, height - 1])
         return np.asarray(places, dtype=np.float64)
