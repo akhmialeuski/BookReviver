@@ -76,6 +76,7 @@ COMMON_FIELDS: set[str] = {
     MODE,
     'stain_strength',
     'stain_rgb',
+    'ink_rgb',
     'original_pictures',
     'thickness',
     'smooth',
@@ -200,6 +201,43 @@ class TestStainSeparation:
             image=source,
             workdir=tmp_path,
             params={'stain_strength': 1.0, 'stain_rgb': '#3F7FDF'},
+        )
+        assert output.image is not None
+        expected = np.full(page.shape[:2], PAPER, dtype=np.uint8)
+        expected[300:500, 298:302] = INK
+        np.testing.assert_array_equal(read_gray(path=output.image), expected)
+
+    @pytest.mark.parametrize('ink', ['#FFFFFF', '#7F3F1F', '#3F0F03'])
+    def test_collinear_ink_and_stain_are_rejected(self, fx_binarize: Processor, ink: str) -> None:
+        """Reject white, identical and doubled stain densities before the batch starts.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param ink: Reference with no independent colour information.
+        :type ink: str
+        """
+        with pytest.raises(InvalidParametersError):
+            fx_binarize.validate_params({'ink_rgb': ink, 'stain_rgb': '#7F3F1F'})
+
+    def test_ochre_ink_survives_a_brown_stain(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Recover every coloured stroke pixel, including the overlap of two calibrated absorbers.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        page = np.full((800, 600, 3), PAPER, dtype=np.uint8)
+        page[390:400, 80:520] = (127, 63, 31)
+        page[300:500, 298:302] = (127, 95, 31)
+        # Reflectances multiply in the overlap, using the same one-count black offset as the scanner model.
+        page[390:400, 298:302] = (63, 23, 3)
+        source = save(image=Image.fromarray(page), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            processor=fx_binarize,
+            image=source,
+            workdir=tmp_path,
+            params={'stain_strength': 1.0, 'stain_rgb': '#7F3F1F', 'ink_rgb': '#7F5F1F'},
         )
         assert output.image is not None
         expected = np.full(page.shape[:2], PAPER, dtype=np.uint8)

@@ -24,12 +24,12 @@ is a preview, which is made to be fast.
 """
 
 from functools import cached_property
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, Self, override
 
 import cv2
 import doxapy
 import numpy as np
-from pydantic import ConfigDict, Field, RootModel, Tag, field_validator
+from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_validator
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions, Transform, TransformKind
@@ -124,6 +124,7 @@ class CommonParams(Params):
 
     :ivar mode: What the page is made into.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
+    :ivar ink_rgb: Colour of a clean stroke after paper compensation.
     :ivar stain_rgb: Reference colour of the stain after paper compensation.
     :ivar original_pictures: Keep the original colour and brightness within mixed picture zones.
     :ivar thickness: How much thinner (below zero) or thicker (above zero) the strokes come out.
@@ -139,13 +140,19 @@ class CommonParams(Params):
         ge=0.0,
         le=2.0,
         title='Suppress colour stains',
-        description='For black ink on tinted paper in BW or mixed output. Try 1. Leave at 0 for coloured ink.',
+        description='For BW and mixed output. Set to 1 to remove the fitted stain or 0 to disable separation.',
+    )
+    ink_rgb: str = Field(
+        default='#000000',
+        pattern=r'^#[0-9a-fA-F]{6}$',
+        title='Ink colour on white paper',
+        description='Sample a clean stroke after paper correction. Keep black for neutral ink.',
     )
     stain_rgb: str = Field(
         default='#BB5D38',
         pattern=r'^#[0-9a-fA-F]{6}$',
         title='Stain colour on white paper',
-        description='Sample #RRGGBB from a stain in colour output after paper correction. Avoid near-grey colours.',
+        description='Sample a stain after paper correction. Choose a different hue from the ink.',
     )
     original_pictures: bool = Field(
         default=False,
@@ -168,19 +175,16 @@ class CommonParams(Params):
         description=f'Resolution of a black and white page, {KEEP_RESOLUTION} keeps the one of the scan',
     )
 
-    @field_validator('stain_rgb')
-    @classmethod
-    def _check_stain(cls, value: str) -> str:
-        """Check that the two densities can be separated before running a batch.
+    @model_validator(mode='after')
+    def check_colours(self) -> Self:
+        """Reject inseparable samples before running a batch.
 
-        :param value: Reference colour.
-        :type value: str
-        :returns: The validated colour.
-        :rtype: str
-        :raises ValueError: If the reference is neutral.
+        :returns: The validated parameters.
+        :rtype: Self
+        :raises ValueError: If the colour basis is rank deficient.
         """
-        ink_weights(sample=value)
-        return value
+        ink_weights(sample=self.stain_rgb, ink_rgb=self.ink_rgb)
+        return self
 
     @field_validator('output_dpi')
     @classmethod
@@ -396,7 +400,12 @@ class ScanTones:
         """
         if not self.params.stain_strength or self.page.ndim != COLOR_PLANES:
             return self.gray
-        return separate_ink(balanced=self.balanced, sample=self.params.stain_rgb, strength=self.params.stain_strength)
+        return separate_ink(
+            balanced=self.balanced,
+            sample=self.params.stain_rgb,
+            ink_rgb=self.params.ink_rgb,
+            strength=self.params.stain_strength,
+        )
 
 
 class Binarize(ModelProcessor):
@@ -405,7 +414,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='1',
+        version='2',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
