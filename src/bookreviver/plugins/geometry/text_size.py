@@ -14,10 +14,14 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
+from bookreviver.plugins.kit.heron import detect
 from bookreviver.plugins.kit.tess import LanguageParams, tesseract
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
+    from tesserocr import PyTessBaseAPI
+
+    from bookreviver.domain.geometry import Rect
     from bookreviver.ports.processing import StepInput
 
 
@@ -30,6 +34,11 @@ class TypeParams(LanguageParams):
         max_length=1,
         title='Reference character',
         description='One frequent lowercase character in the language of the book.',
+    )
+    body_only: bool = Field(
+        default=False,
+        title='Measure only the main type',
+        description='Use Docling Heron to include paragraphs and list items and exclude notes, captions and headings.',
     )
     source_dpi: float = Field(
         default=0,
@@ -44,13 +53,44 @@ class TypeParams(LanguageParams):
     )
 
 
+def _heights(engine: PyTessBaseAPI, letter: str, body: list[Rect] | None, scale: float) -> list[float]:
+    """Filter recognized symbol boxes by their centres in scan coordinates.
+
+    :param engine: Page OCR engine, restricted to the selected frame.
+    :type engine: PyTessBaseAPI
+    :param letter: Character shared by the measured pages.
+    :type letter: str
+    :param body: Eligible text regions or None for Tesseract segmentation.
+    :type body: list[Rect] | None
+    :param scale: Preview scale.
+    :type scale: float
+    :returns: Heights in full-resolution pixels.
+    :rtype: list[float]
+    """
+    heights: list[float] = []
+    if not engine.Recognize() or not (iterator := engine.GetIterator()):
+        return heights
+    for symbol in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
+        if symbol.GetUTF8Text(RIL.SYMBOL) != letter:
+            continue
+        if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
+            continue
+        left, top, right, bottom = symbol.BoundingBox(RIL.SYMBOL)
+        # Centre membership counts a glyph once even when neighbouring detections overlap.
+        # A clipped ascender alone cannot bring a title or a footnote into the body.
+        x, y = (left + right) / 2, (top + bottom) / 2
+        if body is None or any(r.left <= x < r.left + r.width and r.top <= y < r.top + r.height for r in body):
+            heights.append((bottom - top) / scale)
+    return heights
+
+
 class TextSize(ModelProcessor):
     """Record a full-resolution measurement without interpolating the image a second time."""
 
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='1',
+        version='2',
         title='Text size',
         summary='Measure a recurring character for Margins',
         stage=Stage.GEOMETRY,
@@ -75,19 +115,16 @@ class TextSize(ModelProcessor):
         data = dict(step_input.input_data)
         if params.source_dpi:
             data[VersionData.DPI] = params.source_dpi
-        heights = []
         with Image.open(step_input.image) as page, tesseract(self.settings, params.language) as engine:
             mode = color_mode_of(np.asarray(page), data)
             engine.SetImage(page)
             if frame := content_frame_of(data, step_input.scale):
                 rect = frame.scaled(step_input.scale)
                 engine.SetRectangle(round(rect.left), round(rect.top), round(rect.width), round(rect.height))
-            if engine.Recognize() and (iterator := engine.GetIterator()):
-                for symbol in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-                    if symbol.BlockType() != PT.FLOWING_TEXT or symbol.GetUTF8Text(RIL.SYMBOL) != params.letter:
-                        continue
-                    _, top, _, bottom = symbol.BoundingBox(RIL.SYMBOL)
-                    heights.append((bottom - top) / step_input.scale)
+            body = None
+            if params.body_only:
+                body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
+            heights = _heights(engine, params.letter, body, step_input.scale)
         # Each occurrence votes once. The median is invariant to isolated OCR box outliers.
         data[VersionData.REFERENCE_HEIGHT] = median(heights) if heights else 0.0
         data[VersionData.MATCH_TYPE] = bool(heights and params.trust_letter)

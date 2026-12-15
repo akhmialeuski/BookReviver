@@ -64,3 +64,37 @@ def test_same_character_recovers_the_book_scale_with_bad_tags(tag: int, tmp_path
         with Image.open(result.image) as output:
             rasters.append(output.tobytes())
     assert rasters[0] == rasters[1]
+
+
+@pytest.mark.skipif(not MODEL.exists() or not (MODELS / 'heron.onnx').exists(), reason='Heron and Russian OCR required')
+def test_body_reference_excludes_the_footnote(tmp_path: Path) -> None:
+    """Use only paragraphs and list items on the full uncropped reference scan."""
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    source = SCANS_DIR / 'book_clean_page.jpg'
+    all_text = run_on(processor, source, tmp_path)
+    body = run_on(processor, source, tmp_path, {'body_only': True})
+    assert 0 < body.data[VersionData.REFERENCE_COUNT] < all_text.data[VersionData.REFERENCE_COUNT]
+    assert body.data[VersionData.REFERENCE_HEIGHT] == all_text.data[VersionData.REFERENCE_HEIGHT]
+
+
+def test_rejected_scan_tags_cannot_change_the_margin_scale(tmp_path: Path) -> None:
+    """Share the physical frame when none of the original DPI tags are reliable."""
+    frames = []
+    for tag in (0, 72, 600):
+        placed = run_on(
+            Normalize(),
+            SCANS_DIR / 'book_clean_page.jpg',
+            tmp_path,
+            {'page_width': 900, 'page_height': 1200, 'letter_height': 9},
+            facts={
+                VersionData.REFERENCE_HEIGHT: 9,
+                VersionData.MATCH_TYPE: True,
+                VersionData.DPI: tag,
+                VersionData.CONTENT_FRAME: Rect(left=61, top=81, width=518, height=728).to_data(),
+            },
+        )
+        frames.append(placed.data[VersionData.CONTENT_FRAME])
+        assert not placed.data.get(VersionData.DPI)
+        assert placed.data[VersionData.SCAN_DPI] == tag
+    assert frames[0] == frames[1] == frames[2]

@@ -56,3 +56,19 @@ def test_real_page_contains_a_footnote(tmp_path: Path) -> None:
     processor.configure(ProcessorSettings(models_dir=MODELS))
     output = run_on(processor, SCANS_DIR / 'book_clean_page.jpg', tmp_path)
     assert output.data[VersionData.BLOCKS][-1]['kind'] == 'footnote'
+
+
+def test_wide_white_margins_do_not_vote_for_paper_colour(tmp_path: Path) -> None:
+    """Measure paper inside the text frame even when white padding covers most of the page."""
+    image = Image.new('RGB', (160, 220), 'white')
+    image.paste('#d0b090', (50, 50, 110, 170))
+    source = tmp_path / 'wide.png'
+    image.save(source)
+    output = run_on(
+        Paper(),
+        source,
+        tmp_path,
+        {'surface': 'book'},
+        facts={VersionData.CONTENT_FRAME: Rect(left=50, top=50, width=60, height=120).to_data()},
+    )
+    assert output.data[VersionData.PAPER_SAMPLE] == '#d0b090'

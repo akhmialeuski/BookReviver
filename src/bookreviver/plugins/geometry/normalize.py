@@ -452,7 +452,10 @@ class Placing:
         if content is None:
             self.review = ReviewReason.NOT_APPLIED
         block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
-        resolution = params.book_dpi or self._dpi * self.factor or None
+        # A tag explicitly superseded by the reference glyph cannot set the physical margins.
+        # Without a calibrated page, all pages use the same sheet-based margin scale.
+        self._output_dpi = params.book_dpi or (0.0 if self._match else self._dpi * self.factor)
+        resolution = self._output_dpi or None
         self._plan = PagePlan(params, step_input.side, block, resolution)
         self.target = self._fit(block=block)
         # The place of the box and the size of the page in the pixels of this run
@@ -572,8 +575,10 @@ class Placing:
             }
         if self._measured is not None:
             data[VersionData.LINE_HEIGHT_PX] = self._measured * self.factor
-        if self._params.book_dpi or self._dpi:
-            data[VersionData.DPI] = self._params.book_dpi or self._dpi * self.factor
+        if self._output_dpi:
+            data[VersionData.DPI] = self._output_dpi
+        else:
+            data.pop(VersionData.DPI, None)
         return data
 
 
@@ -584,7 +589,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='5',
+        version='6',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
