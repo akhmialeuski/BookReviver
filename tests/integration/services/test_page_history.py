@@ -20,11 +20,12 @@ from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from tests.harness.builders.domain import make_page_step_state, open_for
+from tests.harness.builders.geometry_books import ran_geometry, ran_two_steps
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book, started_after, stored_job
 from tests.harness.builders.spreads import run_stage
 from tests.harness.fakes.processors import FAILING_PARAMETER, STRENGTH_PARAMETER, FakeProcessor
-from tests.integration.services.test_processing_versions import previewed, ran_geometry, ran_two_steps
+from tests.integration.services.test_processing_versions import previewed
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

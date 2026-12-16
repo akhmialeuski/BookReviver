@@ -29,9 +29,9 @@ from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_steps import PageStepKey
 from bookreviver.domain.processors import ProcessorScope
-from bookreviver.domain.sides import PageSide
 from bookreviver.domain.spans import SpanAttribute, SpanName, StepOutcome
-from bookreviver.domain.versions import PageVersion, VersionData, VersionInputs, VersionState
+from bookreviver.domain.versions import PageVersion, VersionData, VersionState
+from bookreviver.services.step_params import StepRead
 from bookreviver.services.steps import StepRun
 
 if TYPE_CHECKING:
@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageEdit
     from bookreviver.domain.recipes import Step
+    from bookreviver.domain.versions import VersionInputs
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.tracing import Span
     from bookreviver.services.page_work import PageWork
@@ -157,6 +158,18 @@ class StepWork:
         """Whether the page is a leaf the program drew, which passes every step unchanged and unmarked."""
         return self.page_work.page.is_leaf
 
+    @property
+    def book(self) -> MetadataMap | None:
+        """The fields the book gives the step, laid over its parameters, none when the book gives it nothing.
+
+        None for a step that does not read the book, and for a chain that has not asked the book yet, as the one that
+        measures a page has not: such a step says nothing of the book in the version it makes or finds.
+        """
+        source = self.source
+        if source.book is None or self.page_work.work.engine.book_steps.of(self.step) is None:
+            return None
+        return dict(source.book)
+
     async def make(self) -> PageVersion:
         """Make the version of the step, or return the one a run made before from the same inputs.
 
@@ -169,20 +182,25 @@ class StepWork:
         work = self.page_work.work
         if self.processor.spec.scope is ProcessorScope.SPLIT:
             raise ConflictError(SPLIT_NOT_AVAILABLE.format(key=self.step.processor_key))
+
         attributes = {
             SpanAttribute.STEP_TYPE: self.step.processor_key,
             SpanAttribute.STEP_SCALE: self.source.scale,
             SpanAttribute.STEP_OUTCOME: StepOutcome.FAILED,
         }
+
         with work.engine.tracer.span(SpanName.STEP, attributes) as span:
             inputs, edit, existing = await work.book.read(self._look)
-            if existing is not None and existing.state is VersionState.READY:
+            # A version found made with other fields by the book is written again, so it says what this run gave it
+            if existing is not None and existing.state is VersionState.READY and self._says(existing):
                 span.set_attribute(SpanAttribute.STEP_OUTCOME, StepOutcome.CACHED)
                 return existing
+
             version, cached = await work.book.change(lambda repos, _book_record: self._begin(repos, inputs))
             if cached:
                 span.set_attribute(SpanAttribute.STEP_OUTCOME, StepOutcome.CACHED)
                 return version
+
             run = StepRun(
                 processor_key=self.step.processor_key,
                 params=inputs.params,
@@ -199,10 +217,7 @@ class StepWork:
     def _look(self, repos: BookRepositories) -> tuple[VersionInputs, PageEdit | None, PageVersion | None]:
         """Work out what the step depends on, and find the version an earlier run made of it, from one snapshot.
 
-        The values of the page and of the parts of the book it is in are laid over the parameters of the step before
-        they are checked, so the identifier of the version hashes the parameters the step runs with, and two pages that
-        end up with equal ones share it. The side is part of what a step depends on, so a page moved to the other side
-        of the book is made again.
+        The inputs are worked out by ``PageLayers.inputs``, the one rule the freshness of a stage asks as well.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
@@ -211,33 +226,35 @@ class StepWork:
         :rtype: tuple[VersionInputs, PageEdit | None, PageVersion | None]
         :raises InvalidParametersError: If the parameters do not fit the processor.
         """
-        page_work, step, source, processor = self.page_work, self.step, self.source, self.processor
-        layers, skipped = page_work.layers, self.skipped
+        page_work, step, source = self.page_work, self.step, self.source
         key = PageStepKey(page_work.page.id, page_work.stage, step.step_id)
-        state = None if skipped else repos.page_step_states.find(key)
-        reads_book = source.book and page_work.work.engine.book_steps.of(step) is not None
-        base = {**step.params, **(source.book or {})} if reads_book else step.params
-        laid = base if skipped else layers.lay(repos, step.step_id, base, None if state is None else state.params)
-        checked = processor.validate_params(laid)
-        edit = None if state is None else state.edit
-        by_side = processor.spec.by_page_side and not skipped
-        inputs = VersionInputs(
-            page_id=page_work.page.id,
-            processor=processor.spec.ref,
-            params={} if skipped else checked,
-            input_id=source.version_id,
-            edit_hash='' if edit is None else edit.edit_hash,
-            scale=source.scale,
-            side=PageSide.of_position(layers.position(repos)) if by_side else None,
-            skipped=skipped,
+        state = None if self.skipped else repos.page_step_states.find(key)
+        inputs = page_work.layers.inputs(
+            repos,
+            step,
+            self.processor,
+            state,
+            StepRead(input_id=source.version_id, scale=source.scale, book=self.book or None),
         )
+        edit = None if state is None else state.edit
         return inputs, edit, repos.page_versions.find(inputs.identify())
+
+    def _says(self, version: PageVersion) -> bool:
+        """Tell whether a version says of the book what this step would write, so it is taken as it stands.
+
+        :param version: A version with the identifier the inputs of the step give.
+        :type version: PageVersion
+        :returns: Whether the step has nothing to say of the book, or the version says the same.
+        :rtype: bool
+        """
+        return self.book is None or version.book == self.book
 
     def _begin(self, repos: BookRepositories, inputs: VersionInputs) -> tuple[PageVersion, bool]:
         """Mark the version as running, unless another change made it ready meanwhile.
 
         The earlier steps took time, so the page may be gone and the version may have been made by another change.
-        The mark and the comment of a version that is made again stay the ones the user gave it.
+        The mark and the comment of a version that is made again stay the ones the user gave it. A version found ready
+        keeps the fields the book gave this run, since the same parameters may have come from the recipe before.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
@@ -250,8 +267,13 @@ class StepWork:
         page_work = self.page_work
         repos.pages.get(page_work.page.id)
         found = repos.page_versions.find(inputs.identify())
+
         if found is not None and found.state is VersionState.READY:
+            if not self._says(found):
+                found = evolve(found, book=self.book)
+                repos.page_versions.update(found)
             return found, True
+
         running = PageVersion(
             id=inputs.identify(),
             page_id=page_work.page.id,
@@ -266,11 +288,14 @@ class StepWork:
             created_at=datetime.now(UTC) if found is None else found.created_at,
             mark=None if found is None else found.mark,
             comment='' if found is None else found.comment,
+            book=self.book if found is None or self.book is not None else found.book,
         )
+
         if found is None:
             repos.page_versions.add(running)
         else:
             repos.page_versions.update(running)
+
         return running, False
 
     async def _attempt(self, version: PageVersion, run: StepRun) -> PageVersion:

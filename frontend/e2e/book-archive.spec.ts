@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import {
   createBook,
   openBookId,
@@ -8,6 +8,7 @@ import {
   uploadFolder,
   writePagesFolder,
 } from './support/account';
+import { ownAccountTest as test } from './support/fixtures';
 
 /**
  * A book carried whole from one account to another: downloaded as one archive from its About tab, and imported in the

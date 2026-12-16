@@ -1,5 +1,6 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { mailedLink } from './support/account';
+import { ownAccountTest as test } from './support/fixtures';
 
 /**
  * The ways into an account besides the first registration: signing in with the fake provider the end-to-end server

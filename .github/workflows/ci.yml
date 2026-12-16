@@ -112,9 +112,15 @@ jobs:
         run: npm run test
 
   e2e:
-    name: Playwright
+    name: Playwright (${{ matrix.shard }} of 3)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    # The scenarios are split into three shards that run on three machines at once, so the run takes about a third of
+    # the time, and a failure in one shard leaves the others to end and report theirs
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 1, 2, 3 ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: System packages (DjVuLibre)
@@ -136,15 +142,15 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Build, then the scenarios against the backend
         # The HTML report beside the list one, so a failure can be read with its trace and its screenshot
-        run: npm --prefix frontend run e2e -- --reporter=list,html
-      - name: Upload the report, the traces and the screenshots
+        run: npm --prefix frontend run e2e -- --reporter=list,html --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Upload the report, the traces, the screenshots and the logs of the servers
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: playwright
+          name: playwright-${{ matrix.shard }}
           path: |
             frontend/playwright-report/
             frontend/test-results/
-            frontend/.e2e-data/server.log
+            frontend/.e2e-data/*/server.log
           if-no-files-found: ignore
           retention-days: 14

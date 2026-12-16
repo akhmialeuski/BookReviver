@@ -31,7 +31,7 @@ const LONG_BOOK_TIMEOUT_MS = 180_000;
 // Enough files that their import is still running when the reader reaches the Stop button
 const STOPPED_IMPORT_FILES = 300;
 // Enough pages that a run of Geometry over the book is still going when the page has been reloaded, and few enough that
-// the run ends within the scenario while the other workers load the server
+// the run ends well within the scenario on a busy machine
 const RELOADED_RUN_PAGES = 12;
 
 test('the strip of a book of a thousand pages keeps only the pages in sight', async ({ page }) => {

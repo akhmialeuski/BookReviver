@@ -31,7 +31,7 @@ npm --prefix frontend run dev            # frontend on http://127.0.0.1:5173, pr
 npm --prefix frontend run build          # frontend/dist, which the backend serves at / when the directory exists
 npm --prefix frontend run generate       # frontend/src/api again, after docs/openapi.json changes
 npm --prefix frontend run check          # Biome, tsc and Vitest
-npm --prefix frontend run e2e            # builds, then Playwright against a real backend with an empty database```
+npm --prefix frontend run e2e            # builds, then Playwright, each worker against a backend of its own```
 
 ## Reuse before writing
 

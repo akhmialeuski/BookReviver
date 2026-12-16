@@ -8,6 +8,7 @@ import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
 from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.geometry import EditorKind, Rotation
@@ -16,10 +17,11 @@ from bookreviver.domain.images import ColorMode, ImagePolicy, Rendition
 from bookreviver.domain.jobs import JobKind, JobState, StageRun, StepPreview, TileCut
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_steps import NewPageEdit, PageStepKey
-from bookreviver.domain.pages import PageKind, RecipeKind
+from bookreviver.domain.pages import ContentType, PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.domain.versions import ResultMark, VersionData, VersionScale, VersionState
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.persistence import BookDatabase
@@ -27,6 +29,7 @@ from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.adapters.counting import CountingBookDatabase
 from tests.harness.builders.domain import make_job, make_page, open_for
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.processing import (
     IMAGE_CONTENT,
     ProcessingKit,
@@ -72,6 +75,8 @@ OTHER_INPUT_ID: str = '00112233445566ff'
 # A version a job of another kind names, which a run is not asked for
 NOT_A_RUN: PageVersionId = PageVersionId('0123456789abcdef')
 COMMENT_BY_HAND: str = 'Check the margin.'
+# A group the page joins while a job runs, whose pages get a strength of their own
+GROUP_LABEL: str = 'Index'
 # The order key of the second page of a book
 SECOND_PAGE_KEY: str = 'a1'
 # The pages of a book a run is interrupted in, the last of which is the one whose step is under way
@@ -1013,6 +1018,59 @@ async def save_the_recipe(kit: ProcessingKit, seeded: SeededPage) -> None:
     )
 
 
+async def set_a_value_for_the_odd_pages(kit: ProcessingKit, seeded: SeededPage) -> None:
+    """Give the odd pages, the first of which is the page, their own strength for the geometry step.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param seeded: The page and its book.
+    :type seeded: SeededPage
+    """
+    recipe = await kit.recipe_of(seeded.actor, seeded.book_id, Stage.GEOMETRY)
+    target = ValueTarget(scope=ValueScope.ODD, page_ids=(), group_label='')
+    field = ValueField(stage=Stage.GEOMETRY, step_id=recipe.steps[0].step_id, name=STRENGTH_PARAMETER, target=target)
+    await kit.page_settings().change(open_for(seeded.actor, seeded.book_id), field, STRENGTH_BY_HAND)
+
+
+async def set_a_value_for_the_group(kit: ProcessingKit, seeded: SeededPage) -> None:
+    """Put the page in a group, and give the pages of the group their own strength for the geometry step.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param seeded: The page and its book.
+    :type seeded: SeededPage
+    """
+    await kit.databases.open(seeded.book_id).change(
+        lambda repos, _book_record: repos.pages.update(evolve(repos.pages.get(seeded.page.id), group_label=GROUP_LABEL))
+    )
+
+    recipe = await kit.recipe_of(seeded.actor, seeded.book_id, Stage.GEOMETRY)
+    target = ValueTarget(scope=ValueScope.GROUP, page_ids=(), group_label=GROUP_LABEL)
+    field = ValueField(stage=Stage.GEOMETRY, step_id=recipe.steps[0].step_id, name=STRENGTH_PARAMETER, target=target)
+    await kit.page_settings().change(open_for(seeded.actor, seeded.book_id), field, STRENGTH_BY_HAND)
+
+
+async def change_the_kind_of_the_page(kit: ProcessingKit, seeded: SeededPage) -> None:
+    """Give the recipe of black-and-white pictures another strength, and tell that the page shows such a picture.
+
+    The page moves to the recipe of its new kind, whose step runs with other parameters than the one the job followed.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param seeded: The page and its book.
+    :type seeded: SeededPage
+    """
+    stronger = Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: STRENGTH_BY_HAND})
+    await kit.edit_recipe(
+        seeded.actor, seeded.book_id, Stage.GEOMETRY, RecipeDraft(steps=[stronger]), kind=RecipeKind.BW_PICTURE
+    )
+
+    pages = make_page_service((kit.events, kit.board))
+    await pages.update(
+        open_for(seeded.actor, seeded.book_id), seeded.page.id, PageChanges(content_type=ContentType.BW_PICTURE)
+    )
+
+
 class TestRunApplyStep:
     """Tests for the change that makes the result of a run current, which reads again what the run went by."""
 
@@ -1023,6 +1081,9 @@ class TestRunApplyStep:
             pytest.param(set_a_setting_by_hand, id='setting-set-by-hand'),
             pytest.param(replace_the_input, id='input-replaced'),
             pytest.param(save_the_recipe, id='recipe-saved'),
+            pytest.param(set_a_value_for_the_odd_pages, id='value-of-the-side-set'),
+            pytest.param(set_a_value_for_the_group, id='value-of-the-group-set'),
+            pytest.param(change_the_kind_of_the_page, id='kind-changed'),
         ],
     )
     async def test_a_run_whose_basis_changed_meanwhile_is_skipped_and_makes_nothing_current(

@@ -36,9 +36,8 @@ const NOTE = 'Seen with twenty tabs open';
  * wait in the browser and never reach the server. Each context has a network stack of its own and holds its stream.
  *
  * The tabs open the description of the book, which holds the stream of the book as every screen of the book does and
- * reads little else. Twenty stage screens opened at the same moment would ask the one server process for some two
- * thousand pictures and rows at once and slow every scenario running beside this one, which measures held connections,
- * not a burst of reads.
+ * reads little else. Twenty stage screens opened at the same moment would ask the server for some two thousand
+ * pictures and rows at once, and this scenario measures held connections, not a burst of reads.
  *
  * @param contexts Receives every context as it is made, so the caller can close them even when a tab fails to open.
  * @param storageState The cookies of the signed-in reader, which every context starts with.
