@@ -150,3 +150,29 @@ def test_pitch_uses_the_glyph_ratio_when_only_the_short_page_has_dpi() -> None:
     target = BookSize([title, other])
     assert target.by_the_book({})['line_height'] == 20
     assert target.measured({})['line_height'] == 20
+
+
+@pytest.mark.skipif(not MODEL.exists(), reason='Russian tessdata is not installed')
+def test_fractional_frame_matches_placement_pixels(tmp_path: Path) -> None:
+    """Measure the same pixels as Margins and abstain for empty intersections."""
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    fractional, integral, outside = (
+        run_on(
+            processor,
+            SCANS_DIR / 'book_clean_page.jpg',
+            tmp_path,
+            {'additional_letters': 'есэ', 'trust_letter': True},
+            facts={VersionData.CONTENT_FRAME: frame.to_data()},
+        )
+        for frame in (
+            Rect(left=61.6, top=81.6, width=516.8, height=726.8),
+            Rect(left=61, top=81, width=518, height=728),
+            Rect(left=-10, top=0, width=10, height=200),
+        )
+    )
+    assert integral.data[VersionData.REFERENCE_COUNT] > 0
+    assert fractional.data[VersionData.REFERENCE_GLYPHS] == integral.data[VersionData.REFERENCE_GLYPHS]
+    assert outside.data[VersionData.REFERENCE_COUNT] == 0
+    assert not outside.data[VersionData.MATCH_TYPE]
+    assert outside.review is not None

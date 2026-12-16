@@ -263,11 +263,9 @@ class Content:
         :returns: Left, top, right and bottom, at least a pixel apart, the right and the bottom being outside the box.
         :rtype: tuple[int, int, int, int]
         """
-        left = min(max(math.floor(self.rect.left), 0), width - 1)
-        top = min(max(math.floor(self.rect.top), 0), height - 1)
-        right = min(max(math.ceil(self.rect.left + self.rect.width), left + 1), width)
-        bottom = min(max(math.ceil(self.rect.top + self.rect.height), top + 1), height)
-        return left, top, right, bottom
+        left, top, right, bottom = self.rect.pixel_bounds(width, height)
+        # A placement always needs a nonempty crop, even for an off-sheet frame.
+        return min(left, width - 1), min(top, height - 1), max(right, 1), max(bottom, 1)
 
 
 class PagePlan:

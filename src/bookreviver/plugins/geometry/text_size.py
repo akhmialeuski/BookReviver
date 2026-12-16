@@ -119,7 +119,7 @@ class TextSize(ModelProcessor):
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='3',
+        version='4',
         title='Text size',
         summary='Measure matching body characters for Margins',
         stage=Stage.GEOMETRY,
@@ -146,14 +146,19 @@ class TextSize(ModelProcessor):
             data[VersionData.DPI] = params.source_dpi
         with Image.open(step_input.image) as page, tesseract(self.settings, params.language) as engine:
             mode = color_mode_of(np.asarray(page), data)
-            engine.SetImage(page)
-            if frame := content_frame_of(data, step_input.scale):
-                rect = frame.scaled(step_input.scale)
-                engine.SetRectangle(round(rect.left), round(rect.top), round(rect.width), round(rect.height))
-            body = None
-            if params.body_only:
-                body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
-            groups = _heights(engine, params, body, step_input.scale)
+            frame = content_frame_of(data, step_input.scale)
+            left, top, right, bottom = 0, 0, page.width, page.height
+            if frame:
+                left, top, right, bottom = frame.scaled(step_input.scale).pixel_bounds(*page.size)
+            groups: dict[str, list[float]] = {}
+            if left < right and top < bottom:
+                engine.SetImage(page)
+                if frame:
+                    engine.SetRectangle(left, top, right - left, bottom - top)
+                body = None
+                if params.body_only:
+                    body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
+                groups = _heights(engine, params, body, step_input.scale)
         data[VersionData.REFERENCE_GLYPHS] = {
             key: {'count': len(values), 'height': median(values)} for key, values in groups.items()
         }

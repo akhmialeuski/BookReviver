@@ -11,6 +11,7 @@ OpenCV. A mesh is not a matrix, so a dewarping transform names its stored mesh a
 step that writes meshes brings the port that reads them.
 """
 
+import math
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from attrs import field, frozen, validators
@@ -116,6 +117,25 @@ class Rect:
     top: float
     width: float = field(validator=validators.gt(0))
     height: float = field(validator=validators.gt(0))
+
+    def pixel_bounds(self, width: int, height: int) -> tuple[int, int, int, int]:
+        """Cover all intersecting pixels, clipped to the image. Disjoint intervals collapse to zero.
+
+        :param width: Image width.
+        :type width: int
+        :param height: Image height.
+        :type height: int
+        :returns: Half-open left, top, right and bottom bounds.
+        :rtype: tuple[int, int, int, int]
+        """
+        # Pixel i spans [i, i+1). Rounding the origin and extent separately
+        # can drop pixels at either edge or erase a narrow preview region.
+        return (
+            min(max(math.floor(self.left), 0), width),
+            min(max(math.floor(self.top), 0), height),
+            min(max(math.ceil(self.left + self.width), 0), width),
+            min(max(math.ceil(self.top + self.height), 0), height),
+        )
 
     def scaled(self, factor: float) -> Self:
         """Return the rectangle in the pixels of an image resized by a factor.
