@@ -1,0 +1,59 @@
+"""Physical limits for eight-connected components on full pages and previews."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.despeckle import Despeckle
+from tests.harness.images.runner import run_on
+
+
+@pytest.mark.parametrize(('dpi', 'scale', 'factor'), [(254, 1.0, 1), (508, 1.0, 2), (508, 0.5, 1)])
+def test_exact_physical_area(tmp_path: Path, dpi: int, scale: float, factor: int) -> None:
+    """Remove a 0.2 mm square of dust, keeping a matching dot and a larger particle.
+
+    :param tmp_path: Output directory.
+    :type tmp_path: Path
+    :param dpi: Pixels per inch of the input version.
+    :type dpi: int
+    :param scale: Preview factor.
+    :type scale: float
+    :param factor: Enlargement of the test raster.
+    :type factor: int
+    """
+    page = Image.new('L', (200, 400), 'white')
+    for x in range(20, 150, 20):
+        page.paste(0, (x, 100, x + 3, 120))
+        page.paste(0, (x, 94, x + 2, 96))
+    page.paste(0, (180, 180, 183, 182))
+    scan = page.copy()
+    scan.paste(0, (10, 10, 12, 12))
+    size = (page.width * factor, page.height * factor)
+    source = tmp_path / 'scan.png'
+    scan.resize(size, Image.Resampling.NEAREST).save(source)
+    output = run_on(
+        Despeckle(), source, tmp_path, {'max_area_mm2': 0.04, 'strength': 1}, facts={VersionData.DPI: dpi}, scale=scale
+    )
+    assert output.image is not None
+    assert output.data[VersionData.SPECKS] == 1
+    with Image.open(output.image) as cleaned:
+        np.testing.assert_array_equal(cleaned.convert('L'), page.resize(size, Image.Resampling.NEAREST))
+
+
+@pytest.mark.parametrize('dpi', [0, None, -1])
+def test_physical_area_requires_resolution(tmp_path: Path, dpi: int | None) -> None:
+    """Reject missing calibration even for an empty page.
+
+    :param tmp_path: Processing directory.
+    :type tmp_path: Path
+    :param dpi: Invalid or absent calibration.
+    :type dpi: int | None
+    """
+    source = tmp_path / 'blank.png'
+    Image.new('L', (100, 100), 'white').save(source)
+    with pytest.raises(ConflictError, match='DPI'):
+        run_on(Despeckle(), source, tmp_path, {'max_area_mm2': 0.01}, facts={VersionData.DPI: dpi})
