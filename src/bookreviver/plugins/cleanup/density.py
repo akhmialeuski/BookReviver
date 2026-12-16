@@ -4,7 +4,6 @@ Beer-Lambert attenuation gives a linear model in optical density. Scanner RGB is
 reflectance, so use a sample from the same scan. The samples must have independent density vectors.
 """
 
-from itertools import combinations
 from typing import TYPE_CHECKING
 
 import cv2
@@ -89,7 +88,7 @@ class ThreeDyes:
     """A calibrated three-channel ink and two-stain model with nonnegative concentrations."""
 
     def __init__(self, ink: str, first: str, second: str) -> None:
-        """Prepare all active subsets once for the entire image.
+        """Factor the basis once and project the two stains orthogonally to the ink.
 
         :param ink: Printing ink on corrected white paper.
         :type ink: str
@@ -100,21 +99,23 @@ class ThreeDyes:
         :raises ValueError: For linearly dependent optical densities.
         """
         basis = np.column_stack([_density_vector(rgb) for rgb in (ink, first, second)])
-        if np.linalg.matrix_rank(basis) != COLOR_PLANES:
+        solution, _, rank, _ = np.linalg.lstsq(basis, np.eye(COLOR_PLANES), rcond=None)
+        if rank != COLOR_PLANES:
             message = 'Choose ink and two stain colours with independent optical densities.'
             raise ValueError(message)
-        self._ink_mean = float(basis[:, 0].mean())
-        self._faces: list[tuple[Floats, Floats]] = []
-        identity = np.eye(COLOR_PLANES)
-        for count in range(COLOR_PLANES, 0, -1):
-            for active in combinations(range(COLOR_PLANES), count):
-                # The NNLS optimum solves ordinary least squares on its nonzero
-                # coordinates. RGB has only seven nonempty subsets. Factor each
-                # once by SVD and apply the projections in parallel to all pixels.
-                weights = np.zeros_like(identity)
-                solution, *_ = np.linalg.lstsq(basis[:, active], identity, rcond=None)
-                weights[list(active)] = solution
-                self._faces.append((weights, identity - basis @ weights))
+        # First leave the ink coefficient free. Eliminating it by orthogonal
+        # projection leaves only a two-ray cone in the plane normal to the ink.
+        axis = basis[:, 0]
+        projection = axis / (axis @ axis)
+        overlap = projection @ basis[:, 1:]
+        a, b = (basis[:, 1:] - np.outer(axis, overlap)).T
+        self._a_from_b = float((a @ b) / (a @ a))
+        self._b_from_a = float((a @ b) / (b @ b))
+        self._ink_cost = overlap * axis.mean()
+        # A single transform gives the ink-only projection and the two
+        # unrestricted stain concentrations (unchanged by elimination).
+        solution[0] = projection * axis.mean()
+        self._weights = solution
 
     def ink_density(self, density: Floats) -> Floats:
         """Select the closest feasible optical-density projection for every pixel.
@@ -124,18 +125,15 @@ class ThreeDyes:
         :returns: Mean absorption due to the ink alone.
         :rtype: Floats
         """
-        # The empty subset is the origin. On each face negative concentrations
-        # are infeasible, so its boundary is considered on a smaller face instead.
-        best = np.einsum('ijk,ijk->ij', density, density)
-        ink = np.zeros(density.shape[:2], dtype=np.float64)
-        for weights, residual in self._faces:
-            coefficients = cv2.transform(density, weights)
-            difference = cv2.transform(density, residual)
-            error = np.einsum('ijk,ijk->ij', difference, difference)
-            use = (error < best) & (coefficients >= 0).all(axis=2)
-            np.copyto(best, error, where=use)
-            np.copyto(ink, coefficients[..., 0], where=use)
-        return ink * self._ink_mean
+        ink, a, b = cv2.split(cv2.transform(density, self._weights))
+        # In the projected plane a negative coordinate puts the optimum
+        # on a bounding ray or at the origin. Transfer its projection onto
+        # the other ray before clipping. This also handles obtuse cones.
+        first = np.maximum(0, a + self._a_from_b * np.minimum(b, 0))
+        second = np.maximum(0, b + self._b_from_a * np.minimum(a, 0))
+        # The loss minimised over nonnegative stains is convex in ink.
+        # A negative minimiser therefore moves to zero when constrained.
+        return np.maximum(0, ink - self._ink_cost[0] * first - self._ink_cost[1] * second)
 
     def separate(self, balanced: Samples, strength: float) -> Samples:
         """Remove the requested fraction of both stains with bounded temporary storage.
@@ -151,8 +149,10 @@ class ThreeDyes:
         for top in range(0, len(result), _STRIP_ROWS):
             rows = slice(top, top + _STRIP_ROWS)
             density = np.asarray(cv2.LUT(balanced[rows], _DENSITY), dtype=np.float64)
-            mean = density.mean(axis=2)
-            remaining = np.maximum(0, mean + strength * (self.ink_density(density) - mean))
+            remaining = self.ink_density(density)
+            if strength != 1:
+                mean = density.mean(axis=2)
+                remaining = np.maximum(0, mean + strength * (remaining - mean))
             result[rows] = np.rint((WHITE + 1) * np.exp(-remaining) - 1)
         return result
 

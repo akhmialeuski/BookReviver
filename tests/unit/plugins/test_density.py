@@ -51,3 +51,31 @@ def test_paper_reference(*, local: bool, expected: str) -> None:
     :type expected: str
     """
     assert on_white('#808040', '#f0e080', local=local) == expected
+
+
+@pytest.mark.parametrize('second', ['#1F7F3F', '#7F5F3F'])
+def test_projection_matches_explicit_faces(second: str) -> None:
+    """Compare acute and obtuse projected cones against an independent active-set enumeration.
+
+    :param second: Second absorber determining the angle after elimination.
+    :type second: str
+    """
+    colours = (INK, FIRST, second)
+    rgb = np.array([list(bytes.fromhex(value[1:])) for value in colours])
+    basis = np.log(256 / (rgb[:, ::-1].T + 1))
+    # Include pure channels and points outside the positive mixture cone.
+    density = np.indices((4, 4, 4)).reshape(3, -1).astype(float)
+    error = np.sum(density**2, axis=0)
+    expected = np.zeros_like(error)
+    for bits in range(1, 1 << len(colours)):
+        active = [i for i in range(len(colours)) if bits & (1 << i)]
+        subspace = basis[:, active]
+        coefficients = np.linalg.lstsq(subspace, density, rcond=None)[0]
+        residual = np.sum((density - subspace @ coefficients) ** 2, axis=0)
+        valid = np.all(coefficients >= 0, axis=0) & (residual < error)
+        error[valid] = residual[valid]
+        expected[valid] = coefficients[0, valid] * basis[:, 0].mean() if 0 in active else 0
+    actual = ThreeDyes(*colours).ink_density(np.ascontiguousarray(density.T[None, :, :]))
+    # Scale roundoff by the condition number and the largest input density.
+    tolerance = np.finfo(float).eps * np.linalg.cond(basis) * np.linalg.norm(density, axis=0).max()
+    np.testing.assert_allclose(actual[0], expected, atol=tolerance)
