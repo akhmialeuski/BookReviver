@@ -98,3 +98,31 @@ def test_rejected_scan_tags_cannot_change_the_margin_scale(tmp_path: Path) -> No
         assert not placed.data.get(VersionData.DPI)
         assert placed.data[VersionData.SCAN_DPI] == tag
     assert frames[0] == frames[1] == frames[2]
+
+
+@pytest.mark.skipif(not MODEL.exists(), reason='Russian tessdata is not installed')
+def test_rare_letter_requires_sufficient_evidence(tmp_path: Path) -> None:
+    """Check samples, review and repeated letters against the real OCR engine.
+
+    :param tmp_path: Processing directory.
+    :type tmp_path: Path
+    """
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    src = SCANS_DIR / 'book_clean_page.jpg'
+    minimum = 15
+    params = {'letter': 'э', 'minimum_confidence': 80, 'minimum_count': minimum, 'trust_letter': True}
+    facts = {VersionData.CONTENT_FRAME.value: Rect(left=61, top=81, width=518, height=728).to_data()}
+    rare = run_on(processor, src, tmp_path, params, facts=facts)
+    assert 0 < rare.data[VersionData.REFERENCE_COUNT] < minimum
+    assert rare.review is not None
+    assert not rare.data[VersionData.MATCH_TYPE]
+    assert not rare.data[VersionData.REFERENCE_HEIGHT]
+    group = run_on(processor, src, tmp_path, {**params, 'additional_letters': 'оесооэ'}, facts=facts)
+    stats = group.data[VersionData.REFERENCE_GLYPHS]
+    assert set(stats) == set('эоес')
+    assert stats['э'] == rare.data[VersionData.REFERENCE_GLYPHS]['э']
+    assert group.data[VersionData.REFERENCE_COUNT] == sum(v['count'] for v in stats.values())
+    assert group.data[VersionData.MATCH_TYPE]
+    assert group.review is None
+    assert {v['height'] for v in stats.values()} == {group.data[VersionData.REFERENCE_HEIGHT]}

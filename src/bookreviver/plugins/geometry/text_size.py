@@ -1,5 +1,6 @@
-"""Measure one recurring letter with Tesseract before placing it on the common sheet."""
+"""Measure recurring glyphs with Tesseract before placing it on the common sheet."""
 
+from collections import defaultdict
 from statistics import median
 from typing import TYPE_CHECKING, cast, override
 
@@ -35,6 +36,24 @@ class TypeParams(LanguageParams):
         title='Reference character',
         description='One frequent lowercase character in the language of the book.',
     )
+    additional_letters: str = Field(
+        default='',
+        title='Additional characters of the same height',
+        description='Enter characters whose printed height matches the reference in this typeface. Case matters.',
+    )
+    minimum_count: int = Field(
+        default=1,
+        ge=1,
+        title='Minimum number of matching symbols',
+        description='Request review instead of trusting a smaller sample to override the scan DPI.',
+    )
+    minimum_confidence: float = Field(
+        default=0,
+        ge=0,
+        le=100,
+        title='Minimum OCR confidence (%)',
+        description='Exclude uncertain symbols from the measurements. Zero accepts every recognized reference.',
+    )
     body_only: bool = Field(
         default=False,
         title='Measure only the main type',
@@ -53,25 +72,35 @@ class TypeParams(LanguageParams):
     )
 
 
-def _heights(engine: PyTessBaseAPI, letter: str, body: list[Rect] | None, scale: float) -> list[float]:
+def _heights(
+    engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None, scale: float
+) -> dict[str, list[float]]:
     """Filter recognized symbol boxes by their centres in scan coordinates.
 
     :param engine: Page OCR engine, restricted to the selected frame.
     :type engine: PyTessBaseAPI
-    :param letter: Character shared by the measured pages.
-    :type letter: str
+    :param params: Reference characters and recognition limits.
+    :type params: TypeParams
     :param body: Eligible text regions or None for Tesseract segmentation.
     :type body: list[Rect] | None
     :param scale: Preview scale.
     :type scale: float
-    :returns: Heights in full-resolution pixels.
-    :rtype: list[float]
+    :returns: Full-resolution heights grouped by character.
+    :rtype: dict[str, list[float]]
     """
-    heights: list[float] = []
+    heights: dict[str, list[float]] = defaultdict(list)
+    letters = set(params.letter + params.additional_letters)
     if not engine.Recognize() or not (iterator := engine.GetIterator()):
         return heights
     for symbol in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-        if symbol.GetUTF8Text(RIL.SYMBOL) != letter:
+        letter = symbol.GetUTF8Text(RIL.SYMBOL)
+        if not letter or letter not in letters:
+            continue
+        # Use Tesseract's own typographic and confidence evidence. A drop
+        # capital or a footnote index is a different size even in body text.
+        if symbol.SymbolIsSuperscript() or symbol.SymbolIsSubscript() or symbol.SymbolIsDropcap():
+            continue
+        if symbol.Confidence(RIL.SYMBOL) < params.minimum_confidence:
             continue
         if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
@@ -80,7 +109,7 @@ def _heights(engine: PyTessBaseAPI, letter: str, body: list[Rect] | None, scale:
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
         if body is None or any(r.left <= x < r.left + r.width and r.top <= y < r.top + r.height for r in body):
-            heights.append((bottom - top) / scale)
+            heights[letter].append((bottom - top) / scale)
     return heights
 
 
@@ -90,9 +119,9 @@ class TextSize(ModelProcessor):
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='2',
+        version='3',
         title='Text size',
-        summary='Measure a recurring character for Margins',
+        summary='Measure matching body characters for Margins',
         stage=Stage.GEOMETRY,
         scope=ProcessorScope.PAGE,
         parameters=TypeParams.model_json_schema(),
@@ -124,10 +153,15 @@ class TextSize(ModelProcessor):
             body = None
             if params.body_only:
                 body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
-            heights = _heights(engine, params.letter, body, step_input.scale)
+            groups = _heights(engine, params, body, step_input.scale)
+        data[VersionData.REFERENCE_GLYPHS] = {
+            key: {'count': len(values), 'height': median(values)} for key, values in groups.items()
+        }
+        heights = [height for group in groups.values() for height in group]
+        sufficient = len(heights) >= params.minimum_count
         # Each occurrence votes once. The median is invariant to isolated OCR box outliers.
-        data[VersionData.REFERENCE_HEIGHT] = median(heights) if heights else 0.0
-        data[VersionData.MATCH_TYPE] = bool(heights and params.trust_letter)
+        data[VersionData.REFERENCE_HEIGHT] = median(heights) if sufficient else 0.0
+        data[VersionData.MATCH_TYPE] = sufficient and params.trust_letter
         data[VersionData.REFERENCE_COUNT] = len(heights)
-        review = settle_review(data, None if heights else ReviewReason.LOW_CONFIDENCE, step_input.input_data)
+        review = settle_review(data, None if sufficient else ReviewReason.LOW_CONFIDENCE, step_input.input_data)
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data, review=review)])
