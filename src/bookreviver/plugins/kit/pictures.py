@@ -14,6 +14,7 @@ tones vary is a picture. The zones are rectangles, since that is what the user c
 zone the user drew is added to those the search found, or cut out of them.
 """
 
+from math import floor
 from typing import TYPE_CHECKING
 
 import cv2
@@ -252,7 +253,9 @@ class PictureZones:
         """
         mask = np.zeros(shape[:2], dtype=np.uint8)
         for zone in regions.zones:
-            polygon = np.array([[round(point.x), round(point.y)] for point in zone.points], dtype=np.int32)
+            # Nearest cell with half-open boundaries. Ties to even move an edge
+            # by one pixel when its polygon is translated by an odd integer.
+            polygon = np.array([[floor(point.x + 0.5), floor(point.y + 0.5)] for point in zone.points], dtype=np.int32)
             value = ZONE_VALUE if zone.mode is ZoneMode.ADD else 0
             cv2.fillPoly(mask, [polygon], value)
         return mask

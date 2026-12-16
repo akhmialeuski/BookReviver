@@ -34,13 +34,14 @@ from PIL import Image
 from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_validator
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.geometry import EditorKind, Regions, Transform, TransformKind
+from bookreviver.domain.geometry import EditorKind, Regions
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
 from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, on_white, separate_ink
+from bookreviver.plugins.cleanup.output_raster import OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
@@ -58,7 +59,6 @@ from bookreviver.plugins.kit.cv_image import (
     content_frame_of,
     image_data,
     read_samples,
-    scan_area,
     settle_review,
     source_size_data,
     write_png,
@@ -72,7 +72,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.geometry import Zone
-    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
 
@@ -504,26 +503,23 @@ class InkMask:
 class ScanTones:
     """Share the paper estimate within one page and keep a separate, unmodified source for illustrations."""
 
-    def __init__(self, page: Samples, params: CommonParams, scale: float, facts: MetadataMap) -> None:
+    def __init__(self, raster: OutputRaster, params: CommonParams) -> None:
         """Keep the input at output resolution.
 
-        :param facts: Position of the measured pixels on the sheet.
-        :type facts: MetadataMap
-        :param page: Original page.
-        :type page: Samples
-        :param scale: Preview and output resolution relative to the source.
-        :type scale: float
+        :param raster: Enlarged scan and its placement.
+        :type raster: OutputRaster
         :param params: Choices for stain removal and pictures.
         :type params: CommonParams
         """
         # Never overwrite the colour original. Mixed mode and Heron still need the source
         # artwork even when the classifier reads corrected reflectance.
-        self.page = page
-        self.area = scan_area(facts, page.shape, scale)
+        self.raster = raster
+        self.page = page = raster.page
+        self.area = raster.area
         self.params = params
         self.threshold: float | None = None
         if params.illumination_span:
-            page = self.sheet(flatten_light(page[self.area], params.illumination_span * scale))
+            page = self.sheet(flatten_light(page[self.area], params.illumination_span * raster.ratio))
         self.corrected = page
         self.gray = np.asarray(
             cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8
@@ -589,7 +585,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='11',
+        version='12',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -615,9 +611,7 @@ class Binarize(ModelProcessor):
         scan = read_samples(step_input.image)
         facts = step_input.input_data
         enlargement = self._enlargement(params, step_input)
-        tones = ScanTones(
-            page=self._enlarged(scan, enlargement), params=params, scale=step_input.scale * enlargement, facts=facts
-        )
+        tones = ScanTones(OutputRaster(scan, step_input, enlargement), params)
         zones: list[dict[str, object]] = []
         pictures = Regions()
         if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
@@ -636,12 +630,9 @@ class Binarize(ModelProcessor):
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
-        transform = Transform()
+        transform = tones.raster.transform()
         if enlargement > 1.0:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * enlargement
-            transform = Transform(
-                kind=TransformKind.SCALE, matrix=(enlargement, 0.0, 0.0, 0.0, enlargement, 0.0, 0.0, 0.0, 1.0)
-            )
         write_png(result, target, facts=data)
         review = settle_review(data, None, facts)
         return StepResult(
@@ -712,22 +703,6 @@ class Binarize(ModelProcessor):
         selected = np.zeros_like(gray)
         selected[rows, cols] = 1 if picture is None else ~picture[rows, cols]
         return selected
-
-    @staticmethod
-    def _enlarged(scan: Samples, enlargement: float) -> Samples:
-        """Return the scan made larger by the factor, or the scan itself when the factor does not enlarge it.
-
-        :param scan: The samples of the scan.
-        :type scan: Samples
-        :param enlargement: How much larger the page is to be made.
-        :type enlargement: float
-        :returns: The samples of the page.
-        :rtype: Samples
-        """
-        if enlargement <= 1.0:
-            return scan
-        resized = cv2.resize(scan, None, fx=enlargement, fy=enlargement, interpolation=cv2.INTER_CUBIC)
-        return np.asarray(resized, dtype=np.uint8)
 
     @staticmethod
     def _method_data(
@@ -801,15 +776,13 @@ class Binarize(ModelProcessor):
         search = PictureZones(scan.balanced_gray)
         return search.find(contours=scan.params.picture_contours)
 
-    def _picture_zones(self, scan: ScanTones, step_input: StepInput, ratio: float) -> list[Zone]:
+    def _picture_zones(self, scan: ScanTones, step_input: StepInput) -> list[Zone]:
         """Choose picture zones in the raster coordinates of the mixed output.
 
         :param scan: Source of automatic detections when no layout exists.
         :type scan: ScanTones
         :param step_input: Upstream layout and paper corrections in full input pixels.
         :type step_input: StepInput
-        :param ratio: Product of preview and resolution scaling.
-        :type ratio: float
         :returns: Ordered protection zones before this step's own additions and exclusions.
         :rtype: list[Zone]
         """
@@ -817,12 +790,12 @@ class Binarize(ModelProcessor):
         stored = facts.get(VersionData.PICTURE_REGIONS)
         if not scan.params.use_layout_pictures or not isinstance(stored, dict):
             return self._illustrations(scan)
-        inherited = Regions.from_data(stored).scaled(ratio)
+        inherited = [scan.raster.forward(zone) for zone in Regions.from_data(stored).zones]
         # Layout supplies a complete selection, even if the user removed every picture.
         # Background alone supplies edits to apply after the detector. Preserve their order.
         if VersionData.BLOCKS in facts:
-            return list(inherited.zones)
-        return [*self._illustrations(scan), *inherited.zones]
+            return inherited
+        return [*self._illustrations(scan), *inherited]
 
     def _mixed(
         self, scan: ScanTones, step_input: StepInput, enlargement: float
@@ -838,13 +811,12 @@ class Binarize(ModelProcessor):
         :returns: The page, detections in full input pixels and effective picture regions in current raster pixels.
         :rtype: tuple[Samples, list[dict[str, object]], Regions]
         """
-        ratio = step_input.scale * enlargement
         edit = step_input.edit
-        drawn = edit.geometry.scaled(ratio) if edit is not None and isinstance(edit.geometry, Regions) else None
-        found = self._picture_zones(scan, step_input, ratio)
-        pictures = Regions(zones=tuple(found) + (() if drawn is None else drawn.zones))
+        drawn = edit.geometry.zones if edit is not None and isinstance(edit.geometry, Regions) else ()
+        found = self._picture_zones(scan, step_input)
+        pictures = Regions(zones=tuple(found) + tuple(scan.raster.forward(zone) for zone in drawn))
         picture = PictureZones.paint(scan.gray.shape, pictures).astype(np.bool_)
-        zones = [zone.scaled(1 / ratio).to_data() for zone in found]
+        zones = [scan.raster.inverse(zone).to_data() for zone in found]
         text = self._paint(self._ink(scan, step_input, enlargement, picture))
         if not picture.any():
             return text, zones, pictures

@@ -12,6 +12,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.geometry.normalize import Normalize
+from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import Layout
 from tests.harness.images.runner import run_on
 
@@ -129,3 +130,60 @@ def test_binarization_without_background(tmp_path: Path, span: int, mode: str, m
     assert result.image is not None
     with Image.open(result.image) as page:
         np.testing.assert_array_equal(page.convert('RGB'), expected)
+
+
+@pytest.mark.parametrize(('dpi', 'left'), [(450, 51), (450, 201), (600, 51)])
+def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left: int) -> None:
+    """Compare both the scan and the mask through rounded placement at the right edge.
+
+    :param tmp_path: Processing directory.
+    :type tmp_path: Path
+    :param dpi: Output resolution.
+    :type dpi: int
+    :param left: Origin giving a half-pixel tie or an exact position.
+    :type left: int
+    """
+    scan = Image.new('RGB', (101, 151), '#c8b894')
+    scan.paste('#563422', (0, 0, 101, 5))
+    scan.paste('#553322', (95, 5, 101, 151))
+    source = tmp_path / 'scale.png'
+    scan.save(source)
+    params: MetadataMap = {'mode': 'mixed', 'method': 'sauvola', 'output_dpi': dpi, 'original_pictures': True}
+    facts: MetadataMap = {
+        VersionData.DPI: 300,
+        VersionData.WIDTH_PX: 101,
+        VersionData.HEIGHT_PX: 151,
+        VersionData.BLOCKS: [],
+        VersionData.PICTURE_REGIONS: Regions().to_data(),
+    }
+    picture = Block('picture', Rect(left=10, top=10, width=80, height=60), 1)
+    reference = run_on(Binarize(), source, tmp_path, params, facts=facts, edit=Regions(zones=(picture.zone(),)))
+    assert reference.image is not None
+    sheet = Image.new('RGB', (302, 250), 'white')
+    sheet.paste(scan, (left, 99))
+    sheet.save(source)
+    ratio = dpi / 300
+    with Image.open(reference.image) as layer:
+        expected = Image.new('RGB', (round(302 * ratio), round(250 * ratio)), 'white')
+        x = min(round(left * ratio), expected.width - layer.width)
+        y = min(round(99 * ratio), expected.height - layer.height)
+        expected.paste(layer, (x, y))
+    moved = Block('picture', Rect(left=left + 10, top=109, width=80, height=60), 1)
+    placed = run_on(
+        Binarize(),
+        source,
+        tmp_path,
+        params,
+        facts={
+            **facts,
+            VersionData.WIDTH_PX: 302,
+            VersionData.HEIGHT_PX: 250,
+            VersionData.SCAN_FRAME: Rect(left=left, top=99, width=101, height=151).to_data(),
+            VersionData.PICTURE_REGIONS: Regions(zones=(moved.zone(),)).to_data(),
+        },
+    )
+    assert placed.image is not None
+    with Image.open(placed.image) as output:
+        np.testing.assert_array_equal(output.convert('RGB'), expected)
+    assert placed.transform.matrix == (ratio, 0, x - left * ratio, 0, ratio, y - 99 * ratio, 0, 0, 1)
+    assert placed.data[VersionData.ZONES] == [moved.zone().to_data()]
