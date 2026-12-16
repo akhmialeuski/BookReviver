@@ -387,7 +387,13 @@ def _first_line_lag(correlation: Floats) -> int | None:
     peaks = peaks[peaks > below[0]]
     if peaks.size == 0:
         return None
-    first = int(peaks[correlation[peaks] >= PEAK_SHARE * correlation[peaks].max()][0])
+    # A single title or rule can have only negative local maxima. No such
+    # peak can pass the absolute correlation test, and a relative threshold
+    # would exceed the maximum itself when multiplied by a fraction.
+    strongest = correlation[peaks].max()
+    if strongest < MIN_PEAK_CORRELATION:
+        return None
+    first = int(peaks[correlation[peaks] >= PEAK_SHARE * strongest][0])
     return first if correlation[first] >= MIN_PEAK_CORRELATION else None
 
 
