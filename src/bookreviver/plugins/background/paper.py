@@ -22,6 +22,7 @@ from bookreviver.plugins.kit.cv_image import (
     image_data,
     odd_size,
     read_samples,
+    scan_area,
     source_size_data,
     write_png,
 )
@@ -83,12 +84,23 @@ def _excluded(protected: Samples, frame: Rect | None, scale: float) -> Samples:
     """
     if frame is None:
         return protected
-    area = frame.scaled(scale)
     excluded = np.ones_like(protected)
+    inside = _inside(frame.scaled(scale))
+    excluded[inside] = protected[inside]
+    return excluded
+
+
+def _inside(area: Rect) -> tuple[slice, slice]:
+    """Locate the reserved text frame in raster pixels.
+
+    :param area: Scaled work area.
+    :type area: Rect
+    :returns: Row and column slices.
+    :rtype: tuple[slice, slice]
+    """
     rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
     columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
-    excluded[rows, columns] = protected[rows, columns]
-    return excluded
+    return rows, columns
 
 
 def restore(image: Samples, protected: Samples, params: PaperParams, scale: float) -> tuple[Samples, Samples, str]:
@@ -129,6 +141,47 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     return result, tone, sample
 
 
+def _restore_sheet(
+    image: Samples, protected: Samples, params: PaperParams, step_input: StepInput, frame: Rect | None
+) -> tuple[Samples, str]:
+    """Restore the measured scan, fill unused text space and retain protected artwork.
+
+    :param image: Placed page.
+    :type image: Samples
+    :param protected: Final artwork mask.
+    :type protected: Samples
+    :param params: Target surface and margin policy.
+    :type params: PaperParams
+    :param step_input: Placement metadata and scale.
+    :type step_input: StepInput
+    :param frame: Common work area in full pixels.
+    :type frame: Rect | None
+    :returns: Restored sheet and measured colour.
+    :rtype: tuple[Samples, str]
+    """
+    facts = step_input.input_data
+    # Restrict both passes of morphological closing and the texture
+    # filter to observed pixels. A white margin is not an observation of
+    # illumination, even when it lies inside the common text frame.
+    scan = scan_area(facts, image.shape, step_input.scale)
+    excluded = _excluded(protected, frame, step_input.scale)
+    layer, tone, sample = restore(image[scan], excluded[scan], params, step_input.scale)
+    page = layer
+    if VersionData.SCAN_FRAME in facts:
+        page = image.copy()
+        if frame:
+            page[_inside(frame.scaled(step_input.scale))] = tone
+        page[scan] = layer
+    if params.clear_margins and frame:
+        rows, columns = _inside(frame.scaled(step_input.scale))
+        page[: rows.start] = tone
+        page[rows.stop :] = tone
+        page[:, : columns.start] = tone
+        page[:, columns.stop :] = tone
+    cv2.copyTo(image, protected, page)
+    return page, sample
+
+
 class Paper(ModelProcessor):
     """Preserve ordered artwork exclusions through the paper correction."""
 
@@ -136,7 +189,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key='background.paper',
-        version='3',
+        version='4',
         book_fields=('book_colour',),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
@@ -171,15 +224,10 @@ class Paper(ModelProcessor):
         regions = Regions(zones=found.zones + extra)
         protected = PictureZones.paint(image.shape, regions.scaled(step_input.scale))
         frame = content_frame_of(facts)
-        page, tone, sample = restore(image, _excluded(protected, frame, step_input.scale), params, step_input.scale)
-        if params.clear_margins and frame:
-            area = frame.scaled(step_input.scale)
-            page[: round(area.top)] = tone
-            page[round(area.top + area.height) :] = tone
-            page[:, : round(area.left)] = tone
-            page[:, round(area.left + area.width) :] = tone
-        cv2.copyTo(image, protected, page)
+        page, sample = _restore_sheet(image, protected, params, step_input, frame)
         data = image_data(page, facts, ColorMode.COLOR) | source_size_data(image, step_input.scale)
+        if VersionData.SCAN_FRAME in facts:
+            data[VersionData.SCAN_FRAME] = facts[VersionData.SCAN_FRAME]
         if sample:
             data[VersionData.PAPER_SAMPLE] = sample
         if frame:

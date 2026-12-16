@@ -474,6 +474,17 @@ class Placing:
         y = min(height - h, max(0, round(self.target.top * self._scale)))
         return x, y, w, h
 
+    def _scan_frame(self) -> Rect:
+        """Record just the source pixels painted on the sheet.
+
+        :returns: Exact raster extent in full-resolution coordinates.
+        :rtype: Rect
+        """
+        # Fractional design positions can differ from the painted edges by
+        # half a pixel. Use the same integer placement as paint().
+        x, y, width, height = self._box
+        return Rect(left=x, top=y, width=width, height=height).scaled(1 / self._scale)
+
     def _fit(self, block: tuple[float, float]) -> Rect:
         """Contain the whole selected rectangle without stretching a short page or clipping an oversized one.
 
@@ -546,6 +557,7 @@ class Placing:
         content = self._content
         data = image_data(page, facts, color_mode) | source_size_data(self._image, self._scale)
         data |= {
+            VersionData.SCAN_FRAME: self._scan_frame().to_data(),
             VersionData.FRAME: self.target.to_data(),
             # FRAME tracks the placed block. Cleanup must see the entire reserved area, even on a short page.
             VersionData.CONTENT_FRAME: self._plan.area.to_data(),
@@ -589,7 +601,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='6',
+        version='7',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,

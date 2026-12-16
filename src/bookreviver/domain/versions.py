@@ -59,6 +59,7 @@ class VersionData(LabeledStrEnum):
     BEND = 'bend', 'How far the lines of the page were bent, in pixels for each thousand of its width'
     RESIDUAL = 'residual', 'How far the lines still deviate from straight after dewarping, in pixels per thousand'
     MESH = 'mesh', 'The nodes of the curves a dewarping followed, in the pixels of the full image, for its editor'
+    SCAN_FRAME = 'scan_frame', 'Raster occupied by source pixels after placement, excluding generated padding'
     CONTENT_FRAME = 'content_frame', 'Frame of the content in the pixels of the image of this version'
     METHOD = 'method', 'Method that parted the ink from the paper'
     MODE = 'mode', 'What the page was made into'

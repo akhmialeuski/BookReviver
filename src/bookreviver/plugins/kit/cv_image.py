@@ -251,6 +251,33 @@ def image_data(image: Samples, facts: MetadataMap, color_mode: ColorMode) -> dic
     return data
 
 
+def scan_area(facts: MetadataMap, shape: tuple[int, ...], scale: float) -> tuple[slice, slice]:
+    """Locate the raster of the placed scan independently of the reserved text frame.
+
+    :param facts: Placement metadata.
+    :type facts: MetadataMap
+    :param shape: Raster dimensions in this run.
+    :type shape: tuple[int, ...]
+    :param scale: Ratio of this raster to the full sheet.
+    :type scale: float
+    :returns: Row and column slices in this raster.
+    :rtype: tuple[slice, slice]
+    """
+    stored = facts.get(VersionData.SCAN_FRAME)
+    if not isinstance(stored, dict):
+        return slice(None), slice(None)
+    area = Rect.from_data(stored).scaled(scale)
+    height, width = shape[:2]
+    # Round shared pixel-cell boundaries once, including at fractional preview scales.
+    left, top = max(0, round(area.left)), max(0, round(area.top))
+    right = min(width, round(area.left + area.width))
+    bottom = min(height, round(area.top + area.height))
+    if left >= right or top >= bottom:
+        message = 'The placed scan lies outside the current page.'
+        raise ConflictError(message)
+    return slice(top, bottom), slice(left, right)
+
+
 def content_frame_of(facts: MetadataMap, scale: float = 1.0) -> Rect | None:
     """Give the frame of the content of a page in the pixels of its image, from what the steps before recorded.
 
