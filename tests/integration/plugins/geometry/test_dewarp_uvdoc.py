@@ -19,6 +19,7 @@ from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.dewarp import Dewarp
+from bookreviver.plugins.geometry.mesh_warp import FlatteningField
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import save
@@ -27,6 +28,8 @@ from tests.harness.images.synthetic import bend_columns
 
 if TYPE_CHECKING:
     from bookreviver.core.plugins import Processor
+    from bookreviver.domain.images import ColorMode
+    from bookreviver.plugins.kit.cv_image import Samples
 
 MODELS_DIR: Path = ProcessingSettings().models_dir.resolve()
 GRAPH: Path = MODELS_DIR / 'UVDoc_grid.onnx'
@@ -124,8 +127,28 @@ class TestDewarpUvDoc:
         expect(output.mesh is None)
         assert_expectations()
 
-    def test_auto_uses_the_lowest_verified_row_error(self, fx_uvdoc: Processor, tmp_path: Path) -> None:
-        """Compare real candidate images and retain the winning field."""
+    def test_auto_uses_the_lowest_verified_row_error(
+        self, fx_uvdoc: Processor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify that each field is rendered only once, including the winning candidate.
+
+        :param fx_uvdoc: Configured geometry processor.
+        :type fx_uvdoc: Processor
+        :param tmp_path: Working directory.
+        :type tmp_path: Path
+        :param monkeypatch: Record calls to the actual interpolation implementation.
+        :type monkeypatch: pytest.MonkeyPatch
+        """
+        rendered: list[FlatteningField] = []
+        remap = FlatteningField.remap
+
+        def record(field: FlatteningField, image: Samples, color_mode: ColorMode) -> Samples:
+            rendered.append(field)
+            return remap(field, image, color_mode)
+
+        monkeypatch.setattr(FlatteningField, 'remap', record)
         output = run_on(fx_uvdoc, CLEAN_PAGE, tmp_path, {**UVDOC_PARAMS, 'compare_methods': True})
         scores = output.data[VersionData.DEWARP_RMS]
         assert output.data[VersionData.DEWARP_CHOICE] == min(scores, key=scores.__getitem__) == DewarpMethod.TEXT_LINES
+        assert rendered
+        assert len(rendered) == len({id(field) for field in rendered})

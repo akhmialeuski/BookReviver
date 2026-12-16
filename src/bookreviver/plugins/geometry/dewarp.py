@@ -323,6 +323,7 @@ class Dewarp(ModelProcessor):
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
         found: Flattening | Unfound
+        flat: Samples | None = None
         local = isinstance(params, PageEdgesParams) and (params.auto_gutter or params.gutter_percent > 0)
         if manual is not None:
             found = Flattening(
@@ -332,7 +333,7 @@ class Dewarp(ModelProcessor):
                 confidence=MANUAL_CONFIDENCE,
             )
         elif isinstance(params, UvDocParams) and params.compare_methods and not params.verify_table:
-            found = self._compare(params, image, color_mode, data, step_input.scale)
+            found, flat = self._compare(params, image, color_mode, data, step_input.scale)
             local = isinstance(found, Flattening) and found.gutter_widths is not None
         else:
             found = self._search(params, image)
@@ -348,7 +349,8 @@ class Dewarp(ModelProcessor):
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, ReviewReason.NOT_APPLIED)
         target = step_input.workdir / DEWARPED_IMAGE_NAME
-        flat = found.field.remap(image, color_mode)
+        if flat is None:
+            flat = found.field.remap(image, color_mode)
         verification = params if manual is None and isinstance(params, UvDocParams) else None
         if verification and (reason := verification.verify(image, flat, found, step_input=step_input, data=data)):
             data[VersionData.SKIPPED] = True
@@ -380,7 +382,7 @@ class Dewarp(ModelProcessor):
 
     def _compare(
         self, params: UvDocParams, image: Samples, mode: ColorMode, data: dict[str, object], scale: float
-    ) -> Flattening | Unfound:
+    ) -> tuple[Flattening | Unfound, Samples | None]:
         """Rank independent 2-D and line-based fits on the same source raster.
 
         :param params: Limits for automatic selection.
@@ -393,21 +395,24 @@ class Dewarp(ModelProcessor):
         :type data: dict[str, object]
         :param scale: Raster scale relative to the input scan.
         :type scale: float
-        :returns: Winning field or a review reason if no improvement was measured.
-        :rtype: Flattening | Unfound
+        :returns: Winning field and verified raster, or a review reason and no raster.
+        :rtype: tuple[Flattening | Unfound, Samples | None]
         """
         span = params.verification_span * scale
         original = ColumnLines.measure(image, params.verification_columns, span)
         rows = original.rows
         data[VersionData.DEWARP_CHOICE] = 'original'
         if len(rows) < MIN_CURVES:
-            return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES)
+            return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES), None
         # Standard deviation is the RMS distance from the least-squares horizontal line.
         # The median gives each row one vote. A tie preserves the original image.
         best = row_error(rows)
         scores = {'original': best}
         data[VersionData.DEWARP_RMS] = scores
-        winner: Flattening | Unfound = Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL)
+        winner: tuple[Flattening | Unfound, Samples | None] = (
+            Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL),
+            None,
+        )
         edges = PageEdgesParams(gutter_percent=params.gutter_percent, auto_gutter=params.auto_gutter)
         # The cubic text fit extrapolates each line across the whole sheet. Two
         # unrelated columns would give crossing control curves at the same height.
@@ -418,14 +423,17 @@ class Dewarp(ModelProcessor):
             local = isinstance(choice, PageEdgesParams) and (choice.auto_gutter or choice.gutter_percent > 0)
             if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
                 continue
-            candidate = ColumnLines.measure(fit.field.remap(image, mode), params.verification_columns, span)
+            raster = fit.field.remap(image, mode)
+            candidate = ColumnLines.measure(raster, params.verification_columns, span)
             score = original.score(candidate, fit.field, require_improvement=False)
-            if isinstance(score, ReviewReason):
-                continue
-            scores[choice.method.value] = score
-            if score < best:
-                winner, best = fit, score
-                data[VersionData.DEWARP_CHOICE] = choice.method.value
+            if not isinstance(score, ReviewReason):
+                scores[choice.method.value] = score
+                if score < best:
+                    # Save the exact pixels that passed verification. Interpolating
+                    # the winner again would repeat the full cubic remap.
+                    winner, best = (fit, raster), score
+                    data[VersionData.DEWARP_CHOICE] = choice.method.value
+            del raster
         return winner
 
     def _search(
