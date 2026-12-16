@@ -282,6 +282,39 @@ class FlatteningField:
         except OSError as error:
             raise ConflictError(UNWRITABLE_MESH.format(path=path.name)) from error
 
+    def source_points(self, x: Floats, y: Floats) -> tuple[Floats, Floats]:
+        """Map paired fractional coordinates back to the scan without allocating a page-sized map.
+
+        :param x: Horizontal positions on a measured output row.
+        :type x: Floats
+        :param y: Vertical positions on that row.
+        :type y: Floats
+        :returns: Corresponding input coordinates.
+        :rtype: tuple[Floats, Floats]
+        """
+        # Use the same piecewise bilinear displacement as the raster remap. At a
+        # fractional column interpolate both adjacent offsets before interpolating rows.
+        left = np.floor(x).astype(np.intp)
+        right = np.minimum(left + 1, self._offsets.shape[1] - 1)
+        across = (x - left)[:, None]
+        first, share = self._row_weights(y)
+        upper = self._offsets[first, left] * (1 - across) + self._offsets[first, right] * across
+        lower = self._offsets[first + 1, left] * (1 - across) + self._offsets[first + 1, right] * across
+        offsets = upper * (1 - share[:, None]) + lower * share[:, None]
+        return x + offsets[:, 0], y + offsets[:, 1]
+
+    def _row_weights(self, rows: Floats) -> tuple[NDArray[np.intp], Floats]:
+        """Locate enclosing control rows and clamp displacements beyond the mesh.
+
+        :param rows: Output heights.
+        :type rows: Floats
+        :returns: Upper row indices and weights of the lower rows.
+        :rtype: tuple[NDArray[np.intp], Floats]
+        """
+        first = np.clip(np.searchsorted(self._targets, rows) - 1, 0, len(self._targets) - 2)
+        share = np.clip((rows - self._targets[first]) / (self._targets[first + 1] - self._targets[first]), 0, 1)
+        return first, share
+
     def _maps(self, rows: Floats) -> tuple[Maps, Maps]:
         """Work out where each pixel of some rows of the flat page is taken from.
 
@@ -290,8 +323,7 @@ class FlatteningField:
         :returns: The horizontal and the vertical places in the bent page, one for each pixel, as OpenCV remaps by.
         :rtype: tuple[Maps, Maps]
         """
-        first = np.clip(np.searchsorted(self._targets, rows) - 1, 0, len(self._targets) - 2)
-        share = np.clip((rows - self._targets[first]) / (self._targets[first + 1] - self._targets[first]), 0, 1)
+        first, share = self._row_weights(rows)
         if self._vertical_only:
             vertical = self._offsets[:, :, 1]
             shift = vertical[first] * (1 - share[:, None]) + vertical[first + 1] * share[:, None]

@@ -43,6 +43,7 @@ from bookreviver.plugins.geometry.dewarp_methods import (
     TextLinesMethod,
     UvDocMethod,
     check_text_lines,
+    matched_lines,
 )
 from bookreviver.plugins.geometry.mesh_warp import Flattening, FlatteningField, Unfound
 from bookreviver.plugins.geometry.text_lines import TextLineSearch
@@ -165,7 +166,7 @@ class UvDocParams(BendParams):
     compare_methods: bool = Field(
         default=False,
         title='Select the straightest text',
-        description='Keep the lowest median row RMS with the original line count.',
+        description='Compare the same source lines after mapping each candidate back to the scan.',
     )
     auto_gutter: bool = Field(
         default=False,
@@ -362,7 +363,8 @@ class Dewarp(ModelProcessor):
             if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
                 continue
             measured = TextLineSearch(fit.field.remap(image, mode)).find()
-            if len(measured) != len(rows):
+            measured = matched_lines(rows, measured, fit.field)
+            if not measured:
                 continue
             score = float(np.median([np.std(line.y) for line in measured]))
             scores[choice.method.value] = score

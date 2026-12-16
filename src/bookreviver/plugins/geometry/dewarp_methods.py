@@ -406,6 +406,57 @@ class PageEdgesMethod:
         return LineSample(x=places[:, 0], y=places[:, 1])
 
 
+def matched_lines(
+    before: Sequence[LineSample], after: Sequence[LineSample], field: FlatteningField
+) -> list[LineSample]:
+    """Match measured output lines to original samples using the actual remapping field.
+
+    :param before: Original rows in reading order.
+    :type before: Sequence[LineSample]
+    :param after: Detected output rows in reading order.
+    :type after: Sequence[LineSample]
+    :param field: Mapping from corrected pixels to scan pixels.
+    :type field: FlatteningField
+    :returns: One verified output row per original, or an empty list if any correspondence is uncertain.
+    :rtype: list[LineSample]
+    """
+    if len(before) < MIN_CURVES or len(after) < len(before):
+        return []
+    mapped = [field.source_points(line.x, line.y) for line in after]
+    # A projected row that doubles back cannot be interpolated as a function of x.
+    candidates = [index for index, (x, _) in enumerate(mapped) if np.all(np.diff(x) > 0)]
+    if len(candidates) < len(before):
+        return []
+    matches: list[int] = []
+    for number, line in enumerate(before):
+        # At each source column, half the distance to the closest other baseline
+        # bounds a disjoint neighbourhood. No fixed distance depends on font or DPI.
+        spacing = np.min(
+            [
+                np.abs(np.interp(line.x, other.x, other.y) - line.y)
+                for index, other in enumerate(before)
+                if index != number
+            ],
+            axis=0,
+        )
+        distances = np.stack(
+            [
+                np.abs(np.interp(line.x, mapped[i][0], mapped[i][1], left=np.inf, right=np.inf) - line.y)
+                for i in candidates
+            ]
+        )
+        # A sample votes only for its unique nearest projected line. A strict majority
+        # prevents newly resolved lines in a wide gap from displacing the original.
+        closest, runner_up = np.partition(distances, 1, axis=0)[:2]
+        valid = (closest < runner_up) & (2 * closest < spacing)
+        votes = np.bincount(np.argmin(distances, axis=0)[valid], minlength=len(candidates))
+        winner = candidates[int(np.argmax(votes))]
+        if 2 * np.max(votes) <= line.x.size or (matches and winner <= matches[-1]):
+            return []
+        matches.append(winner)
+    return [after[index] for index in matches]
+
+
 def check_text_lines(source: Samples, result: Samples) -> ReviewReason | None:
     """Accept a text warp only when the typical row is closer to horizontal.
 
