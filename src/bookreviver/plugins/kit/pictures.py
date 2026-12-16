@@ -255,17 +255,19 @@ class PictureZones:
         return self.paint((height, width), regions)
 
     @staticmethod
-    def paint(shape: tuple[int, ...], regions: Regions) -> Samples:
+    def paint(shape: tuple[int, ...], regions: Regions, *, initial: int = 0) -> Samples:
         """Rasterise the ordered additions and exclusions identically at every cleanup step.
 
         :param shape: Page height and width, optionally followed by the channel count.
         :type shape: tuple[int, ...]
+        :param initial: Label outside the selection, distinct from explicit exclusions for overlay masks.
+        :type initial: int
         :param regions: Picture polygons in the coordinates of the current raster.
         :type regions: Regions
         :returns: A binary plane with one inside the protected pictures.
         :rtype: Samples
         """
-        mask = np.zeros(shape[:2], dtype=np.uint8)
+        mask = np.full(shape[:2], initial, dtype=np.uint8)
         for zone in regions.zones:
             # Nearest cell with half-open boundaries. Ties to even move an edge
             # by one pixel when its polygon is translated by an odd integer.

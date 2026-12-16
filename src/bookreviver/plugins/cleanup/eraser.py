@@ -126,8 +126,9 @@ class Eraser(ModelProcessor):
         brushed = self._brushed(step_input, image.shape[:2])
         frame = content_frame_of(facts)
         data = image_data(image, facts, color_mode) | source_size_data(image, step_input.scale)
-        if VersionData.PICTURE_REGIONS in facts:
-            data[VersionData.PICTURE_REGIONS] = facts[VersionData.PICTURE_REGIONS]
+        for key in (VersionData.PICTURE_REGIONS, VersionData.PICTURE_GRID):
+            if key in facts:
+                data[key] = facts[key]
         if frame is not None:
             data[VersionData.CONTENT_FRAME] = frame.to_data()
         margins = frame if params.fill_outside_frame else None

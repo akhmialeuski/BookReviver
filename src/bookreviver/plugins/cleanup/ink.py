@@ -15,6 +15,7 @@ import numpy as np
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Regions
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.output_raster import PictureGrid
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import (
     BLACK,
@@ -83,7 +84,12 @@ class InkProcessor(ModelProcessor, ABC):
         if not isinstance(stored, Mapping):
             return ink, None
         regions = Regions.from_data(stored).scaled(step_input.scale)
-        protected = PictureZones.paint(image.shape, regions).astype(np.bool_)
+        grid = step_input.input_data.get(VersionData.PICTURE_GRID)
+        if isinstance(grid, dict):
+            projection = PictureGrid(**grid).scaled(step_input.scale)
+            protected = projection.paint(image.shape, regions).astype(np.bool_)
+        else:
+            protected = PictureZones.paint(image.shape, regions).astype(np.bool_)
         ink[protected] = False
         return ink, protected
 
@@ -115,8 +121,9 @@ class InkProcessor(ModelProcessor, ABC):
         color_mode = color_mode_of(samples, facts)
         carried = image_data(samples, facts, color_mode)
         carried |= data
-        if VersionData.PICTURE_REGIONS in facts:
-            carried[VersionData.PICTURE_REGIONS] = facts[VersionData.PICTURE_REGIONS]
+        for key in (VersionData.PICTURE_REGIONS, VersionData.PICTURE_GRID):
+            if key in facts:
+                carried[key] = facts[key]
         if frame := content_frame_of(facts):
             carried[VersionData.CONTENT_FRAME] = frame.to_data()
         review = settle_review(carried, None, facts)

@@ -4,9 +4,11 @@ from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
+from attrs import frozen
 
-from bookreviver.domain.geometry import Point, Transform, TransformKind, Zone
+from bookreviver.domain.geometry import Point, Regions, Transform, TransformKind, Zone
 from bookreviver.plugins.kit.cv_image import WHITE, scan_area
+from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Samples
@@ -93,6 +95,40 @@ class OutputRaster:
             points=tuple(Point(x=p.x * self.ratio + self.dx, y=p.y * self.ratio + self.dy) for p in zone.points),
         )
 
+    def grid(self, native: int) -> PictureGrid:
+        """Describe the sampling grid for edits made before enlargement.
+
+        :param native: Number of initial detections made directly on the output.
+        :type native: int
+        :returns: Mapping for reapplying the protection mask during cleanup.
+        :rtype: PictureGrid
+        """
+        return PictureGrid(self.ratio, self.dx, self.dy, native)
+
+
+# The third label leaves a native detection untouched. Zero explicitly removes it.
+_UNTOUCHED = WHITE
+
+
+@frozen
+class PictureGrid:
+    """Map source pixel cells and ordered corrections onto the output sheet."""
+
+    ratio: float
+    dx: float
+    dy: float
+    native: int
+
+    def scaled(self, factor: float) -> PictureGrid:
+        """Carry an existing selection into a preview of the output.
+
+        :param factor: Preview ratio relative to full output dimensions.
+        :type factor: float
+        :returns: Projection into preview pixels.
+        :rtype: PictureGrid
+        """
+        return PictureGrid(self.ratio * factor, self.dx * factor, self.dy * factor, self.native)
+
     def inverse(self, zone: Zone) -> Zone:
         """Bring an output polygon back to editor coordinates.
 
@@ -105,3 +141,30 @@ class OutputRaster:
             mode=zone.mode,
             points=tuple(Point(x=(p.x - self.dx) / self.ratio, y=(p.y - self.dy) / self.ratio) for p in zone.points),
         )
+
+    def paint(self, shape: tuple[int, ...], regions: Regions) -> Samples:
+        """Resample ordered source labels at output pixel centres without interpolating classes.
+
+        :param shape: Output shape.
+        :type shape: tuple[int, ...]
+        :param regions: Polygons in output coordinates, with native detections first.
+        :type regions: Regions
+        :returns: Protection mask for the final raster.
+        :rtype: Samples
+        """
+        if self.ratio <= 1 or self.native == len(regions.zones):
+            return PictureZones.paint(shape, regions)
+        # A polygon vertex denotes a pixel centre. Scaling vertices alone
+        # drops the final row and column. Rasterise on the selection grid,
+        # then take the nearest source label using half-open pixel cells.
+        height, width = shape[:2]
+        rows, cols = round(height / self.ratio), round(width / self.ratio)
+        source = Regions(zones=tuple(self.inverse(zone) for zone in regions.zones[self.native :]))
+        labels = PictureZones.paint((rows, cols), source, initial=_UNTOUCHED if self.native else 0)
+        y = np.floor((np.arange(height) + 0.5 - self.dy) / self.ratio).astype(np.intp)
+        x = np.floor((np.arange(width) + 0.5 - self.dx) / self.ratio).astype(np.intp)
+        enlarged = labels[np.ix_(y.clip(0, rows - 1), x.clip(0, cols - 1))]
+        if self.native:
+            native = PictureZones.paint(shape, Regions(zones=regions.zones[: self.native]))
+            np.copyto(enlarged, native, where=enlarged == _UNTOUCHED)
+        return np.asarray(enlarged, dtype=np.uint8)

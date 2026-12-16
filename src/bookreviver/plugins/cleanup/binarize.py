@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, Self
 import cv2
 import doxapy
 import numpy as np
+from attrs import asdict
 from PIL import Image
 from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_validator
 
@@ -72,6 +73,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.geometry import Zone
+    from bookreviver.plugins.cleanup.output_raster import PictureGrid
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.plugins.kit.pictures import Planes
     from bookreviver.ports.processing import StepInput
@@ -512,6 +514,7 @@ class ScanTones:
         self.area = raster.area
         self.params = params
         self.threshold: float | None = None
+        self.picture_grid: PictureGrid | None = None
 
     @cached_property
     def background(self) -> Samples | Planes:
@@ -655,6 +658,8 @@ class Binarize(ModelProcessor):
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
+        if tones.picture_grid is not None:
+            data[VersionData.PICTURE_GRID] = asdict(tones.picture_grid)
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
         transform = tones.raster.transform()
@@ -803,26 +808,27 @@ class Binarize(ModelProcessor):
         search = PictureZones(scan.balanced_gray)
         return search.find(contours=scan.params.picture_contours)
 
-    def _picture_zones(self, scan: ScanTones, step_input: StepInput) -> list[Zone]:
+    def _picture_zones(self, scan: ScanTones, step_input: StepInput) -> tuple[list[Zone], int]:
         """Choose picture zones in the raster coordinates of the mixed output.
 
         :param scan: Source of automatic detections when no layout exists.
         :type scan: ScanTones
         :param step_input: Upstream layout and paper corrections in full input pixels.
         :type step_input: StepInput
-        :returns: Ordered protection zones before this step's own additions and exclusions.
-        :rtype: list[Zone]
+        :returns: Ordered zones and the number detected at output resolution.
+        :rtype: tuple[list[Zone], int]
         """
         facts = step_input.input_data
         stored = facts.get(VersionData.PICTURE_REGIONS)
-        if not scan.params.use_layout_pictures or not isinstance(stored, dict):
-            return self._illustrations(scan)
-        inherited = [scan.raster.forward(zone) for zone in Regions.from_data(stored).zones]
-        # Layout supplies a complete selection, even if the user removed every picture.
-        # Background alone supplies edits to apply after the detector. Preserve their order.
-        if VersionData.BLOCKS in facts:
-            return inherited
-        return [*self._illustrations(scan), *inherited]
+        inherited: list[Zone] = []
+        if scan.params.use_layout_pictures and isinstance(stored, dict):
+            inherited = [scan.raster.forward(zone) for zone in Regions.from_data(stored).zones]
+            # Layout supplies a complete selection, even when empty. Background
+            # alone supplies ordered corrections to apply after native detections.
+            if VersionData.BLOCKS in facts:
+                return inherited, 0
+        detected = self._illustrations(scan)
+        return [*detected, *inherited], len(detected)
 
     def _mixed(
         self, scan: ScanTones, step_input: StepInput, enlargement: float
@@ -840,10 +846,13 @@ class Binarize(ModelProcessor):
         """
         edit = step_input.edit
         drawn = edit.geometry.zones if edit is not None and isinstance(edit.geometry, Regions) else ()
-        found = self._picture_zones(scan, step_input)
+        found, native = self._picture_zones(scan, step_input)
         pictures = Regions(zones=tuple(found) + tuple(scan.raster.forward(zone) for zone in drawn))
-        picture = PictureZones.paint(scan.gray.shape, pictures).astype(np.bool_)
-        zones = [scan.raster.inverse(zone).to_data() for zone in found]
+        grid = scan.raster.grid(native)
+        if enlargement > 1 and native < len(pictures.zones):
+            scan.picture_grid = grid
+        picture = grid.paint(scan.gray.shape, pictures).astype(np.bool_)
+        zones = [grid.inverse(zone).to_data() for zone in found]
         text = self._paint(self._ink(scan, step_input, enlargement, picture))
         if not picture.any():
             return text, zones, pictures
