@@ -63,6 +63,12 @@ class PaperParams(Params):
         title='Largest dark stroke, px',
         description='Closing window in original pixels. Set wider than printed strokes and narrower than the shadow.',
     )
+    edge_ink: bool = Field(
+        default=False,
+        title='Preserve strokes touching the scan edge',
+        description='For tight crops, choose a window radius wider than the edge stroke. '
+        'Leave off for dark gutter shadows.',
+    )
     clear_margins: bool = Field(
         default=False,
         title='Clear margins',
@@ -118,7 +124,7 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     :rtype: tuple[Samples,Samples,str]
     """
     span = odd_size(params.span * scale)
-    background = paper_field(image, span)
+    background = paper_field(image, span, edge_ink=params.edge_ink)
     tone = np.full(COLOR_PLANES, WHITE, dtype=np.uint8)
     sample = ''
     if params.surface in {'book', 'page', 'texture'} and not protected.all():
@@ -189,7 +195,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key='background.paper',
-        version='4',
+        version='5',
         book_fields=('book_colour',),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,

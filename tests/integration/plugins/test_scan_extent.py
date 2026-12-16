@@ -17,6 +17,7 @@ from bookreviver.plugins.layout.blocks import Layout
 from tests.harness.images.runner import run_on
 
 if TYPE_CHECKING:
+    from bookreviver.core.plugins import Processor
     from bookreviver.domain.metadata import MetadataMap
 
 
@@ -187,3 +188,39 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
         np.testing.assert_array_equal(output.convert('RGB'), expected)
     assert placed.transform.matrix == (ratio, 0, x - left * ratio, 0, ratio, y - 99 * ratio, 0, 0, 1)
     assert placed.data[VersionData.ZONES] == [moved.zone().to_data()]
+
+
+@pytest.mark.parametrize('scale', [1.0, 0.5])
+@pytest.mark.parametrize('stage', ['background', 'cleanup'])
+def test_edge_strokes_survive_tight_crops(tmp_path: Path, scale: float, stage: str) -> None:
+    """Keep the four edges of a printed frame on a page placed within white padding.
+
+    :param tmp_path: Work directory.
+    :type tmp_path: Path
+    :param scale: Full or preview scale.
+    :type scale: float
+    :param stage: Processor that applies the illumination field.
+    :type stage: str
+    """
+    paper = (240, 200, 160)
+    scan = Image.new('RGB', (120, 160), tuple(value // 2 for value in paper))
+    scan.paste(paper, (4, 4, 116, 156))
+    sheet = Image.new('RGB', (200, 240), 'white')
+    sheet.paste(scan, (40, 40))
+    size = (round(sheet.width * scale), round(sheet.height * scale))
+    source = tmp_path / 'tight.png'
+    sheet.resize(size, Image.Resampling.NEAREST).save(source)
+    facts: MetadataMap = {VersionData.SCAN_FRAME: Rect(left=40, top=40, width=120, height=160).to_data()}
+    if stage == 'background':
+        processor: Processor = Paper()
+        params: MetadataMap = {'surface': 'white', 'span': 21, 'edge_ink': True}
+    else:
+        processor = Binarize()
+        params = {'mode': 'color', 'illumination_span': 21, 'edge_ink': True}
+    output = run_on(processor, source, tmp_path, params, facts=facts, scale=scale)
+    expected = Image.new('RGB', sheet.size, 'white')
+    expected.paste((128, 128, 128), (40, 40, 160, 200))
+    expected.paste('white', (44, 44, 156, 196))
+    assert output.image is not None
+    with Image.open(output.image) as page:
+        np.testing.assert_array_equal(page.convert('RGB'), expected.resize(size, Image.Resampling.NEAREST))

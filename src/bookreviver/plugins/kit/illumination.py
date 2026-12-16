@@ -11,9 +11,11 @@ if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Samples
 
 
-def paper_field(image: Samples, span: float) -> Samples:
+def paper_field(image: Samples, span: float, *, edge_ink: bool = False) -> Samples:
     """Estimate the local paper colour without brightening the estimated edge of a gutter.
 
+    :param edge_ink: Restrict both morphological passes to observed samples on tightly cropped pages.
+    :type edge_ink: bool
     :param image: Original grayscale or BGR samples.
     :type image: Samples
     :param span: Width covering an ink stroke in raster pixels.
@@ -28,8 +30,13 @@ def paper_field(image: Samples, span: float) -> Samples:
     radius = odd_size(span) // 2
     # A window wider than the image can only add copies of already present edge samples.
     dx, dy = min(radius, width - 1), min(radius, height - 1)
-    padded = cv2.copyMakeBorder(image, dy, dy, dx, dx, cv2.BORDER_REPLICATE)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * dx + 1, 2 * dy + 1))
+    if edge_ink:
+        # OpenCV's default morphology border is neutral for each operation.
+        # A cropped stroke therefore ends at the sheet boundary instead of
+        # being replicated indefinitely and mistaken for a broad shadow.
+        return np.asarray(cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel), dtype=np.uint8)
+    padded = cv2.copyMakeBorder(image, dy, dy, dx, dx, cv2.BORDER_REPLICATE)
     closed = cv2.morphologyEx(padded, cv2.MORPH_CLOSE, kernel)
     return np.asarray(closed[dy : dy + height, dx : dx + width], dtype=np.uint8)
 

@@ -168,6 +168,12 @@ class CommonParams(Params):
         title='Correct shadows before thresholding, px',
         description='Zero keeps the current tone method. Set wider than the largest stroke to remove gutter shading.',
     )
+    edge_ink: bool = Field(
+        default=False,
+        title='Preserve strokes touching the scan edge',
+        description='For tight crops, choose a window radius wider than the edge stroke. '
+        'Leave off for dark gutter shadows. Requires a positive shadow correction window.',
+    )
     stain_strength: float = Field(
         default=0.0,
         ge=0.0,
@@ -516,7 +522,7 @@ class ScanTones:
         """
         image = self.page[self.area]
         if self.params.illumination_span:
-            return paper_field(image, self.params.illumination_span * self.raster.ratio)
+            return paper_field(image, self.params.illumination_span * self.raster.ratio, edge_ink=self.params.edge_ink)
         return fitted_light(image)
 
     @cached_property
@@ -606,7 +612,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='13',
+        version='14',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
