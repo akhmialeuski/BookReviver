@@ -79,6 +79,7 @@ COMMON_FIELDS: set[str] = {
     'illumination_span',
     'edge_ink',
     'stain_rgb',
+    'bound_stains',
     'two_stains',
     'second_stain_rgb',
     'paper_rgb',

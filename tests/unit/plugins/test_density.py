@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from bookreviver.plugins.cleanup.density import ThreeDyes
+from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, separate_ink
 
 INK = '#7F7F7F'
 FIRST = '#7F3F1F'
@@ -89,3 +89,23 @@ def test_projection_matches_explicit_faces(second: str) -> None:
     # Scale roundoff by the condition number and the largest input density.
     tolerance = np.finfo(float).eps * np.linalg.cond(basis) * np.linalg.norm(density, axis=0).max()
     np.testing.assert_allclose(actual[0], expected, atol=tolerance)
+
+
+def test_bounded_stain_recovers_ink() -> None:
+    """Keep absorption beyond the measured stain even along its exact colour ray."""
+    scan = np.array([[[3, 15, 63]]], dtype=np.uint8)
+    paper = np.full_like(scan, 255)
+    weights = ink_weights(FIRST, INK)
+    np.testing.assert_array_equal(separate_ink(scan, weights, 1, paper), 255)
+    np.testing.assert_array_equal(separate_ink(scan, weights, 1, paper, bounded=True), 63)
+
+
+def test_one_saturated_stain_with_another_free() -> None:
+    """Recover ink when only the first stain reaches its upper bound."""
+    # The KKT residual is orthogonal to ink and the second stain and has
+    # positive dot product with the first, so increasing it would help.
+    basis = np.array([[1, 1, 1], [3, 2, 1], [2, 1, 3]])
+    density = (np.array([1, 1, 0.5]) @ basis + [2, -1, -1]) * np.log(2)
+    model = ThreeDyes(INK, FIRST, SECOND)
+    actual = model.ink_density(density[None, None, :], bounded=True)
+    np.testing.assert_allclose(actual, np.log(2))

@@ -4,6 +4,7 @@ Beer-Lambert attenuation gives a linear model in optical density. Scanner RGB is
 reflectance, so use a sample from the same scan. The samples must have independent density vectors.
 """
 
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import cv2
@@ -62,7 +63,7 @@ def _absorption(image: Samples, background: Samples | Planes | None, rows: slice
     return np.asarray(np.log((WHITE + 1) / (values + 1)), dtype=np.float32)
 
 
-def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floats, Floats]:
+def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floats, Floats, float]:
     """Solve for ink with both absorbers present and with ink alone.
 
     :param paper: Paper colour at the samples.
@@ -71,8 +72,8 @@ def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floa
     :type sample: str
     :param ink_rgb: A clean stroke on white paper as #RRGGBB.
     :type ink_rgb: str
-    :returns: Linear forms for the unconstrained solution and its ink-only boundary.
-    :rtype: tuple[Floats, Floats]
+    :returns: Linear forms for both components, ink alone and projected density of one stain sample.
+    :rtype: tuple[Floats, Floats, float]
     :raises ValueError: If the samples cannot be separated.
     """
     ink = _density_vector(ink_rgb, paper)
@@ -85,7 +86,8 @@ def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floa
         err_msg = 'Choose non-white ink and stain samples with independent optical densities.'
         raise ValueError(err_msg)
     # Express the ink contribution in mean optical density so sample darkness cancels.
-    return solution[0] * ink.mean(), ink * ink.mean() / (ink @ ink)
+    alone = ink * ink.mean() / (ink @ ink)
+    return solution[0] * ink.mean(), alone, float(alone @ stain)
 
 
 class ThreeDyes:
@@ -123,27 +125,38 @@ class ThreeDyes:
         solution[0] = projection * axis.mean()
         self._weights = solution
 
-    def ink_density(self, density: Floats) -> Floats:
+    def ink_density(self, density: Floats, *, bounded: bool = False) -> Floats:
         """Select the closest feasible optical-density projection for every pixel.
 
+        :param bounded: Limit each stain to one measured sample.
+        :type bounded: bool
         :param density: BGR optical densities for one strip.
         :type density: Floats
         :returns: Mean absorption due to the ink alone.
         :rtype: Floats
         """
         ink, a, b = cv2.split(cv2.transform(density, self._weights))
-        # In the projected plane a negative coordinate puts the optimum
-        # on a bounding ray or at the origin. Transfer its projection onto
-        # the other ray before clipping. This also handles obtuse cones.
-        first = np.maximum(0, a + self._a_from_b * np.minimum(b, 0))
-        second = np.maximum(0, b + self._b_from_a * np.minimum(a, 0))
+        # Eliminate one coordinate at a time. With a free first coordinate,
+        # the second is the unrestricted value clipped to its interval.
+        # Transfer its excess onto the first ray. Convexity then lets us
+        # clip the first coordinate too. Reverse the roles for the second.
+        if bounded:
+            first = np.clip(a + self._a_from_b * (b - np.clip(b, 0, 1)), 0, 1)
+            second = np.clip(b + self._b_from_a * (a - np.clip(a, 0, 1)), 0, 1)
+        else:
+            first = np.maximum(0, a + self._a_from_b * np.minimum(b, 0))
+            second = np.maximum(0, b + self._b_from_a * np.minimum(a, 0))
         # The loss minimised over nonnegative stains is convex in ink.
         # A negative minimiser therefore moves to zero when constrained.
         return np.maximum(0, ink - self._ink_cost[0] * first - self._ink_cost[1] * second)
 
-    def separate(self, balanced: Samples, strength: float, *, background: Samples | Planes | None = None) -> Samples:
+    def separate(
+        self, balanced: Samples, strength: float, *, background: Samples | Planes | None = None, bounded: bool = False
+    ) -> Samples:
         """Remove the requested fraction of both stains with bounded temporary storage.
 
+        :param bounded: Limit stain concentrations to the calibration samples.
+        :type bounded: bool
         :param background: Continuous illumination estimate if using the original scan.
         :type background: Samples | Planes | None
         :param balanced: BGR image, corrected when no background is supplied.
@@ -157,7 +170,7 @@ class ThreeDyes:
         for top in range(0, len(result), _STRIP_ROWS):
             rows = slice(top, top + _STRIP_ROWS)
             density = np.asarray(_absorption(balanced, background, rows), dtype=np.float64)
-            remaining = self.ink_density(density)
+            remaining = self.ink_density(density, bounded=bounded)
             if strength != 1:
                 mean = density.mean(axis=2)
                 remaining = np.maximum(0, mean + strength * (remaining - mean))
@@ -167,16 +180,20 @@ class ThreeDyes:
 
 def separate_ink(
     scan: Samples,
-    projections: tuple[Floats, Floats],
+    projections: tuple[Floats, Floats, float],
     strength: float,
     background: Samples | Planes,
+    *,
+    bounded: bool = False,
 ) -> Samples:
     """Estimate ink by nonnegative least squares, processing strips to bound working memory.
 
+    :param bounded: Limit the fitted stain to one measured sample.
+    :type bounded: bool
     :param background: Local paper estimate.
     :type background: Samples | Planes
     :param projections: Calibrated two-component and ink-only linear forms.
-    :type projections: tuple[Floats, Floats]
+    :type projections: tuple[Floats, Floats, float]
     :param scan: Original scan.
     :type scan: Samples
     :param strength: One removes the fitted stain, lesser values keep part of it.
@@ -184,9 +201,9 @@ def separate_ink(
     :returns: Grayscale reflectance of the remaining ink.
     :rtype: Samples
     """
-    both, alone = projections
-    weights = np.asarray([both], dtype=np.float32)
-    boundary = np.asarray([alone], dtype=np.float32)
+    weights = np.asarray([projections[0]], dtype=np.float32)
+    boundary = np.asarray([projections[1]], dtype=np.float32)
+    stain = projections[2]
     average = np.full_like(weights, 1 / COLOR_PLANES)
     neutral = np.array_equal(boundary, average)
     result = np.empty(scan.shape[:2], dtype=np.uint8)
@@ -197,8 +214,28 @@ def separate_ink(
         mean = cv2.transform(density, average)
         upper = mean if neutral else cv2.transform(density, boundary)
         # If the stain coefficient is negative, the constrained optimum is ink alone.
-        # If the ink coefficient is negative, the optimum has zero ink. Clamp before blending.
-        removed = mean - np.clip(ink, 0, upper)
+        # At the opposite boundary, subtract one complete stain sample
+        # before projecting the residual onto the nonnegative ink ray.
+        lower = np.maximum(0, upper - stain) if bounded else 0
+        removed = mean - np.clip(ink, lower, upper)
         remaining = np.maximum(0, mean - strength * removed)
         result[band] = np.rint((WHITE + 1) * np.exp(-remaining) - 1)
     return result
+
+
+@lru_cache
+def three_dyes(ink: str, first: str, second: str, paper: str) -> ThreeDyes:
+    """Reuse the same read-only projection matrices across validation and book pages.
+
+    :param paper: Colour of the substrate.
+    :type paper: str
+    :param ink: Ink sample.
+    :type ink: str
+    :param first: First stain.
+    :type first: str
+    :param second: Second stain.
+    :type second: str
+    :returns: Calibrated projections.
+    :rtype: ThreeDyes
+    """
+    return ThreeDyes(ink, first, second, paper)

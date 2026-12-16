@@ -65,9 +65,12 @@ class TestPaperReference:
         expected[70:90, 116:120] = INK
         np.testing.assert_array_equal(read_gray(output.image), expected)
 
-    @pytest.mark.parametrize('paper', [(251, 211, 123), (235, 187, 90), (230, 202, 155)])
+    @pytest.mark.parametrize(
+        ('paper', 'bounded'),
+        [((251, 211, 123), False), ((235, 187, 90), False), ((230, 202, 155), False), ((255, 180, 120), True)],
+    )
     def test_crossing_stains_on_yellow_paper(
-        self, fx_binarize: Processor, tmp_path: Path, paper: tuple[int, int, int]
+        self, fx_binarize: Processor, tmp_path: Path, paper: tuple[int, int, int], *, bounded: bool
     ) -> None:
         """Recover the exact foreground through crossing stains, including dark intersections.
 
@@ -75,6 +78,8 @@ class TestPaperReference:
         :type fx_binarize: Processor
         :param tmp_path: Processing directory.
         :type tmp_path: Path
+        :param bounded: Whether both swatches specify the maximum stain densities.
+        :type bounded: bool
         :param paper: Unprinted paper RGB.
         :type paper: tuple[int,int,int]
         """
@@ -101,6 +106,7 @@ class TestPaperReference:
                 'stain_strength': 1.0,
                 'illumination_span': 41,
                 'paper_rgb': base,
+                'bound_stains': bounded,
                 'ink_rgb': stroke,
                 'stain_rgb': first,
                 'second_stain_rgb': second,

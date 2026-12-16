@@ -69,6 +69,20 @@ class OutputRaster:
         self.page = np.full((height, width, *scan.shape[2:]), WHITE, dtype=np.uint8)
         self.page[self.area] = resized
 
+    def sheet(self, layer: Samples) -> Samples:
+        """Put a corrected scan back on the common white sheet.
+
+        :param layer: Single or multiple corrected channels.
+        :type layer: Samples
+        :returns: The layer with the original sheet dimensions.
+        :rtype: Samples
+        """
+        if layer.shape[:2] == self.page.shape[:2]:
+            return layer
+        result = np.full((*self.page.shape[:2], *layer.shape[2:]), WHITE, dtype=np.uint8)
+        result[self.area] = layer
+        return result
+
     def transform(self) -> Transform:
         """Record the actual mapping including any fractional displacement.
 

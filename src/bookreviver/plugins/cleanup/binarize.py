@@ -24,7 +24,7 @@ the enlarged page, with the window enlarged in step. A page whose resolution is 
 is a preview, which is made to be fast.
 """
 
-from functools import cached_property, lru_cache
+from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, Self, override
 
 import cv2
@@ -41,7 +41,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, separate_ink
+from bookreviver.plugins.cleanup.density import ink_weights, separate_ink, three_dyes
 from bookreviver.plugins.cleanup.output_raster import OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
@@ -127,30 +127,13 @@ def _method(method: BinarizationMethod) -> Any:
     return Field(default=method, title=METHOD_TITLE, description=METHOD_DESCRIPTION)
 
 
-@lru_cache
-def _three_dyes(ink: str, first: str, second: str, paper: str) -> ThreeDyes:
-    """Reuse the same read-only projection matrices across validation and book pages.
-
-    :param paper: Colour of the substrate.
-    :type paper: str
-    :param ink: Ink sample.
-    :type ink: str
-    :param first: First stain.
-    :type first: str
-    :param second: Second stain.
-    :type second: str
-    :returns: Calibrated projections.
-    :rtype: ThreeDyes
-    """
-    return ThreeDyes(ink, first, second, paper)
-
-
 class CommonParams(Params):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
+    :ivar bound_stains: Bound the stain concentrations by the supplied references.
     :ivar two_stains: Separate a second absorber.
     :ivar second_stain_rgb: Colour of the second isolated stain.
     :ivar ink_rgb: Colour of a clean stroke on the sampled paper.
@@ -203,6 +186,12 @@ class CommonParams(Params):
         json_schema_extra={'format': 'color'},
         title='Stain colour',
         description='Sample a stain on the sampled paper. Choose a different hue from the ink.',
+    )
+    bound_stains: bool = Field(
+        default=False,
+        title='Use darkest stain samples as limits',
+        description='Sample each stain at its darkest isolated point. Limit each fitted stain to that density '
+        'to preserve darker overlapping text. Leave off if stronger stains occur elsewhere.',
     )
     two_stains: bool = Field(
         default=False,
@@ -262,7 +251,7 @@ class CommonParams(Params):
         :raises ValueError: If the colour basis is rank deficient.
         """
         if self.two_stains:
-            _three_dyes(self.ink_rgb, self.stain_rgb, self.second_stain_rgb, self.paper_rgb)
+            three_dyes(self.ink_rgb, self.stain_rgb, self.second_stain_rgb, self.paper_rgb)
         else:
             ink_weights(sample=self.stain_rgb, ink_rgb=self.ink_rgb, paper=self.paper_rgb)
         return self
@@ -538,7 +527,7 @@ class ScanTones:
         if not self.params.illumination_span:
             return self.page
         values = cv2.divide(self.page[self.area], np.maximum(self.background, 1), scale=WHITE)
-        return self.sheet(np.asarray(values, dtype=np.uint8))
+        return self.raster.sheet(np.asarray(values, dtype=np.uint8))
 
     @cached_property
     def gray(self) -> Samples:
@@ -552,20 +541,6 @@ class ScanTones:
             return np.asarray(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
         return page
 
-    def sheet(self, layer: Samples) -> Samples:
-        """Put a corrected scan back on the common white sheet.
-
-        :param layer: Single or multiple corrected channels.
-        :type layer: Samples
-        :returns: The layer with the original sheet dimensions.
-        :rtype: Samples
-        """
-        if layer.shape[:2] == self.page.shape[:2]:
-            return layer
-        result = np.full((*self.page.shape[:2], *layer.shape[2:]), WHITE, dtype=np.uint8)
-        result[self.area] = layer
-        return result
-
     @cached_property
     def balanced_gray(self) -> Samples:
         """Flat-field corrected gray scan in sheet coordinates.
@@ -573,7 +548,7 @@ class ScanTones:
         :returns: White background with corrected gray samples.
         :rtype: Samples
         """
-        return self.gray if self.params.illumination_span else self.sheet(level_light(self.gray[self.area]))
+        return self.gray if self.params.illumination_span else self.raster.sheet(level_light(self.gray[self.area]))
 
     @cached_property
     def balanced(self) -> Samples:
@@ -584,7 +559,7 @@ class ScanTones:
         """
         if self.params.illumination_span:
             return self.corrected
-        return self.sheet(level_light(image=self.page[self.area], background=self.background))
+        return self.raster.sheet(level_light(image=self.page[self.area], background=self.background))
 
     def ink_plane(self) -> Samples:
         """Apply stain separation before the selected threshold, only to the text layer.
@@ -597,14 +572,17 @@ class ScanTones:
         params = self.params
         scan = self.page[self.area]
         if params.two_stains:
-            dyes = _three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
-            return self.sheet(dyes.separate(scan, params.stain_strength, background=self.background))
-        return self.sheet(
+            dyes = three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
+            return self.raster.sheet(
+                dyes.separate(scan, params.stain_strength, background=self.background, bounded=params.bound_stains)
+            )
+        return self.raster.sheet(
             separate_ink(
                 scan=scan,
                 background=self.background,
                 projections=ink_weights(sample=params.stain_rgb, ink_rgb=params.ink_rgb, paper=params.paper_rgb),
                 strength=params.stain_strength,
+                bounded=params.bound_stains,
             )
         )
 
@@ -615,7 +593,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='14',
+        version='15',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
