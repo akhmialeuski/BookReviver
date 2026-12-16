@@ -138,7 +138,7 @@ class PageEdgesParams(ResidualParams):
         title='Measure gutter width',
         description='Fit the top and bottom curl widths independently. Overrides the manual width.',
     )
-    gutter_percent: int = Field(
+    gutter_percent: float = Field(
         default=0,
         ge=0,
         le=MAX_GUTTER_PERCENT,
@@ -172,7 +172,7 @@ class UvDocParams(BendParams):
         title='Measure gutter width',
         description='Fit the top and bottom curl widths independently. Overrides the manual width.',
     )
-    gutter_percent: int = Field(
+    gutter_percent: float = Field(
         default=0,
         ge=0,
         le=MAX_GUTTER_PERCENT,
@@ -210,7 +210,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='4',
+        version='5',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,

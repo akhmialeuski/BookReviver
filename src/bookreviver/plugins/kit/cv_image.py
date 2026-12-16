@@ -121,7 +121,7 @@ def odd_size(size: float) -> int:
     return max(1, round(size) // 2 * 2 + 1)
 
 
-def sheet_of(brightness: Samples, threshold: float) -> Samples | None:
+def sheet_of(brightness: Samples, threshold: float, *, reconstruct: bool = False) -> Samples | None:
     """Take the sheet of paper of a scan as the largest bright region.
 
     The holes the lines of text leave in the paper are closed and the specks on the background are opened first.
@@ -130,6 +130,8 @@ def sheet_of(brightness: Samples, threshold: float) -> Samples | None:
     :type brightness: Samples
     :param threshold: Brightness above which a pixel is paper.
     :type threshold: float
+    :param reconstruct: Restore the selected component's boundary before opening.
+    :type reconstruct: bool
     :returns: The sheet as 1 where a pixel is of it and 0 elsewhere, or None when nothing is brighter than the
               threshold.
     :rtype: Samples | None
@@ -144,7 +146,15 @@ def sheet_of(brightness: Samples, threshold: float) -> Samples | None:
     if count <= BACKGROUND_ONLY_LABELS:
         return None
     largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    return np.asarray(labels == largest, dtype=np.uint8)
+    selected = labels == largest
+    if reconstruct:
+        # Opening by reconstruction. A rectangular opening clips narrow curls at
+        # the corners. Recover the connected component under the pre-opening mask,
+        # with the same eight-neighbour connectivity used to select the paper.
+        row, column = divmod(int(np.argmax(selected)), selected.shape[1])
+        cv2.floodFill(closed, None, (column, row), 1, flags=8)
+        return np.asarray(closed == 1, dtype=np.uint8)
+    return np.asarray(selected, dtype=np.uint8)
 
 
 def read_samples(path: Path) -> Samples:

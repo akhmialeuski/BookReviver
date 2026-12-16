@@ -74,7 +74,7 @@ class Flattening:
     mesh: Mesh | None = None
     lines: int = 0
     residual: float | None = None
-    gutter_widths: tuple[int, int] | None = None
+    gutter_widths: tuple[float, float] | None = None
     confidence: float | None = None
     review: ReviewReason | None = None
 

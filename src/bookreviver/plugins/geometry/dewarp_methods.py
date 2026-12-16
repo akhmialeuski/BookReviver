@@ -10,6 +10,7 @@ the curves. ``CurveSet`` holds the fitted curves and makes both the full mesh th
 summary the editor shows.
 """
 
+import math
 from typing import TYPE_CHECKING
 
 import cv2
@@ -183,13 +184,13 @@ class TextLinesMethod:
 class GutterCurve:
     """Least-squares edge with two independently signed curls and a straight centre."""
 
-    def __init__(self, edge: LineSample, percent: int | None) -> None:
-        """Fit the requested width or search the full integer range of the width control.
+    def __init__(self, edge: LineSample, percent: float | None) -> None:
+        """Fit a specified width or refine the best whole percentage on the sampled edge.
 
         :param edge: Measured upper or lower boundary.
         :type edge: LineSample
         :param percent: Width of each end, or None to measure this edge independently.
-        :type percent: int | None
+        :type percent: float | None
         """
         half_band = float(np.median(np.diff(edge.x))) / 2
         self._left = edge.left - half_band
@@ -197,37 +198,58 @@ class GutterCurve:
         # A constant edge has an exact zero-error solution for every width. There is no
         # measurable curl, so do not let rounding noise select an arbitrary knot.
         if percent is None and np.ptp(edge.y) == 0:
-            self.percent = 0
+            self.percent = 0.0
             self.error = 0.0
             self._fit = np.array([edge.y[0], 0.0, 0.0, 0.0])
             return
-        # Search every admissible width. For each fixed knot, SVD least squares gives the
-        # global minimum over the slope, intercept and both signed bend amplitudes.
-        widths = range(1, MAX_GUTTER_PERCENT + 1) if percent is None else (percent,)
-        self.error, self.percent, self._fit = min(self._candidate(edge, width) for width in widths)
+        self.error, self.percent, self._fit = (
+            self._candidate(edge, percent) if percent is not None else self._measure(edge, half_band)
+        )
 
-    def _candidate(self, edge: LineSample, width: int) -> tuple[float, int, Floats]:
+    def _measure(self, edge: LineSample, half_band: float) -> tuple[float, float, Floats]:
+        """Locate the bend on the coarse grid, then resolve it at sample centres and boundaries.
+
+        :param edge: Observed paper boundary.
+        :type edge: LineSample
+        :param half_band: Half a sampled column in source pixels.
+        :type half_band: float
+        :returns: RMS error, width in percent and fitted coefficients.
+        :rtype: tuple[float, float, Floats]
+        """
+        # At every fixed knot SVD least squares solves for the slope, intercept and both
+        # signed amplitudes. Keep the coarse solution unless a finer knot reduces RMS.
+        best = min(self._candidate(edge, width) for width in range(1, MAX_GUTTER_PERCENT + 1))
+        step = PERCENT * half_band / self._span
+        lower = max(1.0, best[1] - 1)
+        upper = min(MAX_GUTTER_PERCENT, best[1] + 1)
+        for index in range(math.ceil(lower / step), math.floor(upper / step) + 1):
+            candidate = self._candidate(edge, index * step)
+            if candidate[0] < best[0]:
+                best = candidate
+        return best
+
+    def _candidate(self, edge: LineSample, width: float) -> tuple[float, float, Floats]:
         """Score one fixed width, excluding fits with unidentifiable coefficients.
 
         :param edge: Sampled sheet boundary.
         :type edge: LineSample
         :param width: Width in percent of the detected paper.
-        :type width: int
+        :type width: float
         :returns: RMS error, width and fitted coefficients.
-        :rtype: tuple[float, int, Floats]
+        :rtype: tuple[float, float, Floats]
         """
         basis = self._basis(edge.x, width)
         fit, _, rank, _ = np.linalg.lstsq(basis, edge.y, rcond=None)
         error = float(np.sqrt(np.mean((basis @ fit - edge.y) ** 2))) if rank == basis.shape[1] else float('inf')
         return error, width, fit
 
-    def _basis(self, x: Floats, width: int) -> Floats:
+    def _basis(self, x: Floats, width: float) -> Floats:
         """Evaluate the spline basis, extending the ends level beyond the paper.
 
         :param x: Column positions.
         :type x: Floats
         :param width: Width of each end in percent.
-        :type width: int
+        :type width: float
         :returns: Intercept, slope and the two independent bends.
         :rtype: Floats
         """
@@ -252,13 +274,13 @@ class GutterCurve:
 class GutterFit:
     """Fit the top and bottom independently to allow different extents of curvature."""
 
-    def __init__(self, edges: Sequence[LineSample], percent: int | None) -> None:
+    def __init__(self, edges: Sequence[LineSample], percent: float | None) -> None:
         """Fit both boundaries of the sheet.
 
         :param edges: Top and bottom of the sheet.
         :type edges: Sequence[LineSample]
         :param percent: Explicit width in percent or None for automatic measurement.
-        :type percent: int | None
+        :type percent: float | None
         """
         self._curves = [GutterCurve(edge, percent) for edge in edges]
 
@@ -296,11 +318,11 @@ class GutterFit:
 class PageEdgesMethod:
     """Finds how a page is bent by the top and the bottom edge of its sheet, for pages with few lines of text."""
 
-    def __init__(self, image: Samples, *, max_residual: float, gutter_percent: int | None = 0) -> None:
+    def __init__(self, image: Samples, *, max_residual: float, gutter_percent: float | None = 0) -> None:
         """Shrink the page and keep the limit.
 
         :param gutter_percent: Share of each end to fit locally, zero for global curves, None for automatic widths.
-        :type gutter_percent: int | None
+        :type gutter_percent: float | None
 
         :param image: The samples of the page.
         :type image: Samples
@@ -332,7 +354,7 @@ class PageEdgesMethod:
         split = OtsuSplit.of(self._brightness)
         if split.contrast < MIN_TONE_CONTRAST:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
-        sheet = sheet_of(self._brightness, split.threshold)
+        sheet = sheet_of(self._brightness, split.threshold, reconstruct=self._gutter_percent != 0)
         if sheet is None:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
         if self._gutter_percent != 0:

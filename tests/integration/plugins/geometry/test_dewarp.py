@@ -608,8 +608,10 @@ class TestGutterEdges:
         assert_expectations()
 
     @pytest.mark.parametrize('side', ['left', 'right'])
+    @pytest.mark.parametrize('offsets', [(45, -38), (-45, 38), (45, 38), (-45, -38)])
+    @pytest.mark.parametrize('widths', [(0.12, 0.36), (0.125, 0.365), (0.315, 0.145)])
     def test_automatic_widths_follow_different_upper_and_lower_curls(
-        self, fx_dewarp: Processor, tmp_path: Path, side: str
+        self, fx_dewarp: Processor, tmp_path: Path, side: str, offsets: tuple[int, int], widths: tuple[float, float]
     ) -> None:
         """Check both boundaries and a rule that was never used in the fit.
 
@@ -619,17 +621,23 @@ class TestGutterEdges:
         :type tmp_path: Path
         :param side: Curled side of the sheet.
         :type side: str
+        :param offsets: Upper and lower edge displacements.
+        :type offsets: tuple[int, int]
+        :param widths: Fractions of the sheet occupied by each curl.
+        :type widths: tuple[float, float]
         """
-        sheet = self.sheet(top=45, bottom=-38, left=side == 'left', widths=(0.12, 0.36))
+        sheet = self.sheet(top=offsets[0], bottom=offsets[1], left=side == 'left', widths=widths)
         source = save(image=sheet, path=tmp_path / PAGE_NAME)
         params = {METHOD: DewarpMethod.PAGE_EDGES, 'auto_gutter': True}
         result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
         page = read_gray(output=result)[:, 55:945]
         expect(result.review is None)
-        expect(result.data[VersionData.GUTTER_WIDTHS] == [12, 36])
-        expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
-        expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
-        expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        # The paper spans 900 columns. Rasterization can move the measured knot by one column.
+        actual = np.asarray(result.data[VersionData.GUTTER_WIDTHS]) / 100
+        expect(np.allclose(actual, widths, rtol=0, atol=1 / 900 + np.finfo(float).eps))
+        expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= 1)
+        expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= 1)
+        expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= 2)
         assert_expectations()
 
     def test_level_edges_do_not_report_a_fictitious_width(self, fx_dewarp: Processor, tmp_path: Path) -> None:
