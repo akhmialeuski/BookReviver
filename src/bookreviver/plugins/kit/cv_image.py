@@ -36,6 +36,7 @@ type Samples = NDArray[np.uint8]
 type Floats = NDArray[np.float64]
 type Indices = NDArray[np.int_]
 
+MEDIAN_QUANTILE: float = 0.5
 WHITE: int = 255
 BLACK: int = 0
 # The depth in bits a 16-bit sample is brought down from, as the ratio of the two ranges
@@ -368,6 +369,23 @@ def paper_colour(image: Samples) -> Samples:
     if paper.size == 0:
         return np.full(image.shape[2:], WHITE, dtype=np.uint8)
     return np.asarray(np.median(paper, axis=0), dtype=np.uint8)
+
+
+def ink_height(heights: Floats, areas: NDArray[np.int32]) -> float:
+    """Measure dominant component height using the ink-weighted empirical distribution.
+
+    :param heights: Candidate component heights.
+    :type heights: Floats
+    :param areas: Ink pixel count of each candidate.
+    :type areas: NDArray[np.int32]
+    :returns: Weighted median height or zero for an empty selection.
+    :rtype: float
+    """
+    if not heights.size:
+        return 0.0
+    # Each ink pixel votes for its component height. Sparse dust and accents cannot outvote the printed body
+    # merely by being numerous. NumPy's weighted empirical CDF returns an observed height, even on a short page.
+    return float(np.quantile(heights, MEDIAN_QUANTILE, weights=areas, method='inverted_cdf'))
 
 
 def line_pitch(image: Samples) -> float | None:

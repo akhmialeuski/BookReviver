@@ -2,7 +2,7 @@
 
 ``cleanup.despeckle`` reads the ink of a page, which is every pixel that is black, joins it into components of touching
 pixels and removes the small ones. By default, the limit depends on the estimated line height of the
-page, so the same strength does the same at any resolution of the scan. The height of a line is the upper quartile of
+page, so the same strength does the same at any resolution of the scan. We use an ink-weighted median of
 the heights of the components that are as tall as a letter or a mark, which is the band of heights between 0.5 % and 6 %
 of the page, so the dots, which are many beside the stems of some pages, do not pull it down.
 
@@ -36,7 +36,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
-from bookreviver.plugins.kit.cv_image import WHITE, write_png
+from bookreviver.plugins.kit.cv_image import WHITE, ink_height, write_png
 from bookreviver.plugins.kit.tess import LanguageParams, tesseract
 
 if TYPE_CHECKING:
@@ -56,7 +56,6 @@ SPECK_AREA_SHARES: tuple[float, ...] = (0.0025, 0.008, 0.02)
 LETTER_MIN_SHARE: float = 0.005
 LETTER_MAX_SHARE: float = 0.06
 FALLBACK_LINE_SHARE: float = 0.015
-UPPER_QUARTILE: float = 75.0
 # How far a letter protects what is near it, as a share of the height of a line
 PROTECT_REACH_SHARE: float = 0.5
 
@@ -131,9 +130,11 @@ class SpeckFinder:
     :ivar line_height: The height of a line of the page in pixels, which the size of a speck is counted in.
     """
 
-    def __init__(self, ink: NDArray[np.bool_], params: DespeckleParams) -> None:
+    def __init__(self, ink: NDArray[np.bool_], params: DespeckleParams, *, pixel_limit: int | None = None) -> None:
         """Join the ink into components and work out the line height of the page.
 
+        :param pixel_limit: Calibrated maximum area, excluded from the reference letters.
+        :type pixel_limit: int | None
         :param ink: True where the pixel is black.
         :type ink: NDArray[np.bool_]
         :param params: The parameters of the step.
@@ -143,28 +144,32 @@ class SpeckFinder:
         # Eight-connected labelling keeps diagonal strokes intact when testing the area of a component.
         _, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
         self._labels = np.asarray(labels, dtype=np.int32)
-        self._areas = stats[:, cv2.CC_STAT_AREA]
+        self._areas = np.asarray(stats[:, cv2.CC_STAT_AREA], dtype=np.int32)
         heights = stats[1:, cv2.CC_STAT_HEIGHT]
         page_height = ink.shape[0]
-        letters = heights[(heights >= LETTER_MIN_SHARE * page_height) & (heights <= LETTER_MAX_SHARE * page_height)]
-        self.line_height = (
-            float(np.percentile(letters, UPPER_QUARTILE)) if letters.size else FALLBACK_LINE_SHARE * page_height
+        candidates = (heights >= LETTER_MIN_SHARE * page_height) & (heights <= LETTER_MAX_SHARE * page_height)
+        areas = self._areas[1:]
+        if pixel_limit is not None:
+            # In calibrated mode the dust area is already known. Even a dense
+            # field of specks must have no vote in the reach used to save dots.
+            candidates &= areas > pixel_limit
+        measured = ink_height(heights[candidates].astype(np.float64), areas[candidates])
+        self.line_height = measured or FALLBACK_LINE_SHARE * page_height
+        self._limit = (
+            pixel_limit
+            if pixel_limit is not None
+            else SPECK_AREA_SHARES[params.strength - MIN_STRENGTH] * self.line_height**2
         )
 
-    def find(
-        self, protected: NDArray[np.bool_] | None = None, *, pixel_limit: int | None = None
-    ) -> tuple[NDArray[np.bool_], int]:
+    def find(self, protected: NDArray[np.bool_] | None = None) -> tuple[NDArray[np.bool_], int]:
         """Find the specks to remove.
 
-        :param pixel_limit: Maximum component area in this raster, overriding relative strength.
-        :type pixel_limit: int | None
         :param protected: Recognized marks in original coordinates.
         :type protected: NDArray[np.bool_] | None
         :returns: True for each pixel of a speck to remove, and the number of specks.
         :rtype: tuple[NDArray[np.bool_], int]
         """
-        limit = SPECK_AREA_SHARES[self._params.strength - MIN_STRENGTH] * self.line_height**2
-        specks = self._areas <= (limit if pixel_limit is None else pixel_limit)
+        specks = self._areas <= self._limit
         specks[0] = False  # Label 0 is the background
         if self._params.protect_diacritics and specks.any():
             letters = ~specks
@@ -259,7 +264,7 @@ class Despeckle(InkProcessor):
         limit = _pixel_limit(params.max_area_mm2, step_input)
         ink, _ = self.ink_of(image, step_input)
         protected = self._recognized(ink, params.language) if params.protect_symbols else None
-        removed, count = SpeckFinder(ink, params).find(protected, pixel_limit=limit)
+        removed, count = SpeckFinder(ink, params, pixel_limit=limit).find(protected)
         cleaned = image.copy()
         cleaned[removed] = WHITE
         target = step_input.workdir / DESPECKLED_IMAGE_NAME

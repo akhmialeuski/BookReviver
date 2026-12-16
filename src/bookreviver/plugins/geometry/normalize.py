@@ -58,6 +58,7 @@ from bookreviver.plugins.kit.cv_image import (
     color_mode_of,
     content_frame_of,
     image_data,
+    ink_height,
     line_pitch,
     paper_colour,
     read_samples,
@@ -85,7 +86,6 @@ MAX_PAGE_PX: int = 20_000
 MIN_PAGE_PX: int = 64
 MAX_MARGIN_MM: float = 50.0
 MAX_LINE_HEIGHT_PX: float = 1_000.0
-MEDIAN_QUANTILE: float = 0.5
 NO_ROOM: str = 'The margins leave no room for text on the page: they take {margins} of {page} pixels.'
 TOO_SMALL: str = 'A page of {page} pixels is too small: give at least {smallest} pixels, or 0 to size it by the book.'
 
@@ -378,17 +378,13 @@ def _letter_height(block: Samples, scale: float, pitch: float | None) -> float:
     # Otsu adapts to the paper brightness. Eight-connectivity keeps diagonals together.
     _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
-    heights = stats[1:, cv2.CC_STAT_HEIGHT] / scale
-    areas = stats[1:, cv2.CC_STAT_AREA]
+    heights = np.asarray(stats[1:, cv2.CC_STAT_HEIGHT], dtype=np.float64) / scale
+    areas = np.asarray(stats[1:, cv2.CC_STAT_AREA], dtype=np.int32)
     # A component spanning multiple lines cannot represent a single body glyph. An isolated line has no pitch.
     if pitch:
         within = heights < pitch
         heights, areas = heights[within], areas[within]
-    if not heights.size:
-        return 0.0
-    # Each ink pixel votes for its component height. Sparse dust and accents cannot outvote the printed body
-    # merely by being numerous. NumPy's weighted empirical CDF returns an observed height, even on a short page.
-    return float(np.quantile(heights, MEDIAN_QUANTILE, weights=areas, method='inverted_cdf'))
+    return ink_height(heights, areas)
 
 
 class Placing:

@@ -31,7 +31,11 @@ def test_exact_physical_area(tmp_path: Path, dpi: int, scale: float, factor: int
         page.paste(0, (x, 94, x + 2, 96))
     page.paste(0, (180, 180, 183, 182))
     scan = page.copy()
-    scan.paste(0, (10, 10, 12, 12))
+    # More dust than text by both count and ink area.
+    dust = range(10, 150, 10)
+    for x in dust:
+        for y in dust:
+            scan.paste(0, (x, 200 + y, x + 2, 202 + y))
     size = (page.width * factor, page.height * factor)
     source = tmp_path / 'scan.png'
     scan.resize(size, Image.Resampling.NEAREST).save(source)
@@ -39,7 +43,7 @@ def test_exact_physical_area(tmp_path: Path, dpi: int, scale: float, factor: int
         Despeckle(), source, tmp_path, {'max_area_mm2': 0.04, 'strength': 1}, facts={VersionData.DPI: dpi}, scale=scale
     )
     assert output.image is not None
-    assert output.data[VersionData.SPECKS] == 1
+    assert output.data[VersionData.SPECKS] == len(dust) ** 2
     with Image.open(output.image) as cleaned:
         np.testing.assert_array_equal(cleaned.convert('L'), page.resize(size, Image.Resampling.NEAREST))
 
