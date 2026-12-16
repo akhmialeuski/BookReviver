@@ -1,0 +1,113 @@
+"""Verify UVDoc against the geometry of a single ruled table, including sideways pages."""
+
+from typing import TYPE_CHECKING, Self
+
+import cv2
+import numpy as np
+from attrs import frozen
+
+from bookreviver.domain.stages import ReviewReason
+from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
+from bookreviver.plugins.kit.illumination import flatten_light
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
+    from bookreviver.plugins.geometry.mesh_warp import FlatteningField
+    from bookreviver.plugins.kit.cv_image import Floats, Samples
+
+# A single rectangle could just be the border of the page.
+MIN_CELLS: int = 2
+
+
+@frozen
+class TableGrid:
+    """Connected cell interiors and their mean deviation from axis-aligned rectangles."""
+
+    labels: NDArray[np.int32]
+    cells: NDArray[np.intp]
+    centres: Floats
+    error: float
+
+    @classmethod
+    def measure(cls, image: Samples, span: float) -> Self | None:
+        """Isolate the largest connected ruling and find enclosed background components.
+
+        :param image: Scan or corrected image.
+        :type image: Samples
+        :param span: Illumination window for measurement only, zero to disable.
+        :type span: float
+        :returns: Measured grid or None without enough enclosed cells.
+        :rtype: Self | None
+        """
+        gray = np.asarray(
+            cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == COLOR_PLANES else image, dtype=np.uint8
+        )
+        if span:
+            gray = flatten_light(gray, span)
+        _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+        if count <= 1:
+            return None
+        largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        # Complementary 8/4 connectivity prevents diagonal cracks leaking across
+        # a ruling. Padding connects all exterior regions even at a clipped edge.
+        background = np.pad(np.asarray(labels != largest, dtype=np.uint8), 1, constant_values=1)
+        count, holes, boxes, centres = cv2.connectedComponentsWithStats(background, connectivity=4)
+        indices = np.arange(1, count, dtype=np.intp)
+        cells = indices[indices != holes[0, 0]]
+        if len(cells) < MIN_CELLS:
+            return None
+        # Rectangularity is invariant to independent axis scales in the continuous
+        # limit. Equal weights keep a large merged heading from dominating the score.
+        area = boxes[cells, cv2.CC_STAT_WIDTH].astype(np.float64) * boxes[cells, cv2.CC_STAT_HEIGHT]
+        error = float(np.mean(1 - boxes[cells, cv2.CC_STAT_AREA] / area))
+        return cls(np.asarray(holes[1:-1, 1:-1], dtype=np.int32), cells, centres[cells] - 1, error)
+
+    def matches(self, candidate: Self, field: FlatteningField) -> bool:
+        """Require a bijection from corrected cell centres into original components.
+
+        :param candidate: Measured output grid.
+        :type candidate: Self
+        :param field: Mapping from corrected pixels to source pixels.
+        :type field: FlatteningField
+        :returns: Whether every original cell receives exactly one centre.
+        :rtype: bool
+        """
+        if len(self.cells) != len(candidate.cells):
+            return False
+        x, y = field.source_points(candidate.centres[:, 0], candidate.centres[:, 1])
+        cols, rows = np.rint(x).astype(np.intp), np.rint(y).astype(np.intp)
+        h, w = self.labels.shape
+        if np.any((cols < 0) | (cols >= w) | (rows < 0) | (rows >= h)):
+            return False
+        return bool(np.array_equal(np.sort(self.labels[rows, cols]), self.cells))
+
+
+def check_grid(
+    source: Samples, result: Samples, field: FlatteningField, span: float, data: dict[str, object]
+) -> ReviewReason | None:
+    """Accept only a corresponding grid whose cells became more rectangular.
+
+    :param source: Input scan.
+    :type source: Samples
+    :param result: Candidate scan.
+    :type result: Samples
+    :param field: UVDoc displacement field.
+    :type field: FlatteningField
+    :param span: Width of the illumination filter.
+    :type span: float
+    :param data: Output diagnostic metadata.
+    :type data: dict[str,object]
+    :returns: Review reason on failure, None on improvement.
+    :rtype: ReviewReason | None
+    """
+    before = TableGrid.measure(source, span)
+    if before is None:
+        return ReviewReason.LOW_CONFIDENCE
+    after = TableGrid.measure(result, span)
+    if after is None or not before.matches(after, field):
+        return ReviewReason.LOW_CONFIDENCE
+    data[VersionData.GRID_ERRORS] = {'cells': len(before.cells), 'original': before.error, 'uvdoc': after.error}
+    return None if after.error < before.error else ReviewReason.HIGH_RESIDUAL

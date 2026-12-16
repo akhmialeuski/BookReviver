@@ -46,6 +46,7 @@ from bookreviver.plugins.geometry.dewarp_methods import (
     check_text_lines,
 )
 from bookreviver.plugins.geometry.mesh_warp import Flattening, FlatteningField, Unfound
+from bookreviver.plugins.geometry.table_grid import check_grid
 from bookreviver.plugins.geometry.uvdoc import UvDocModel
 from bookreviver.plugins.kit.base import METHOD_TITLE, ModelProcessor, Params, method_discriminator
 from bookreviver.plugins.kit.cv_image import (
@@ -162,6 +163,12 @@ class UvDocParams(BendParams):
 
     model_config = ConfigDict(title='UVDoc network')
 
+    verify_table: bool = Field(
+        default=False,
+        title='Verify a ruled table',
+        description='For a single table with closed cells, including sideways tables. Overrides text comparison. '
+        'Keep UVDoc only when cell matching succeeds and rectangularity improves.',
+    )
     verification_columns: int = Field(
         default=1,
         ge=1,
@@ -172,8 +179,8 @@ class UvDocParams(BendParams):
     verification_span: int = Field(
         default=0,
         ge=0,
-        title='Correct light for method comparison, px',
-        description='Only for line measurements. Use a window wider than the ink strokes. Zero disables correction.',
+        title='Correct light for verification, px',
+        description='Measure lines and grids with a window wider than ink strokes. Zero disables correction.',
     )
     compare_methods: bool = Field(
         default=False,
@@ -204,6 +211,36 @@ class UvDocParams(BendParams):
         description='A neural network predicts how the page is bent; it is downloaded the first time it is used',
     )
 
+    def verify(
+        self,
+        image: Samples,
+        flat: Samples,
+        found: Flattening,
+        *,
+        step_input: StepInput,
+        data: dict[str, object],
+    ) -> ReviewReason | None:
+        """Check the requested kind of visual evidence before saving the warp.
+
+        :param image: Input scan.
+        :type image: Samples
+        :param flat: Corrected candidate.
+        :type flat: Samples
+        :param found: Candidate mapping.
+        :type found: Flattening
+        :param step_input: Source and preview scale.
+        :type step_input: StepInput
+        :param data: Result diagnostics.
+        :type data: dict[str, object]
+        :returns: Reason to retain the input or None on success.
+        :rtype: ReviewReason | None
+        """
+        if self.verify_table:
+            return check_grid(image, flat, found.field, self.verification_span * step_input.scale, data)
+        if self.verify_text and not self.compare_methods:
+            return check_text_lines(image, flat)
+        return None
+
 
 DewarpChoice = Annotated[
     Annotated[TextLinesParams, Tag(DewarpMethod.TEXT_LINES)]
@@ -223,7 +260,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='6',
+        version='7',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -289,7 +326,7 @@ class Dewarp(ModelProcessor):
                 lines=len(manual.rows),
                 confidence=MANUAL_CONFIDENCE,
             )
-        elif isinstance(params, UvDocParams) and params.compare_methods:
+        elif isinstance(params, UvDocParams) and params.compare_methods and not params.verify_table:
             found = self._compare(params, image, color_mode, data, step_input.scale)
             local = isinstance(found, Flattening) and found.gutter_widths is not None
         else:
@@ -307,10 +344,8 @@ class Dewarp(ModelProcessor):
             return self._unchanged(step_input, color_mode, data, ReviewReason.NOT_APPLIED)
         target = step_input.workdir / DEWARPED_IMAGE_NAME
         flat = found.field.remap(image, color_mode)
-        verify = (
-            manual is None and isinstance(params, UvDocParams) and params.verify_text and not params.compare_methods
-        )
-        if verify and (reason := check_text_lines(image, flat)):
+        verification = params if manual is None and isinstance(params, UvDocParams) else None
+        if verification and (reason := verification.verify(image, flat, found, step_input=step_input, data=data)):
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, reason)
         write_png(flat, target, facts=data)
