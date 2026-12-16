@@ -36,6 +36,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.column_lines import ColumnLines
 from bookreviver.plugins.geometry.dewarp_methods import (
     MAX_GUTTER_PERCENT,
     MIN_CURVES,
@@ -43,10 +44,8 @@ from bookreviver.plugins.geometry.dewarp_methods import (
     TextLinesMethod,
     UvDocMethod,
     check_text_lines,
-    matched_lines,
 )
 from bookreviver.plugins.geometry.mesh_warp import Flattening, FlatteningField, Unfound
-from bookreviver.plugins.geometry.text_lines import TextLineSearch
 from bookreviver.plugins.geometry.uvdoc import UvDocModel
 from bookreviver.plugins.kit.base import METHOD_TITLE, ModelProcessor, Params, method_discriminator
 from bookreviver.plugins.kit.cv_image import (
@@ -163,6 +162,19 @@ class UvDocParams(BendParams):
 
     model_config = ConfigDict(title='UVDoc network')
 
+    verification_columns: int = Field(
+        default=1,
+        ge=1,
+        title='Columns for method comparison',
+        description='Split line measurements into equal-width columns. For multiple columns compare the original, '
+        'paper edges and UVDoc without fitting a single curve across unrelated lines.',
+    )
+    verification_span: int = Field(
+        default=0,
+        ge=0,
+        title='Correct light for method comparison, px',
+        description='Only for line measurements. Use a window wider than the ink strokes. Zero disables correction.',
+    )
     compare_methods: bool = Field(
         default=False,
         title='Select the straightest text',
@@ -211,7 +223,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='5',
+        version='6',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -278,7 +290,7 @@ class Dewarp(ModelProcessor):
                 confidence=MANUAL_CONFIDENCE,
             )
         elif isinstance(params, UvDocParams) and params.compare_methods:
-            found = self._compare(params, image, color_mode, data)
+            found = self._compare(params, image, color_mode, data, step_input.scale)
             local = isinstance(found, Flattening) and found.gutter_widths is not None
         else:
             found = self._search(params, image)
@@ -327,7 +339,7 @@ class Dewarp(ModelProcessor):
             data[VersionData.CONFIDENCE] = found.confidence
 
     def _compare(
-        self, params: UvDocParams, image: Samples, mode: ColorMode, data: dict[str, object]
+        self, params: UvDocParams, image: Samples, mode: ColorMode, data: dict[str, object], scale: float
     ) -> Flattening | Unfound:
         """Rank independent 2-D and line-based fits on the same source raster.
 
@@ -339,10 +351,14 @@ class Dewarp(ModelProcessor):
         :type mode: ColorMode
         :param data: Destination for measured deviations and selected method.
         :type data: dict[str, object]
+        :param scale: Raster scale relative to the input scan.
+        :type scale: float
         :returns: Winning field or a review reason if no improvement was measured.
         :rtype: Flattening | Unfound
         """
-        rows = TextLineSearch(image).find()
+        span = params.verification_span * scale
+        original = ColumnLines.measure(image, params.verification_columns, span)
+        rows = original.rows
         data[VersionData.DEWARP_CHOICE] = 'original'
         if len(rows) < MIN_CURVES:
             return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES)
@@ -352,18 +368,18 @@ class Dewarp(ModelProcessor):
         scores = {'original': best}
         data[VersionData.DEWARP_RMS] = scores
         winner: Flattening | Unfound = Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL)
-        for choice in (
-            TextLinesParams(),
-            PageEdgesParams(gutter_percent=params.gutter_percent, auto_gutter=params.auto_gutter),
-            params,
-        ):
+        edges = PageEdgesParams(gutter_percent=params.gutter_percent, auto_gutter=params.auto_gutter)
+        # The cubic text fit extrapolates each line across the whole sheet. Two
+        # unrelated columns would give crossing control curves at the same height.
+        choices = (TextLinesParams(), edges, params) if params.verification_columns == 1 else (edges, params)
+        for choice in choices:
             # Reuse the exact samples that established the original RMS and line count.
             fit = self._search(choice, image, rows)
             local = isinstance(choice, PageEdgesParams) and (choice.auto_gutter or choice.gutter_percent > 0)
             if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
                 continue
-            measured = TextLineSearch(fit.field.remap(image, mode)).find()
-            measured = matched_lines(rows, measured, fit.field)
+            candidate = ColumnLines.measure(fit.field.remap(image, mode), params.verification_columns, span)
+            measured = original.match(candidate, fit.field)
             if not measured:
                 continue
             score = float(np.median([np.std(line.y) for line in measured]))

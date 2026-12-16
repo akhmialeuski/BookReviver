@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from bookreviver.plugins.geometry.column_lines import ColumnLines
 from bookreviver.plugins.geometry.dewarp_methods import matched_lines
 from bookreviver.plugins.geometry.mesh_warp import FlatteningField
 from bookreviver.plugins.geometry.text_lines import LineSample
@@ -62,3 +63,28 @@ def test_half_a_line_cannot_replace_the_whole_line() -> None:
     """A surviving fragment must cover a strict majority of the source anchors."""
     field = FlatteningField(np.array([0.0, 100.0]), np.zeros((2, 10, 2)))
     assert not matched_lines([_line(20), _line(70)], [_line(20, 5), _line(70)], field)
+
+
+def test_equal_height_columns_are_verified_independently() -> None:
+    """Align baselines without conflating rows on opposite sides of an odd-width page."""
+    height, width = 400, 801
+    scan = np.full((height, width), 255, dtype=np.uint8)
+    for top in (60, 120, 180):
+        scan[top : top + 5, 40:360] = 0
+        scan[top : top + 5, 440:760] = 0
+    original = ColumnLines.measure(scan, count=2, span=0)
+    corrected = ColumnLines.measure(scan, count=2, span=21)
+    field = FlatteningField(np.array([0.0, height - 1.0]), np.zeros((2, width, 2)))
+    assert [len(lines) for lines in original.columns] == [3, 3]
+    assert original.columns[1][0].left > width // 2
+    assert len(original.match(corrected, field)) == len(original.rows)
+    scan[:, width // 2 :] = 255
+    missing = ColumnLines.measure(scan, count=2, span=0)
+    assert not missing.rows
+    assert not original.match(missing, field)
+
+
+def test_insufficient_column_width_is_rejected_before_splitting() -> None:
+    """A preview with fewer samples than a line needs cannot establish a comparison."""
+    scan = np.zeros((30, 40), dtype=np.uint8)
+    assert not ColumnLines.measure(scan, count=2, span=0).rows
