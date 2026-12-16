@@ -27,7 +27,6 @@ the version the transform ``mesh(key)``.
 
 from typing import TYPE_CHECKING, Annotated, Literal, override
 
-import numpy as np
 from pydantic import ConfigDict, Field, RootModel, Tag
 
 from bookreviver.domain.errors import ConflictError
@@ -36,14 +35,13 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.column_lines import ColumnLines
+from bookreviver.plugins.geometry.column_lines import ColumnLines, row_error
 from bookreviver.plugins.geometry.dewarp_methods import (
     MAX_GUTTER_PERCENT,
     MIN_CURVES,
     PageEdgesMethod,
     TextLinesMethod,
     UvDocMethod,
-    check_text_lines,
 )
 from bookreviver.plugins.geometry.mesh_warp import Flattening, FlatteningField, Unfound
 from bookreviver.plugins.geometry.table_grid import check_grid
@@ -172,7 +170,7 @@ class UvDocParams(BendParams):
     verification_columns: int = Field(
         default=1,
         ge=1,
-        title='Columns for method comparison',
+        title='Columns for text verification',
         description='Split line measurements into equal-width columns. For multiple columns compare the original, '
         'paper edges and UVDoc without fitting a single curve across unrelated lines.',
     )
@@ -202,8 +200,8 @@ class UvDocParams(BendParams):
     verify_text: bool = Field(
         default=False,
         title='Verify text lines',
-        description='For text pages, keep the original for review unless the same number of lines is found '
-        'and the median deviation from horizontal decreases',
+        description='Match original lines through the warp. Require a lower median deviation from horizontal '
+        'without worsening any column.',
     )
     method: Literal[DewarpMethod.UVDOC] = Field(
         default=DewarpMethod.UVDOC,
@@ -238,7 +236,14 @@ class UvDocParams(BendParams):
         if self.verify_table:
             return check_grid(image, flat, found.field, self.verification_span * step_input.scale, data)
         if self.verify_text and not self.compare_methods:
-            return check_text_lines(image, flat)
+            span = self.verification_span * step_input.scale
+            original = ColumnLines.measure(image, self.verification_columns, span)
+            candidate = ColumnLines.measure(flat, self.verification_columns, span)
+            score = original.score(candidate, found.field)
+            data[VersionData.DEWARP_CHOICE] = 'original' if isinstance(score, ReviewReason) else self.method.value
+            if isinstance(score, ReviewReason):
+                return score
+            data[VersionData.DEWARP_RMS] = {'original': row_error(original.rows), self.method.value: score}
         return None
 
 
@@ -260,7 +265,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='7',
+        version='8',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -399,7 +404,7 @@ class Dewarp(ModelProcessor):
             return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES)
         # Standard deviation is the RMS distance from the least-squares horizontal line.
         # The median gives each row one vote. A tie preserves the original image.
-        best = float(np.median([np.std(line.y) for line in rows]))
+        best = row_error(rows)
         scores = {'original': best}
         data[VersionData.DEWARP_RMS] = scores
         winner: Flattening | Unfound = Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL)
@@ -414,10 +419,9 @@ class Dewarp(ModelProcessor):
             if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
                 continue
             candidate = ColumnLines.measure(fit.field.remap(image, mode), params.verification_columns, span)
-            measured = original.match(candidate, fit.field)
-            if not measured:
+            score = original.score(candidate, fit.field, require_improvement=False)
+            if isinstance(score, ReviewReason):
                 continue
-            score = float(np.median([np.std(line.y) for line in measured]))
             scores[choice.method.value] = score
             if score < best:
                 winner, best = fit, score

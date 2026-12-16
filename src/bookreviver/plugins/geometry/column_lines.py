@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 from attrs import frozen
 
+from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.dewarp_methods import MIN_CURVES, matched_lines
 from bookreviver.plugins.geometry.text_lines import BAND_WIDTH_PX, MIN_BANDS, LineSample, TextLineSearch
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES
@@ -14,6 +15,19 @@ from bookreviver.plugins.kit.illumination import flatten_light
 if TYPE_CHECKING:
     from bookreviver.plugins.geometry.mesh_warp import FlatteningField
     from bookreviver.plugins.kit.cv_image import Samples
+
+
+def row_error(rows: list[LineSample]) -> float:
+    """Measure the typical departure from horizontal on matched rows.
+
+    :param rows: Nonempty sequence of baselines.
+    :type rows: list[LineSample]
+    :returns: Median RMS deviation in raster pixels.
+    :rtype: float
+    """
+    # The least-squares horizontal line is the row mean, so its RMS
+    # residual is the population standard deviation. Each row votes once.
+    return float(np.median([np.std(line.y) for line in rows]))
 
 
 @frozen
@@ -82,3 +96,32 @@ class ColumnLines:
                 return []
             verified.extend(rows)
         return verified
+
+    def score(self, result: Self, field: FlatteningField, *, require_improvement: bool = True) -> float | ReviewReason:
+        """Score a proposed correction only on corresponding source baselines.
+
+        :param require_improvement: Reject a tie or regression unless the caller ranks several scores.
+        :type require_improvement: bool
+        :param result: Rows on the candidate page.
+        :type result: Self
+        :param field: Mapping from candidate samples back to the original page.
+        :type field: FlatteningField
+        :returns: Comparable RMS or the reason to retain the original.
+        :rtype: float | ReviewReason
+        """
+        if not self.rows:
+            return ReviewReason.FEW_LINES
+        matched = self.match(result, field)
+        if not matched:
+            return ReviewReason.LOW_CONFIDENCE
+        if len(self.columns) > 1:
+            # A long column can dominate the page median. Require a Pareto
+            # improvement so it cannot conceal a regression on the other side.
+            start = 0
+            for column in self.columns:
+                stop = start + len(column)
+                if row_error(matched[start:stop]) > row_error(column):
+                    return ReviewReason.HIGH_RESIDUAL
+                start = stop
+        score = row_error(matched)
+        return score if not require_improvement or score < row_error(self.rows) else ReviewReason.HIGH_RESIDUAL

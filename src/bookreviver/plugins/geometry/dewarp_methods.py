@@ -457,30 +457,6 @@ def matched_lines(
     return [after[index] for index in matches]
 
 
-def check_text_lines(source: Samples, result: Samples) -> ReviewReason | None:
-    """Accept a text warp only when the typical row is closer to horizontal.
-
-    :param source: Original page.
-    :type source: Samples
-    :param result: Candidate of the same size.
-    :type result: Samples
-    :returns: Reason to keep the original, or None for an improvement.
-    :rtype: ReviewReason | None
-    """
-    before = TextLineSearch(source).find()
-    if len(before) < MIN_CURVES:
-        return ReviewReason.FEW_LINES
-    after = TextLineSearch(result).find()
-    # A changed count may indicate clipping or merged rows. A lower error on fewer rows is inconclusive.
-    if len(after) != len(before):
-        return ReviewReason.LOW_CONFIDENCE
-    # The least-squares horizontal line is the mean height, so its RMS error is the population
-    # standard deviation. Take the median to give each line one vote regardless of length.
-    original = np.median([np.std(line.y) for line in before])
-    candidate = np.median([np.std(line.y) for line in after])
-    return None if candidate < original else ReviewReason.HIGH_RESIDUAL
-
-
 def oriented_grid(grid: Floats) -> bool:
     """Check that every bilinear cell preserves orientation throughout its interior.
 

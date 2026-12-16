@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.column_lines import ColumnLines
 from bookreviver.plugins.geometry.dewarp_methods import matched_lines
 from bookreviver.plugins.geometry.mesh_warp import FlatteningField
@@ -88,3 +89,24 @@ def test_insufficient_column_width_is_rejected_before_splitting() -> None:
     """A preview with fewer samples than a line needs cannot establish a comparison."""
     scan = np.zeros((30, 40), dtype=np.uint8)
     assert not ColumnLines.measure(scan, count=2, span=0).rows
+
+
+def test_equal_count_cannot_substitute_a_different_row() -> None:
+    """A straight but unrelated row must not replace a curved source row."""
+    field = FlatteningField(np.array([0.0, 100.0]), np.zeros((2, 10, 2)))
+    original = ColumnLines([[_line(20), _line(70)]])
+    wrong = ColumnLines([[_line(20), _line(30)]])
+    assert original.score(wrong, field) is ReviewReason.LOW_CONFIDENCE
+
+
+def test_long_column_cannot_hide_distortion_of_short_column() -> None:
+    """A lower page median cannot compensate for increased curvature in the second column."""
+    field = FlatteningField(np.array([0.0, 200.0]), np.zeros((2, 20, 2)))
+    first = [_line(y) for y in (20, 50, 80, 110, 140)]
+    second = [_line(y) for y in (20, 50)]
+    left = [LineSample(x=row.x, y=row.y + np.sin(row.x)) for row in first]
+    right = [LineSample(x=row.x + 10, y=row.y) for row in second]
+    warped = [LineSample(x=row.x, y=row.y + np.sin(row.x)) for row in right]
+    source = ColumnLines([left, right])
+    assert source.score(ColumnLines([first, right]), field) == 0
+    assert source.score(ColumnLines([first, warped]), field) is ReviewReason.HIGH_RESIDUAL
