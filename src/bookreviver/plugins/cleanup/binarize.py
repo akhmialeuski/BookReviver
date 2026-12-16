@@ -10,7 +10,8 @@ of the ``mode`` the user chose:
   their tones, and a ``regions`` edit adds a zone the search missed or removes one it took for a picture.
 
 The threshold of a method that works from the neighbourhood of a pixel (Sauvola, Wolf, ISauvola, Su, Gatos, NICK,
-Bradley) is worked out by the Doxa library, ``doxapy``, and so is the one threshold of Otsu. The parameters a method
+Bradley) is worked out by the Doxa library, ``doxapy``, and OpenCV supplies the masked Otsu threshold.
+The parameters a method
 has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the fields
 of the method chosen, and the parameters are checked by the model of that method.
 
@@ -54,7 +55,6 @@ from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
     NO_IMAGE,
     WHITE,
-    OtsuSplit,
     content_frame_of,
     image_data,
     read_samples,
@@ -102,7 +102,6 @@ DEFAULT_METHOD: Final[BinarizationMethod] = BinarizationMethod.SAUVOLA
 
 # The algorithm of Doxa that each method offered by the step is
 ALGORITHMS: Final[dict[BinarizationMethod, doxapy.Binarization.Algorithms]] = {
-    BinarizationMethod.OTSU: doxapy.Binarization.Algorithms.OTSU,
     BinarizationMethod.SAUVOLA: doxapy.Binarization.Algorithms.SAUVOLA,
     BinarizationMethod.WOLF: doxapy.Binarization.Algorithms.WOLF,
     BinarizationMethod.ISAUVOLA: doxapy.Binarization.Algorithms.ISAUVOLA,
@@ -267,6 +266,11 @@ class OtsuParams(CommonParams):
 
     model_config = ConfigDict(title='Otsu')
 
+    text_threshold: bool = Field(
+        default=True,
+        title='Measure Otsu threshold on text',
+        description='Exclude margins and protected pictures from the histogram. The full page is still rendered.',
+    )
     method: Literal[BinarizationMethod.OTSU] = _method(BinarizationMethod.OTSU)
 
 
@@ -403,6 +407,26 @@ class InkMask:
         binarization.to_binary(binary, options)
         return self.finish(binary == BLACK)
 
+    def otsu(self, selection: Samples | None) -> tuple[float, NDArray[np.bool_]]:
+        """Calculate a single threshold from the selected histogram and apply it across the page.
+
+        :param selection: Nonzero pixels vote in the histogram, or None for the whole scan.
+        :type selection: Samples | None
+        :returns: The actual threshold and the edge-treated text.
+        :rtype: tuple[float, NDArray[np.bool_]]
+        """
+        # Otsu maximises between-class variance. A large dark illustration can otherwise
+        # form that second class by itself and leave faint strokes in the paper class.
+        flags = cv2.THRESH_BINARY | cv2.THRESH_OTSU
+        if selection is None or not selection.any():
+            threshold, binary = cv2.threshold(self._gray, BLACK, WHITE, flags)
+            ink = binary == BLACK
+        else:
+            threshold, _ = cv2.thresholdWithMask(self._gray, np.empty_like(self._gray), selection, BLACK, WHITE, flags)
+            # The frame limits measurement only. Keep marginalia outside it.
+            ink = self._gray <= threshold
+        return float(threshold), self.finish(np.asarray(ink, dtype=np.bool_))
+
     def finish(self, ink: NDArray[np.bool_]) -> NDArray[np.bool_]:
         """Apply the same requested edge treatment to all classifiers.
 
@@ -436,6 +460,7 @@ class ScanTones:
         # artwork even when the classifier reads corrected reflectance.
         self.page = page
         self.params = params
+        self.threshold: float | None = None
         if params.illumination_span:
             page = flatten_light(page, params.illumination_span * scale)
         self.corrected = page
@@ -474,7 +499,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='7',
+        version='8',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -510,17 +535,14 @@ class Binarize(ModelProcessor):
                 if params.mode is OutputMode.GRAY
                 else tones.balanced
             )
+        elif params.mode is OutputMode.MIXED:
+            result, zones, pictures = self._mixed(tones, step_input, enlargement)
         else:
-            gray = tones.ink_plane()
-            ink = self._ink(tones, gray, enlargement, step_input.scale)
-            if params.mode is OutputMode.MIXED:
-                result, zones, pictures = self._mixed(tones, ink, step_input, enlargement)
-            else:
-                result = self._paint(ink)
+            result = self._paint(self._ink(tones, step_input, enlargement))
         color_mode = self._color_mode(result)
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
-        data |= self._method_data(params, gray, zones)
+        data |= self._method_data(params, tones.threshold, zones)
         if pictures.zones:
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
@@ -539,26 +561,61 @@ class Binarize(ModelProcessor):
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
         )
 
-    def _ink(self, tones: ScanTones, gray: Samples, enlargement: float, scale: float) -> NDArray[np.bool_]:
+    def _ink(
+        self, tones: ScanTones, step_input: StepInput, enlargement: float, picture: NDArray[np.bool_] | None = None
+    ) -> NDArray[np.bool_]:
         """Keep colour as SBB evidence unless the user selected calibrated ink separation.
 
         :param tones: Input layers.
         :type tones: ScanTones
-        :param gray: Threshold plane after optional stain separation.
-        :type gray: Samples
+        :param step_input: Source geometry and preview scale.
+        :type step_input: StepInput
         :param enlargement: Output scaling.
         :type enlargement: float
-        :param scale: Preview scaling.
-        :type scale: float
+        :param picture: Final illustration mask in output pixels.
+        :type picture: NDArray[np.bool_] | None
         :returns: Foreground mask.
         :rtype: NDArray[np.bool_]
         """
         params = tones.params
-        mask = InkMask(gray, params, window_factor=scale * enlargement, sigma_factor=enlargement)
+        gray = tones.ink_plane()
+        ratio = step_input.scale * enlargement
+        mask = InkMask(gray, params, window_factor=ratio, sigma_factor=enlargement)
+        if isinstance(params, OtsuParams):
+            selected = self._text_pixels(gray, step_input, ratio, picture) if params.text_threshold else None
+            tones.threshold, ink = mask.otsu(selected)
+            return ink
         if isinstance(params, NeuralParams):
             source = gray if params.stain_strength else tones.corrected
             return mask.finish(predict(source, self.settings, params.probability))
         return mask.find()
+
+    @staticmethod
+    def _text_pixels(
+        gray: Samples, step_input: StepInput, ratio: float, picture: NDArray[np.bool_] | None
+    ) -> Samples | None:
+        """Intersect the working frame with the complement of the final picture mask.
+
+        :param gray: Threshold plane.
+        :type gray: Samples
+        :param step_input: Frame metadata in input coordinates.
+        :type step_input: StepInput
+        :param ratio: Scale from source coordinates to output pixels.
+        :type ratio: float
+        :param picture: Protected pixels after all additions and exclusions.
+        :type picture: NDArray[np.bool_] | None
+        :returns: Histogram selection or None if unrestricted.
+        :rtype: Samples | None
+        """
+        frame = content_frame_of(step_input.input_data, step_input.scale)
+        if frame is None:
+            return np.asarray(~picture, dtype=np.uint8) if picture is not None else None
+        area = frame.scaled(ratio)
+        rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
+        cols = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
+        selected = np.zeros_like(gray)
+        selected[rows, cols] = 1 if picture is None else ~picture[rows, cols]
+        return selected
 
     @staticmethod
     def _enlarged(scan: Samples, enlargement: float) -> Samples:
@@ -578,22 +635,22 @@ class Binarize(ModelProcessor):
 
     @staticmethod
     def _method_data(
-        params: BinarizeChoice, gray: NDArray[np.uint8], zones: list[dict[str, object]]
+        params: BinarizeChoice, threshold: float | None, zones: list[dict[str, object]]
     ) -> dict[str, object]:
         """Return what the version records of the method and the mode: the threshold of Otsu, the zones of a mixed page.
 
         :param params: The parameters of the step.
         :type params: BinarizeChoice
-        :param gray: The gray page the method read.
-        :type gray: NDArray[np.uint8]
+        :param threshold: The Otsu threshold when binarization was applied.
+        :type threshold: float | None
         :param zones: The picture zones a mixed page found, empty for the other modes.
         :type zones: list[dict[str, object]]
         :returns: The data to add to the version.
         :rtype: dict[str, object]
         """
         data: dict[str, object] = {VersionData.METHOD: params.method.value, VersionData.MODE: params.mode.value}
-        if params.method is BinarizationMethod.OTSU:
-            data[VersionData.THRESHOLD] = OtsuSplit.of(gray).threshold
+        if threshold is not None:
+            data[VersionData.THRESHOLD] = threshold
         if params.mode is OutputMode.MIXED:
             data[VersionData.ZONES] = zones
         return data
@@ -672,14 +729,12 @@ class Binarize(ModelProcessor):
         return [*self._illustrations(scan), *inherited.zones]
 
     def _mixed(
-        self, scan: ScanTones, ink: NDArray[np.bool_], step_input: StepInput, enlargement: float
+        self, scan: ScanTones, step_input: StepInput, enlargement: float
     ) -> tuple[Samples, list[dict[str, object]], Regions]:
         """Make the text black and white and keep the pictures in their tones, with their light levelled.
 
         :param scan: The separate sources for picture detection and compositing.
         :type scan: ScanTones
-        :param ink: True where the pixel is ink.
-        :type ink: NDArray[np.bool_]
         :param step_input: The step input, which may hold the regions edit.
         :type step_input: StepInput
         :param enlargement: Size of the page over the size of the scan.
@@ -692,9 +747,9 @@ class Binarize(ModelProcessor):
         drawn = edit.geometry.scaled(ratio) if edit is not None and isinstance(edit.geometry, Regions) else None
         found = self._picture_zones(scan, step_input, ratio)
         pictures = Regions(zones=tuple(found) + (() if drawn is None else drawn.zones))
-        picture = PictureZones.paint(ink.shape, pictures).astype(np.bool_)
+        picture = PictureZones.paint(scan.gray.shape, pictures).astype(np.bool_)
         zones = [zone.scaled(1 / ratio).to_data() for zone in found]
-        text = Binarize._paint(ink)
+        text = self._paint(self._ink(scan, step_input, enlargement, picture))
         if not picture.any():
             return text, zones, pictures
         tones = scan.page if scan.params.original_pictures else scan.balanced

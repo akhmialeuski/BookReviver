@@ -209,3 +209,46 @@ def test_mixed_mode_respects_an_empty_layout(tmp_path: Path) -> None:
     layout = run_on(Layout(), source, tmp_path, edit=Regions(blocks=()))
     out = run_on(Binarize(), source, tmp_path, {'mode': 'mixed', 'heron_pictures': True}, facts=layout.data)
     assert out.data[VersionData.ZONES] == []
+
+
+@pytest.mark.parametrize('scale', [0.5, 1.0])
+@pytest.mark.parametrize('restricted', [False, True])
+def test_otsu_excludes_pictures_and_margins_from_its_histogram(
+    tmp_path: Path, scale: float, *, restricted: bool
+) -> None:
+    """Preserve faded type next to a darker plate and outside the measurement frame.
+
+    :param tmp_path: Test working folder.
+    :type tmp_path: Path
+    :param scale: Preview or full resolution.
+    :type scale: float
+    :param restricted: Whether to measure just the text area.
+    :type restricted: bool
+    """
+    source = tmp_path / 'faint.png'
+    scan = Image.new('L', (200, 200), 240)
+    scan.paste(30, (0, 0, 100, 200))
+    scan.paste(30, (100, 0, 200, 50))
+    scan.paste(180, (110, 80, 190, 90))
+    scan.paste(180, (110, 170, 190, 180))
+    scan.resize((round(200 * scale), round(200 * scale)), Image.Resampling.NEAREST).save(source)
+    plate = Block('picture', Rect(left=0, top=0, width=100, height=200), 1)
+    facts: dict[str, object] = {
+        VersionData.CONTENT_FRAME: Rect(left=0, top=50, width=200, height=100).to_data(),
+        VersionData.BLOCKS: [],
+        VersionData.PICTURE_REGIONS: Regions(zones=(plate.zone(),)).to_data(),
+    }
+    params = {
+        'mode': 'mixed',
+        'method': 'otsu',
+        'text_threshold': restricted,
+        'smooth': False,
+        'original_pictures': True,
+    }
+    result = run_on(Binarize(), source, tmp_path, params, facts=facts, scale=scale)
+    assert result.data[VersionData.THRESHOLD] == (180 if restricted else 30)
+    assert result.image is not None
+    with Image.open(result.image) as image:
+        assert image.getpixel((0, 0)) == 30
+        for y in (84, 174):
+            assert image.getpixel((round(130 * scale), round(y * scale))) == (0 if restricted else 255)

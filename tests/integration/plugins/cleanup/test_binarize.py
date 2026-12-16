@@ -63,7 +63,7 @@ PROPERTIES: str = 'properties'
 CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
-    'otsu': set(),
+    'otsu': {'text_threshold'},
     'neural': {'probability'},
     'sauvola': {WINDOW, K},
     'wolf': {WINDOW, K},
