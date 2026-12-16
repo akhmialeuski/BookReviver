@@ -20,6 +20,35 @@ _DENSITY = np.log((WHITE + 1) / (np.arange(WHITE + 1, dtype=np.float32) + 1))
 _STRIP_ROWS: int = 256
 
 
+def on_white(colour: str, paper: str, *, local: bool) -> str:
+    """Apply the same flat-field correction to a measured swatch as to the scan.
+
+    :param colour: Sample taken from the source scan.
+    :type colour: str
+    :param paper: Unprinted paper beside the sample.
+    :type paper: str
+    :param local: Use the local closing path with OpenCV rounding.
+    :type local: bool
+    :returns: Reference on white paper in RGB order.
+    :rtype: str
+    :raises ValueError: If a channel has no measurable paper reflectance.
+    """
+    if paper.upper() == '#FFFFFF':
+        return colour
+    substrate = np.frombuffer(bytes.fromhex(paper[1:]), dtype=np.uint8)
+    if not substrate.all():
+        message = 'All paper channels must have positive reflectance.'
+        raise ValueError(message)
+    sample = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)
+    # A channel-wise ratio cancels the paper tint and lighting shared by the
+    # swatches. Match the quantisation of flatten_light or level_light exactly.
+    if local:
+        result = cv2.divide(sample.reshape(1, 1, -1), substrate.reshape(1, 1, -1), scale=WHITE)
+    else:
+        result = np.minimum(sample.astype(np.float32) * WHITE / substrate, WHITE).astype(np.uint8)
+    return '#' + result.tobytes().hex()
+
+
 def _density_vector(colour: str) -> Floats:
     """Convert a corrected RGB sample to a BGR column of optical densities.
 

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from bookreviver.plugins.cleanup.density import ThreeDyes
+from bookreviver.plugins.cleanup.density import ThreeDyes, on_white
 
 INK = '#7F7F7F'
 FIRST = '#7F3F1F'
@@ -39,3 +39,15 @@ def test_reject_dependent_samples(second: str) -> None:
     """
     with pytest.raises(ValueError, match='independent'):
         ThreeDyes(INK, FIRST, second)
+
+
+@pytest.mark.parametrize(('local', 'expected'), [(True, '#889280'), (False, '#88917f')])
+def test_paper_reference(*, local: bool, expected: str) -> None:
+    """Match each illumination method's quantisation, including a half count.
+
+    :param local: Select local closing.
+    :type local: bool
+    :param expected: Corrected RGB.
+    :type expected: str
+    """
+    assert on_white('#808040', '#f0e080', local=local) == expected

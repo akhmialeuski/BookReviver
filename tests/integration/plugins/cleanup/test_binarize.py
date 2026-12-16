@@ -80,6 +80,7 @@ COMMON_FIELDS: set[str] = {
     'stain_rgb',
     'two_stains',
     'second_stain_rgb',
+    'paper_rgb',
     'ink_rgb',
     'original_pictures',
     'picture_contours',

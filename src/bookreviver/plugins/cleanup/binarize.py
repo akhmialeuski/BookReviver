@@ -40,7 +40,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, separate_ink
+from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, on_white, separate_ink
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
@@ -144,8 +144,11 @@ class CommonParams(Params):
 
     :ivar mode: What the page is made into.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
-    :ivar ink_rgb: Colour of a clean stroke after paper compensation.
-    :ivar stain_rgb: Reference colour of the stain after paper compensation.
+    :ivar paper_rgb: Unprinted substrate at the sampling location.
+    :ivar two_stains: Separate a second absorber.
+    :ivar second_stain_rgb: Colour of the second isolated stain.
+    :ivar ink_rgb: Colour of a clean stroke on the sampled paper.
+    :ivar stain_rgb: Reference colour of the stain on the sampled paper.
     :ivar original_pictures: Keep the original colour and brightness within mixed picture zones.
     :ivar thickness: How much thinner (below zero) or thicker (above zero) the strokes come out.
     :ivar smooth: Whether the staircase of the edges is rounded.
@@ -168,19 +171,26 @@ class CommonParams(Params):
         title='Suppress colour stains',
         description='For BW and mixed output. Set to 1 to remove the fitted stain or 0 to disable separation.',
     )
+    paper_rgb: str = Field(
+        default='#FFFFFF',
+        pattern=r'^#[0-9a-fA-F]{6}$',
+        json_schema_extra={'format': 'color'},
+        title='Paper beside the colour samples',
+        description='Sample blank paper under the same light as ink and stains. Keep white for corrected samples.',
+    )
     ink_rgb: str = Field(
         default='#000000',
         pattern=r'^#[0-9a-fA-F]{6}$',
         json_schema_extra={'format': 'color'},
-        title='Ink colour on white paper',
-        description='Sample a clean stroke after paper correction. Keep black for neutral ink.',
+        title='Ink colour',
+        description='Sample a clean stroke on the sampled paper. Keep black for neutral ink.',
     )
     stain_rgb: str = Field(
         default='#BB5D38',
         pattern=r'^#[0-9a-fA-F]{6}$',
         json_schema_extra={'format': 'color'},
-        title='Stain colour on white paper',
-        description='Sample a stain after paper correction. Choose a different hue from the ink.',
+        title='Stain colour',
+        description='Sample a stain on the sampled paper. Choose a different hue from the ink.',
     )
     two_stains: bool = Field(
         default=False,
@@ -191,8 +201,8 @@ class CommonParams(Params):
         default='#3F7FDF',
         pattern=r'^#[0-9a-fA-F]{6}$',
         json_schema_extra={'format': 'color'},
-        title='Second stain on white paper',
-        description='Sample the second stain after paper correction, away from the ink and the first stain.',
+        title='Second stain colour',
+        description='Sample the second stain on the sampled paper, away from the ink and the first stain.',
     )
     use_layout_pictures: bool = Field(
         default=True,
@@ -231,6 +241,20 @@ class CommonParams(Params):
         description=f'Resolution of a black and white page, {KEEP_RESOLUTION} keeps the one of the scan',
     )
 
+    @property
+    def swatches(self) -> tuple[str, str, str]:
+        """Reflectance references for the selected illumination method.
+
+        :returns: Ink and both stains on white paper.
+        :rtype: tuple[str, str, str]
+        """
+        local = bool(self.illumination_span)
+        return (
+            on_white(self.ink_rgb, self.paper_rgb, local=local),
+            on_white(self.stain_rgb, self.paper_rgb, local=local),
+            on_white(self.second_stain_rgb, self.paper_rgb, local=local),
+        )
+
     @model_validator(mode='after')
     def check_colours(self) -> Self:
         """Reject inseparable samples before running a batch.
@@ -239,10 +263,11 @@ class CommonParams(Params):
         :rtype: Self
         :raises ValueError: If the colour basis is rank deficient.
         """
+        ink, first, second = self.swatches
         if self.two_stains:
-            _three_dyes(self.ink_rgb, self.stain_rgb, self.second_stain_rgb)
+            _three_dyes(ink, first, second)
         else:
-            ink_weights(sample=self.stain_rgb, ink_rgb=self.ink_rgb)
+            ink_weights(sample=first, ink_rgb=ink)
         return self
 
     @field_validator('output_dpi')
@@ -516,13 +541,14 @@ class ScanTones:
         """
         if not self.params.stain_strength or self.page.ndim != COLOR_PLANES:
             return self.gray
+        ink, first, second = self.params.swatches
         if self.params.two_stains:
-            dyes = _three_dyes(self.params.ink_rgb, self.params.stain_rgb, self.params.second_stain_rgb)
+            dyes = _three_dyes(ink, first, second)
             return dyes.separate(self.balanced, self.params.stain_strength)
         return separate_ink(
             balanced=self.balanced,
-            sample=self.params.stain_rgb,
-            ink_rgb=self.params.ink_rgb,
+            sample=first,
+            ink_rgb=ink,
             strength=self.params.stain_strength,
         )
 
@@ -533,7 +559,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='9',
+        version='10',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
