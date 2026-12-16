@@ -1,9 +1,10 @@
-"""Separate a measured printing ink from one measured stain on paper normalised to white.
+"""Separate a measured printing ink from one or two measured stains on paper normalised to white.
 
 Beer-Lambert attenuation gives a linear model in optical density. Scanner RGB is an approximation to
 reflectance, so use a sample from the same scan. The samples must have independent density vectors.
 """
 
+from itertools import combinations
 from typing import TYPE_CHECKING
 
 import cv2
@@ -53,6 +54,78 @@ def ink_weights(sample: str, ink_rgb: str) -> tuple[Floats, Floats]:
         raise ValueError(err_msg)
     # Express the ink contribution in mean optical density so sample darkness cancels.
     return solution[0] * ink.mean(), ink * ink.mean() / (ink @ ink)
+
+
+class ThreeDyes:
+    """A calibrated three-channel ink and two-stain model with nonnegative concentrations."""
+
+    def __init__(self, ink: str, first: str, second: str) -> None:
+        """Prepare all active subsets once for the entire image.
+
+        :param ink: Printing ink on corrected white paper.
+        :type ink: str
+        :param first: First stain colour.
+        :type first: str
+        :param second: Second stain colour.
+        :type second: str
+        :raises ValueError: For linearly dependent optical densities.
+        """
+        basis = np.column_stack([_density_vector(rgb) for rgb in (ink, first, second)])
+        if np.linalg.matrix_rank(basis) != COLOR_PLANES:
+            message = 'Choose ink and two stain colours with independent optical densities.'
+            raise ValueError(message)
+        self._ink_mean = float(basis[:, 0].mean())
+        self._faces: list[tuple[Floats, Floats]] = []
+        identity = np.eye(COLOR_PLANES)
+        for count in range(COLOR_PLANES, 0, -1):
+            for active in combinations(range(COLOR_PLANES), count):
+                # The NNLS optimum solves ordinary least squares on its nonzero
+                # coordinates. RGB has only seven nonempty subsets. Factor each
+                # once by SVD and apply the projections in parallel to all pixels.
+                weights = np.zeros_like(identity)
+                solution, *_ = np.linalg.lstsq(basis[:, active], identity, rcond=None)
+                weights[list(active)] = solution
+                self._faces.append((weights, identity - basis @ weights))
+
+    def ink_density(self, density: Floats) -> Floats:
+        """Select the closest feasible optical-density projection for every pixel.
+
+        :param density: BGR optical densities for one strip.
+        :type density: Floats
+        :returns: Mean absorption due to the ink alone.
+        :rtype: Floats
+        """
+        # The empty subset is the origin. On each face negative concentrations
+        # are infeasible, so its boundary is considered on a smaller face instead.
+        best = np.einsum('ijk,ijk->ij', density, density)
+        ink = np.zeros(density.shape[:2], dtype=np.float64)
+        for weights, residual in self._faces:
+            coefficients = cv2.transform(density, weights)
+            difference = cv2.transform(density, residual)
+            error = np.einsum('ijk,ijk->ij', difference, difference)
+            use = (error < best) & (coefficients >= 0).all(axis=2)
+            np.copyto(best, error, where=use)
+            np.copyto(ink, coefficients[..., 0], where=use)
+        return ink * self._ink_mean
+
+    def separate(self, balanced: Samples, strength: float) -> Samples:
+        """Remove the requested fraction of both stains with bounded temporary storage.
+
+        :param balanced: Corrected BGR image.
+        :type balanced: Samples
+        :param strength: Fraction of the estimated stain density to remove.
+        :type strength: float
+        :returns: Grayscale reflectance including the retained ink.
+        :rtype: Samples
+        """
+        result = np.empty(balanced.shape[:2], dtype=np.uint8)
+        for top in range(0, len(result), _STRIP_ROWS):
+            rows = slice(top, top + _STRIP_ROWS)
+            density = np.asarray(cv2.LUT(balanced[rows], _DENSITY), dtype=np.float64)
+            mean = density.mean(axis=2)
+            remaining = np.maximum(0, mean + strength * (self.ink_density(density) - mean))
+            result[rows] = np.rint((WHITE + 1) * np.exp(-remaining) - 1)
+        return result
 
 
 def separate_ink(balanced: Samples, sample: str, strength: float, ink_rgb: str = '#000000') -> Samples:

@@ -78,6 +78,8 @@ COMMON_FIELDS: set[str] = {
     'stain_strength',
     'illumination_span',
     'stain_rgb',
+    'two_stains',
+    'second_stain_rgb',
     'ink_rgb',
     'original_pictures',
     'picture_contours',
@@ -187,6 +189,40 @@ class TestStainSeparation:
         """
         with pytest.raises(InvalidParametersError):
             fx_binarize.validate_params({'stain_rgb': sample})
+
+    def test_two_stains_cross_a_dotted_letter(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Compare the whole page with its ink mask, including a dot on both stains.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        expected = np.full((320, 240), PAPER, dtype=np.uint8)
+        expected[245:249, 118:122] = INK
+        expected[253:285, 118:122] = INK
+        # Each absorber multiplies reflectance independently in the regularised RGB space.
+        scan = np.full((*expected.shape, 3), PAPER + 1, dtype=np.int32)
+        scan[expected == INK] //= 2
+        scan[240:260] //= [2, 4, 8]
+        scan[:, 114:126] //= [8, 2, 4]
+        source = save(image=Image.fromarray((scan - 1).astype(np.uint8)), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            fx_binarize,
+            source,
+            tmp_path,
+            {
+                METHOD: SAUVOLA,
+                'stain_strength': 1.0,
+                'two_stains': True,
+                'ink_rgb': '#7F7F7F',
+                'stain_rgb': '#7F3F1F',
+                'second_stain_rgb': '#1F7F3F',
+                'illumination_span': 41,
+            },
+        )
+        assert output.image is not None
+        np.testing.assert_array_equal(read_gray(output.image), expected)
 
     def test_ink_crossing_a_blue_stain_is_continuous(self, fx_binarize: Processor, tmp_path: Path) -> None:
         """Draw a calibrated stain over a faint stroke, separate them, and verify the entire ink mask.

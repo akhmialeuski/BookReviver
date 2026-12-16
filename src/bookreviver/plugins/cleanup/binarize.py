@@ -24,7 +24,7 @@ the enlarged page, with the window enlarged in step. A page whose resolution is 
 is a preview, which is made to be fast.
 """
 
-from functools import cached_property
+from functools import cached_property, lru_cache
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, Self, override
 
 import cv2
@@ -40,7 +40,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import ink_weights, separate_ink
+from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, separate_ink
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
@@ -123,6 +123,22 @@ def _method(method: BinarizationMethod) -> Any:
     return Field(default=method, title=METHOD_TITLE, description=METHOD_DESCRIPTION)
 
 
+@lru_cache
+def _three_dyes(ink: str, first: str, second: str) -> ThreeDyes:
+    """Reuse the same read-only projection matrices across validation and book pages.
+
+    :param ink: Ink sample.
+    :type ink: str
+    :param first: First stain.
+    :type first: str
+    :param second: Second stain.
+    :type second: str
+    :returns: Calibrated projections.
+    :rtype: ThreeDyes
+    """
+    return ThreeDyes(ink, first, second)
+
+
 class CommonParams(Params):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
@@ -165,6 +181,18 @@ class CommonParams(Params):
         json_schema_extra={'format': 'color'},
         title='Stain colour on white paper',
         description='Sample a stain after paper correction. Choose a different hue from the ink.',
+    )
+    two_stains: bool = Field(
+        default=False,
+        title='Separate two stain colours',
+        description='Use three independent reference colours. Suppress colour stains controls both stains.',
+    )
+    second_stain_rgb: str = Field(
+        default='#3F7FDF',
+        pattern=r'^#[0-9a-fA-F]{6}$',
+        json_schema_extra={'format': 'color'},
+        title='Second stain on white paper',
+        description='Sample the second stain after paper correction, away from the ink and the first stain.',
     )
     use_layout_pictures: bool = Field(
         default=True,
@@ -211,7 +239,10 @@ class CommonParams(Params):
         :rtype: Self
         :raises ValueError: If the colour basis is rank deficient.
         """
-        ink_weights(sample=self.stain_rgb, ink_rgb=self.ink_rgb)
+        if self.two_stains:
+            _three_dyes(self.ink_rgb, self.stain_rgb, self.second_stain_rgb)
+        else:
+            ink_weights(sample=self.stain_rgb, ink_rgb=self.ink_rgb)
         return self
 
     @field_validator('output_dpi')
@@ -485,6 +516,9 @@ class ScanTones:
         """
         if not self.params.stain_strength or self.page.ndim != COLOR_PLANES:
             return self.gray
+        if self.params.two_stains:
+            dyes = _three_dyes(self.params.ink_rgb, self.params.stain_rgb, self.params.second_stain_rgb)
+            return dyes.separate(self.balanced, self.params.stain_strength)
         return separate_ink(
             balanced=self.balanced,
             sample=self.params.stain_rgb,
@@ -499,7 +533,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='8',
+        version='9',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
