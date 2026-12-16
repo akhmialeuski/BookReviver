@@ -82,27 +82,68 @@ class Block:
         )
 
 
+def _bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]:
+    """Find maximal overlapping intervals on a single axis of the page.
+
+    :param blocks: Rectangles to project.
+    :type blocks: list[Block]
+    :param columns: Project on the horizontal axis to find columns, otherwise find rows.
+    :type columns: bool
+    :returns: Connected bands in spatial order.
+    :rtype: list[list[Block]]
+    """
+    bands: list[list[Block]] = []
+    end = 0.0
+    for block in sorted(blocks, key=lambda b: b.rect.left if columns else b.rect.top):
+        rect = block.rect
+        start, extent = (rect.left, rect.width) if columns else (rect.top, rect.height)
+        # Detection rectangles are half open. Touching edges admit a cut through neither interior.
+        if not bands or start >= end:
+            bands.append([])
+        bands[-1].append(block)
+        end = max(end, start + extent)
+    return bands
+
+
+def _sections(rows: list[list[Block]]) -> list[list[Block]]:
+    """Keep adjacent rows in the same section while they admit a shared vertical cut.
+
+    :param rows: Non-overlapping horizontal bands in page order.
+    :type rows: list[list[Block]]
+    :returns: Sections separated by spanning regions.
+    :rtype: list[list[Block]]
+    """
+    sections: list[list[Block]] = []
+    current = rows[0]
+    for row in rows[1:]:
+        combined = current + row
+        if len(_bands(combined, columns=True)) > 1:
+            current = combined
+        else:
+            sections.append(current)
+            current = row
+    return [*sections, current]
+
+
 def reading_order(blocks: list[Block]) -> list[Block]:
-    """Split on empty projections, first between columns then between rows.
+    """Apply recursive XY-cut, preserving columns between full-width headings and footnotes.
 
     :param blocks: Detected regions.
     :type blocks: list[Block]
-    :returns: Left-to-right column order, with spanning headings above their columns.
+    :returns: Left-to-right columns with each column read from top to bottom.
     :rtype: list[Block]
     """
     if len(blocks) <= 1:
         return blocks
-    # A vertical cut through a spanning title is impossible. A horizontal cut releases the
-    # title before projecting again, so independent columns are read from top to bottom.
-    for start, extent in (('left', 'width'), ('top', 'height')):
-        ordered = sorted(blocks, key=lambda b: getattr(b.rect, start))
-        end = 0.0
-        for index, block in enumerate(ordered):
-            pos = getattr(block.rect, start)
-            if index and pos >= end:
-                return reading_order(ordered[:index]) + reading_order(ordered[index:])
-            end = max(end, pos + getattr(block.rect, extent))
-    return sorted(blocks, key=lambda b: (b.rect.top, b.rect.left))
+    groups = _bands(blocks, columns=True)
+    if len(groups) == 1:
+        rows = _bands(blocks, columns=False)
+        if len(rows) == 1:
+            return sorted(blocks, key=lambda b: (b.rect.top, b.rect.left))
+        # A spanning footer closes the vertical gutter. Taking the first horizontal
+        # gap would interleave aligned paragraphs across the columns above it.
+        groups = _sections(rows)
+    return [block for group in groups for block in reading_order(group)]
 
 
 def detect(

@@ -30,6 +30,29 @@ def test_spanning_heading_precedes_whole_columns() -> None:
     assert reading_order([right, foot, heading, left]) == [heading, left, foot, right]
 
 
+@pytest.mark.parametrize('columns', [2, 3])
+def test_spanning_footnote_preserves_the_columns_above_it(columns: int) -> None:
+    """Read each column before the next across two sections interrupted by a plate.
+
+    :param columns: Number of aligned columns.
+    :type columns: int
+    """
+    width = 100
+    heading = Block('title', Rect(left=0, top=0, width=columns * width, height=10), 1)
+    plate = Block('picture', Rect(left=0, top=60, width=columns * width, height=10), 1)
+    foot = Block('footnote', Rect(left=0, top=120, width=columns * width, height=10), 1)
+    above, below = (
+        [
+            Block('text', Rect(left=c * width, top=y + offset, width=width - 10, height=10), 1)
+            for c in range(columns)
+            for y in (20, 40)
+        ]
+        for offset in (0, 60)
+    )
+    expected = [heading, *above, plate, *below, foot]
+    assert reading_order(expected[::-1]) == expected
+
+
 def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
     """A dark stroke survives both shading removal and a book-wide change of paper."""
     image = np.full((80, 100, 3), (240, 220, 200), dtype=np.uint8)

@@ -81,7 +81,7 @@ class Layout(ModelProcessor):
     params_model = LayoutParams
     spec = ProcessorSpec(
         key='layout.blocks',
-        version='2',
+        version='3',
         title='Page regions',
         summary='Find text, tables, rulings and pictures in reading order',
         stage=Stage.LAYOUT,
