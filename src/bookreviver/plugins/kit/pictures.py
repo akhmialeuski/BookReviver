@@ -121,6 +121,22 @@ def level_light(image: Samples, *, background: Planes | Samples | None = None) -
     return np.asarray(np.clip(leveled, 0, WHITE), dtype=np.uint8)
 
 
+def _analysis_size(width: int, height: int, limit: int) -> tuple[int, int]:
+    """Preserve at least one sample on each axis when reducing a scan.
+
+    :param width: Source width.
+    :type width: int
+    :param height: Source height.
+    :type height: int
+    :param limit: Longest analysis edge.
+    :type limit: int
+    :returns: Explicit OpenCV destination size.
+    :rtype: tuple[int, int]
+    """
+    scale = min(1.0, limit / max(height, width))
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
 def fitted_light(image: Samples) -> Planes:
     """Fit the paper surface without quantising the corrected image.
 
@@ -130,8 +146,8 @@ def fitted_light(image: Samples) -> Planes:
     :rtype: Planes
     """
     height, width = image.shape[:2]
-    shrink = min(1.0, LIGHT_LONG_SIDE_PX / max(height, width))
-    small = cv2.resize(image, None, fx=shrink, fy=shrink, interpolation=cv2.INTER_AREA)
+    size = _analysis_size(width, height, LIGHT_LONG_SIDE_PX)
+    small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (odd_size(LIGHT_CLOSING_SHARE * max(small.shape[:2])),) * 2)
     cells = max(1, round(LIGHT_CELLS * min(height, width) / max(height, width)))
     grid_size = (LIGHT_CELLS, cells) if width >= height else (cells, LIGHT_CELLS)
@@ -172,10 +188,9 @@ class PictureZones:
         :type gray: Samples
         """
         height, width = gray.shape
-        self._shrink = min(1.0, PICTURE_LONG_SIDE_PX / max(height, width))
-        self._small = np.asarray(
-            cv2.resize(gray, None, fx=self._shrink, fy=self._shrink, interpolation=cv2.INTER_AREA), dtype=np.uint8
-        )
+        size = _analysis_size(width, height, PICTURE_LONG_SIDE_PX)
+        self._small = np.asarray(cv2.resize(gray, size, interpolation=cv2.INTER_AREA), dtype=np.uint8)
+        self._scale_x, self._scale_y = width / size[0], height / size[1]
         self._size = (width, height)
 
     def _cells(self, window: int) -> Samples:
@@ -219,7 +234,6 @@ class PictureZones:
             left, top = int(stats[label, cv2.CC_STAT_LEFT]), int(stats[label, cv2.CC_STAT_TOP])
             right = left + int(stats[label, cv2.CC_STAT_WIDTH])
             bottom = top + int(stats[label, cv2.CC_STAT_HEIGHT])
-            corners = ((left, top), (right, top), (right, bottom), (left, bottom))
             if contours:
                 # Suzuki border following on this label alone preserves concavities. CHAIN_APPROX_SIMPLE
                 # only removes collinear points, keeping the original raster boundary without a tolerance.
@@ -231,14 +245,38 @@ class PictureZones:
                 )
                 if paths and cv2.contourArea(paths[0]) > 0:
                     points = tuple(
-                        Point(x=float(x) / self._shrink, y=float(y) / self._shrink) for x, y in paths[0][:, 0, :]
+                        Point(x=(float(x) + 0.5) * self._scale_x - 0.5, y=(float(y) + 0.5) * self._scale_y - 0.5)
+                        for x, y in paths[0][:, 0, :]
                     )
                     zones.append(Zone(mode=ZoneMode.ADD, points=points))
                     continue
-            zones.append(
-                Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x / self._shrink, y=y / self._shrink) for x, y in corners))
-            )
+            zones.append(self._box(left, top, right, bottom))
         return zones
+
+    def _box(self, left: int, top: int, right: int, bottom: int) -> Zone:
+        """Convert the half-open detector box to inclusive fillPoly endpoints.
+
+        :param left: First column.
+        :type left: int
+        :param top: First row.
+        :type top: int
+        :param right: Exclusive column end.
+        :type right: int
+        :param bottom: Exclusive row end.
+        :type bottom: int
+        :returns: All source pixel centres inside the scaled box.
+        :rtype: Zone
+        """
+        width, height = self._size
+        rows, cols = self._small.shape
+        # ceil(edge * source / reduced - 1/2) in integer arithmetic keeps
+        # exact half-pixel ties on the same side on both axes.
+        x0 = (2 * left * width + cols - 1) // (2 * cols)
+        x1 = (2 * right * width + cols - 1) // (2 * cols) - 1
+        y0 = (2 * top * height + rows - 1) // (2 * rows)
+        y1 = (2 * bottom * height + rows - 1) // (2 * rows) - 1
+        corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+        return Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x, y=y) for x, y in corners))
 
     def mask(self, found: list[Zone], edit: Regions | None) -> Samples:
         """Paint the pictures of a page, the ones found and then the zones the user drew.

@@ -111,7 +111,7 @@ class ContentTypeProbe(ModelProcessor):
     params_model = ContentTypeParams
     spec = ProcessorSpec(
         key='pages.content',
-        version='1',
+        version='2',
         title='Content type',
         stage=Stage.PAGE_ORDER,
         scope=ProcessorScope.PAGE,
