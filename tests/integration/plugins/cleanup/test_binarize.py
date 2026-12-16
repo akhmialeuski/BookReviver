@@ -82,6 +82,7 @@ COMMON_FIELDS: set[str] = {
     'original_pictures',
     'picture_contours',
     'heron_pictures',
+    'use_layout_pictures',
     'thickness',
     'smooth',
     OUTPUT_DPI_PARAM,

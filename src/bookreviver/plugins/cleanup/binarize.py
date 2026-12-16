@@ -167,6 +167,12 @@ class CommonParams(Params):
         title='Stain colour on white paper',
         description='Sample a stain after paper correction. Choose a different hue from the ink.',
     )
+    use_layout_pictures: bool = Field(
+        default=True,
+        title='Use picture zones from Layout and Background',
+        description='In Mixed mode use the existing Layout selection, including empty selections. '
+        'Turn off to detect pictures again. Local edits always apply last.',
+    )
     heron_pictures: bool = Field(
         default=False,
         title='Detect pictures with Docling Heron',
@@ -468,7 +474,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='6',
+        version='7',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -642,6 +648,29 @@ class Binarize(ModelProcessor):
         search = PictureZones(scan.gray if scan.params.illumination_span else level_light(scan.gray))
         return search.find(contours=scan.params.picture_contours)
 
+    def _picture_zones(self, scan: ScanTones, step_input: StepInput, ratio: float) -> list[Zone]:
+        """Choose picture zones in the raster coordinates of the mixed output.
+
+        :param scan: Source of automatic detections when no layout exists.
+        :type scan: ScanTones
+        :param step_input: Upstream layout and paper corrections in full input pixels.
+        :type step_input: StepInput
+        :param ratio: Product of preview and resolution scaling.
+        :type ratio: float
+        :returns: Ordered protection zones before this step's own additions and exclusions.
+        :rtype: list[Zone]
+        """
+        facts = step_input.input_data
+        stored = facts.get(VersionData.PICTURE_REGIONS)
+        if not scan.params.use_layout_pictures or not isinstance(stored, dict):
+            return self._illustrations(scan)
+        inherited = Regions.from_data(stored).scaled(ratio)
+        # Layout supplies a complete selection, even if the user removed every picture.
+        # Background alone supplies edits to apply after the detector. Preserve their order.
+        if VersionData.BLOCKS in facts:
+            return list(inherited.zones)
+        return [*self._illustrations(scan), *inherited.zones]
+
     def _mixed(
         self, scan: ScanTones, ink: NDArray[np.bool_], step_input: StepInput, enlargement: float
     ) -> tuple[Samples, list[dict[str, object]], Regions]:
@@ -661,7 +690,7 @@ class Binarize(ModelProcessor):
         ratio = step_input.scale * enlargement
         edit = step_input.edit
         drawn = edit.geometry.scaled(ratio) if edit is not None and isinstance(edit.geometry, Regions) else None
-        found = self._illustrations(scan)
+        found = self._picture_zones(scan, step_input, ratio)
         pictures = Regions(zones=tuple(found) + (() if drawn is None else drawn.zones))
         picture = PictureZones.paint(ink.shape, pictures).astype(np.bool_)
         zones = [zone.scaled(1 / ratio).to_data() for zone in found]

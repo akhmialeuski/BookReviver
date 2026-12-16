@@ -1,6 +1,7 @@
 """Page segmentation, shading correction and colour protection."""
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -17,6 +18,9 @@ from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
+
+if TYPE_CHECKING:
+    from bookreviver.ports.processing import StepOutput
 
 MODELS = ProcessingSettings().models_dir.resolve()
 
@@ -144,3 +148,64 @@ def test_monotone_gutter_shadow_reaches_the_sheet_edge(tmp_path: Path, *, revers
     assert cleaned.image is not None
     with Image.open(cleaned.image) as bw:
         np.testing.assert_array_equal(np.asarray(bw.convert('L')), expected)
+
+
+def _paper_with_exclusion(source: Path, scale: float) -> StepOutput:
+    """Apply an exclusion after selecting a picture in Layout.
+
+    :param source: Input raster inside the work directory.
+    :type source: Path
+    :param scale: Preview or full resolution.
+    :type scale: float
+    :returns: Paper output with ordered regions.
+    :rtype: StepOutput
+    """
+    block = Block('picture', Rect(left=20, top=20, width=140, height=140), 1)
+    manual = Regions.from_data({'blocks': [{'kind': block.kind, 'rect': block.rect.to_data()}], 'zones': []})
+    layout = run_on(Layout(), source, source.parent, edit=manual, scale=scale)
+    hole = Block('text', Rect(left=40, top=40, width=80, height=80), 1).zone().to_data()
+    hole['mode'] = 'remove'
+    excluded = Regions.from_data({'zones': [hole]})
+    return run_on(Paper(), source, source.parent, edit=excluded, facts=layout.data, scale=scale)
+
+
+@pytest.mark.parametrize('scale', [1.0, 0.5])
+def test_mixed_mode_inherits_ordered_layout_and_paper_edits(tmp_path: Path, scale: float) -> None:
+    """Keep the restored selection at both preview and enlarged output resolution.
+
+    :param tmp_path: Page work directory.
+    :type tmp_path: Path
+    :param scale: Preview or full resolution.
+    :type scale: float
+    """
+    source = tmp_path / 'mixed.png'
+    colour = (126, 65, 38)
+    size = 200
+    Image.new('RGB', (round(size * scale), round(size * scale)), colour).save(source)
+    paper = _paper_with_exclusion(source, scale)
+    assert paper.image is not None
+    patch = Regions(zones=(Block('picture', Rect(left=60, top=60, width=20, height=20), 1).zone(),))
+    facts = {**paper.data, VersionData.DPI: 300, VersionData.WIDTH_PX: size, VersionData.HEIGHT_PX: size}
+    params = {'mode': 'mixed', 'method': 'otsu', 'original_pictures': True, 'output_dpi': 600, 'heron_pictures': True}
+    # An unconfigured detector would fail if the explicitly selected regions were discarded.
+    out = run_on(Binarize(), paper.image, tmp_path, params, edit=patch, facts=facts, scale=scale)
+    inherited = Regions.from_data(paper.data[VersionData.PICTURE_REGIONS])
+    full = Regions(zones=inherited.zones + patch.zones)
+    factor = 2 if scale == 1 else 1
+    assert out.data[VersionData.PICTURE_REGIONS] == full.scaled(factor).to_data()
+    assert out.data[VersionData.ZONES] == inherited.to_data()['zones']
+    assert out.image is not None
+    with Image.open(out.image) as page:
+        position = round(30 * factor * scale)
+        assert page.getpixel((position, position)) == colour
+        hole_pixel = round(100 * factor * scale)
+        assert page.getpixel((hole_pixel, hole_pixel)) in {(0, 0, 0), (255, 255, 255)}
+
+
+def test_mixed_mode_respects_an_empty_layout(tmp_path: Path) -> None:
+    """Leave a deliberately empty layout empty without invoking a second model."""
+    source = tmp_path / 'empty.png'
+    Image.new('RGB', (100, 100), 'lightblue').save(source)
+    layout = run_on(Layout(), source, tmp_path, edit=Regions(blocks=()))
+    out = run_on(Binarize(), source, tmp_path, {'mode': 'mixed', 'heron_pictures': True}, facts=layout.data)
+    assert out.data[VersionData.ZONES] == []
