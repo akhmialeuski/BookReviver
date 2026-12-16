@@ -10,6 +10,7 @@ from PIL import Image
 from bookreviver.domain.geometry import Rect, Regions
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
+from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.layout.blocks import Layout
 from tests.harness.images.runner import run_on
@@ -91,3 +92,40 @@ def test_padding_cannot_change_edge_illumination(tmp_path: Path, surface: str) -
     with Image.open(output.image) as page:
         np.testing.assert_array_equal(page.crop((50, 60, 150, 180)), restored)
         np.testing.assert_array_equal(page.crop((0, 0, 200, 20)), sheet.crop((0, 0, 200, 20)))
+
+
+@pytest.mark.parametrize('span', [0, 31])
+@pytest.mark.parametrize('mode', ['gray', 'color', 'bw', 'mixed'])
+@pytest.mark.parametrize('method', ['sauvola', 'otsu'])
+def test_binarization_without_background(tmp_path: Path, span: int, mode: str, method: str) -> None:
+    """Flat field and threshold boundaries belong to the scan even without a Background pass.
+
+    :param tmp_path: Output folder.
+    :type tmp_path: Path
+    :param span: Closing window or zero for the fitted surface.
+    :type span: int
+    :param mode: Output layers.
+    :type mode: str
+    :param method: Local or histogram threshold.
+    :type method: str
+    """
+    scan = Image.new('RGB', (140, 230), '#d0b090')
+    scan.paste('#685848', (0, 0, 10, 230))
+    scan.paste('#352010', (5, 60, 90, 62))
+    source = tmp_path / 'raw.png'
+    scan.save(source)
+    params: MetadataMap = {'illumination_span': span, 'mode': mode, 'method': method, 'stain_strength': 1.0}
+    facts: MetadataMap = {VersionData.BLOCKS: [], VersionData.PICTURE_REGIONS: Regions().to_data()}
+    reference = run_on(Binarize(), source, tmp_path, params, facts=facts)
+    assert reference.image is not None
+    with Image.open(reference.image) as page:
+        expected = Image.new('RGB', (300, 400), 'white')
+        expected.paste(page.convert('RGB'), (65, 80))
+    sheet = Image.new('RGB', expected.size, 'white')
+    sheet.paste(scan, (65, 80))
+    sheet.save(source)
+    facts = {**facts, VersionData.SCAN_FRAME: Rect(left=65, top=80, width=140, height=230).to_data()}
+    result = run_on(Binarize(), source, tmp_path, params, facts=facts)
+    assert result.image is not None
+    with Image.open(result.image) as page:
+        np.testing.assert_array_equal(page.convert('RGB'), expected)
