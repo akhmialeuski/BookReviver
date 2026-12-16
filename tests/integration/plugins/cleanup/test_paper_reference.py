@@ -64,3 +64,47 @@ class TestPaperReference:
         expected = np.full((320, 240), PAPER, dtype=np.uint8)
         expected[70:90, 116:120] = INK
         np.testing.assert_array_equal(read_gray(output.image), expected)
+
+    @pytest.mark.parametrize('paper', [(251, 211, 123), (235, 187, 90), (230, 202, 155)])
+    def test_crossing_stains_on_yellow_paper(
+        self, fx_binarize: Processor, tmp_path: Path, paper: tuple[int, int, int]
+    ) -> None:
+        """Recover the exact foreground through crossing stains, including dark intersections.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Processing directory.
+        :type tmp_path: Path
+        :param paper: Unprinted paper RGB.
+        :type paper: tuple[int,int,int]
+        """
+        rows, cols = np.indices((320, 240))
+        ink = (abs(rows % 32 - 16) < 2) & (cols > 15) & (cols < 225)
+        layers = np.full((*ink.shape, 3), PAPER + 1, dtype=np.int32)
+        layers[ink] //= 2
+        inside = (rows >= 15) & (cols >= 15) & (rows < 305) & (cols < 225)
+        layers[inside & ((rows + cols) % 90 < 14)] //= [2, 4, 8]
+        layers[inside & ((cols - rows) % 90 < 16)] //= [8, 2, 4]
+        scan = np.rint((layers - 1) * np.array(paper) / PAPER).astype(np.uint8)
+        source = save(image=Image.fromarray(scan), path=tmp_path / 'cross.png')
+        samples = np.array([[127, 127, 127], [127, 63, 31], [31, 127, 63], [255, 255, 255]])
+        stroke, first, second, base = (
+            '#' + row.tobytes().hex() for row in np.rint(samples * np.array(paper) / PAPER).astype(np.uint8)
+        )
+        output = run_step(
+            fx_binarize,
+            source,
+            tmp_path,
+            {
+                'method': BinarizationMethod.SAUVOLA,
+                'two_stains': True,
+                'stain_strength': 1.0,
+                'illumination_span': 41,
+                'paper_rgb': base,
+                'ink_rgb': stroke,
+                'stain_rgb': first,
+                'second_stain_rgb': second,
+            },
+        )
+        assert output.image is not None
+        np.testing.assert_array_equal(read_gray(output.image) == INK, ink)

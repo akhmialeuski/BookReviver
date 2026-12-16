@@ -105,13 +105,29 @@ def _paper_surface(grid: Planes, tone: Planes) -> Planes:
     return np.asarray(fitted.reshape(grid.shape), dtype=np.float32)
 
 
-def level_light(image: Samples) -> Samples:
+def level_light(image: Samples, *, background: Planes | Samples | None = None) -> Samples:
     """Divide the tone of the paper out of a page, so the paper is white wherever the page is lit.
 
     :param image: Gray or colour samples.
     :type image: Samples
+    :param background: Existing fitted paper field to reuse for colour output.
+    :type background: Planes | Samples | None
     :returns: The samples of the same shape, in which the estimate of the paper is white.
     :rtype: Samples
+    """
+    if background is None:
+        background = fitted_light(image)
+    leveled = image.astype(np.float32) * WHITE / np.maximum(background, 1.0)
+    return np.asarray(np.clip(leveled, 0, WHITE), dtype=np.uint8)
+
+
+def fitted_light(image: Samples) -> Planes:
+    """Fit the paper surface without quantising the corrected image.
+
+    :param image: Grayscale or colour input.
+    :type image: Samples
+    :returns: Estimated illumination in scanner units.
+    :rtype: Planes
     """
     height, width = image.shape[:2]
     shrink = min(1.0, LIGHT_LONG_SIDE_PX / max(height, width))
@@ -121,9 +137,7 @@ def level_light(image: Samples) -> Samples:
     grid_size = (LIGHT_CELLS, cells) if width >= height else (cells, LIGHT_CELLS)
     grid = cv2.resize(cv2.morphologyEx(small, cv2.MORPH_CLOSE, kernel), grid_size, interpolation=cv2.INTER_AREA)
     estimate = _light_estimate(np.asarray(grid, dtype=np.float32))
-    background = np.asarray(cv2.resize(estimate, (width, height), interpolation=cv2.INTER_LINEAR), dtype=np.float32)
-    leveled = image.astype(np.float32) * WHITE / np.maximum(background, 1.0)
-    return np.asarray(np.clip(leveled, 0, WHITE), dtype=np.uint8)
+    return np.asarray(cv2.resize(estimate, (width, height), interpolation=cv2.INTER_LINEAR), dtype=np.float32)
 
 
 def _light_estimate(grid: Planes) -> Planes:

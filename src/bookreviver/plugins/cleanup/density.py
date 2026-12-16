@@ -13,57 +13,61 @@ from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
 
 if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Floats, Samples
+    from bookreviver.plugins.kit.pictures import Planes
 
 # One count regularises black pixels. The table keeps logarithms out of the per-pixel loop.
 _DENSITY = np.log((WHITE + 1) / (np.arange(WHITE + 1, dtype=np.float32) + 1))
 _STRIP_ROWS: int = 256
 
 
-def on_white(colour: str, paper: str, *, local: bool) -> str:
-    """Apply the same flat-field correction to a measured swatch as to the scan.
+def _density_vector(colour: str, paper: str) -> Floats:
+    """Calibrate a reference directly in continuous reflectance.
 
-    :param colour: Sample taken from the source scan.
+    :param colour: Sample from the source scan.
     :type colour: str
-    :param paper: Unprinted paper beside the sample.
+    :param paper: Unprinted paper under the same light.
     :type paper: str
-    :param local: Use the local closing path with OpenCV rounding.
-    :type local: bool
-    :returns: Reference on white paper in RGB order.
-    :rtype: str
-    :raises ValueError: If a channel has no measurable paper reflectance.
+    :returns: BGR optical densities.
+    :rtype: Floats
+    :raises ValueError: For a paper channel with zero reflectance.
     """
-    if paper.upper() == '#FFFFFF':
-        return colour
-    substrate = np.frombuffer(bytes.fromhex(paper[1:]), dtype=np.uint8)
+    substrate = np.frombuffer(bytes.fromhex(paper[1:]), dtype=np.uint8)[::-1]
     if not substrate.all():
         message = 'All paper channels must have positive reflectance.'
         raise ValueError(message)
-    sample = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)
-    # A channel-wise ratio cancels the paper tint and lighting shared by the
-    # swatches. Match the quantisation of flatten_light or level_light exactly.
-    if local:
-        result = cv2.divide(sample.reshape(1, 1, -1), substrate.reshape(1, 1, -1), scale=WHITE)
-    else:
-        result = np.minimum(sample.astype(np.float32) * WHITE / substrate, WHITE).astype(np.uint8)
-    return '#' + result.tobytes().hex()
-
-
-def _density_vector(colour: str) -> Floats:
-    """Convert a corrected RGB sample to a BGR column of optical densities.
-
-    :param colour: Reference colour in #RRGGBB form.
-    :type colour: str
-    :returns: Optical densities in OpenCV channel order.
-    :rtype: Floats
-    """
-    values = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)[::-1].astype(np.float64)
+    sample = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)[::-1].astype(np.float64)
+    values = np.minimum(WHITE, sample * WHITE / substrate)
     return np.log((WHITE + 1) / (values + 1))
 
 
-def ink_weights(sample: str, ink_rgb: str) -> tuple[Floats, Floats]:
+def _absorption(image: Samples, background: Samples | Planes | None, rows: slice) -> Planes:
+    """Compute a strip of density without rounding dark corrected channels to whole counts.
+
+    :param image: Scan, or white-balanced pixels if no field is supplied.
+    :type image: Samples
+    :param background: Paper estimate in scanner units.
+    :type background: Samples | Planes | None
+    :param rows: Strip to convert.
+    :type rows: slice
+    :returns: BGR optical density.
+    :rtype: Planes
+    """
+    if background is None:
+        return np.asarray(cv2.LUT(image[rows], _DENSITY), dtype=np.float32)
+    # Division before logarithms must retain fractional counts: a one-count
+    # error in a dark channel can move the NNLS solution onto a different face.
+    field = np.maximum(background[rows], 1)
+    values = cv2.divide(image[rows], field, scale=WHITE, dtype=cv2.CV_32F)
+    np.minimum(values, WHITE, out=values)
+    return np.asarray(np.log((WHITE + 1) / (values + 1)), dtype=np.float32)
+
+
+def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floats, Floats]:
     """Solve for ink with both absorbers present and with ink alone.
 
-    :param sample: Stain colour on white paper as #RRGGBB.
+    :param paper: Paper colour at the samples.
+    :type paper: str
+    :param sample: Stain colour as #RRGGBB.
     :type sample: str
     :param ink_rgb: A clean stroke on white paper as #RRGGBB.
     :type ink_rgb: str
@@ -71,8 +75,8 @@ def ink_weights(sample: str, ink_rgb: str) -> tuple[Floats, Floats]:
     :rtype: tuple[Floats, Floats]
     :raises ValueError: If the samples cannot be separated.
     """
-    ink = _density_vector(ink_rgb)
-    stain = _density_vector(sample)
+    ink = _density_vector(ink_rgb, paper)
+    stain = _density_vector(sample, paper)
     # Solve once for all three colour channels. The SVD rank test rejects white samples and
     # proportional densities, including two greys, without a hand-picked colour distance.
     basis = np.column_stack((ink, stain))
@@ -87,10 +91,12 @@ def ink_weights(sample: str, ink_rgb: str) -> tuple[Floats, Floats]:
 class ThreeDyes:
     """A calibrated three-channel ink and two-stain model with nonnegative concentrations."""
 
-    def __init__(self, ink: str, first: str, second: str) -> None:
+    def __init__(self, ink: str, first: str, second: str, paper: str = '#FFFFFF') -> None:
         """Factor the basis once and project the two stains orthogonally to the ink.
 
-        :param ink: Printing ink on corrected white paper.
+        :param paper: Paper colour at the samples.
+        :type paper: str
+        :param ink: Printing ink on that paper.
         :type ink: str
         :param first: First stain colour.
         :type first: str
@@ -98,7 +104,7 @@ class ThreeDyes:
         :type second: str
         :raises ValueError: For linearly dependent optical densities.
         """
-        basis = np.column_stack([_density_vector(rgb) for rgb in (ink, first, second)])
+        basis = np.column_stack([_density_vector(rgb, paper) for rgb in (ink, first, second)])
         solution, _, rank, _ = np.linalg.lstsq(basis, np.eye(COLOR_PLANES), rcond=None)
         if rank != COLOR_PLANES:
             message = 'Choose ink and two stain colours with independent optical densities.'
@@ -135,10 +141,12 @@ class ThreeDyes:
         # A negative minimiser therefore moves to zero when constrained.
         return np.maximum(0, ink - self._ink_cost[0] * first - self._ink_cost[1] * second)
 
-    def separate(self, balanced: Samples, strength: float) -> Samples:
+    def separate(self, balanced: Samples, strength: float, *, background: Samples | Planes | None = None) -> Samples:
         """Remove the requested fraction of both stains with bounded temporary storage.
 
-        :param balanced: Corrected BGR image.
+        :param background: Continuous illumination estimate if using the original scan.
+        :type background: Samples | Planes | None
+        :param balanced: BGR image, corrected when no background is supplied.
         :type balanced: Samples
         :param strength: Fraction of the estimated stain density to remove.
         :type strength: float
@@ -148,7 +156,7 @@ class ThreeDyes:
         result = np.empty(balanced.shape[:2], dtype=np.uint8)
         for top in range(0, len(result), _STRIP_ROWS):
             rows = slice(top, top + _STRIP_ROWS)
-            density = np.asarray(cv2.LUT(balanced[rows], _DENSITY), dtype=np.float64)
+            density = np.asarray(_absorption(balanced, background, rows), dtype=np.float64)
             remaining = self.ink_density(density)
             if strength != 1:
                 mean = density.mean(axis=2)
@@ -157,29 +165,34 @@ class ThreeDyes:
         return result
 
 
-def separate_ink(balanced: Samples, sample: str, strength: float, ink_rgb: str = '#000000') -> Samples:
+def separate_ink(
+    scan: Samples,
+    projections: tuple[Floats, Floats],
+    strength: float,
+    background: Samples | Planes,
+) -> Samples:
     """Estimate ink by nonnegative least squares, processing strips to bound working memory.
 
-    :param ink_rgb: Reference colour of the printing ink on white paper.
-    :type ink_rgb: str
-    :param balanced: BGR scan divided by its estimated paper colour.
-    :type balanced: Samples
-    :param sample: Colour of the stain on white.
-    :type sample: str
+    :param background: Local paper estimate.
+    :type background: Samples | Planes
+    :param projections: Calibrated two-component and ink-only linear forms.
+    :type projections: tuple[Floats, Floats]
+    :param scan: Original scan.
+    :type scan: Samples
     :param strength: One removes the fitted stain, lesser values keep part of it.
     :type strength: float
     :returns: Grayscale reflectance of the remaining ink.
     :rtype: Samples
     """
-    both, alone = ink_weights(sample=sample, ink_rgb=ink_rgb)
+    both, alone = projections
     weights = np.asarray([both], dtype=np.float32)
     boundary = np.asarray([alone], dtype=np.float32)
     average = np.full_like(weights, 1 / COLOR_PLANES)
     neutral = np.array_equal(boundary, average)
-    result = np.empty(balanced.shape[:2], dtype=np.uint8)
+    result = np.empty(scan.shape[:2], dtype=np.uint8)
     for top in range(0, len(result), _STRIP_ROWS):
         band = slice(top, top + _STRIP_ROWS)
-        density = cv2.LUT(balanced[band], _DENSITY)
+        density = _absorption(scan, background, band)
         ink = cv2.transform(density, weights)
         mean = cv2.transform(density, average)
         upper = mean if neutral else cv2.transform(density, boundary)

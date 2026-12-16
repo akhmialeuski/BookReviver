@@ -40,7 +40,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, on_white, separate_ink
+from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, separate_ink
 from bookreviver.plugins.cleanup.output_raster import OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
@@ -64,8 +64,8 @@ from bookreviver.plugins.kit.cv_image import (
     write_png,
 )
 from bookreviver.plugins.kit.heron import detect, picture_zones
-from bookreviver.plugins.kit.illumination import flatten_light
-from bookreviver.plugins.kit.pictures import PictureZones, level_light
+from bookreviver.plugins.kit.illumination import paper_field
+from bookreviver.plugins.kit.pictures import PictureZones, fitted_light, level_light
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -73,6 +73,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.geometry import Zone
     from bookreviver.plugins.kit.cv_image import Samples
+    from bookreviver.plugins.kit.pictures import Planes
     from bookreviver.ports.processing import StepInput
 
 BINARIZED_IMAGE_NAME: str = 'binarized.png'
@@ -125,9 +126,11 @@ def _method(method: BinarizationMethod) -> Any:
 
 
 @lru_cache
-def _three_dyes(ink: str, first: str, second: str) -> ThreeDyes:
+def _three_dyes(ink: str, first: str, second: str, paper: str) -> ThreeDyes:
     """Reuse the same read-only projection matrices across validation and book pages.
 
+    :param paper: Colour of the substrate.
+    :type paper: str
     :param ink: Ink sample.
     :type ink: str
     :param first: First stain.
@@ -137,7 +140,7 @@ def _three_dyes(ink: str, first: str, second: str) -> ThreeDyes:
     :returns: Calibrated projections.
     :rtype: ThreeDyes
     """
-    return ThreeDyes(ink, first, second)
+    return ThreeDyes(ink, first, second, paper)
 
 
 class CommonParams(Params):
@@ -242,20 +245,6 @@ class CommonParams(Params):
         description=f'Resolution of a black and white page, {KEEP_RESOLUTION} keeps the one of the scan',
     )
 
-    @property
-    def swatches(self) -> tuple[str, str, str]:
-        """Reflectance references for the selected illumination method.
-
-        :returns: Ink and both stains on white paper.
-        :rtype: tuple[str, str, str]
-        """
-        local = bool(self.illumination_span)
-        return (
-            on_white(self.ink_rgb, self.paper_rgb, local=local),
-            on_white(self.stain_rgb, self.paper_rgb, local=local),
-            on_white(self.second_stain_rgb, self.paper_rgb, local=local),
-        )
-
     @model_validator(mode='after')
     def check_colours(self) -> Self:
         """Reject inseparable samples before running a batch.
@@ -264,11 +253,10 @@ class CommonParams(Params):
         :rtype: Self
         :raises ValueError: If the colour basis is rank deficient.
         """
-        ink, first, second = self.swatches
         if self.two_stains:
-            _three_dyes(ink, first, second)
+            _three_dyes(self.ink_rgb, self.stain_rgb, self.second_stain_rgb, self.paper_rgb)
         else:
-            ink_weights(sample=first, ink_rgb=ink)
+            ink_weights(sample=self.stain_rgb, ink_rgb=self.ink_rgb, paper=self.paper_rgb)
         return self
 
     @field_validator('output_dpi')
@@ -514,16 +502,46 @@ class ScanTones:
         # Never overwrite the colour original. Mixed mode and Heron still need the source
         # artwork even when the classifier reads corrected reflectance.
         self.raster = raster
-        self.page = page = raster.page
+        self.page = raster.page
         self.area = raster.area
         self.params = params
         self.threshold: float | None = None
-        if params.illumination_span:
-            page = self.sheet(flatten_light(page[self.area], params.illumination_span * raster.ratio))
-        self.corrected = page
-        self.gray = np.asarray(
-            cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8
-        )
+
+    @cached_property
+    def background(self) -> Samples | Planes:
+        """Shared illumination for the density model and the colour illustration layer.
+
+        :returns: Estimated paper colour in scanner units.
+        :rtype: Samples | Planes
+        """
+        image = self.page[self.area]
+        if self.params.illumination_span:
+            return paper_field(image, self.params.illumination_span * self.raster.ratio)
+        return fitted_light(image)
+
+    @cached_property
+    def corrected(self) -> Samples:
+        """Page after optional morphological flat-field correction.
+
+        :returns: Corrected page or the original.
+        :rtype: Samples
+        """
+        if not self.params.illumination_span:
+            return self.page
+        values = cv2.divide(self.page[self.area], np.maximum(self.background, 1), scale=WHITE)
+        return self.sheet(np.asarray(values, dtype=np.uint8))
+
+    @cached_property
+    def gray(self) -> Samples:
+        """Grayscale input for thresholding without stain separation.
+
+        :returns: Single channel image.
+        :rtype: Samples
+        """
+        page = self.corrected
+        if page.ndim == COLOR_PLANES:
+            return np.asarray(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
+        return page
 
     def sheet(self, layer: Samples) -> Samples:
         """Put a corrected scan back on the common white sheet.
@@ -555,7 +573,9 @@ class ScanTones:
         :returns: Paper-normalised samples.
         :rtype: Samples
         """
-        return self.corrected if self.params.illumination_span else self.sheet(level_light(image=self.page[self.area]))
+        if self.params.illumination_span:
+            return self.corrected
+        return self.sheet(level_light(image=self.page[self.area], background=self.background))
 
     def ink_plane(self) -> Samples:
         """Apply stain separation before the selected threshold, only to the text layer.
@@ -565,16 +585,17 @@ class ScanTones:
         """
         if not self.params.stain_strength or self.page.ndim != COLOR_PLANES:
             return self.gray
-        ink, first, second = self.params.swatches
-        if self.params.two_stains:
-            dyes = _three_dyes(ink, first, second)
-            return self.sheet(dyes.separate(self.balanced[self.area], self.params.stain_strength))
+        params = self.params
+        scan = self.page[self.area]
+        if params.two_stains:
+            dyes = _three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
+            return self.sheet(dyes.separate(scan, params.stain_strength, background=self.background))
         return self.sheet(
             separate_ink(
-                balanced=self.balanced[self.area],
-                sample=first,
-                ink_rgb=ink,
-                strength=self.params.stain_strength,
+                scan=scan,
+                background=self.background,
+                projections=ink_weights(sample=params.stain_rgb, ink_rgb=params.ink_rgb, paper=params.paper_rgb),
+                strength=params.stain_strength,
             )
         )
 
@@ -585,7 +606,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='12',
+        version='13',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
