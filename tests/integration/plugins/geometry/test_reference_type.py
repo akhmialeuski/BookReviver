@@ -126,3 +126,27 @@ def test_rare_letter_requires_sufficient_evidence(tmp_path: Path) -> None:
     assert group.data[VersionData.MATCH_TYPE]
     assert group.review is None
     assert {v['height'] for v in stats.values()} == {group.data[VersionData.REFERENCE_HEIGHT]}
+
+
+@pytest.mark.parametrize('tag', [None, 72, 600])
+def test_unreliable_resolution_cannot_change_the_book_pitch(tag: int | None) -> None:
+    """Ignore raw line spacing when a trusted physical measurement is available.
+
+    :param tag: Absent or superseded DPI.
+    :type tag: int | None
+    """
+    reference = BlockMeasure(width=518, height=728, letters=9, dpi=300, line_height=20)
+    other = BlockMeasure(width=1036, height=1456, letters=18, dpi=tag, match=True, line_height=40)
+    original = BookSize([reference])
+    mixed = BookSize([reference, other])
+    assert mixed.by_the_book({}) == original.by_the_book({})
+    assert mixed.measured({}) == original.measured({})
+
+
+def test_pitch_uses_the_glyph_ratio_when_only_the_short_page_has_dpi() -> None:
+    """The measured reference letter remains usable when its page has a single line."""
+    title = BlockMeasure(width=518, height=100, letters=9, dpi=300, line_height=None)
+    other = BlockMeasure(width=1036, height=1456, letters=18, dpi=72, match=True, line_height=40)
+    target = BookSize([title, other])
+    assert target.by_the_book({})['line_height'] == 20
+    assert target.measured({})['line_height'] == 20

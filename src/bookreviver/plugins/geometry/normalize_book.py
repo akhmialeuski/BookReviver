@@ -206,6 +206,36 @@ class BookSize:
         dpis = [measure.dpi for measure in measures if measure.dpi and not measure.match]
         self._dpi = statistics.median(dpis) if dpis else 0.0
 
+    def _median(self, dpi: float, *, pitch: bool, letters: float = 0.0) -> float:
+        """Compare lengths in one unit, preferring physically calibrated pages.
+
+        :param dpi: Common book resolution.
+        :type dpi: float
+        :param pitch: Measure line spacing instead of letter height.
+        :type pitch: bool
+        :param letters: Available reference height in book pixels.
+        :type letters: float
+        :returns: Median of the best available comparable measurements.
+        :rtype: float
+        """
+        calibrated: list[float] = []
+        matched: list[float] = []
+        raw: list[float] = []
+        for block in self._measures:
+            value = block.line_height if pitch else block.letters
+            if block.keep_type or not value:
+                continue
+            if dpi and block.dpi and not block.match:
+                calibrated.append(value * dpi / block.dpi)
+            elif pitch and letters and block.letters and block.match:
+                # Similarity preserves the ratio of pitch to glyph height. A
+                # discarded DPI tag must not re-enter through the line spacing.
+                matched.append(value * letters / block.letters)
+            else:
+                raw.append(value)
+        values = calibrated or matched or raw
+        return statistics.median(values) if values else 0.0
+
     def _target(self, current: MetadataMap, held: PageSetting | None = None) -> TypeTarget:
         """Compare physical type sizes before computing either median, giving every text page one vote.
 
@@ -217,26 +247,8 @@ class BookSize:
         :rtype: TypeTarget
         """
         dpi = float(current.get(NormalizeParam.BOOK_DPI, 0)) or (held.dpi if held else self._dpi)
-        pitches: list[float] = []
-        heights: list[float] = []
-        uncalibrated: list[float] = []
-        for block in self._measures:
-            if block.keep_type:
-                continue
-            ratio = dpi / block.dpi if dpi and block.dpi else 1.0
-            if block.line_height:
-                pitches.append(block.line_height * ratio)
-            if block.letters:
-                # Unknown resolutions have no physical unit. Only use their pixel heights if
-                # the book contains no calibrated reference at all.
-                if block.dpi and not block.match:
-                    heights.append(block.letters * ratio)
-                else:
-                    uncalibrated.append(block.letters)
-        if not heights:
-            heights = uncalibrated
-        pitch = held.line_height if held else statistics.median(pitches) if pitches else 0.0
-        letters = held.letters if held else statistics.median(heights) if heights else 0.0
+        letters = held.letters if held else self._median(dpi, pitch=False)
+        pitch = held.line_height if held else self._median(dpi, pitch=True, letters=letters)
         return TypeTarget(
             dpi=dpi,
             pitch=round(pitch, 1),
