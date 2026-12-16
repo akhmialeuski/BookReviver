@@ -31,7 +31,7 @@ def test_whole_component_survives_even_if_ocr_box_intersects_one_pixel() -> None
     ink[80:82, 120] = True
     protected = np.zeros_like(ink)
     protected[80, 60] = True
-    removed, count = SpeckFinder(ink, DespeckleParams(strength=3, protect_diacritics=False)).find(protected)
+    removed, count = SpeckFinder(ink, DespeckleParams(strength=3, protect_diacritics=False)).find(lambda: protected)
     expected = np.zeros_like(ink)
     expected[80:82, 120] = True
     assert count == 1

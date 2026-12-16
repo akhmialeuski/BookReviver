@@ -21,6 +21,7 @@ what the step did.
 
 import unicodedata
 from fractions import Fraction
+from functools import partial
 from math import isfinite
 from typing import TYPE_CHECKING, cast, override
 
@@ -40,6 +41,8 @@ from bookreviver.plugins.kit.cv_image import WHITE, ink_height, write_png
 from bookreviver.plugins.kit.tess import LanguageParams, tesseract
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from numpy.typing import NDArray
 
     from bookreviver.plugins.kit.cv_image import Samples
@@ -161,11 +164,11 @@ class SpeckFinder:
             else SPECK_AREA_SHARES[params.strength - MIN_STRENGTH] * self.line_height**2
         )
 
-    def find(self, protected: NDArray[np.bool_] | None = None) -> tuple[NDArray[np.bool_], int]:
+    def find(self, recognize: Callable[[], NDArray[np.bool_]] | None = None) -> tuple[NDArray[np.bool_], int]:
         """Find the specks to remove.
 
-        :param protected: Recognized marks in original coordinates.
-        :type protected: NDArray[np.bool_] | None
+        :param recognize: Deferred OCR of marks in original coordinates.
+        :type recognize: Callable[[], NDArray[np.bool_]] | None
         :returns: True for each pixel of a speck to remove, and the number of specks.
         :rtype: tuple[NDArray[np.bool_], int]
         """
@@ -183,7 +186,10 @@ class SpeckFinder:
             # Protect the entire component even if only one pixel touches a letter's neighbourhood.
             touching = specks[self._labels] & (near != 0)
             specks[self._labels[touching]] = False
-        if protected is not None:
+        # OCR can only veto removal. Run it after all other vetoes, still
+        # using the complete original ink layer for recognition context.
+        if recognize is not None and specks.any():
+            protected = recognize()
             # Keep complete connected components even when only part of a mark lies in the OCR box.
             specks[self._labels[protected]] = False
         return np.asarray(specks[self._labels], dtype=np.bool_), int(specks.sum())
@@ -263,8 +269,8 @@ class Despeckle(InkProcessor):
         params = DespeckleParams.model_validate(step_input.params)
         limit = _pixel_limit(params.max_area_mm2, step_input)
         ink, _ = self.ink_of(image, step_input)
-        protected = self._recognized(ink, params.language) if params.protect_symbols else None
-        removed, count = SpeckFinder(ink, params, pixel_limit=limit).find(protected)
+        recognize = partial(self._recognized, ink, params.language) if params.protect_symbols else None
+        removed, count = SpeckFinder(ink, params, pixel_limit=limit).find(recognize)
         cleaned = image.copy()
         cleaned[removed] = WHITE
         target = step_input.workdir / DESPECKLED_IMAGE_NAME
