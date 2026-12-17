@@ -58,6 +58,8 @@ bookreviver-migrate = "bookreviver.app.migrate:migrate"
 bookreviver-openapi = "bookreviver.app.openapi:main"
 # Summarises the spans of a measured run, and with --check compares it with the time budgets
 bookreviver-trace-report = "bookreviver.app.trace_report:main"
+# Downloads the models of every installed processor, so the steps and the tests of the models run without the network
+bookreviver-models = "bookreviver.app.models:main"
 
 # Processing plugins, found by the catalogue in the application through importlib.metadata.entry_points. An external
 # package registers its own processors in this group in the same way

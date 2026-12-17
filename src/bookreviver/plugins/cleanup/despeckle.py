@@ -27,12 +27,13 @@ from PIL import Image
 from pydantic import Field
 from tesserocr import RIL, iterate_level
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
 from bookreviver.plugins.kit.cv_image import WHITE, write_png
-from bookreviver.plugins.kit.tess import LanguageParams, tesseract
+from bookreviver.plugins.kit.tess import LanguageParams, install_languages, tesseract
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -165,7 +166,7 @@ def is_mark(text: str) -> bool:
     )
 
 
-class Despeckle(InkProcessor):
+class Despeckle(InkProcessor, ModelUser):
     """Removes the specks of dust from a black and white page."""
 
     params_model = DespeckleParams
@@ -188,6 +189,14 @@ class Despeckle(InkProcessor):
             ),
         ),
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the Tesseract model of every language that protects the recognised symbols.
+
+        :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
+        """
+        install_languages(self.settings)
 
     def _recognized(self, ink: NDArray[np.bool_], language: str) -> NDArray[np.bool_]:
         """Locate disconnected marks on the binary text layer without pictures.

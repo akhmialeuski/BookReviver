@@ -160,6 +160,23 @@ class Processor(ABC):
         return self.run(step_input)
 
 
+class ModelUser(ABC):
+    """The part of a processor that runs neural models, which it downloads into the models directory of its settings.
+
+    A processor downloads a missing file the first time it needs it. The command ``bookreviver-models`` asks every
+    processor of this kind for all of its files at once, so that a machine fetches them once and the steps then run
+    without the network.
+    """
+
+    @abstractmethod
+    def install_models(self) -> None:
+        """Download every model file the processor can need that is not there yet.
+
+        :raises ConflictError: If the processor was given no settings, or a file cannot be downloaded or is not the one
+            that is expected.
+        """
+
+
 class ProcessorCatalog(ABC):
     """The processors the application can run, found by their key."""
 

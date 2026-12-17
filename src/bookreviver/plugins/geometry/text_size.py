@@ -8,14 +8,15 @@ from PIL import Image
 from pydantic import Field
 from tesserocr import PT, RIL, iterate_level
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
-from bookreviver.plugins.kit.heron import detect
-from bookreviver.plugins.kit.tess import LanguageParams, tesseract
+from bookreviver.plugins.kit.heron import detect, install_layout_model
+from bookreviver.plugins.kit.tess import LanguageParams, install_languages, tesseract
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -71,7 +72,8 @@ def _heights(engine: PyTessBaseAPI, letter: str, body: list[Rect] | None, scale:
     if not engine.Recognize() or not (iterator := engine.GetIterator()):
         return heights
     for symbol in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-        if symbol.GetUTF8Text(RIL.SYMBOL) != letter:
+        # An iterator over a page with no text still stops at an empty symbol, whose text Tesseract refuses to give
+        if symbol.Empty(RIL.SYMBOL) or symbol.GetUTF8Text(RIL.SYMBOL) != letter:
             continue
         if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
@@ -84,7 +86,7 @@ def _heights(engine: PyTessBaseAPI, letter: str, body: list[Rect] | None, scale:
     return heights
 
 
-class TextSize(ModelProcessor):
+class TextSize(ModelProcessor, ModelUser):
     """Record a full-resolution measurement without interpolating the image a second time."""
 
     params_model = TypeParams
@@ -98,6 +100,15 @@ class TextSize(ModelProcessor):
         parameters=TypeParams.model_json_schema(),
         requires_after=(OrderRule(processor_key='geometry.crop', reason='Measure only the selected text.'),),
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the Tesseract model of every language the step offers and the Heron model of the text blocks.
+
+        :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
+        """
+        install_languages(self.settings)
+        install_layout_model(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:
