@@ -38,13 +38,18 @@ METHOD_KEY: str = 'method'
 METHOD_TITLE: str = 'Method'
 # A colour a parameter takes is written as ``#RRGGBB``, the one form the colour picker of a browser reads and writes,
 # and the JSON Schema format ``color`` is what makes the form draw that picker for the field
-HEX_COLOUR_PATTERN: Final[str] = r'^#[0-9a-fA-F]{6}$'
+HEX_COLOUR: Final[str] = r'#[0-9a-fA-F]{6}'
+HEX_COLOUR_PATTERN: Final[str] = rf'^{HEX_COLOUR}$'
 COLOUR_FORMAT: Final[str] = 'color'
+# A colour that may be left empty, which the colour picker cannot show, so the form draws a text field for it
+OPTIONAL_HEX_COLOUR_PATTERN: Final[str] = rf'^({HEX_COLOUR})?$'
 
 # A colour parameter, which every processor declares through this type so the form and the check agree on its form
 HexColour = Annotated[
     str, StringConstraints(pattern=HEX_COLOUR_PATTERN), Field(json_schema_extra={'format': COLOUR_FORMAT})
 ]
+# A colour parameter that is empty until the user or a measure gives it
+OptionalHexColour = Annotated[str, StringConstraints(pattern=OPTIONAL_HEX_COLOUR_PATTERN)]
 
 
 def leave_out_description(schema: dict[str, Any]) -> None:
