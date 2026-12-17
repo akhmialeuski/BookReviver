@@ -30,6 +30,9 @@ if TYPE_CHECKING:
     from bookreviver.domain.stages import ReviewReason
     from bookreviver.domain.versions import VersionScale
 
+# The scale of a step that reads the full image, which a preview of a smaller image is below
+FULL_SCALE: float = 1.0
+
 
 @frozen(kw_only=True)
 class StepInput:
@@ -37,7 +40,7 @@ class StepInput:
 
     :ivar image: ``full`` or ``preview`` image of the input version, the ``full`` image of the scan for a step that
                  splits a scan, or None for a step that reads no image, such as the one that makes a blank leaf.
-    :ivar scale: 1 for a full run, and the ratio of the preview to the full image for a preview.
+    :ivar scale: ``FULL_SCALE`` for a full run, and the ratio of the preview to the full image for a preview.
     :ivar params: Parameters of the step after ``validate_params``.
     :ivar edit: Manual edit of the step, or None.
     :ivar edit_mask: Path of the mask of the edit, or None.
@@ -49,7 +52,7 @@ class StepInput:
     """
 
     image: Path | None
-    scale: float = 1.0
+    scale: float = FULL_SCALE
     params: MetadataMap = field(factory=dict)
     edit: PageEdit | None = None
     edit_mask: Path | None = None
