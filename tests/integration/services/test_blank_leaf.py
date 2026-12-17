@@ -833,6 +833,7 @@ class TestRemakeOutdatedLeaves:
         blank = book.pages[1]
         await fx_desk.choose(book, [1], BlankFill.PAPER)
         await fx_desk.prepare()
+
         await self.outdate(fx_desk, book, 1)
         await fx_desk.service().remake_outdated_leaves(open_for(fx_desk.actor, book.book_id))
         [pending] = await fx_desk.leaves(book.book_id, blank)
