@@ -427,3 +427,40 @@ class TestMarginsAfterSelectContent:
         expect(abs(box.left - HAND_FRAME.left) <= 1 and abs(box.top - HAND_FRAME.top) <= 1)
         expect(abs(box.width - HAND_FRAME.width) <= 2 and abs(box.height - HAND_FRAME.height) <= 2)
         assert_expectations()
+
+
+PLATE_PRINT_DPI = 300
+PLATE_LINE_PITCH = 30.0
+
+
+async def test_fixed_plate_sets_the_physical_scale_before_rendering(fx_cv_kit: ProcessingKit) -> None:
+    """A fully specified plate participates even though it needs no automatic pass.
+
+    :param fx_cv_kit: Processing kit with OpenCV plugins.
+    :type fx_cv_kit: ProcessingKit
+    """
+    actor, book_id = await fx_cv_kit.seed_book()
+    for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
+        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
+    for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+        for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+            params: dict[str, object] = {}
+            if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
+                params.update(
+                    page_width=SHEET_SIZE_PX[0],
+                    page_height=SHEET_SIZE_PX[1],
+                    line_height=PLATE_LINE_PITCH,
+                    book_dpi=PLATE_PRINT_DPI,
+                )
+            draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
+            await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+    pages = await book_of(book_id, databases=fx_cv_kit.databases)
+    for page in pages:
+        version = await margins_of(fx_cv_kit, book_id, page)
+        assert size_of(version) == SHEET_SIZE_PX
+        assert version.data[VersionData.DPI] == PLATE_PRINT_DPI
+    await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[CHANGED].id,)))
+    rerun = await margins_of(fx_cv_kit, book_id, pages[CHANGED])
+    assert size_of(rerun) == SHEET_SIZE_PX
+    assert rerun.data[VersionData.DPI] == PLATE_PRINT_DPI

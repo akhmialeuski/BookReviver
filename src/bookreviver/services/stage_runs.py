@@ -441,12 +441,15 @@ class RecipeRun(StageWork):
         recipe: Recipe,
         measurements: Mapping[str, Mapping[PageId, PageVersion]],
         *,
+        inputs: Mapping[str, Sequence[MetadataMap]],
         through_step_id: StepId | None = None,
     ) -> None:
         """Work out what the book gives the step that reads it, for every page run by the recipe.
 
         :param recipe: Recipe of the stage the pages are run by.
         :type recipe: Recipe
+        :param inputs: Active settings grouped by book processor.
+        :type inputs: Mapping[str, Sequence[MetadataMap]]
         :param measurements: Fresh versions from every recipe, grouped by the processor that made them.
         :type measurements: Mapping[str, Mapping[PageId, PageVersion]]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
@@ -457,9 +460,14 @@ class RecipeRun(StageWork):
         if fields is not None:
             processor = steps[fields.position].processor_key
             fresh = measurements.get(processor, {})
-            self.books[recipe.id] = await self.book.read(
-                lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, fields.params, fresh),
+            shared = fields.book_step.common_inputs(inputs[processor])
+            # Converting the DPI after measurement would relabel pixels without
+            # scaling glyphs, margin distances or sheet extents.
+            params = {**fields.params, **shared}
+            measured = await self.book.read(
+                lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, params, fresh),
             )
+            self.books[recipe.id] = {**measured, **shared}
 
     @override
     async def refresh(self, page: Page, stage: Stage) -> None:

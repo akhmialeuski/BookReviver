@@ -24,7 +24,6 @@ the enlarged page, with the window enlarged in step. A page whose resolution is 
 is a preview, which is made to be fast.
 """
 
-from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, override
 
 import cv2
@@ -41,27 +40,27 @@ from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
 from bookreviver.plugins.cleanup.density import (
     FITTED_STAIN,
+    KEEP_STAINS,
     WHITE_PAPER_RGB,
     ink_weights,
-    separate_ink,
     three_dyes,
 )
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
+from bookreviver.plugins.cleanup.scan_tones import ScanTones
+from bookreviver.plugins.cleanup.smoothing_check import check_smoothing
 from bookreviver.plugins.cleanup.text_guard import recover_print
 from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT, InkMask
 from bookreviver.plugins.kit.base import (
     METHOD_TITLE,
     HexColour,
     ModelProcessor,
-    Params,
     labelled,
     method_discriminator,
 )
 from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
     NO_IMAGE,
-    WHITE,
     color_mode_of,
     image_data,
     read_samples,
@@ -70,17 +69,15 @@ from bookreviver.plugins.kit.cv_image import (
     write_png,
 )
 from bookreviver.plugins.kit.heron import detect, picture_zones
-from bookreviver.plugins.kit.illumination import paper_field
-from bookreviver.plugins.kit.pictures import PictureZones, fitted_light, level_light
+from bookreviver.plugins.kit.pictures import PictureZones
+from bookreviver.plugins.kit.tess import LanguageParams
 from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.geometry import Zone
-    from bookreviver.plugins.cleanup.output_raster import PictureGrid
     from bookreviver.plugins.kit.cv_image import Samples
-    from bookreviver.plugins.kit.pictures import Planes
     from bookreviver.ports.processing import StepInput
 
 BINARIZED_IMAGE_NAME: str = 'binarized.png'
@@ -92,7 +89,6 @@ MIN_OUTPUT_DPI: int = 72
 MAX_OUTPUT_DPI: int = 1_200
 # How much of the fitted stain is taken out of the density of the page: zero turns the separation off, and the limit
 # takes out twice the fitted stain, for a stain the sample was taken too light for
-KEEP_STAINS: float = 0.0
 STAIN_STRENGTH_LIMIT: float = 2.0
 # The ink of most old books is black, and the stain is the rust brown of foxing on a page whose paper is levelled to
 # white, and the second stain is a blue one, far in hue from both
@@ -116,7 +112,7 @@ def _method(method: BinarizationMethod) -> Any:
     return Field(default=method, title=METHOD_TITLE, description=METHOD_DESCRIPTION)
 
 
-class CommonParams(Params):
+class CommonParams(LanguageParams):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
@@ -130,6 +126,8 @@ class CommonParams(Params):
     :ivar stain_rgb: Reference colour of the stain on the sampled paper.
     :ivar original_pictures: Keep the original colour and brightness within mixed picture zones.
     :ivar thickness: How much thinner (below zero) or thicker (above zero) the strokes come out.
+    :ivar verify_smoothing: Compare text recognition before accepting smoothing.
+    :ivar preserve_strokes: Keep the connectivity of thresholded ink during smoothing.
     :ivar smooth: Whether the staircase of the edges is rounded.
     :ivar output_dpi: Resolution in dots per inch of a black and white page, or zero to keep the one of the scan.
     """
@@ -224,6 +222,17 @@ class CommonParams(Params):
         le=THICKNESS_LIMIT,
         title='Stroke thickness',
         description='Thinner strokes below zero, thicker above',
+    )
+    verify_smoothing: bool = Field(
+        default=False,
+        title='Verify smoothing with OCR',
+        description='With Smooth edges on, compare both versions in the selected language. Keep smoothing only when '
+        'mean word confidence rises without losing recognized letters or digits. Requires two local OCR passes.',
+    )
+    preserve_strokes: bool = Field(
+        default=True,
+        title='Keep strokes connected during smoothing',
+        description='Protect thin strokes, dots and holes in letters. Turn off for unrestricted edge smoothing.',
     )
     smooth: bool = Field(default=False, title='Smooth edges', description='Round the staircase of the edges of letters')
     output_dpi: int = Field(
@@ -424,122 +433,13 @@ class BinarizeParams(RootModel[BinarizeChoice]):
     """The method of the binarization and its parameters, Sauvola when none is named."""
 
 
-class ScanTones:
-    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations."""
-
-    def __init__(self, raster: OutputRaster, params: CommonParams) -> None:
-        """Keep the input at output resolution.
-
-        :param raster: Enlarged scan and its placement.
-        :type raster: OutputRaster
-        :param params: Choices for stain removal and pictures.
-        :type params: CommonParams
-        """
-        # Never overwrite the colour original. Mixed mode and Heron still need the source
-        # artwork even when the classifier reads corrected reflectance.
-        self.raster = raster
-        self.page = raster.page
-        self.area = raster.area
-        self.params = params
-        self.threshold: float | None = None
-        self.picture_grid: PictureGrid | None = None
-        self.artwork: Samples | None = None
-        self.recovered: list[int] = []
-
-    @cached_property
-    def background(self) -> Samples | Planes:
-        """Shared illumination for the density model and the colour illustration layer.
-
-        :returns: Estimated paper colour in scanner units.
-        :rtype: Samples | Planes
-        """
-        image = self.page[self.area]
-        if self.params.illumination_span:
-            return paper_field(
-                image,
-                self.params.illumination_span * self.raster.ratio,
-                edge_ink=self.params.edge_ink,
-                protected=self.artwork,
-            )
-        return fitted_light(image, protected=self.artwork)
-
-    @cached_property
-    def corrected(self) -> Samples:
-        """Page after optional morphological flat-field correction.
-
-        :returns: Corrected page or the original.
-        :rtype: Samples
-        """
-        if not self.params.illumination_span:
-            return self.page
-        values = cv2.divide(self.page[self.area], np.maximum(self.background, 1), scale=WHITE)
-        return self.raster.sheet(np.asarray(values, dtype=np.uint8))
-
-    @cached_property
-    def gray(self) -> Samples:
-        """Grayscale input for thresholding without stain separation.
-
-        :returns: Single channel image.
-        :rtype: Samples
-        """
-        page = self.corrected
-        if page.ndim == COLOR_PLANES:
-            return np.asarray(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
-        return page
-
-    @cached_property
-    def balanced_gray(self) -> Samples:
-        """Flat-field corrected gray scan in sheet coordinates.
-
-        :returns: White background with corrected gray samples.
-        :rtype: Samples
-        """
-        return self.gray if self.params.illumination_span else self.raster.sheet(level_light(self.gray[self.area]))
-
-    @cached_property
-    def balanced(self) -> Samples:
-        """Compute the full colour correction at most once and only when needed.
-
-        :returns: Paper-normalised samples.
-        :rtype: Samples
-        """
-        if self.params.illumination_span:
-            return self.corrected
-        return self.raster.sheet(level_light(image=self.page[self.area], background=self.background))
-
-    def ink_plane(self) -> Samples:
-        """Apply stain separation before the selected threshold, only to the text layer.
-
-        :returns: A single channel for the threshold algorithm.
-        :rtype: Samples
-        """
-        if self.params.stain_strength == KEEP_STAINS or self.page.ndim != COLOR_PLANES:
-            return self.gray
-        params = self.params
-        scan = self.page[self.area]
-        if params.two_stains:
-            dyes = three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
-            return self.raster.sheet(
-                dyes.separate(scan, params.stain_strength, background=self.background, bounded=params.bound_stains)
-            )
-        return self.raster.sheet(
-            separate_ink(
-                scan=scan,
-                background=self.background,
-                projections=ink_weights(sample=params.stain_rgb, ink_rgb=params.ink_rgb, paper=params.paper_rgb),
-                strength=params.stain_strength,
-                bounded=params.bound_stains,
-            )
-        )
-
-
 class Binarize(ModelProcessor):
     """Makes a page black and white, or levels its light, by the method the user chose."""
 
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='23',
+        version='25',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -573,7 +473,7 @@ class Binarize(ModelProcessor):
         elif params.mode is OutputMode.MIXED:
             result, zones, pictures = self._mixed(tones, step_input, enlargement)
         else:
-            result = self._paint(self._ink(tones, step_input, enlargement))
+            result = InkMask.paint(ink=self._ink(tones, step_input, enlargement))
         color_mode = color_mode_of(image=result, facts={})
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
@@ -587,6 +487,8 @@ class Binarize(ModelProcessor):
         data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
         write_png(result, target, facts=data)
+        if tones.check is not None:
+            data[VersionData.SMOOTHING_CHECK] = asdict(tones.check)
         if tones.recovered:
             data[VersionData.RECOVERED_BLOCKS] = tones.recovered
         review = settle_review(data, ReviewReason.LOW_CONFIDENCE if tones.recovered else None, facts)
@@ -671,6 +573,16 @@ class Binarize(ModelProcessor):
             )
         else:
             ink = mask.find(tones.artwork)
+        if mask.unsmoothed is not None:
+            tones.check = check_smoothing(
+                original=mask.unsmoothed,
+                smoothed=ink,
+                picture=None if picture is None else picture[area],
+                settings=self.settings,
+                language=params.language,
+            )
+            if tones.check is not None and not tones.check.accepted:
+                ink = mask.unsmoothed
         if ink.shape == gray.shape:
             return ink
         result = np.zeros(gray.shape, dtype=np.bool_)
@@ -716,17 +628,6 @@ class Binarize(ModelProcessor):
         if not wanted or size is None or size.dpi is None or step_input.scale < FULL_SCALE:
             return NO_ENLARGEMENT
         return min(MAX_ENLARGEMENT, max(NO_ENLARGEMENT, params.output_dpi / size.dpi))
-
-    @staticmethod
-    def _paint(ink: NDArray[np.bool_]) -> Samples:
-        """Paint the ink black on white.
-
-        :param ink: True where the pixel is ink.
-        :type ink: NDArray[np.bool_]
-        :returns: A plane of black and white samples.
-        :rtype: Samples
-        """
-        return np.multiply(~ink, WHITE, dtype=np.uint8)
 
     def _illustrations(self, scan: ScanTones) -> list[Zone]:
         """Find illustrations on the original scan while colour is still available.
@@ -796,8 +697,9 @@ class Binarize(ModelProcessor):
             text_scan = ScanTones(scan.raster, scan.params)
             text_scan.artwork = np.asarray(picture[scan.area], dtype=np.uint8)
             text_scan.page = scan.raster.isolated_page(artwork=text_scan.artwork)
-        text = self._paint(self._ink(text_scan, step_input, enlargement, picture))
+        text = InkMask.paint(ink=self._ink(text_scan, step_input, enlargement, picture))
         scan.recovered = text_scan.recovered
+        scan.check = text_scan.check
         if not picture.any():
             return text, zones, pictures
         tones = scan.page if scan.params.original_pictures else scan.balanced

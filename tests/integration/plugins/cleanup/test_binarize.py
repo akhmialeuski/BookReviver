@@ -105,6 +105,9 @@ COMMON_FIELDS: set[str] = {
     'use_layout_pictures',
     'thickness',
     'smooth',
+    'preserve_strokes',
+    'verify_smoothing',
+    'language',
     OUTPUT_DPI_PARAM,
     METHOD,
 }

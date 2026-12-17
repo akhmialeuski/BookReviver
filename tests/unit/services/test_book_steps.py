@@ -134,3 +134,18 @@ class TestSharedExtents:
         ]
         with pytest.raises(ConflictError, match='page_width'):
             finder().share_extents([*fixed, auto], {auto.id: {width: PAGE_WIDTH_PX}}, None)
+
+
+CONFLICTING_DPI = 600.0
+
+
+def test_explicit_dpi_is_an_equality_constraint() -> None:
+    """Reject contradictory book resolutions and ignore missing settings."""
+    plugin = BookSizedProcessor.book_step
+    explicit = {NormalizeParam.BOOK_DPI.value: BOOK_DPI}
+    other = {NormalizeParam.BOOK_DPI.value: CONFLICTING_DPI}
+    assert plugin.common_inputs([{}, {}]) == {}
+    assert plugin.common_inputs([{}, explicit, explicit]) == explicit
+    assert plugin.common_inputs([explicit, {}]) == explicit
+    with pytest.raises(ConflictError, match=NormalizeParam.BOOK_DPI.value):
+        plugin.common_inputs([explicit, other, {}])

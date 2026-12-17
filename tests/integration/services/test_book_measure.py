@@ -666,3 +666,40 @@ class TestMeasureApplyStep:
             == {each: params for each, params in before.items() if each is not kind}
         )
         assert_expectations()
+
+
+REFERENCE_SCAN_DPI = 300
+REFERENCE_PRINT_DPI = 450
+REFERENCE_ORDER = 'a0'
+
+
+async def test_physical_reference_precedes_measurement(fx_cv_kit: ProcessingKit) -> None:
+    """A plate's requested DPI determines pitch on the other recipes before sizing.
+
+    :param fx_cv_kit: Real processor catalogue.
+    :type fx_cv_kit: ProcessingKit
+    """
+    width, height, pitch = BLOCKS[0]
+    actor, book_id = await fx_cv_kit.seed_book()
+    recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+    data = block_data(width=width, height=height, line_height=pitch, dpi=REFERENCE_SCAN_DPI)
+    await placed_page(kit=fx_cv_kit, book_id=book_id, recipe=recipe, order_key=REFERENCE_ORDER, data=data)
+    await set_normalize_params(
+        kit=fx_cv_kit,
+        actor=actor,
+        book_id=book_id,
+        changes={NormalizeParam.BOOK_DPI: REFERENCE_PRINT_DPI},
+        kind=RecipeKind.COLOR_PICTURE,
+    )
+    await measure(kit=fx_cv_kit, actor=actor, book_id=book_id)
+    text = await normalize_params(kit=fx_cv_kit, actor=actor, book_id=book_id)
+    plate = await normalize_params(kit=fx_cv_kit, actor=actor, book_id=book_id, kind=RecipeKind.COLOR_PICTURE)
+    for field in (
+        NormalizeParam.PAGE_WIDTH,
+        NormalizeParam.PAGE_HEIGHT,
+        NormalizeParam.BOOK_DPI,
+        NormalizeParam.LINE_HEIGHT,
+    ):
+        assert text[field] == plate[field]
+    assert text[NormalizeParam.BOOK_DPI] == REFERENCE_PRINT_DPI
+    assert text[NormalizeParam.LINE_HEIGHT] == pitch * REFERENCE_PRINT_DPI / REFERENCE_SCAN_DPI
