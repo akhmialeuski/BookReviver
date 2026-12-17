@@ -7,6 +7,7 @@ import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.domain.errors import InvalidParametersError, NotFoundError
 from bookreviver.domain.recipes import Step, StepField
 from tests.harness.builders.domain import make_recipe
 
@@ -134,3 +135,40 @@ class TestRecipe:
             == (True, False)
         )
         assert_expectations()
+
+
+class TestRecipeChecked:
+    """Tests for Recipe.checked(), the one rule a run and the freshness of a stage read a stored recipe by."""
+
+    @pytest.mark.parametrize(
+        'refusal',
+        [pytest.param(NotFoundError, id='processor-gone'), pytest.param(InvalidParametersError, id='refused')],
+    )
+    def test_a_step_the_check_refuses_is_kept_as_stored_and_the_others_are_checked(
+        self, refusal: type[Exception]
+    ) -> None:
+        """Verify a refused step stays as stored, while the step after it gets what the check gives.
+
+        A processor that is gone, or that refuses the stored parameters, leaves the step for the run to report, so one
+        refused step never changes the recipe of the others.
+
+        :param refusal: The error the check raises for the first step.
+        :type refusal: type[Exception]
+        """
+        refused, kept = (Step(processor_key=DESKEW_KEY, params={'angle': index}) for index in range(2))
+        recipe = evolve(make_recipe(), steps=(refused, kept))
+
+        def check(step: Step) -> Step:
+            """Refuse the first step and give the second a filled-in parameter.
+
+            :param step: A step of the recipe.
+            :type step: Step
+            :returns: The step with the parameter filled in.
+            :rtype: Step
+            :raises Exception: The refusal, for the first step.
+            """
+            if step is refused:
+                raise refusal(DESKEW_KEY)
+            return evolve(step, params={**step.params, 'filled': True})
+
+        assert recipe.checked(check).steps == (refused, evolve(kept, params={'angle': 1, 'filled': True}))
