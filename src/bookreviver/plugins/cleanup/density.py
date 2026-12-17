@@ -25,6 +25,8 @@ _STRIP_ROWS: Final[int] = 256
 WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
 # The strength that removes the whole fitted stain, at which the density left is that of the ink alone
 FITTED_STAIN: Final[float] = 1.0
+# The least count of the paper a scan is divided by, which keeps the division finite where the estimate is black
+LEAST_PAPER_COUNT: Final[int] = 1
 
 
 def _density_vector(colour: str, paper: str) -> Floats:
@@ -63,13 +65,13 @@ def _absorption(image: Samples, background: Samples | Planes | None, rows: slice
         return np.asarray(cv2.LUT(image[rows], _DENSITY), dtype=np.float32)
     # Division before logarithms must retain fractional counts: a one-count
     # error in a dark channel can move the NNLS solution onto a different face.
-    field = np.maximum(background[rows], 1)
+    field = np.maximum(background[rows], LEAST_PAPER_COUNT)
     values = cv2.divide(image[rows], field, scale=WHITE, dtype=cv2.CV_32F)
     np.minimum(values, WHITE, out=values)
-    return np.asarray(np.log((WHITE + 1) / (values + 1)), dtype=np.float32)
+    return np.asarray(np.log((WHITE + DARK_COUNT) / (values + DARK_COUNT)), dtype=np.float32)
 
 
-def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floats, Floats]:
+def ink_weights(sample: str, ink_rgb: str, paper: str = WHITE_PAPER_RGB) -> tuple[Floats, Floats]:
     """Solve for ink with both absorbers present and with ink alone.
 
     :param paper: Paper colour at the samples.
@@ -98,7 +100,7 @@ def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floa
 class ThreeDyes:
     """A calibrated three-channel ink and two-stain model with nonnegative concentrations."""
 
-    def __init__(self, ink: str, first: str, second: str, paper: str = '#FFFFFF') -> None:
+    def __init__(self, ink: str, first: str, second: str, paper: str = WHITE_PAPER_RGB) -> None:
         """Factor the basis once and project the two stains orthogonally to the ink.
 
         :param paper: Paper colour at the samples.
