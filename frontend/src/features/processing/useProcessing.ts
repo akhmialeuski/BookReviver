@@ -12,6 +12,7 @@ import {
   draftOf,
   moveStep,
   removeStep,
+  resetStep,
   type StepDraft,
   sameAsSaved,
   setStepParams,
@@ -68,6 +69,8 @@ export interface Processing {
   toggle: (id: string) => void;
   remove: (id: string) => void;
   change: (id: string, params: Record<string, unknown>) => void;
+  /** Put the settings of a step back to those of a new step of its processor, a change saved like any other. */
+  reset: (id: string, processor: ProcessorSchema) => void;
   discard: () => void;
 }
 
@@ -218,6 +221,7 @@ export function useProcessing(
     toggle: (id) => write(toggleStep(steps, id)),
     remove: (id) => write(removeStep(steps, id)),
     change: (id, params) => write(setStepParams(steps, id, params)),
+    reset: (id, processor) => write(resetStep(steps, id, processor)),
     discard: () => setEdit(null),
   };
 }

@@ -478,6 +478,7 @@ export function processing(overrides: Partial<Processing> = {}): Processing {
     toggle: () => undefined,
     remove: () => undefined,
     change: () => undefined,
+    reset: () => undefined,
     discard: () => undefined,
     ...overrides,
   };
