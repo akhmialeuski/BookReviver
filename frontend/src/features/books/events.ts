@@ -33,10 +33,12 @@ import { Coalescer } from '@/shared/lib/coalescer';
  * the last one seen means an event was lost, so the whole book is read again.
  *
  * The jobs live in the memory of the server and raise no version of the book, so a job event carries the whole job, which
- * is written straight into the query of that job, and the reads that show jobs are read again when a job ends. A version
- * a page gains is announced with its identifier, which a preview waits for. A run changes the book once per page and
- * reports a job once per task, so the reads of a part are made at the start and at the end of a burst, not once per
- * event.
+ * is written straight into the query of that job. The end of a job reads the list of jobs again. The progress of a book
+ * counts the stages its jobs are running, so the end of a job that runs a stage reads the stages and the book again too.
+ * A preview, an import or any other job without a stage changes neither, so the other open tabs of the book do not read
+ * them again for a preview one tab asked for. A version a page gains is announced with its identifier, which a preview
+ * waits for. A run changes the book once per page and reports a job once per task, so the reads of a part are made at
+ * the start and at the end of a burst, not once per event.
  *
  * A change made on this screen reads again only what the control that made it shows, so that control never shows the
  * state before it for the length of a burst. Everything else the change wrote follows its `book-changed` event. A change
@@ -341,7 +343,10 @@ export function applyBookEvent(
           }),
           event.data,
         );
-        burstsOf(queryClient).add(bookId, isActiveJob(event.data) ? [BookRead.Jobs] : JOB_READS);
+        burstsOf(queryClient).add(
+          bookId,
+          isActiveJob(event.data) || event.data.stage === null ? [BookRead.Jobs] : JOB_READS,
+        );
       }
       break;
     case EventName.PageVersionReady:
