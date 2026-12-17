@@ -19,14 +19,14 @@ from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode, RecipeDraft
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageState
-from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
+from bookreviver.domain.step_values import ValueField, ValueScope
 from bookreviver.domain.versions import VersionScale
 from tests.harness.builders.domain import open_for
+from tests.harness.builders.geometry_books import GEOMETRY_RUN, on, ran_book, ran_geometry, step_of, strength_field
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import head_of, run_stage, stage_of
 from tests.harness.fakes.processors import FAILING_PARAMETER, RAN_KEY, STRENGTH_PARAMETER, FakeProcessor
-from tests.integration.services.test_processing_versions import ran_geometry
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.pages import Page
-    from bookreviver.domain.recipes import Step
     from bookreviver.domain.step_values import StepValues
     from tests.harness.adapters.database import LocatedBookDatabases
     from tests.harness.builders.domain import BookOpener
@@ -57,69 +56,7 @@ GROUP: str = 'Index'
 NOT_FAILING: bool = False
 OTHER_ORDER_KEY: str = 'a1'
 EVERYTHING: SliceRequest = SliceRequest(limit=100)
-GEOMETRY_RUN: StageRun = StageRun(stage=Stage.GEOMETRY)
 ROTATION: NewPageEdit = NewPageEdit(kind=EditorKind.ROTATION, geometry=Rotation(degrees=1.5))
-
-
-async def step_of(kit: ProcessingKit, book_id: BookId) -> Step:
-    """Read the step of the active geometry recipe of the book, which runs the fake processor.
-
-    :param kit: What the processing services of the test share.
-    :type kit: ProcessingKit
-    :param book_id: The book.
-    :type book_id: BookId
-    :returns: The first step of the recipe.
-    :rtype: Step
-    """
-    return (await kit.recipes.of_kind(await open_book(kit, book_id), Stage.GEOMETRY, RecipeKind.TEXT)).steps[0]
-
-
-async def ran_book(kit: ProcessingKit, *, count: int = 4) -> tuple[Actor, BookId, list[Page], StepId]:
-    """Seed a book of text pages in order, run the geometry stage on all of them, and find its step.
-
-    The pages are at the places 1 to ``count`` of the book, so the first is an odd page and the second an even one.
-
-    :param kit: What the processing services of the test share.
-    :type kit: ProcessingKit
-    :param count: How many pages to seed.
-    :type count: int
-    :returns: The actor, the book, the pages and the identifier of the step of the geometry recipe.
-    :rtype: tuple[Actor, BookRecord, list[Page], StepId]
-    """
-    actor, book_id = await kit.seed_book()
-    pages = [(await kit.seed_scan_page(book_id, order_key=f'a{number}'))[0] for number in range(count)]
-    for page in pages:
-        await kit.seed_base_version(book_id, page)
-    await run_stage(kit, actor, book_id, GEOMETRY_RUN)
-    return actor, book_id, pages, (await step_of(kit, book_id)).step_id
-
-
-def strength_field(step_id: StepId, target: ValueTarget) -> ValueField:
-    """Name the strength of the step together with the pages a value of it is for.
-
-    :param step_id: The step of the geometry recipe.
-    :type step_id: StepId
-    :param target: The pages.
-    :type target: ValueTarget
-    :returns: The field.
-    :rtype: ValueField
-    """
-    return ValueField(stage=Stage.GEOMETRY, step_id=step_id, name=STRENGTH_PARAMETER, target=target)
-
-
-def on(scope: ValueScope, *pages: Page, label: str = '') -> ValueTarget:
-    """Name the pages a value is for.
-
-    :param scope: The kind of part of the pages.
-    :type scope: ValueScope
-    :param pages: The pages, for the scope of pages.
-    :type pages: Page
-    :param label: Label of the group, for the scope of a group.
-    :type label: str
-    :returns: The target.
-    :rtype: ValueTarget
-    """
-    return ValueTarget(scope=scope, page_ids=tuple(page.id for page in pages), group_label=label)
 
 
 async def put_in_group(book_id: BookId, page: Page, label: str, *, databases: LocatedBookDatabases) -> None:
@@ -868,7 +805,7 @@ class TestRunWithPageSettings:
         assert_expectations()
 
     @patch(COUNT_BEFORE_PATCH, autospec=True, side_effect=SqlAlchemyPageRepository.count_before)
-    async def test_a_page_counts_its_place_once_however_many_steps_the_recipe_has(
+    async def test_a_page_counts_its_place_once_for_its_steps_and_once_for_the_check(
         self, counting: MagicMock, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
         """Verify the place of a page is counted once for its steps and once when its result is made current.
@@ -887,11 +824,14 @@ class TestRunWithPageSettings:
         step = await step_of(fx_kit, book_id)
         steps = [step, *(evolve(step, step_id=StepId(uuid4())) for _ in range(STEPS_OF_A_CHAIN - 1))]
         await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=steps, order=OrderMode.FREE))
+
         await fx_kit.page_settings().change(
             fx_open_book(actor, book_id), strength_field(step_id, on(ValueScope.EVEN)), STRONGER
         )
+
         counting.reset_mock()
         await run_stage(fx_kit, actor, book_id, GEOMETRY_RUN)
+
         # Once for the chain of the steps, and once more by the check before the result is made current
         assert counting.call_count == 2 * len(pages)
 
