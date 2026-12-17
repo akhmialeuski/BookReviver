@@ -325,12 +325,21 @@ class TestBookPagesInputs:
         geometry = await seed_head(
             book_id, PageStageKey(page.id, Stage.GEOMETRY), after=base, databases=fx_kit.databases
         )
-        cleanup = await seed_head(
-            book_id, PageStageKey(page.id, Stage.CLEANUP), after=geometry, databases=fx_kit.databases
+        layout = await seed_head(
+            book_id, PageStageKey(page.id, Stage.LAYOUT), after=geometry, databases=fx_kit.databases
         )
-        expect(await inputs_of(book_id, [page.id], Stage.GEOMETRY, databases=fx_kit.databases) == {page.id: base})
-        expect(await inputs_of(book_id, [page.id], Stage.CLEANUP, databases=fx_kit.databases) == {page.id: geometry})
-        expect(await inputs_of(book_id, [page.id], Stage.LAYOUT, databases=fx_kit.databases) == {page.id: cleanup})
+        background = await seed_head(
+            book_id, PageStageKey(page.id, Stage.BACKGROUND), after=layout, databases=fx_kit.databases
+        )
+        await seed_head(book_id, PageStageKey(page.id, Stage.CLEANUP), after=background, databases=fx_kit.databases)
+        expected = {
+            Stage.GEOMETRY: base,
+            Stage.LAYOUT: geometry,
+            Stage.BACKGROUND: layout,
+            Stage.CLEANUP: background,
+        }
+        for stage, source in expected.items():
+            expect(await inputs_of(book_id, [page.id], stage, databases=fx_kit.databases) == {page.id: source})
         assert_expectations()
 
     async def test_an_earlier_stage_without_a_head_is_skipped_for_the_one_before_it(
