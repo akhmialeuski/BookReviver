@@ -17,9 +17,19 @@ has the paper and the specks of a page of text. A picture is not followed along 
 long straight lines of rules and frames and dewarped by the edges of the sheet, and it keeps its tones, which is why
 its cleanup makes it grayscale where a page of text is made black and white.
 
+The geometry of a page of text measures the height of its letters with Text size right before Margins, so Margins
+brings the type of every page to one size. A picture has no body type to measure. Its dewarp fits the curl of each
+corner of the sheet apart, since a sheet is seldom bent the same way at the top and at the bottom of the gutter, and
+its layout follows the outline of the artwork, so the paper inside the box of a picture is cleaned as paper.
+
 The steps of the Cleanup stage run in the order the file lists them. The page is made black and white first, so that
 what is left of the dust is separate small spots. These are then removed, the strokes are made thinner or thicker, and
-the eraser of the user comes last.
+the eraser of the user comes last. The black and white page is smoothed, and the despeckle keeps the punctuation and
+the accents that recognition finds, which are the size of dust.
+
+The background of every kind of page is cleared outside the frame of the content, the pictures excepted. The options
+that need samples taken on the book, such as the colours of the stains, or a width set for the scan, such as the
+window of the correction of shadows, stay off, since no default fits every book.
 """
 
 from typing import TYPE_CHECKING
