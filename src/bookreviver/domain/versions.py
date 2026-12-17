@@ -66,6 +66,7 @@ class VersionData(LabeledStrEnum):
     CONTENT_FRAME = 'content_frame', 'Frame of the content in the pixels of the image of this version'
     METHOD = 'method', 'Method that parted the ink from the paper'
     MODE = 'mode', 'What the page was made into'
+    SMOOTHING_CHECK = 'smoothing_check', 'Tesseract evidence before and after edge smoothing'
     RECOVERED_BLOCKS = 'recovered_blocks', 'Layout indices restored after colour separation erased all their ink'
     THRESHOLD = 'threshold', 'Threshold of the page when the method has one for the whole page'
     BLOCKS = 'layout_blocks', 'Typed page blocks in reading order, in full page coordinates'

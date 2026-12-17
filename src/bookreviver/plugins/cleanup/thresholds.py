@@ -66,6 +66,7 @@ class InkMask:
         self._params = params
         self._window_factor = window_factor
         self._sigma_factor = sigma_factor
+        self.unsmoothed: NDArray[np.bool_] | None = None
 
     @staticmethod
     def paint(ink: NDArray[np.bool_]) -> Samples:
@@ -129,9 +130,28 @@ class InkMask:
         :returns: Ink after optional edge shifts and smoothing.
         :rtype: NDArray[np.bool_]
         """
-        if self._params.thickness == 0 and not self._params.smooth:
+        # Both variants share classifier output, even for neural inference.
+        # Hold stroke thickness constant so only smoothing changes.
+        self.unsmoothed = None
+        if self._params.smooth and self._params.verify_smoothing:
+            self.unsmoothed = self._edges(ink=ink, artwork=artwork, smooth=False)
+        return self._edges(ink=ink, artwork=artwork, smooth=self._params.smooth)
+
+    def _edges(self, ink: NDArray[np.bool_], artwork: Samples | None, *, smooth: bool) -> NDArray[np.bool_]:
+        """Apply one edge policy to the shared classifier mask.
+
+        :param ink: Classifier result.
+        :type ink: NDArray[np.bool_]
+        :param artwork: Mask of excluded artwork.
+        :type artwork: Samples | None
+        :param smooth: Whether to smooth this variant.
+        :type smooth: bool
+        :returns: Adjusted ink.
+        :rtype: NDArray[np.bool_]
+        """
+        if self._params.thickness == 0 and not smooth:
             return ink
-        sigma = (SMOOTH_SIGMA_PX if self._params.smooth else SHIFT_SIGMA_PX) * self._sigma_factor
+        sigma = (SMOOTH_SIGMA_PX if smooth else SHIFT_SIGMA_PX) * self._sigma_factor
         soft = cv2.GaussianBlur(ink.astype(np.float32), (0, 0), sigma)
         if artwork is not None:
             # Normalised Gaussian convolution excludes the missing side of a stroke.
@@ -139,7 +159,7 @@ class InkMask:
             np.divide(soft, mass, out=soft, where=mass > 0)
         cut = NEUTRAL_CUT - NEUTRAL_CUT * THICKNESS_REACH * self._params.thickness / THICKNESS_LIMIT
         proposed = np.asarray(soft > cut, dtype=np.bool_)
-        if self._params.smooth and self._params.preserve_strokes:
+        if smooth and self._params.preserve_strokes:
             if artwork is not None:
                 proposed[artwork != 0] = False
             return preserve_strokes(ink=ink, proposed=proposed)
