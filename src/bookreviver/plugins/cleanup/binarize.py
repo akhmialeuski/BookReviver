@@ -40,7 +40,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, on_white, separate_ink
+from bookreviver.plugins.cleanup.density import WHITE_PAPER_RGB, ThreeDyes, ink_weights, on_white, separate_ink
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
@@ -187,10 +187,8 @@ class CommonParams(Params):
             'disable separation.'
         ),
     )
-    paper_rgb: str = Field(
-        default='#FFFFFF',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    paper_rgb: HexColour = Field(
+        default=WHITE_PAPER_RGB,
         title='Paper beside the colour samples',
         description='Sample blank paper under the same light as ink and stains. Keep white for corrected samples.',
     )
