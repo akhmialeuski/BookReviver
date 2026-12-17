@@ -14,6 +14,9 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.binarize import FITTED_STAIN
+from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH
+from bookreviver.plugins.kit.base import COLOUR_FORMAT
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.cleanup_pages import (
     INK,
@@ -51,6 +54,15 @@ MODE: str = 'mode'
 WINDOW: str = 'window'
 K: str = 'k'
 OUTPUT_DPI_PARAM: str = 'output_dpi'
+STAIN_STRENGTH: str = 'stain_strength'
+STAIN_RGB: str = 'stain_rgb'
+INK_RGB: str = 'ink_rgb'
+ORIGINAL_PICTURES: str = 'original_pictures'
+STRENGTH: str = 'strength'
+AMOUNT: str = 'amount'
+FORMAT: str = 'format'
+# The yellowed paper the pages of the stain tests are drawn on
+YELLOWED_PAPER: tuple[int, int, int] = (245, 220, 160)
 OTSU: BinarizationMethod = BinarizationMethod.OTSU
 SAUVOLA: BinarizationMethod = BinarizationMethod.SAUVOLA
 MIXED: OutputMode = OutputMode.MIXED
@@ -75,15 +87,15 @@ WINDOW_FIELDS: dict[str, set[str]] = {
 }
 COMMON_FIELDS: set[str] = {
     MODE,
-    'stain_strength',
+    STAIN_STRENGTH,
     'illumination_span',
     'edge_ink',
-    'stain_rgb',
+    STAIN_RGB,
     'two_stains',
     'second_stain_rgb',
     'paper_rgb',
-    'ink_rgb',
-    'original_pictures',
+    INK_RGB,
+    ORIGINAL_PICTURES,
     'picture_contours',
     'heron_pictures',
     'use_layout_pictures',
@@ -155,7 +167,7 @@ class TestStainSeparation:
         :param tmp_path: Output directory.
         :type tmp_path: Path
         """
-        scan = Image.new('RGB', (600, 800), (245, 220, 160))
+        scan = Image.new('RGB', (600, 800), YELLOWED_PAPER)
         stain = (180, 80, 35)
         stroke = (105, 105, 105)
         scan.paste(stain, (40, 50, 45, 55))
@@ -170,7 +182,7 @@ class TestStainSeparation:
             processor=fx_binarize,
             image=image,
             workdir=tmp_path,
-            params={MODE: MIXED, 'stain_strength': 1.0},
+            params={MODE: MIXED, STAIN_STRENGTH: FITTED_STAIN},
             edit=_rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD),
         )
         assert output.image is not None
@@ -190,7 +202,7 @@ class TestStainSeparation:
         :type sample: str
         """
         with pytest.raises(InvalidParametersError):
-            fx_binarize.validate_params({'stain_rgb': sample})
+            fx_binarize.validate_params({STAIN_RGB: sample})
 
     def test_two_stains_cross_a_dotted_letter(self, fx_binarize: Processor, tmp_path: Path) -> None:
         """Compare the whole page with its ink mask, including a dot on both stains.
@@ -243,7 +255,7 @@ class TestStainSeparation:
             processor=fx_binarize,
             image=source,
             workdir=tmp_path,
-            params={'stain_strength': 1.0, 'stain_rgb': '#3F7FDF'},
+            params={STAIN_STRENGTH: FITTED_STAIN, STAIN_RGB: '#3F7FDF'},
         )
         assert output.image is not None
         expected = np.full(page.shape[:2], PAPER, dtype=np.uint8)
@@ -260,7 +272,7 @@ class TestStainSeparation:
         :type ink: str
         """
         with pytest.raises(InvalidParametersError):
-            fx_binarize.validate_params({'ink_rgb': ink, 'stain_rgb': '#7F3F1F'})
+            fx_binarize.validate_params({INK_RGB: ink, STAIN_RGB: '#7F3F1F'})
 
     def test_ochre_ink_survives_a_brown_stain(self, fx_binarize: Processor, tmp_path: Path) -> None:
         """Recover every coloured stroke pixel, including the overlap of two calibrated absorbers.
@@ -280,7 +292,7 @@ class TestStainSeparation:
             processor=fx_binarize,
             image=source,
             workdir=tmp_path,
-            params={'stain_strength': 1.0, 'stain_rgb': '#7F3F1F', 'ink_rgb': '#7F5F1F'},
+            params={STAIN_STRENGTH: FITTED_STAIN, STAIN_RGB: '#7F3F1F', INK_RGB: '#7F5F1F'},
         )
         assert output.image is not None
         expected = np.full(page.shape[:2], PAPER, dtype=np.uint8)
@@ -319,17 +331,17 @@ class TestStainSeparation:
             fx_binarize,
             source,
             tmp_path,
-            {MODE: MIXED, 'original_pictures': True},
+            {MODE: MIXED, ORIGINAL_PICTURES: True},
             edit=Regions(zones=add.zones + exclude.zones),
         )
         assert mixed.image is not None
-        cleaned = run_step(fx_despeckle, mixed.image, tmp_path, {'strength': 3}, facts=mixed.data)
+        cleaned = run_step(fx_despeckle, mixed.image, tmp_path, {STRENGTH: MAX_STRENGTH}, facts=mixed.data)
         assert cleaned.image is not None
         assert cleaned.mask is not None
         mask = read_gray(cleaned.mask)
         expect(mask[120, 120] == INK)
         expect(mask[150, 250] == PAPER)
-        changed = run_step(fx_thickness, cleaned.image, tmp_path, {'amount': amount}, facts=cleaned.data)
+        changed = run_step(fx_thickness, cleaned.image, tmp_path, {AMOUNT: amount}, facts=cleaned.data)
         assert changed.image is not None
         with Image.open(changed.image) as image:
             np.testing.assert_array_equal(np.asarray(image)[DRAWN_ROWS, 100:200], pixels[DRAWN_ROWS, 100:200])
@@ -372,14 +384,14 @@ class TestStainSeparation:
         :param tmp_path: Work directory.
         :type tmp_path: Path
         """
-        pixels = np.full((800, 600, 3), (245, 220, 160), dtype=np.uint8)
+        pixels = np.full((800, 600, 3), YELLOWED_PAPER, dtype=np.uint8)
         pixels[DRAWN_ROWS, DRAWN_COLUMNS, 0] = np.arange(300).astype(np.uint8)
         source = save(image=Image.fromarray(pixels), path=tmp_path / PAGE_NAME)
         output = run_step(
             processor=fx_binarize,
             image=source,
             workdir=tmp_path,
-            params={MODE: MIXED, 'stain_strength': 1.0, 'original_pictures': True},
+            params={MODE: MIXED, STAIN_STRENGTH: FITTED_STAIN, ORIGINAL_PICTURES: True},
             edit=_rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD),
         )
         assert output.image is not None
@@ -418,8 +430,8 @@ class TestBinarize:
         offered = set(fields)
         expect(offered == METHODS_OFFERED)
         for properties in options:
-            expect(properties['ink_rgb']['format'] == 'color')
-            expect(properties['stain_rgb']['format'] == 'color')
+            expect(properties[INK_RGB][FORMAT] == COLOUR_FORMAT)
+            expect(properties[STAIN_RGB][FORMAT] == COLOUR_FORMAT)
         for method, extra in WINDOW_FIELDS.items():
             expect(fields[method] == COMMON_FIELDS | extra)
         assert_expectations()
