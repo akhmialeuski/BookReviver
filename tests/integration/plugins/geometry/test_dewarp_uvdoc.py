@@ -152,3 +152,20 @@ class TestDewarpUvDoc:
         assert output.data[VersionData.DEWARP_CHOICE] == min(scores, key=scores.__getitem__) == DewarpMethod.TEXT_LINES
         assert rendered
         assert len(rendered) == len({id(field) for field in rendered})
+
+
+def test_verified_binding_rows(fx_uvdoc: Processor, tmp_path: Path) -> None:
+    """Require a verified improvement on the scan with a diagonal contact after rendering.
+
+    :param fx_uvdoc: Configured model comparison.
+    :type fx_uvdoc: Processor
+    :param tmp_path: Output folder.
+    :type tmp_path: Path
+    """
+    scan = SCANS_DIR / 'book_scan_on_binding.jpg'
+    params = {**UVDOC_PARAMS, 'compare_methods': True, 'auto_gutter': True, 'separate_diagonals': True}
+    output = run_on(fx_uvdoc, scan, tmp_path, params)
+    assert output.mesh is not None
+    assert output.data[VersionData.LINES] == 31
+    scores = output.data[VersionData.DEWARP_RMS]
+    assert scores[output.data[VersionData.DEWARP_CHOICE]] < scores['original']

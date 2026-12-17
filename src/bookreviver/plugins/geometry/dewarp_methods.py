@@ -169,9 +169,13 @@ class TextLinesMethod:
         self._min_lines = min_lines
         self._max_residual = max_residual
 
-    def find(self, lines: Sequence[LineSample] | None = None) -> Flattening | Unfound:
+    def find(
+        self, lines: Sequence[LineSample] | None = None, *, separate_diagonals: bool = False
+    ) -> Flattening | Unfound:
         """Search the lines of text and fit a curve to each.
 
+        :param separate_diagonals: Detect lines with four-connectivity.
+        :type separate_diagonals: bool
         :param lines: Existing samples from scoring the same input page.
         :type lines: Sequence[LineSample] | None
 
@@ -179,7 +183,7 @@ class TextLinesMethod:
         :rtype: Flattening | Unfound
         """
         if lines is None:
-            lines = TextLineSearch(self._image).find()
+            lines = TextLineSearch(self._image).find(separate_diagonals=separate_diagonals)
         width = self._image.shape[1]
         if len(lines) < max(self._min_lines, MIN_CURVES):
             mesh = CurveSet(lines, width).summary() if len(lines) >= MIN_CURVES else None

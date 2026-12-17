@@ -37,11 +37,13 @@ class ColumnLines:
     columns: list[list[LineSample]]
 
     @classmethod
-    def measure(cls, image: Samples, count: int, span: float) -> Self:
+    def measure(cls, image: Samples, count: int, span: float, *, separate_diagonals: bool = False) -> Self:
         """Detect rows without joining adjacent columns at a common baseline.
 
         :param image: Original or corrected raster.
         :type image: Samples
+        :param separate_diagonals: Require edge contact in the closed mask.
+        :type separate_diagonals: bool
         :param count: Requested number of equal-width columns.
         :type count: int
         :param span: Width of the illumination window in raster pixels, zero to leave the light intact.
@@ -57,11 +59,11 @@ class ColumnLines:
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == COLOR_PLANES else image
             image = flatten_light(np.asarray(gray, dtype=np.uint8), span)
         if count == 1:
-            return cls([TextLineSearch(image).find()])
+            return cls([TextLineSearch(image).find(separate_diagonals=separate_diagonals)])
         columns = []
         left = 0
         for part in np.array_split(image, count, axis=1):
-            rows = TextLineSearch(part).find()
+            rows = TextLineSearch(part).find(separate_diagonals=separate_diagonals)
             columns.append([LineSample(x=row.x + left, y=row.y) for row in rows])
             left += part.shape[1]
         return cls(columns)

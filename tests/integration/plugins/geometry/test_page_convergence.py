@@ -14,7 +14,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.dewarp import Dewarp
 from bookreviver.plugins.geometry.dewarp_methods import CurveSet
 from bookreviver.plugins.geometry.mesh_warp import FlatteningField, Unfound
-from bookreviver.plugins.geometry.text_lines import LineSample
+from bookreviver.plugins.geometry.text_lines import LineSample, TextLineSearch
 from tests.harness.images.runner import run_on
 
 
@@ -81,3 +81,15 @@ def test_invalid_mesh_nodes(end: Point, *, local: bool) -> None:
     mesh = Mesh(rows=((Point(x=0, y=100), end), (Point(x=0, y=200), Point(x=10, y=200))))
     with pytest.raises(ConflictError, match='finite and increase'):
         FlatteningField.from_mesh(mesh, 11, local=local)
+
+
+def test_diagonal_contact_is_optional() -> None:
+    """A corner between two rows must not force the lines to merge in four-connectivity."""
+    scan = np.full((600, 400), 255, dtype=np.uint8)
+    scan[260:266, 40:360] = 0
+    scan[270:276, 40:360] = 0
+    scan[266:268, 90] = 0
+    scan[268:270, 91] = 0
+    search = TextLineSearch(scan)
+    assert len(search.find()) == 1
+    assert len(search.find(separate_diagonals=True)) == 2

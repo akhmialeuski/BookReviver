@@ -854,7 +854,13 @@ class TestDewarpParameters:
         spec = fx_dewarp.spec
         expect(
             fx_dewarp.validate_params({})
-            == {METHOD: DewarpMethod.TEXT_LINES, MIN_BEND: 2.0, MAX_RESIDUAL: 3.0, MIN_LINES: 5}
+            == {
+                METHOD: DewarpMethod.TEXT_LINES,
+                MIN_BEND: 2.0,
+                MAX_RESIDUAL: 3.0,
+                MIN_LINES: 5,
+                'separate_diagonals': False,
+            }
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.dewarp', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.MESH)

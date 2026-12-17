@@ -115,6 +115,11 @@ class TextLinesParams(ResidualParams):
         title=METHOD_TITLE,
         description='A curve is fitted through the middle of each line of text, and every line is made straight',
     )
+    separate_diagonals: bool = Field(
+        default=False,
+        title='Separate diagonally touching lines',
+        description='Use four-connectivity so corner contact alone keeps tightly spaced rows separate.',
+    )
     min_lines: int = Field(
         default=5,
         ge=2,
@@ -166,6 +171,11 @@ class UvDocParams(BendParams):
         title='Verify a ruled table',
         description='For a single table with closed cells, including sideways tables. Overrides text comparison. '
         'Keep UVDoc only when cell matching succeeds and rectangularity improves.',
+    )
+    separate_diagonals: bool = Field(
+        default=False,
+        title='Separate diagonally touching lines',
+        description='Use four-connectivity so corner contact alone keeps tightly spaced rows separate.',
     )
     verification_columns: int = Field(
         default=1,
@@ -237,8 +247,12 @@ class UvDocParams(BendParams):
             return check_grid(image, flat, found.field, self.verification_span * step_input.scale, data)
         if self.verify_text and not self.compare_methods:
             span = self.verification_span * step_input.scale
-            original = ColumnLines.measure(image, self.verification_columns, span)
-            candidate = ColumnLines.measure(flat, self.verification_columns, span)
+            original = ColumnLines.measure(
+                image, self.verification_columns, span, separate_diagonals=self.separate_diagonals
+            )
+            candidate = ColumnLines.measure(
+                flat, self.verification_columns, span, separate_diagonals=self.separate_diagonals
+            )
             score = original.score(candidate, found.field)
             data[VersionData.DEWARP_CHOICE] = 'original' if isinstance(score, ReviewReason) else self.method.value
             if isinstance(score, ReviewReason):
@@ -265,7 +279,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='10',
+        version='11',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -398,7 +412,9 @@ class Dewarp(ModelProcessor):
         :rtype: tuple[Flattening | Unfound, Samples | None]
         """
         span = params.verification_span * scale
-        original = ColumnLines.measure(image, params.verification_columns, span)
+        original = ColumnLines.measure(
+            image, params.verification_columns, span, separate_diagonals=params.separate_diagonals
+        )
         rows = original.rows
         data[VersionData.DEWARP_CHOICE] = 'original'
         if len(rows) < MIN_CURVES:
@@ -422,7 +438,9 @@ class Dewarp(ModelProcessor):
             if isinstance(fit, Unfound) or fit.field.bend() < params.min_bend:
                 continue
             raster = fit.field.remap(image, mode)
-            candidate = ColumnLines.measure(raster, params.verification_columns, span)
+            candidate = ColumnLines.measure(
+                raster, params.verification_columns, span, separate_diagonals=params.separate_diagonals
+            )
             score = original.score(candidate, fit.field, require_improvement=False)
             if not isinstance(score, ReviewReason):
                 scores[choice.method.value] = score
@@ -454,7 +472,9 @@ class Dewarp(ModelProcessor):
         """
         match params:
             case TextLinesParams():
-                return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find(rows)
+                return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find(
+                    rows, separate_diagonals=params.separate_diagonals
+                )
             case PageEdgesParams():
                 return PageEdgesMethod(
                     image,
