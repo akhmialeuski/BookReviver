@@ -37,8 +37,8 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.column_lines import BodyColumns, ColumnLines, row_error
+from bookreviver.plugins.geometry.corner_fit import MAX_GUTTER_PERCENT
 from bookreviver.plugins.geometry.dewarp_methods import (
-    MAX_GUTTER_PERCENT,
     MIN_CURVES,
     PageEdgesMethod,
     TextLinesMethod,
@@ -147,6 +147,11 @@ class PageEdgesParams(ResidualParams):
 
     model_config = ConfigDict(title='Top and bottom edges of the sheet')
 
+    independent_gutters: bool = Field(
+        default=False,
+        title='Measure all four corners',
+        description='Fit separate left and right curl widths on both edges. Overrides the other gutter widths.',
+    )
     auto_gutter: bool = Field(
         default=False,
         title='Measure gutter width',
@@ -165,6 +170,15 @@ class PageEdgesParams(ResidualParams):
         title=METHOD_TITLE,
         description='The top and the bottom edge of the sheet are made straight, for pages with few lines of text',
     )
+
+    @property
+    def local_mesh(self) -> bool:
+        """Select the piecewise mesh for edited local edge fits.
+
+        :returns: Whether the configured fit uses local hinges.
+        :rtype: bool
+        """
+        return self.independent_gutters or self.auto_gutter or self.gutter_percent > 0
 
 
 class UvDocParams(BendParams):
@@ -204,6 +218,11 @@ class UvDocParams(BendParams):
         default=False,
         title='Select the straightest text',
         description='Compare the same source lines after mapping each candidate back to the scan.',
+    )
+    independent_gutters: bool = Field(
+        default=False,
+        title='Measure all four corners',
+        description='Fit separate left and right curl widths on both edges. Overrides the other gutter widths.',
     )
     auto_gutter: bool = Field(
         default=False,
@@ -306,7 +325,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='12',
+        version='13',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -366,7 +385,7 @@ class Dewarp(ModelProcessor):
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
         found: Flattening | Unfound
         flat: Samples | None = None
-        local = isinstance(params, PageEdgesParams) and (params.auto_gutter or params.gutter_percent > 0)
+        local = isinstance(params, PageEdgesParams) and params.local_mesh
         if manual is not None:
             found = Flattening(
                 field=FlatteningField.from_mesh(manual, image.shape[1], local=local),
@@ -414,6 +433,8 @@ class Dewarp(ModelProcessor):
         :param found: Selected mapping.
         :type found: Flattening
         """
+        if found.corner_widths is not None:
+            data[VersionData.CORNER_WIDTHS] = [list(pair) for pair in found.corner_widths]
         if found.gutter_widths is not None:
             data[VersionData.GUTTER_WIDTHS] = list(found.gutter_widths)
         if found.residual is not None:
@@ -456,7 +477,11 @@ class Dewarp(ModelProcessor):
             Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL),
             None,
         )
-        edges = PageEdgesParams(gutter_percent=params.gutter_percent, auto_gutter=params.auto_gutter)
+        edges = PageEdgesParams(
+            gutter_percent=params.gutter_percent,
+            auto_gutter=params.auto_gutter,
+            independent_gutters=params.independent_gutters,
+        )
         # The cubic text fit extrapolates each line across the whole sheet. Two
         # unrelated columns would give crossing control curves at the same height.
         choices = (TextLinesParams(), edges, params) if len(original.columns) == 1 else (edges, params)
@@ -505,6 +530,7 @@ class Dewarp(ModelProcessor):
                 return PageEdgesMethod(
                     image,
                     max_residual=params.max_residual,
+                    independent=params.independent_gutters,
                     gutter_percent=None if params.auto_gutter else params.gutter_percent,
                 ).find()
             case _:

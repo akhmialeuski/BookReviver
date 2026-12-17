@@ -57,6 +57,7 @@ class VersionData(LabeledStrEnum):
     GRID_ERRORS = 'grid_errors', 'Matched table cells and mean rectangularity errors before and after UVDoc'
     DEWARP_COLUMN_LINES = 'dewarp_column_lines', 'Source line counts by detected body column'
     DEWARP_RMS = 'dewarp_rms', 'Median row RMS for the same matched source lines across candidates'
+    CORNER_WIDTHS = 'corner_widths', 'Curl widths in percent, left and right for top then bottom'
     GUTTER_WIDTHS = 'gutter_widths', 'Fitted curl widths in percent of the paper, top then bottom'
     BEND = 'bend', 'How far the lines of the page were bent, in pixels for each thousand of its width'
     RESIDUAL = 'residual', 'How far the lines still deviate from straight after dewarping, in pixels per thousand'
