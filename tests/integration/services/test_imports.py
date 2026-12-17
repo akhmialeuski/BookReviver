@@ -95,8 +95,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.storage import AssetStore, IncomingFile
     from tests.harness.adapters.database import BookDatabasesFactory, LocatedBookDatabases
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.harness.fakes.jobs import FakeBoardProvider, JobFakesProvider
+from tests.harness.fakes.jobs import BoardProvider, JobFakesProvider
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 def fx_extra_providers(fx_fakes: JobFakes) -> Sequence[Provider]:
     """Replace the application's event bus and job board with ``fx_fakes``.
 
-    The board is the fake one, which runs a job only when a test calls ``run_queued``, so a job a test puts stays
+    The board is the manual one, which runs a job only when a test calls ``run_queued``, so a job a test puts stays
     queued until it says otherwise.
 
     :param fx_fakes: Adapters of the test.
@@ -26,4 +26,4 @@ def fx_extra_providers(fx_fakes: JobFakes) -> Sequence[Provider]:
     :returns: The providers that supply the fakes.
     :rtype: Sequence[Provider]
     """
-    return (JobFakesProvider(fx_fakes), FakeBoardProvider(fx_fakes.board))
+    return (JobFakesProvider(fx_fakes), BoardProvider(fx_fakes.board))

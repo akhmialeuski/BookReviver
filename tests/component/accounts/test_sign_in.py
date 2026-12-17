@@ -317,10 +317,12 @@ class TestLogout:
         token = fx_visitor.client.cookies[SESSION_COOKIE]
         response = await fx_visitor.client.post(LOGOUT_PATH)
         after_logout = await fx_visitor.client.get(ME_PATH)
-        replayed = await fx_visitor.client.get(ME_PATH, cookies={SESSION_COOKIE: token})
+        fx_visitor.client.cookies[SESSION_COOKIE] = token
+        replayed = await fx_visitor.client.get(ME_PATH)
         expect(response.status_code == HTTPStatus.NO_CONTENT)
         expect(after_logout.status_code == HTTPStatus.UNAUTHORIZED)
         expect(replayed.status_code == HTTPStatus.UNAUTHORIZED)
+        expect(token in replayed.request.headers.get('cookie', ''))
         assert_expectations()
 
 

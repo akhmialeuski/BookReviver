@@ -24,8 +24,8 @@ if TYPE_CHECKING:
 
     from bookreviver.ports.imaging import RenditionWriter
     from bookreviver.ports.ordering import OrderKeys
-    from tests.harness.fakes.board import FakeJobBoard
-    from tests.harness.fakes.jobs import RecordingEventBus
+    from tests.harness.adapters.manual_board import ManualJobBoard
+    from tests.harness.adapters.recording_events import RecordingEventBus
 
 # What the fake tiler writes, so a test can tell that a rendition of a version was cut
 PREVIEW_CONTENT: bytes = b'preview'
@@ -96,7 +96,7 @@ def make_base_versions(tiler: Tiler | None = None) -> BaseVersions:
 
 
 def make_page_service(
-    runtime: tuple[RecordingEventBus, FakeJobBoard],
+    runtime: tuple[RecordingEventBus, ManualJobBoard],
     *,
     order_keys: OrderKeys | None = None,
     renditions: RenditionWriter | None = None,
@@ -105,7 +105,7 @@ def make_page_service(
 
     :param runtime: The event bus and the job board the books of the service open their channel and their queues on,
                     which are registered as the parts of a book.
-    :type runtime: tuple[RecordingEventBus, FakeJobBoard]
+    :type runtime: tuple[RecordingEventBus, ManualJobBoard]
     :param order_keys: Order keys to build keys with, or None for the fractional-indexing adapter.
     :type order_keys: OrderKeys | None
     :param renditions: Writer of the files of a version, or None for one that copies the image and writes tokens.

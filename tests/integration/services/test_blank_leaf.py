@@ -28,6 +28,7 @@ from bookreviver.domain.recipes import Step
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_settings import BlankParam, PaperFill
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
+from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.storage import book_directory
 from tests.harness.builders.domain import (
     EPOCH,
@@ -44,7 +45,6 @@ from tests.harness.builders.domain import (
 from tests.harness.builders.page_services import make_base_versions, make_page_service
 from tests.harness.builders.seeding import store_book
 from tests.harness.fakes.acting_renditions import ActingRenditionWriter
-from tests.harness.fakes.board import FakeJobBoard
 from tests.harness.images.samples import pixel, ruled_page, same_colour
 
 if TYPE_CHECKING:
@@ -63,8 +63,8 @@ if TYPE_CHECKING:
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.page_writes import PageWrites
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 
@@ -124,7 +124,7 @@ class LeafDesk:
         self,
         stores: BookOpener,
         actor: Actor,
-        runtime: tuple[RecordingEventBus, FakeJobBoard],
+        runtime: tuple[RecordingEventBus, ManualJobBoard],
         storage_root: Path,
     ) -> None:
         """Keep the parts a request is built from.
@@ -134,7 +134,7 @@ class LeafDesk:
         :param actor: Account the service acts for.
         :type actor: Actor
         :param runtime: The recording bus and the job board.
-        :type runtime: tuple[RecordingEventBus, FakeJobBoard]
+        :type runtime: tuple[RecordingEventBus, ManualJobBoard]
         :param storage_root: Directory the asset store keeps its files under.
         :type storage_root: Path
         """
@@ -273,7 +273,7 @@ class LeafDesk:
             """
             return await self.service(renditions=renditions).prepare_images(Book(dir_name), queued, control)
 
-        board = FakeJobBoard(runner=run)
+        board = ManualJobBoard(runner=run)
         board.put(book_id, job)
         await board.run_queued()
         return board.get(job.id)
@@ -356,7 +356,7 @@ class LeafDesk:
 def fx_desk(
     fx_open_book: BookOpener,
     fx_actor: Actor,
-    fx_runtime: tuple[RecordingEventBus, FakeJobBoard],
+    fx_runtime: tuple[RecordingEventBus, ManualJobBoard],
     fx_storage_root: Path,
 ) -> LeafDesk:
     """Build the desk of a test over its database, its asset store and the account acting.
@@ -366,7 +366,7 @@ def fx_desk(
     :param fx_actor: Account the service acts for.
     :type fx_actor: Actor
     :param fx_runtime: The recording bus and the job board.
-    :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+    :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
     :param fx_storage_root: Storage root of the test.
     :type fx_storage_root: Path
     :returns: The desk.

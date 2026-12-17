@@ -64,7 +64,7 @@ async def _pages_by_id(book_id: BookId, *, databases: LocatedBookDatabases) -> d
 async def _update_kind(
     service: PageService, actor: Actor, book_id: BookId, page_ids: list[PageId], opener: BookOpener
 ) -> None:
-    """Change the kind of the third page, as a request to edit a page does.
+    """Change the kind of the first page, as a request to edit a page does.
 
     :param service: Page service of the request.
     :type service: PageService
@@ -77,13 +77,13 @@ async def _update_kind(
     :param opener: Opens the books of the test with their databases and their files.
     :type opener: BookOpener
     """
-    await service.update(opener(actor, book_id), page_ids[2], PageChanges(kind=PageKind.OTHER))
+    await service.update(opener(actor, book_id), page_ids[0], PageChanges(kind=PageKind.OTHER))
 
 
 async def _delete_page(
     service: PageService, actor: Actor, book_id: BookId, page_ids: list[PageId], opener: BookOpener
 ) -> None:
-    """Delete the third page, as a request to delete a page does.
+    """Delete the first page, as a request to delete a page does.
 
     :param service: Page service of the request.
     :type service: PageService
@@ -96,7 +96,7 @@ async def _delete_page(
     :param opener: Opens the books of the test with their databases and their files.
     :type opener: BookOpener
     """
-    await service.delete(opener(actor, book_id), page_ids[2])
+    await service.delete(opener(actor, book_id), page_ids[0])
 
 
 class TestUpdate:
@@ -261,22 +261,60 @@ class TestConcurrentWrites:
         expect(seen_by_job[:5] == expected)
         assert_expectations()
 
-    @pytest.mark.parametrize('write', [_update_kind, _delete_page], ids=['update', 'delete'])
-    async def test_a_use_case_started_while_the_book_is_held_writes_after_the_one_asked_before_it(
-        self,
+    @staticmethod
+    async def _write_behind_a_held_move(
         write: Callable[[PageService, Actor, BookId, list[PageId], BookOpener], Coroutine[Any, Any, None]],
+        service: Callable[[], PageService],
+        actor: Actor,
+        opener: BookOpener,
+        page_writes: PageWrites,
+    ) -> tuple[list[Page], dict[PageId, Page]]:
+        """Move the first page behind the fourth and then write the first page, both asked for while the book is held.
+
+        The move asks first and the other use case second. Each is blocked at the book, so neither has written when
+        the book is held, and the other use case runs on the book the move left once it is freed. An edit writes the
+        first page, so an edit that read it before it waited for the book would write over the move, while a deletion
+        only removes it.
+
+        :param write: The use case that starts second, given the service, the actor, the book and the page ids.
+        :type write: Callable[[PageService, Actor, BookId, list[PageId], BookOpener], Coroutine[Any, Any, None]]
+        :param service: Function building the service for one request.
+        :type service: Callable[[], PageService]
+        :param actor: Account the service acts for.
+        :type actor: Actor
+        :param opener: Opens the books of the test with their databases.
+        :type opener: BookOpener
+        :param page_writes: Record of the pages the page repository writes.
+        :type page_writes: PageWrites
+        :returns: The pages as seeded, in book order, and the committed pages after both use cases, by identifier.
+        :rtype: tuple[list[Page], dict[PageId, Page]]
+        """
+        seeded = await seed_book(opener.catalogue(), LAYOUT, owner=actor.account_id, databases=opener.databases)
+        book_id, pages = seeded.book_id, seeded.pages
+        ids = [page.id for page in pages]
+        page_writes.start()
+
+        # The hold ends first, when the block ends, and the group then waits for the changes that queued behind it
+        async with anyio.create_task_group() as group, hold_book_in_thread(opener.databases.open(book_id)):
+            group.start_soon(
+                service().move, opener(actor, book_id), ids[0], PageAnchor(page_id=ids[3], side=Side.AFTER)
+            )
+            await anyio.wait_all_tasks_blocked()
+            group.start_soon(write, service(), actor, book_id, ids, opener)
+            await anyio.wait_all_tasks_blocked()
+            expect(page_writes.page_ids == set())
+
+        return pages, await _pages_by_id(book_id, databases=opener.databases)
+
+    async def test_an_edit_asked_while_the_book_is_held_keeps_the_move_of_its_page_asked_before_it(
+        self,
         fx_page_writes: PageWrites,
         fx_service: Callable[[], PageService],
         fx_actor: Actor,
         fx_open_book: BookOpener,
     ) -> None:
-        """Verify two use cases that ask for a held book write nothing before it is free, and then in the order asked.
+        """Verify an edit of a page that waited behind a move of the page keeps the new place and writes the new kind.
 
-        The move asks first and the other use case second. Each is blocked at the book, so neither has written when
-        the book is held, and after it is freed the move has written and the other use case ran on the book it left.
-
-        :param write: The use case that starts second, given the service, the actor, the book and the page ids.
-        :type write: Callable[[PageService, Actor, BookId, list[PageId], BookOpener], Coroutine[Any, Any, None]]
         :param fx_page_writes: Record of the pages the page repository writes.
         :type fx_page_writes: PageWrites
         :param fx_service: Function building the service for one request.
@@ -286,28 +324,37 @@ class TestConcurrentWrites:
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        seeded = await seed_book(
-            fx_open_book.catalogue(), LAYOUT, owner=fx_actor.account_id, databases=fx_open_book.databases
+        pages, after = await self._write_behind_a_held_move(
+            _update_kind, fx_service, fx_actor, fx_open_book, fx_page_writes
         )
-        book_id, pages = seeded.book_id, seeded.pages
-        ids = [page.id for page in pages]
-        fx_page_writes.start()
 
-        # The hold ends first, when the block ends, and the group then waits for the changes that queued behind it
-        async with anyio.create_task_group() as group, hold_book_in_thread(fx_open_book.databases.open(book_id)):
-            group.start_soon(
-                fx_service().move,
-                fx_open_book(fx_actor, book_id),
-                ids[0],
-                PageAnchor(page_id=ids[3], side=Side.AFTER),
-            )
-            await anyio.wait_all_tasks_blocked()
-            group.start_soon(write, fx_service(), fx_actor, book_id, ids, fx_open_book)
-            await anyio.wait_all_tasks_blocked()
-            expect(fx_page_writes.page_ids == set())
+        moved = after[pages[0].id]
+        expect(pages[3].order_key < moved.order_key < pages[4].order_key)
+        expect(moved.kind is PageKind.OTHER)
+        assert_expectations()
 
-        after = await _pages_by_id(book_id, databases=fx_open_book.databases)
-        expect(after[ids[0]].order_key != pages[0].order_key)
-        # The third page is the one both use cases of the parameters write: its row is changed or gone
-        expect(after.get(ids[2]) != pages[2])
+    async def test_a_deletion_asked_while_the_book_is_held_deletes_the_page_a_move_asked_before_it_moved(
+        self,
+        fx_page_writes: PageWrites,
+        fx_service: Callable[[], PageService],
+        fx_actor: Actor,
+        fx_open_book: BookOpener,
+    ) -> None:
+        """Verify a deletion of a page that waited behind a move of the page deletes it and leaves the others in order.
+
+        :param fx_page_writes: Record of the pages the page repository writes.
+        :type fx_page_writes: PageWrites
+        :param fx_service: Function building the service for one request.
+        :type fx_service: Callable[[], PageService]
+        :param fx_actor: Account the service acts for.
+        :type fx_actor: Actor
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        pages, after = await self._write_behind_a_held_move(
+            _delete_page, fx_service, fx_actor, fx_open_book, fx_page_writes
+        )
+
+        expect(pages[0].id not in after)
+        expect(sorted(after, key=lambda page_id: after[page_id].order_key) == [page.id for page in pages[1:]])
         assert_expectations()

@@ -1,6 +1,6 @@
 """Every BookJobs adapter set up with a scripted runner a test can read back, for the port contract.
 
-``InMemoryJobBoard`` runs the queue of a book by itself, and ``FakeJobBoard`` runs it when it is told to, so the rig
+``InMemoryJobBoard`` runs the queue of a book by itself, and ``ManualJobBoard`` runs it when it is told to, so the rig
 lets a test start the queues in one way for both. The runner is scripted: it logs when each job begins and returns, it
 counts the jobs of a book that are inside it at the same moment, and it can hold a job inside its first task until the
 test sets an event, which is how a test looks at the board while a job is running.
@@ -15,10 +15,10 @@ from attrs import frozen
 
 from bookreviver.adapters.jobs.board import InMemoryJobBoard
 from bookreviver.ports.runtime import BookJobs
+from tests.harness.adapters.manual_board import ManualJobBoard
+from tests.harness.adapters.recording_events import RecordingEventBus
 from tests.harness.builders.domain import directory_of
 from tests.harness.concurrency.scripted_runner import ScriptedRunner
-from tests.harness.fakes.board import FakeJobBoard
-from tests.harness.fakes.jobs import RecordingEventBus
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable
@@ -30,7 +30,7 @@ class BoardAdapter(enum.StrEnum):
     """An adapter of the job board under test."""
 
     IN_MEMORY = 'in-memory'
-    FAKE = 'fake'
+    MANUAL = 'manual'
 
 
 @frozen(kw_only=True)
@@ -78,16 +78,16 @@ async def open_board_under_test(adapter: BoardAdapter, *, kept_ended: int = 20) 
                 async with InMemoryJobBoard(runner=runner, kept_ended=kept_ended) as board:
                     BookJobs.register(board.open)
                     yield BoardUnderTest(board=board, runner=runner, events=events, start=lambda: None)
-            case BoardAdapter.FAKE:
-                fake = FakeJobBoard(runner=runner, kept_ended=kept_ended)
-                BookJobs.register(fake.open)
+            case BoardAdapter.MANUAL:
+                manual = ManualJobBoard(runner=runner, kept_ended=kept_ended)
+                BookJobs.register(manual.open)
                 async with anyio.create_task_group() as group:
 
                     def start() -> None:
                         """Let the queues of the jobs put so far run, in a task of the rig."""
-                        group.start_soon(fake.run_queued)
+                        group.start_soon(manual.run_queued)
 
                     try:
-                        yield BoardUnderTest(board=fake, runner=runner, events=events, start=start)
+                        yield BoardUnderTest(board=manual, runner=runner, events=events, start=start)
                     finally:
                         group.cancel_scope.cancel()

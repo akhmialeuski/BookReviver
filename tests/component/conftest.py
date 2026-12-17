@@ -11,12 +11,12 @@ from dishka import AsyncContainer
 
 from bookreviver.api.auth import signed_in_user
 from bookreviver.app.main import create_app
+from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.storage import BookFiles
 from tests.harness.builders.processing import InProcessExecutorProvider
 from tests.harness.concurrency.board_idle import JobsIdle
 from tests.harness.concurrency.scripted_runner import ScriptedRunner
 from tests.harness.fakes.accounts import SignedInUser
-from tests.harness.fakes.board import FakeJobBoard
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
@@ -163,10 +163,10 @@ async def fx_client(fx_app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 
 @pytest.fixture
-def fx_board() -> FakeJobBoard:
+def fx_board() -> ManualJobBoard:
     """Build the board the application of these tests puts its jobs on, which runs none until a test says so.
 
-    :returns: A fake board with no job.
-    :rtype: FakeJobBoard
+    :returns: A manual board with no job.
+    :rtype: ManualJobBoard
     """
-    return FakeJobBoard(runner=ScriptedRunner())
+    return ManualJobBoard(runner=ScriptedRunner())

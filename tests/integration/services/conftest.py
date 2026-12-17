@@ -20,12 +20,12 @@ from bookreviver.plugins.split.split_auto import SplitAuto
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.plugins.split.split_spread import SplitSpread
 from bookreviver.services.pagination import PaginationService
+from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.page_stage_writes import PageStageWrites
 from tests.harness.adapters.page_writes import PageWrites
 from tests.harness.builders.domain import new_account_id
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.processing import CV_DEFAULTS, ProcessingKit
-from tests.harness.fakes.board import FakeJobBoard
 from tests.harness.fakes.processors import (
     CleanupProcessor,
     FakeProcessor,
@@ -43,8 +43,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.jobs import Job
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.pages import PageService
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ def fx_page_writes(monkeypatch: pytest.MonkeyPatch) -> PageWrites:
 
 
 @pytest.fixture
-def fx_board(fx_events: RecordingEventBus) -> FakeJobBoard:
+def fx_board(fx_events: RecordingEventBus) -> ManualJobBoard:
     """Build a job board that records what is put on it and runs it when a test says so.
 
     A ``prepare-pages`` job runs through the page service, as the application runs it, and a job of any other kind
@@ -81,7 +81,7 @@ def fx_board(fx_events: RecordingEventBus) -> FakeJobBoard:
     :param fx_events: Recording event bus.
     :type fx_events: RecordingEventBus
     :returns: Board the page service puts its jobs on.
-    :rtype: FakeJobBoard
+    :rtype: ManualJobBoard
     """
 
     async def run(dir_name: BookDirectoryName, job: Job, control: JobControl) -> JobEnd:
@@ -101,30 +101,30 @@ def fx_board(fx_events: RecordingEventBus) -> FakeJobBoard:
         service = make_page_service((fx_events, board))
         return await service.prepare_images(Book(dir_name), job, control)
 
-    board = FakeJobBoard(runner=run)
+    board = ManualJobBoard(runner=run)
     return board
 
 
 @pytest.fixture
-def fx_runtime(fx_events: RecordingEventBus, fx_board: FakeJobBoard) -> tuple[RecordingEventBus, FakeJobBoard]:
+def fx_runtime(fx_events: RecordingEventBus, fx_board: ManualJobBoard) -> tuple[RecordingEventBus, ManualJobBoard]:
     """Gather what a page service reports through: the recording bus and the job board.
 
     :param fx_events: Recording event bus.
     :type fx_events: RecordingEventBus
     :param fx_board: Board that records its jobs.
-    :type fx_board: FakeJobBoard
+    :type fx_board: ManualJobBoard
     :returns: The publisher and the board, as ``make_page_service`` takes them.
-    :rtype: tuple[RecordingEventBus, FakeJobBoard]
+    :rtype: tuple[RecordingEventBus, ManualJobBoard]
     """
     return fx_events, fx_board
 
 
 @pytest.fixture
-def fx_service(fx_runtime: tuple[RecordingEventBus, FakeJobBoard]) -> Callable[[], PageService]:
+def fx_service(fx_runtime: tuple[RecordingEventBus, ManualJobBoard]) -> Callable[[], PageService]:
     """Return a function building the page service for one request or job.
 
     :param fx_runtime: The recording bus and the job board the service reports through.
-    :type fx_runtime: tuple[RecordingEventBus, FakeJobBoard]
+    :type fx_runtime: tuple[RecordingEventBus, ManualJobBoard]
     :returns: Function building a service.
     :rtype: Callable[[], PageService]
     """

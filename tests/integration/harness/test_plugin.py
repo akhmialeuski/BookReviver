@@ -1,16 +1,20 @@
 """Tests for the plugin of the suite, run on small suites that pytester writes and runs in the same process.
 
+A parallel run of a suite starts in a process of its own instead, because the workers of xdist take the import path
+their process had when it started.
+
 The suites have no ``__init__.py``, so pytest imports their modules by base name, and every module gets a name of its
 own. Their conftest loads the plugin the way the root conftest of the project does, and stands a fixture that returns
 nothing in for ``fx_app``, which lives in the conftest of the component tests.
 """
 
+import os
 from typing import TYPE_CHECKING, NamedTuple, override
 
 import pytest
 from delayed_assert import assert_expectations, expect
 
-from tests.harness.plugin import Level
+from tests.harness.plugin import TIMING_SKIP, Level
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +30,8 @@ def fx_app():
     return None
 """
 PASSING_TEST: str = 'def test_passes():\n    pass\n'
+TIMING_TEST: str = 'import pytest\n\n\n@pytest.mark.timing\ndef test_holds_a_time_limit():\n    pass\n'
+TIMING_MODULE: str = 'tests/integration/test_time_limit'
 # The module of the one test of a level, without its suffix, as pytester names the files it writes
 LEVEL_MODULE: str = 'tests/{level}/test_{level}_level'
 OUTSIDE_MODULE: str = 'tests/test_no_level'
@@ -33,6 +39,7 @@ TAKING_MODULE: str = 'tests/{level}/test_takes_{fixture}'
 TAKING_TEST: str = 'def test_takes({fixture}):\n    pass\n'
 # Keys of the outcomes pytest counts in the summary line of a run
 PASSED: str = 'passed'
+SKIPPED: str = 'skipped'
 ERRORS: str = 'errors'
 DESELECTED: str = 'deselected'
 CASE_PARAM: str = 'case'
@@ -145,6 +152,55 @@ class TestPytestCollectionModifyitems:
         expect(result.ret == pytest.ExitCode.USAGE_ERROR)
         expect(f'{OUTSIDE_MODULE}.py' in result.stderr.str())
         assert_expectations()
+
+
+class TestTimingTests:
+    """Tests for the tests that assert a time limit, which a parallel run skips."""
+
+    @pytest.fixture
+    def fx_timing_suite(self, pytester: pytest.Pytester) -> pytest.Pytester:
+        """Write a suite that loads the plugin and holds one test marked ``timing``.
+
+        :param pytester: Writer and runner of the suite, in a temporary directory of the test.
+        :type pytester: pytest.Pytester
+        :returns: The writer, ready to run the suite.
+        :rtype: pytest.Pytester
+        """
+        pytester.makeconftest(SUITE_CONFTEST)
+        pytester.makepyfile(**{TIMING_MODULE: TIMING_TEST})
+        return pytester
+
+    def test_a_worker_of_a_parallel_run_skips_it_and_names_the_run_that_holds_it(
+        self, fx_timing_suite: pytest.Pytester, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify a worker of xdist skips the test, with the command that runs it alone as the reason.
+
+        The run starts in a process of its own with the root of the project on its ``PYTHONPATH``, where the workers
+        find the plugin.
+
+        :param fx_timing_suite: Suite with one test that asserts a time limit.
+        :type fx_timing_suite: pytest.Pytester
+        :param pytestconfig: Configuration of the running suite, whose root is the root of the project.
+        :type pytestconfig: pytest.Config
+        :param monkeypatch: Puts the root of the project first on ``PYTHONPATH``, and restores it after the test.
+        :type monkeypatch: pytest.MonkeyPatch
+        """
+        monkeypatch.setenv('PYTHONPATH', str(pytestconfig.rootpath), prepend=os.pathsep)
+        result = fx_timing_suite.runpytest_subprocess('--strict-markers', '-n', '2', '-rs')
+
+        expect(result.parseoutcomes().get(SKIPPED) == 1)
+        expect(TIMING_SKIP in result.stdout.str())
+        assert_expectations()
+
+    def test_a_run_in_one_process_runs_it(self, fx_timing_suite: pytest.Pytester) -> None:
+        """Verify the test runs when the tests run in one process, where its limit holds.
+
+        :param fx_timing_suite: Suite with one test that asserts a time limit.
+        :type fx_timing_suite: pytest.Pytester
+        """
+        result = fx_timing_suite.runpytest('--strict-markers', '-n', '0', '-m', 'timing')
+
+        assert result.parseoutcomes().get(PASSED) == 1
 
 
 class TestPytestRuntestSetup:

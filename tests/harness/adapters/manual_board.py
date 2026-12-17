@@ -2,9 +2,9 @@
 
 ``InMemoryJobBoard`` starts a task for a book as soon as a job is put on it, and announces every job it holds. A test
 of a service needs the opposite: it asks for a job, reads what was put, and then runs the queue itself, at the moment
-it chose, so it can look at the book between the request and the work. ``FakeJobBoard`` is the real board with that one
-difference. The rules of the queues, the control a job reports through and the cancellation are the real ones, so the
-contract of the port holds for both, and nothing about the order in which jobs run is faked.
+it chose, so it can look at the book between the request and the work. ``ManualJobBoard`` is the real board with that
+one difference. The rules of the queues, the control a job reports through and the cancellation are the real ones, so
+the contract of the port holds for both, and nothing about the order in which jobs run is changed.
 
 A test names a book by its identifier, and the books of the tests are in directories named by ``directory_of``, so the
 board puts, reads and cancels a job by the identifier of its book. A job knows no book, so the board remembers the
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 DEFAULT_KEPT_ENDED: int = 20
 
 
-class FakeJobBoard(InMemoryJobBoard):
+class ManualJobBoard(InMemoryJobBoard):
     """The job board whose queues run when a test calls ``run_queued``, and not before.
 
     :ivar put_jobs: Every job put on the board, in the order it was put, whatever became of it.

@@ -39,8 +39,8 @@ if TYPE_CHECKING:
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.database import CatalogueDatabaseFactory
+    from tests.harness.adapters.manual_board import ManualJobBoard
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.board import FakeJobBoard
 
 pytestmark = pytest.mark.anyio
 
@@ -406,7 +406,7 @@ class TestJobsQueuedTogether:
         self,
         requests: int,
         fx_service: Callable[[], PageService],
-        fx_board: FakeJobBoard,
+        fx_board: ManualJobBoard,
         fx_actor: Actor,
         fx_open_book: BookOpener,
     ) -> None:
@@ -419,7 +419,7 @@ class TestJobsQueuedTogether:
         :param fx_service: Function building the service for one request.
         :type fx_service: Callable[[], PageService]
         :param fx_board: Board that records the jobs put on it.
-        :type fx_board: FakeJobBoard
+        :type fx_board: ManualJobBoard
         :param fx_actor: Account that owns the book.
         :type fx_actor: Actor
         :param fx_open_book: Opens the books of the test with their databases.

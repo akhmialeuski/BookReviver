@@ -39,8 +39,8 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.sources import Scan
     from bookreviver.domain.versions import PageVersion
+    from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.adapters.storage import SharedBookDirectories
-    from tests.harness.fakes.jobs import RecordingEventBus
 
 pytestmark = pytest.mark.anyio
 

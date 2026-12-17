@@ -21,12 +21,12 @@ from tests.harness.adapters.database import (
     database_file,
     waiting,
 )
+from tests.harness.adapters.manual_board import ManualJobBoard
+from tests.harness.adapters.recording_events import RecordingEventBus
 from tests.harness.adapters.storage import SharedBookDirectories
 from tests.harness.builders.domain import BookOpener
 from tests.harness.builders.seeding import commit_account
 from tests.harness.concurrency.scripted_runner import ScriptedRunner
-from tests.harness.fakes.board import FakeJobBoard
-from tests.harness.fakes.jobs import RecordingEventBus
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -94,7 +94,7 @@ def fx_book_parts(fx_directories: SharedBookDirectories, fx_books: BookRegistry)
         lambda dir_name: SqlAlchemyBookDatabase(dir_name, books=fx_books, order_keys=FractionalOrderKeys())
     )
     with RecordingEventBus().installed() as bus:
-        BookJobs.register(FakeJobBoard(runner=ScriptedRunner()).open)
+        BookJobs.register(ManualJobBoard(runner=ScriptedRunner()).open)
         yield bus
 
 

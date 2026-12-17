@@ -191,7 +191,7 @@ class StepsWrite:
         """
         self._steps = steps
         self._recipe = recipe
-        current = steps.places.list(RecipeStepRow.recipe_id == recipe.id)
+        current = steps.places.get_many(RecipeStepRow.recipe_id == recipe.id)
         self._current = {row.step_id: row for row in sorted(current, key=lambda row: row.order_key)}
 
     def apply(self) -> None:
@@ -250,7 +250,7 @@ class StepsWrite:
 
     def _set_params(self) -> None:
         """Store the parameters of the active type of each step, the row of a type only when they changed."""
-        rows = self._steps.params.list(RecipeStepParamsRow.recipe_id == self._recipe.id)
+        rows = self._steps.params.get_many(RecipeStepParamsRow.recipe_id == self._recipe.id)
         stored = {(row.step_id, row.type_key): row for row in rows}
         new: list[RecipeStepParamsRow] = []
         for step in self._recipe.steps:

@@ -11,7 +11,7 @@ import anyio
 
 from bookreviver.domain.events import JobChanged
 from bookreviver.domain.sources import SourceStatus
-from tests.harness.fakes.jobs import RecordingEventBus
+from tests.harness.adapters.recording_events import RecordingEventBus
 
 if TYPE_CHECKING:
     import httpx

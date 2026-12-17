@@ -27,8 +27,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import AccountId, PageId
     from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase
     from tests.harness.adapters.database import LocatedBookDatabases
+    from tests.harness.adapters.manual_board import ManualJobBoard
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.fakes.board import FakeJobBoard
 
 pytestmark = pytest.mark.anyio
 
@@ -40,7 +40,7 @@ BOOKS: int = WINDOWS[-1]
 
 async def _store_books(
     catalogue: CatalogueDatabase,
-    board: FakeJobBoard,
+    board: ManualJobBoard,
     owner_id: AccountId,
     count: int,
     *,
@@ -51,7 +51,7 @@ async def _store_books(
     :param catalogue: Catalogue database over the catalogue and the books of the test.
     :type catalogue: CatalogueDatabase
     :param board: Board of the jobs, which holds them in memory and so sends no statement.
-    :type board: FakeJobBoard
+    :type board: ManualJobBoard
     :param owner_id: Committed account owning the books.
     :type owner_id: AccountId
     :param count: Number of books to store.
