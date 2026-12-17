@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from bookreviver.domain.geometry import Mesh
+    from bookreviver.domain.geometry import Mesh, Point
     from bookreviver.domain.stages import ReviewReason
     from bookreviver.plugins.kit.cv_image import Floats, Samples
 
@@ -93,6 +93,25 @@ class Unfound:
     mesh: Mesh | None = None
 
 
+def _coordinates(row: tuple[Point, ...], label: str) -> tuple[Floats, Floats]:
+    """Validate the abscissae shared by polynomial and piecewise linear fits.
+
+    :param label: Editor name for validation errors.
+    :type label: str
+    :param row: Control points of one curve.
+    :type row: tuple[Point, ...]
+    :returns: Finite coordinates in increasing column order.
+    :rtype: tuple[Floats, Floats]
+    :raises ConflictError: If the nodes cannot define a single-valued curve.
+    """
+    xs = np.array([node.x for node in row], dtype=np.float64)
+    ys = np.array([node.y for node in row], dtype=np.float64)
+    if not np.all(np.isfinite(xs)) or not np.all(np.isfinite(ys)) or not np.all(np.diff(xs) > 0):
+        err_msg = f'{label} nodes must be finite and increase from left to right.'
+        raise ConflictError(err_msg)
+    return xs, ys
+
+
 class FlatteningField:
     """The displacements that make a bent page flat, kept for a few rows of the flat page."""
 
@@ -122,7 +141,7 @@ class FlatteningField:
         :type width: int
         :returns: The field.
         :rtype: FlatteningField
-        :raises ConflictError: If the curves are so close at the middle of the page that fewer than two remain.
+        :raises ConflictError: If too few curves remain or the fitted rows touch or cross.
         """
         if local:
             return cls._local_mesh(mesh=mesh, width=width)
@@ -131,8 +150,7 @@ class FlatteningField:
         heights: list[float] = []
         curves: list[Floats] = []
         for row in mesh.rows:
-            xs = np.array([node.x for node in row])
-            ys = np.array([node.y for node in row])
+            xs, ys = _coordinates(row, 'Mesh')
             coefficients = np.polyfit(xs / width, ys, min(CURVE_DEGREE, len(xs) - 1))
             # Beyond its first and last node a curve is not followed, so it goes on at the height of the end
             curves.append(
@@ -150,6 +168,12 @@ class FlatteningField:
             raise ConflictError(ROWS_ON_ONE_LINE)
         offsets = np.zeros((len(kept), width, 2))
         for place, index in enumerate(kept):
+            # The remap interpolates linearly between sampled columns. The
+            # gap is therefore positive throughout each cell iff it is positive
+            # at both ends. Cubic overshoot can reverse even well-ordered nodes.
+            if place and not np.all(curves[index] > curves[kept[place - 1]]):
+                err_msg = 'Fitted mesh curves must stay in order across the page.'
+                raise ConflictError(err_msg)
             offsets[place, :, 1] = curves[index] - targets[place]
         return cls(np.array(targets), offsets)
 
@@ -169,11 +193,7 @@ class FlatteningField:
         profiles = []
         targets = []
         for row in mesh.rows:
-            xs = np.array([node.x for node in row])
-            ys = np.array([node.y for node in row])
-            if np.any(np.diff(xs) <= 0):
-                err_msg = 'Gutter nodes must increase from left to right.'
-                raise ConflictError(err_msg)
+            xs, ys = _coordinates(row, 'Gutter')
             profiles.append(np.interp(columns, xs, ys))
             targets.append(float(np.interp((width - 1) / 2, xs, ys)))
         if np.any(np.diff(profiles, axis=0) < MIN_ROW_GAP_PX) or np.any(np.diff(targets) < MIN_ROW_GAP_PX):

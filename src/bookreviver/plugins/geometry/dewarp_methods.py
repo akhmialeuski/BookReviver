@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
+from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Mesh, Point
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.mesh_warp import CURVE_DEGREE, MIN_ROW_GAP_PX, Flattening, FlatteningField, Unfound
@@ -127,17 +128,22 @@ class CurveSet:
         heights = np.polyval(coefficients, np.clip(xs, first, last) / self._width)
         return tuple(Point(x=float(x), y=float(y)) for x, y in zip(xs, heights, strict=True))
 
-    def flattening(self, max_residual: float) -> Flattening:
+    def flattening(self, max_residual: float) -> Flattening | Unfound:
         """Make what the method reports of a page whose lines these curves follow.
 
         :param max_residual: Residual above which the page is marked for review, in pixels per thousand of the width.
         :type max_residual: float
         :returns: The flattening, with the field of the full mesh and the summary of it for the editor.
-        :rtype: Flattening
+        :rtype: Flattening | Unfound
         """
         residual = self.residual
+        try:
+            field = FlatteningField.from_mesh(self.full(), self._width)
+        except ConflictError:
+            # An invalid automatic fit must leave other methods eligible.
+            return Unfound(lines=len(self._lines), reason=ReviewReason.LOW_CONFIDENCE, mesh=self.summary())
         return Flattening(
-            field=FlatteningField.from_mesh(self.full(), self._width),
+            field=field,
             mesh=self.summary(),
             lines=len(self._lines),
             residual=residual,
