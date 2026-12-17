@@ -520,7 +520,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='18',
+        version='19',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -565,11 +565,8 @@ class Binarize(ModelProcessor):
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
         if tones.picture_grid is not None:
             data[VersionData.PICTURE_GRID] = asdict(tones.picture_grid)
-        if frame := content_frame_of(facts):
-            data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
+        data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
-        if enlargement > 1.0:
-            data[VersionData.DPI] = float(facts[VersionData.DPI]) * enlargement
         write_png(result, target, facts=data)
         review = settle_review(data, None, facts)
         return StepResult(

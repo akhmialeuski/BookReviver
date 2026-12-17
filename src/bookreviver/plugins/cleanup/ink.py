@@ -121,7 +121,7 @@ class InkProcessor(ModelProcessor, ABC):
         color_mode = color_mode_of(samples, facts)
         carried = image_data(samples, facts, color_mode)
         carried |= data
-        for key in (VersionData.PICTURE_REGIONS, VersionData.PICTURE_GRID):
+        for key in (VersionData.PICTURE_REGIONS, VersionData.PICTURE_GRID, VersionData.SCAN_FRAME):
             if key in facts:
                 carried[key] = facts[key]
         if frame := content_frame_of(facts):

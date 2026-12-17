@@ -37,7 +37,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
-from bookreviver.plugins.kit.cv_image import WHITE, ink_height, write_png
+from bookreviver.plugins.kit.cv_image import WHITE, ink_height, scan_area, write_png
 from bookreviver.plugins.kit.tess import LanguageParams, tesseract
 
 if TYPE_CHECKING:
@@ -217,7 +217,7 @@ class Despeckle(InkProcessor):
     params_model = DespeckleParams
     spec = ProcessorSpec(
         key='cleanup.despeckle',
-        version='4',
+        version='5',
         title='Despeckle',
         summary='Removes dust and specks from the page',
         stage=Stage.CLEANUP,
@@ -269,8 +269,17 @@ class Despeckle(InkProcessor):
         params = DespeckleParams.model_validate(step_input.params)
         limit = _pixel_limit(params.max_area_mm2, step_input)
         ink, _ = self.ink_of(image, step_input)
-        recognize = partial(self._recognized, ink, params.language) if params.protect_symbols else None
-        removed, count = SpeckFinder(ink, params, pixel_limit=limit).find(recognize)
+        # Generated margins are not evidence of font size. Both connected
+        # components and OCR operate on the same measured scan, then the
+        # mask is placed back in sheet coordinates for the editor.
+        area = scan_area(step_input.input_data, ink.shape, step_input.scale)
+        layer = ink[area]
+        recognize = partial(self._recognized, layer, params.language) if params.protect_symbols else None
+        local, count = SpeckFinder(layer, params, pixel_limit=limit).find(recognize)
+        removed = local
+        if local.shape != ink.shape:
+            removed = np.zeros_like(ink)
+            removed[area] = local
         cleaned = image.copy()
         cleaned[removed] = WHITE
         target = step_input.workdir / DESPECKLED_IMAGE_NAME

@@ -6,8 +6,9 @@ import cv2
 import numpy as np
 from attrs import frozen
 
-from bookreviver.domain.geometry import Point, Regions, Transform, TransformKind, Zone
-from bookreviver.plugins.kit.cv_image import WHITE, scan_area
+from bookreviver.domain.geometry import Point, Rect, Regions, Transform, TransformKind, Zone
+from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit.cv_image import WHITE, content_frame_of, scan_area
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
@@ -68,6 +69,40 @@ class OutputRaster:
         self.area = y, x
         self.page = np.full((height, width, *scan.shape[2:]), WHITE, dtype=np.uint8)
         self.page[self.area] = resized
+
+    def placement_data(self, step_input: StepInput) -> dict[str, object]:
+        """Keep the reserved frame, scan extent and physical scale in output coordinates.
+
+        :param step_input: Source metadata and preview scale.
+        :type step_input: StepInput
+        :returns: Placement metadata for later ink steps.
+        :rtype: dict[str, object]
+        """
+        facts = step_input.input_data
+        data: dict[str, object] = {}
+        if frame := content_frame_of(facts):
+            data[VersionData.CONTENT_FRAME] = frame.scaled(self.factor).to_data()
+        if VersionData.SCAN_FRAME in facts:
+            data[VersionData.SCAN_FRAME] = self.scan_frame(step_input.scale).to_data()
+        if self.factor > 1.0:
+            data[VersionData.DPI] = float(facts[VersionData.DPI]) * self.factor
+        return data
+
+    def scan_frame(self, scale: float) -> Rect:
+        """Report the actual placed sample extent in full output coordinates.
+
+        :param scale: Preview resolution relative to full output.
+        :type scale: float
+        :returns: Measured scan without synthetic padding.
+        :rtype: Rect
+        """
+        # Use the actual resized dimensions and placement. Independent
+        # rounding of left and right would lose the final pixel on ties.
+        rows, columns = self.area
+        height, width = self.page.shape[:2]
+        left, right, _ = columns.indices(width)
+        top, bottom, _ = rows.indices(height)
+        return Rect(left=left, top=top, width=right - left, height=bottom - top).scaled(1 / scale)
 
     def sheet(self, layer: Samples) -> Samples:
         """Put a corrected scan back on the common white sheet.

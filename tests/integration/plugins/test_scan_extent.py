@@ -190,6 +190,7 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
         np.testing.assert_array_equal(output.convert('RGB'), expected)
     assert placed.transform.matrix == (ratio, 0, x - left * ratio, 0, ratio, y - 99 * ratio, 0, 0, 1)
     assert placed.data[VersionData.ZONES] == [moved.zone().to_data()]
+    assert placed.data[VersionData.SCAN_FRAME] == Rect(left=x, top=y, width=layer.width, height=layer.height).to_data()
 
 
 @pytest.mark.parametrize('scale', [1.0, 0.5])
@@ -278,3 +279,37 @@ def test_enlarged_exclusion_over_native_picture() -> None:
     expected[6:14, 4:14] = 0
     expected[8:10, 6:8] = 1
     np.testing.assert_array_equal(output, expected)
+
+
+@pytest.mark.parametrize('height', [400, 4200])
+def test_padding_preserves_dots_without_protecting_dust(tmp_path: Path, height: int) -> None:
+    """Keep dot protection and the editor mask aligned on short and padded sheets.
+
+    :param tmp_path: Working directory.
+    :type tmp_path: Path
+    :param height: Total sheet height including generated white space.
+    :type height: int
+    """
+    top = (height - 400) // 2
+    frame = Rect(left=0, top=top, width=260, height=400)
+    expected = np.full((height, 260), 255, dtype=np.uint8)
+    dust = np.zeros_like(expected)
+    for x in range(30, 250, 50):
+        for y in range(top + 40, top + 390, 50):
+            expected[y : y + 20, x : x + 4] = 0
+            expected[y - 6, x + 1 : x + 3] = 0
+            dust[y + 8, x + 21 : x + 23] = 255
+    path = tmp_path / 'sheet.png'
+    Image.fromarray(expected - dust).save(path)
+    source = run_on(
+        Binarize(), path, tmp_path, {'method': 'otsu', 'smooth': False}, facts={VersionData.SCAN_FRAME: frame.to_data()}
+    )
+    assert source.image is not None
+    clean = run_on(Despeckle(), source.image, tmp_path, {}, facts=source.data)
+    assert clean.data[VersionData.SPECKS] == 35
+    assert clean.data[VersionData.SCAN_FRAME] == frame.to_data()
+    assert clean.image is not None
+    assert clean.mask is not None
+    with Image.open(clean.image) as result, Image.open(clean.mask) as mask:
+        np.testing.assert_array_equal(result.convert('L'), expected)
+        np.testing.assert_array_equal(mask.convert('L'), dust)
