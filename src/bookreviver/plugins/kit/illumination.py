@@ -11,9 +11,11 @@ if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Samples
 
 
-def paper_field(image: Samples, span: float, *, edge_ink: bool = False) -> Samples:
+def paper_field(image: Samples, span: float, *, edge_ink: bool = False, protected: Samples | None = None) -> Samples:
     """Estimate the local paper colour without brightening the estimated edge of a gutter.
 
+    :param protected: Optional artwork mask, excluded from both extrema.
+    :type protected: Samples | None
     :param edge_ink: Restrict both morphological passes to observed samples on tightly cropped pages.
     :type edge_ink: bool
     :param image: Original grayscale or BGR samples.
@@ -31,13 +33,24 @@ def paper_field(image: Samples, span: float, *, edge_ink: bool = False) -> Sampl
     # A window wider than the image can only add copies of already present edge samples.
     dx, dy = min(radius, width - 1), min(radius, height - 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * dx + 1, 2 * dy + 1))
+    if not edge_ink:
+        image = np.asarray(cv2.copyMakeBorder(image, dy, dy, dx, dx, cv2.BORDER_REPLICATE), dtype=np.uint8)
+        if protected is not None:
+            protected = np.asarray(cv2.copyMakeBorder(protected, dy, dy, dx, dx, cv2.BORDER_REPLICATE), dtype=np.uint8)
+    if protected is None:
+        # OpenCV uses the neutral value for each extremum at the outer border.
+        closed = cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel)
+    else:
+        # Closing on the observed paper domain. Exclude artwork from the
+        # maximum with zero, then exclude the same centres from the minimum
+        # with white. Neither a dark plate nor bright paint can leak into ink.
+        observed = image.copy()
+        observed[protected != 0] = 0
+        peaks = cv2.dilate(observed, kernel)
+        peaks[protected != 0] = WHITE
+        closed = cv2.erode(peaks, kernel)
     if edge_ink:
-        # OpenCV's default morphology border is neutral for each operation.
-        # A cropped stroke therefore ends at the sheet boundary instead of
-        # being replicated indefinitely and mistaken for a broad shadow.
-        return np.asarray(cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel), dtype=np.uint8)
-    padded = cv2.copyMakeBorder(image, dy, dy, dx, dx, cv2.BORDER_REPLICATE)
-    closed = cv2.morphologyEx(padded, cv2.MORPH_CLOSE, kernel)
+        return np.asarray(closed, dtype=np.uint8)
     return np.asarray(closed[dy : dy + height, dx : dx + width], dtype=np.uint8)
 
 

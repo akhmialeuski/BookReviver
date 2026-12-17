@@ -91,29 +91,90 @@ def _excluded(protected: Samples, frame: Rect | None, scale: float) -> Samples:
     if frame is None:
         return protected
     excluded = np.ones_like(protected)
-    inside = _inside(frame.scaled(scale))
+    inside = _inside(frame.scaled(scale), protected.shape)
     excluded[inside] = protected[inside]
     return excluded
 
 
-def _inside(area: Rect) -> tuple[slice, slice]:
+def _inside(area: Rect, shape: tuple[int, ...]) -> tuple[slice, slice]:
     """Locate the reserved text frame in raster pixels.
 
+    :param shape: Raster dimensions.
+    :type shape: tuple[int, ...]
     :param area: Scaled work area.
     :type area: Rect
     :returns: Row and column slices.
     :rtype: tuple[slice, slice]
     """
-    rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
-    columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
-    return rows, columns
+    left, top, right, bottom = area.pixel_bounds(shape[1], shape[0])
+    return slice(top, bottom), slice(left, right)
 
 
-def restore(image: Samples, protected: Samples, params: PaperParams, scale: float) -> tuple[Samples, Samples, str]:
+def _texture_field(background: Samples, span: int, protected: Samples | None) -> Samples:
+    """Normalise the box filter by observed paper area only.
+
+    :param background: Illumination estimate.
+    :type background: Samples
+    :param span: Width of the low-pass kernel.
+    :type span: int
+    :param protected: Protected artwork, or None on text-only pages.
+    :type protected: Samples | None
+    :returns: Smoothed illumination, with neutral white over unsupported pixels.
+    :rtype: Samples
+    """
+    height, width = background.shape[:2]
+    size = min(span, 2 * width - 1), min(span, 2 * height - 1)
+    if protected is None:
+        return np.asarray(cv2.blur(background, size), dtype=np.uint8)
+    # Normalised convolution keeps the DC response equal to one at any
+    # mask boundary. Accumulate exact integer sums before the final division.
+    valid = np.asarray(protected == 0, dtype=np.uint8)
+    count = cv2.boxFilter(valid, cv2.CV_64F, size, normalize=False)
+    result = np.empty_like(background)
+    for channel in range(COLOR_PLANES):
+        sums = cv2.boxFilter(background[..., channel] * valid, cv2.CV_64F, size, normalize=False)
+        result[..., channel] = cv2.divide(sums, count, dtype=cv2.CV_8U)
+    result[count == 0] = WHITE
+    return result
+
+
+def _paper_median(background: Samples, excluded: Samples) -> Samples:
+    """Find both middle order statistics of each channel without copying all paper pixels.
+
+    :param background: Estimated BGR paper field.
+    :type background: Samples
+    :param excluded: Nonzero outside the measurable area. At least one pixel must be measurable.
+    :type excluded: Samples
+    :returns: Component medians rounded down as for conversion to uint8.
+    :rtype: Samples
+    """
+    # calcHist returns float32. Keep even a constant-colour bin inside
+    # its consecutive-integer range, then accumulate the strips in int64.
+    max_exact = 1 << (np.finfo(np.float32).nmant + 1)
+    rows = max(1, max_exact // background.shape[1])
+    levels = WHITE + 1
+    counts = np.zeros((COLOR_PLANES, levels), dtype=np.int64)
+    for top in range(0, len(background), rows):
+        strip = background[top : top + rows]
+        mask = np.asarray(excluded[top : top + rows] == 0, dtype=np.uint8)
+        for channel in range(COLOR_PLANES):
+            histogram = cv2.calcHist([strip], [channel], mask, [levels], [0, levels])
+            counts[channel] += histogram.ravel().astype(np.int64)
+    cumulative = counts.cumsum(axis=1)
+    size = int(cumulative[0, -1])
+    middle = [(size - 1) // 2, size // 2]
+    return np.array([np.searchsorted(c, middle, side='right').sum() // 2 for c in cumulative], dtype=np.uint8)
+
+
+def restore(
+    image: Samples, protected: Samples, params: PaperParams, scale: float, *, excluded: Samples | None = None
+) -> tuple[Samples, Samples, str]:
     """Estimate unprinted paper and separate illumination from reflectance.
 
     :param image: BGR input scan.
     :type image: Samples
+    :param excluded: Additional frame exclusion for the page median only.
+    :type excluded: Samples | None
     :param protected: Mask of artwork.
     :type protected: Samples
     :param params: Paper and closing settings.
@@ -124,11 +185,13 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     :rtype: tuple[Samples,Samples,str]
     """
     span = odd_size(params.span * scale)
-    background = paper_field(image, span, edge_ink=params.edge_ink)
+    artwork = protected if protected.any() else None
+    background = paper_field(image, span, edge_ink=params.edge_ink, protected=artwork)
+    samples = protected if excluded is None else excluded
     tone = np.full(COLOR_PLANES, WHITE, dtype=np.uint8)
     sample = ''
-    if params.surface in {'book', 'page', 'texture'} and not protected.all():
-        tone = np.median(background[protected == 0], axis=0).astype(np.uint8)
+    if params.surface in {'book', 'page', 'texture'} and not samples.all():
+        tone = _paper_median(background, samples)
         sample = '#' + tone[::-1].tobytes().hex()
     if params.surface == 'book' and params.book_colour:
         tone = np.frombuffer(bytes.fromhex(params.book_colour[1:]), dtype=np.uint8)[::-1]
@@ -136,9 +199,7 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
         tone = np.frombuffer(bytes.fromhex(params.colour[1:]), dtype=np.uint8)[::-1]
     if params.surface == 'texture':
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
-        background = np.asarray(
-            cv2.blur(background, (min(span, 2 * image.shape[1] - 1), min(span, 2 * image.shape[0] - 1))), dtype=np.uint8
-        )
+        background = _texture_field(background, span, artwork)
     result = np.empty_like(image)
     for channel, value in enumerate(tone):
         result[..., channel] = cv2.divide(
@@ -171,15 +232,15 @@ def _restore_sheet(
     # illumination, even when it lies inside the common text frame.
     scan = scan_area(facts, image.shape, step_input.scale)
     excluded = _excluded(protected, frame, step_input.scale)
-    layer, tone, sample = restore(image[scan], excluded[scan], params, step_input.scale)
+    layer, tone, sample = restore(image[scan], protected[scan], params, step_input.scale, excluded=excluded[scan])
     page = layer
     if VersionData.SCAN_FRAME in facts:
         page = image.copy()
         if frame:
-            page[_inside(frame.scaled(step_input.scale))] = tone
+            page[_inside(frame.scaled(step_input.scale), image.shape)] = tone
         page[scan] = layer
     if params.clear_margins and frame:
-        rows, columns = _inside(frame.scaled(step_input.scale))
+        rows, columns = _inside(frame.scaled(step_input.scale), image.shape)
         page[: rows.start] = tone
         page[rows.stop :] = tone
         page[:, : columns.start] = tone
@@ -195,7 +256,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key='background.paper',
-        version='5',
+        version='6',
         book_fields=('book_colour',),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
