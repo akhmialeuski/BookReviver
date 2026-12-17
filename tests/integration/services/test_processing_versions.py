@@ -17,7 +17,7 @@ from bookreviver.domain.ids import PageVersionId, StepId
 from bookreviver.domain.images import Rendition
 from bookreviver.domain.jobs import JobKind, JobState, StageRun, StepPreview, TileCut
 from bookreviver.domain.keys import BookKeys
-from bookreviver.domain.recipes import RecipeDraft, Step
+from bookreviver.domain.recipes import Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.versions import (
@@ -31,6 +31,7 @@ from bookreviver.domain.versions import (
 from bookreviver.services.processing_jobs import VERSIONS_LEFT, ProcessingJobs
 from bookreviver.services.version_clearing import BEING_COLLECTED
 from tests.harness.builders.domain import EPOCH, make_page_stage, open_for
+from tests.harness.builders.geometry_books import ran_geometry, ran_two_steps
 from tests.harness.builders.processing import (
     IMAGE_CONTENT,
     change_versions,
@@ -84,55 +85,6 @@ HALF: Quad = Quad(
     bottom_right=Point(x=2200, y=1561),
     bottom_left=Point(x=1100, y=1561),
 )
-
-
-async def ran_geometry(kit: ProcessingKit) -> tuple[Actor, BookId, Page, PageVersion]:
-    """Seed a page and run the geometry stage on it once.
-
-    :param kit: What the processing services of the test share.
-    :type kit: ProcessingKit
-    :returns: The actor, the book, the page and the version the run made.
-    :rtype: tuple[Actor, BookRecord, Page, PageVersion]
-    """
-    actor, book_id = await kit.seed_book()
-    page, _ = await kit.seed_scan_page(book_id)
-    await kit.seed_base_version(book_id, page)
-    await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
-    record = await stage_of(book_id, page, Stage.GEOMETRY, databases=kit.databases)
-    assert record.head_version_id is not None
-    return actor, book_id, page, await kit.stored_version(book_id, record.head_version_id)
-
-
-async def ran_two_steps(
-    kit: ProcessingKit, *, first_on: bool = True
-) -> tuple[Actor, BookId, Page, list[StepId], list[PageVersion]]:
-    """Seed a page, save a geometry recipe of two steps of one processor, and run it.
-
-    :param kit: What the processing services of the test share.
-    :type kit: ProcessingKit
-    :param first_on: Whether the first step is switched on.
-    :type first_on: bool
-    :returns: The actor, the book, the page, the identifiers of the two steps, and the versions the run made in the
-              order of their steps.
-    :rtype: tuple[Actor, BookRecord, Page, list[StepId], list[PageVersion]]
-    """
-    actor, book_id = await kit.seed_book()
-    page, _ = await kit.seed_scan_page(book_id)
-    await kit.seed_base_version(book_id, page)
-    steps = [Step(processor_key=FakeProcessor.spec.key, enabled=first_on), Step(processor_key=FakeProcessor.spec.key)]
-    recipe = await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=steps))
-    await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
-    found = await kit.databases.open(book_id).read(lambda repos: repos.page_versions.list_for_page(page.id))
-    in_stage = [version for version in found if version.stage is Stage.GEOMETRY]
-    # The order is the one of the chain, not of the creation times: each step reads the version of the step before
-    # it, and the first reads the image of an earlier stage
-    read = {version.input_id: version for version in in_stage}
-    made: list[PageVersion] = []
-    next_version = next((version for version in in_stage if version.input_id not in {v.id for v in in_stage}), None)
-    while next_version is not None:
-        made.append(next_version)
-        next_version = read.get(next_version.id)
-    return actor, book_id, page, [step.step_id for step in recipe.steps], made
 
 
 async def mark_version(
