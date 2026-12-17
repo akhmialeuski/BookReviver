@@ -208,26 +208,21 @@ class FlatteningField:
             offsets[row, :, 1] = np.interp(columns, node_columns, grid[row, :, 1]) - targets[row]
         return cls(targets, offsets)
 
-    def bend(self, *, convergence: bool = False) -> float:
-        """Measure how far the lines of the page are bent.
+    def bend(self) -> float:
+        """Measure curvature and convergence after removing the common page tilt.
 
-        A line that is only slanted is not bent, so the straight line that fits the displacement of a row best is taken
-        away first. The middle of the rows is taken, which one odd row cannot move.
-
-        :param convergence: Also measure differences of slope between the two sheet edges.
-        :type convergence: bool
-        :returns: How far a row departs from its straight line at the most, in pixels for each thousand of the width.
+        :returns: Median peak departure in pixels per thousand pixels of page width.
         :rtype: float
         """
         vertical = self._offsets[:, :, 1]
         width = int(vertical.shape[1])
-        places = np.arange(width) / width
-        fitted = np.polyfit(places, vertical.T, 1)
-        if convergence:
-            fitted[0] = np.mean(fitted[0])
-            fitted[1] = vertical.mean(axis=1) - fitted[0] * places.mean()
-        straight = fitted[0][:, None] * places[None, :] + fitted[1][:, None]
-        return float(np.median(np.abs(vertical - straight).max(axis=1))) / width * BEND_WIDTH_PX
+        # Least squares with one intercept per row and a shared slope. All rows
+        # have the same abscissae, so the mean profile gives the pooled slope.
+        # Separate slopes would erase the convergence of straight page edges.
+        x = np.arange(width, dtype=np.float64) - (width - 1) / 2
+        slope = (vertical.mean(axis=0) @ x) / (x @ x) if width > 1 else 0.0
+        residual = vertical - vertical.mean(axis=1, keepdims=True) - slope * x
+        return float(np.median(np.abs(residual).max(axis=1))) / width * BEND_WIDTH_PX
 
     def remap(self, image: Samples, color_mode: ColorMode) -> Samples:
         """Take the pixels of the flat page from the bent one.

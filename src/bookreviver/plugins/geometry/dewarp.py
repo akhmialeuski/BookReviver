@@ -265,7 +265,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='8',
+        version='9',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -334,14 +334,13 @@ class Dewarp(ModelProcessor):
             )
         elif isinstance(params, UvDocParams) and params.compare_methods and not params.verify_table:
             found, flat = self._compare(params, image, color_mode, data, step_input.scale)
-            local = isinstance(found, Flattening) and found.gutter_widths is not None
         else:
             found = self._search(params, image)
         if isinstance(found, Unfound):
             data |= {VersionData.LINES: found.lines, VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
             self._record_mesh(data, found.mesh, step_input.scale)
             return self._unchanged(step_input, color_mode, data, found.reason)
-        bend = found.field.bend(convergence=local)
+        bend = found.field.bend()
         data |= {VersionData.BEND: bend, VersionData.LINES: found.lines}
         self._quality(data, found)
         self._record_mesh(data, found.mesh, step_input.scale)
@@ -420,8 +419,7 @@ class Dewarp(ModelProcessor):
         for choice in choices:
             # Reuse the exact samples that established the original RMS and line count.
             fit = self._search(choice, image, rows)
-            local = isinstance(choice, PageEdgesParams) and (choice.auto_gutter or choice.gutter_percent > 0)
-            if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
+            if isinstance(fit, Unfound) or fit.field.bend() < params.min_bend:
                 continue
             raster = fit.field.remap(image, mode)
             candidate = ColumnLines.measure(raster, params.verification_columns, span)
