@@ -14,6 +14,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize
 from bookreviver.plugins.geometry.text_size import TextSize
+from bookreviver.plugins.kit.heron import MODEL_NAME
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
@@ -74,7 +75,7 @@ def test_same_character_recovers_the_book_scale_with_bad_tags(tag: int, tmp_path
     assert rasters[0] == rasters[1]
 
 
-@pytest.mark.skipif(not MODEL.exists() or not (MODELS / 'heron.onnx').exists(), reason='Heron and Russian OCR required')
+@pytest.mark.skipif(not MODEL.exists() or not (MODELS / MODEL_NAME).exists(), reason='Heron and Russian OCR required')
 def test_body_reference_excludes_the_footnote(tmp_path: Path) -> None:
     """Use only paragraphs and list items on the full uncropped reference scan."""
     processor = TextSize()

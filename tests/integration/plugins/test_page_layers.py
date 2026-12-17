@@ -11,7 +11,7 @@ from bookreviver.domain.geometry import Rect, Regions
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.background.paper_book import book_colour
-from bookreviver.plugins.kit.heron import Block, reading_order
+from bookreviver.plugins.kit.heron import MODEL_NAME, Block, reading_order
 from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
@@ -49,7 +49,7 @@ def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
         np.testing.assert_array_equal(np.asarray(page), expected)
 
 
-@pytest.mark.skipif(not (MODELS / 'heron.onnx').exists(), reason='Heron weights are not installed')
+@pytest.mark.skipif(not (MODELS / MODEL_NAME).exists(), reason='Heron weights are not installed')
 def test_real_page_contains_a_footnote(tmp_path: Path) -> None:
     """Detect the footnote below the body on the reference page."""
     processor = Layout()

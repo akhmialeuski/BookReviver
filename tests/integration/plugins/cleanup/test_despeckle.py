@@ -1,5 +1,6 @@
 """Tests for the cleanup.despeckle processor, on lines of letters with dots drawn for the tests."""
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -7,19 +8,19 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
+from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorScope, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH, NARROW_SIDE_REACH
-from bookreviver.ports.processing import StepInput
+from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH, NARROW_SIDE_REACH, Despeckle
+from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.cleanup_pages import INK, PAPER, marks_line, read_gray, run_step
 from tests.harness.images.samples import save
+from tests.harness.images.scans import SCANS_DIR
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from bookreviver.core.plugins import Processor
 
 PAGE_NAME: str = 'page.png'
@@ -32,6 +33,10 @@ DUST_AT: tuple[int, int] = (60, 560)
 DUST_SIDE_PX: int = 3
 # A black speck inside a gray picture, whose tones are not ink
 PICTURE_TONE: int = 90
+MODELS_DIR: Path = ProcessingSettings().models_dir.resolve()
+RUSSIAN_MODEL: Path = MODELS_DIR / 'tessdata/rus.traineddata'
+# The gray level that splits the clean scan into ink and paper
+INK_THRESHOLD: int = 128
 
 
 def _paint_dust(page: np.ndarray, *, side: int = DUST_SIDE_PX) -> None:
@@ -230,3 +235,25 @@ class TestDespeckle:
         step_input = StepInput(image=None, params=fx_despeckle.validate_params({}), workdir=tmp_path)
         with pytest.raises(ConflictError, match=KEY_PATTERN):
             fx_despeckle.run(step_input)
+
+
+@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason='Russian tessdata is not installed')
+def test_recognized_symbols_only_keep_ink_that_would_be_removed(tmp_path: Path) -> None:
+    """Verify the protection of recognized punctuation and accents takes away nothing the step keeps without it.
+
+    :param tmp_path: Temporary directory of the test.
+    :type tmp_path: Path
+    """
+    page = read_gray(SCANS_DIR / 'book_clean_page.jpg')
+    path = save(Image.fromarray(np.where(page < INK_THRESHOLD, INK, PAPER).astype(np.uint8)), tmp_path / PAGE_NAME)
+    removed = []
+    for protect in (False, True):
+        processor = Despeckle()
+        processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+        workdir = tmp_path / str(protect)
+        workdir.mkdir()
+        output = run_step(processor, path, workdir, {STRENGTH: MAX_STRENGTH, 'protect_symbols': protect})
+        assert output.mask is not None
+        removed.append(read_gray(output.mask) > 0)
+    unprotected, protected = removed
+    assert not np.any(protected & ~unprotected)
