@@ -2,13 +2,13 @@ import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { test as base } from '@playwright/test';
 import { registerAndSignIn } from './account';
-import { type E2eServer, serverOf } from './env';
+import { type E2eServer, serverOfSlot } from './env';
 
 /**
  * The `test` of the scenarios: each Playwright worker talks to a server of its own, and the scenarios that work in books
  * of their own and need no account of their own start signed in as one account of the worker.
  *
- * The server of a worker is the one of its slot (`serverOf`), which the configuration starts for every slot, so the
+ * The server of a worker is the one of its slot (`serverOfSlot`), which the configuration starts for every slot, so the
  * address of every page and every request of a scenario is that of its own server.
  *
  * The account is the approach "one account per parallel worker" of https://playwright.dev/docs/auth: the worker
@@ -28,7 +28,7 @@ const WORKER_ACCOUNT_TIMEOUT_MS = 60_000;
 export const ownAccountTest = base.extend<Record<never, never>, { server: E2eServer }>({
   server: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures a fixture needs from this pattern
-    async ({}, use, workerInfo) => use(serverOf(workerInfo.parallelIndex)),
+    async ({}, use, workerInfo) => use(serverOfSlot(workerInfo.parallelIndex)),
     { scope: 'worker' },
   ],
   baseURL: ({ server }, use) => use(server.baseUrl),
@@ -49,6 +49,7 @@ export const test = ownAccountTest.extend<Record<never, never>, { workerStorageS
         () => true,
         () => false,
       );
+
       if (!registered) {
         // A browser of the worker has no options of the project, so the context is given the address of the server
         const page = await browser.newPage({ baseURL: server.baseUrl });
@@ -56,6 +57,7 @@ export const test = ownAccountTest.extend<Record<never, never>, { workerStorageS
         await page.context().storageState({ path: fileName });
         await page.close();
       }
+
       await use(fileName);
     },
     { scope: 'worker', timeout: WORKER_ACCOUNT_TIMEOUT_MS },
