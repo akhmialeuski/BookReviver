@@ -252,3 +252,44 @@ def test_otsu_excludes_pictures_and_margins_from_its_histogram(
         assert image.getpixel((0, 0)) == 30
         for y in (84, 174):
             assert image.getpixel((round(130 * scale), round(y * scale))) == (0 if restricted else 255)
+
+
+@pytest.mark.parametrize('method', ['sauvola', 'wolf', 'nick', 'bradley'])
+@pytest.mark.parametrize('span', [0, 31])
+def test_local_picture_isolation(tmp_path: Path, method: str, span: int) -> None:
+    """Keep the same faded letters beside a dark or light artwork panel after smoothing.
+
+    :param tmp_path: Image folder.
+    :type tmp_path: Path
+    :param method: Local threshold algorithm.
+    :type method: str
+    :param span: Optional illumination correction window.
+    :type span: int
+    """
+    source = tmp_path / 'plate.png'
+    plate = Block('picture', Rect(left=0, top=0, width=90, height=320), None)
+    facts = {VersionData.BLOCKS.value: [], VersionData.PICTURE_REGIONS.value: Regions(zones=(plate.zone(),)).to_data()}
+    params = {
+        'method': method,
+        'isolate_pictures': True,
+        'mode': 'mixed',
+        'window': 41,
+        'original_pictures': True,
+        'illumination_span': span,
+    }
+    texts = []
+    for value in (10, 255):
+        scan = Image.new('L', (290, 320), 230)
+        scan.paste(value, (0, 0, 90, 320))
+        scan.paste(130, (90, 40, 95, 280))
+        scan.paste(130, (90, 26, 95, 31))
+        scan.save(source)
+        output = run_on(Binarize(), source, tmp_path, params, facts=facts)
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            pixels = np.asarray(page.convert('L'))
+            np.testing.assert_array_equal(pixels[:, :90], value)
+            texts.append(pixels[:, 90:])
+    np.testing.assert_array_equal(texts[0], texts[1])
+    assert texts[0][28, 2] == 0
+    assert texts[0][160, 2] == 0

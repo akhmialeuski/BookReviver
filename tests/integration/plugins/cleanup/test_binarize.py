@@ -65,13 +65,13 @@ CONST: str = 'const'
 WINDOW_FIELDS: dict[str, set[str]] = {
     'otsu': {'text_threshold'},
     'neural': {'probability'},
-    'sauvola': {WINDOW, K},
-    'wolf': {WINDOW, K},
+    'sauvola': {'isolate_pictures', WINDOW, K},
+    'wolf': {'isolate_pictures', WINDOW, K},
     'isauvola': {WINDOW, K},
     'gatos': {WINDOW, K},
-    'nick': {WINDOW, K},
+    'nick': {'isolate_pictures', WINDOW, K},
     'su': {WINDOW},
-    'bradley': {WINDOW},
+    'bradley': {'isolate_pictures', WINDOW},
 }
 COMMON_FIELDS: set[str] = {
     MODE,

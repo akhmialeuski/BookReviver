@@ -1,0 +1,52 @@
+"""Compare local text classifiers with Doxa and with direct cropped references."""
+
+import doxapy
+import numpy as np
+import pytest
+
+from bookreviver.domain.step_settings import BinarizationMethod
+from bookreviver.plugins.cleanup.thresholds import ALGORITHMS, MaskedWindow
+
+LOCAL = (BinarizationMethod.SAUVOLA, BinarizationMethod.WOLF, BinarizationMethod.NICK, BinarizationMethod.BRADLEY)
+
+
+@pytest.mark.parametrize('method', LOCAL)
+@pytest.mark.parametrize('window', [40, 41])
+def test_masked_window_matches_cropped_doxa(method: BinarizationMethod, window: int) -> None:
+    """Compare all edges and strip seams against the native algorithm on a separate text image.
+
+    :param method: Local threshold algorithm.
+    :type method: BinarizationMethod
+    :param window: Odd or even window.
+    :type window: int
+    """
+    gray = np.random.default_rng(14).integers(0, 256, (563, 390), dtype=np.uint8)
+    k = -0.2 if method is BinarizationMethod.NICK else 0.2
+    area = np.s_[25:-35, 110:340]
+    text = gray[area].copy()
+    reference = doxapy.Binarization(ALGORITHMS[method])
+    reference.initialize(text)
+    expected = np.empty_like(text)
+    reference.to_binary(expected, {'window': window, 'k': k})
+    mask = np.ones_like(gray)
+    mask[area] = 0
+    actual = MaskedWindow(gray, mask, window).classify(method, k)
+    assert not actual[mask != 0].any()
+    np.testing.assert_array_equal(actual[area], expected == 0)
+
+
+@pytest.mark.parametrize('method', LOCAL)
+def test_irregular_plate_cannot_modify_nearby_ink(method: BinarizationMethod) -> None:
+    """Changing only artwork never alters text, including Wolf's global normalisation.
+
+    :param method: Local classifier.
+    :type method: BinarizationMethod
+    """
+    y, x = np.indices((540, 360))
+    mask = np.asarray((x - 180) ** 2 + (y - 220) ** 2 < 140**2, dtype=np.uint8)
+    scan = np.random.default_rng(242).integers(100, 240, mask.shape, dtype=np.uint8)
+    scan[mask != 0] = 0
+    before = MaskedWindow(scan, mask, 31).classify(method, 0.2)
+    scan[mask != 0] = 255
+    after = MaskedWindow(scan, mask, 31).classify(method, 0.2)
+    np.testing.assert_array_equal(before, after)
