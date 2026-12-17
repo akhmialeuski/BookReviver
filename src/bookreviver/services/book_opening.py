@@ -1,4 +1,4 @@
-"""Opening the books for the accounts: what a book needs before its first use in the process, and one open book each.
+"""Preparing the books: what a book needs before its first use in the process.
 
 The application goes over no book when it starts. A book is prepared the first time a request opens it in the process,
 whether the user opens the book or sees it in the library, and before the request reads it:
@@ -13,10 +13,8 @@ whether the user opens the book or sees it in the library, and before the reques
   processors to the record has the upkeep of the book judge every stage record against them, and those a replaced
   version made read stale.
 
-Each account works on one book at a time. Opening a book makes it the book of the account and lets go of the one it
-worked on before, and going back to the library lets go of it too, so the database of a book the user left holds no
-connection. A book the library only shows is let go of as soon as it is read, unless an account works on it. A job
-of a book the user left keeps the book open until it ends, and nothing of it is cancelled.
+Which book each account works on, and when a book the user left is let go of, is the business of the API, which knows
+the signed-in account.
 """
 
 from typing import TYPE_CHECKING
@@ -25,21 +23,20 @@ import anyio
 from attrs import evolve
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
     from bookreviver.core.book import Book
     from bookreviver.core.plugins import ProcessorCatalog
-    from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.ids import AccountId, BookDirectoryName
+    from bookreviver.domain.ids import BookDirectoryName
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.pages import PageService
 
 
 class BookOpening:
-    """The books opened in the process: each prepared once, and the one book each account works on.
+    """The books opened in the process, each prepared once. Built once by the container.
 
-    Built once by the container.
+    :ivar installed: The processors installed, by key and version, which each book is checked against.
+    :ivar outdated: What marks the stages a replaced version of a processor made stale.
+    :ivar pages: The page service, which makes again the leaves a replaced version made.
     """
 
     def __init__(self, *, processors: ProcessorCatalog, pages: PageService) -> None:
@@ -54,64 +51,22 @@ class BookOpening:
         self.pages = pages
         # Never emptied, so an upload of this process is never taken for one the process before left
         self._prepared: set[BookDirectoryName] = set()
-        self._working: dict[AccountId, Book] = {}
         # Taken to prepare a book, so two requests that open it first at once prepare it once
         self._lock = anyio.Lock()
 
-    async def open(self, actor: Actor, book: Book) -> None:
-        """Make the book the one the account works on, prepared, and let go of the book it worked on before.
-
-        :param actor: The account that opens the book.
-        :type actor: Actor
-        :param book: The book, of that account.
-        :type book: Book
-        :raises NotFoundError: If the book is not stored.
-        :raises BookTooNewError: If the book is of a newer release.
-        """
-        await self._prepare(book)
-        left = self._working.get(actor.account_id)
-        self._working[actor.account_id] = book
-        if left is not None and left != book:
-            await left.release()
-
-    async def leave(self, actor: Actor) -> None:
-        """Let go of the book the account worked on, as it goes back to its library.
-
-        :param actor: The account.
-        :type actor: Actor
-        """
-        if (left := self._working.pop(actor.account_id, None)) is not None:
-            await left.release()
-
-    async def glance[T](self, book: Book, read: Callable[[Book], Awaitable[T]]) -> T:
-        """Read a book the library shows, prepared, and let go of it after, unless an account works on it.
-
-        :param book: The book.
-        :type book: Book
-        :param read: What is read of the book.
-        :type read: Callable[[Book], Awaitable[T]]
-        :returns: What the read returns.
-        :rtype: T
-        :raises NotFoundError: If the book is not stored.
-        :raises BookTooNewError: If the book is of a newer release.
-        """
-        await self._prepare(book)
-        try:
-            return await read(book)
-        finally:
-            if book not in self._working.values():
-                await book.release()
-
-    async def _prepare(self, book: Book) -> None:
+    async def prepare(self, book: Book) -> None:
         """Prepare the book, unless it was prepared in the process already.
 
         A preparation that fails leaves the book unprepared, so the next opening tries again.
 
         :param book: The book.
         :type book: Book
+        :raises NotFoundError: If the book is not stored.
+        :raises BookTooNewError: If the book is of a newer release.
         """
         if book.dir_name in self._prepared:
             return
+
         async with self._lock:
             if book.dir_name not in self._prepared:
                 await BookPreparation(self, book).run()
