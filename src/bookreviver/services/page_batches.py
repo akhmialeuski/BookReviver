@@ -4,9 +4,9 @@ A run that takes the work of the pages away, a value set for several pages, a va
 pages or a group, and a carry-over of a shape write the same thing: a layer of a step on many pages, each change in the
 history with the same batch and the source that made it. A replacement of the type of a step writes one change of the
 type into the history of each page that keeps something of the step, under a batch as well. A state with neither a
-setting nor an edit left is deleted. The batch opens no transaction and marks no stage stale. It is built inside the
+setting nor an edit left is deleted. The batch opens no transaction. It is built inside the
 work of ``Book.change`` from the repositories of that work, and every method is synchronous and writes through them.
-The use case that owns the work marks the stages stale once the batch is flushed.
+The upkeep of the book finds the stages stale when the change of the use case that owns the work commits.
 """
 
 from typing import TYPE_CHECKING

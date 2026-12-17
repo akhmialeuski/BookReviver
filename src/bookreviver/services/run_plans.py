@@ -114,7 +114,7 @@ class RunPlan:
         Called outside any transaction, and it opens a ``Book.change`` of its own. The recipes are chosen before it,
         since choosing them may store the defaults in a transaction of their own, and the states of the steps are read
         inside it, so a page that was deleted meanwhile has none left to remove and a state a user changed is removed
-        as it stands. A run that keeps the work changes nothing. The stage of a page is not marked stale, since the run
+        as it stands. A run that keeps the work changes nothing. The stage of a page does not go stale, since the run
         that follows makes it again.
 
         :returns: The changes written, one for each layer removed, which are none when no page had any.

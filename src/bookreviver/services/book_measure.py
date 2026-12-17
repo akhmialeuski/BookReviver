@@ -7,7 +7,7 @@ every recipe that has one, where the user sees it in the form and may change it.
 plugin's own: ``BookMeasure`` finds the steps, asks each plugin once for the steps of a stage together, since a plugin
 may give the recipes of a stage one value they share, and writes the answers.
 
-Changing the parameters of a recipe marks the pages it processed stale by the rules every change of a recipe follows,
+Changing the parameters of a recipe leaves the pages it processed stale by the rules every change of a recipe follows,
 and runs nothing.
 """
 
@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.recipes import Recipe, Step
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.recipes import RecipeBook
-    from bookreviver.services.stage_records import StageRecords
 
 NO_MEASURING_STEP: str = 'No recipe of the book has a step that measures the book to write the measures into.'
 MEASURE_OUTDATED: str = (
@@ -59,17 +58,14 @@ class _Holder:
 class BookMeasure:
     """Asks the steps that read the whole book what they found, and writes it into the recipes that hold them."""
 
-    def __init__(self, *, recipes: RecipeBook, records: StageRecords) -> None:
+    def __init__(self, *, recipes: RecipeBook) -> None:
         """Work over the ports of one job.
 
         :param recipes: The recipes of the book, which supply the recipes of a stage, rewrite them, and find the steps
                         whose plugin reads the book.
         :type recipes: RecipeBook
-        :param records: Writer of the stage records, which marks the stage of the pages stale.
-        :type records: StageRecords
         """
         self._recipes = recipes
-        self._records = records
 
     async def run(self, book: Book) -> None:
         """Measure the pages of the book and write the result into the parameters of the steps that read the book.
@@ -155,7 +151,7 @@ class BookMeasure:
         return holders
 
     def _write(self, repos: BookRepositories, holder: _Holder, step: Step) -> None:
-        """Store the recipe with the measured step, and mark the pages it processed stale, for the caller.
+        """Store the recipe with the measured step, which leaves the pages it processed stale, for the caller.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
@@ -169,4 +165,3 @@ class BookMeasure:
         steps = (*recipe.steps[:position], step, *recipe.steps[position + 1 :])
         # The steps keep the order they were saved in, whatever mode that was
         self._recipes.rewrite(repos, recipe, RecipeDraft(steps=steps, order=OrderMode.FREE))
-        self._records.mark_recipe_stale(repos, recipe.id)

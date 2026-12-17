@@ -28,6 +28,10 @@ from bookreviver.domain.recipes import Step
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_settings import BlankParam, PaperFill
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
+from bookreviver.plugins.geometry.deskew import Deskew
+from bookreviver.plugins.pages.blank import BlankPage
+from bookreviver.plugins.split.split_none import SplitNone
+from bookreviver.services.stage_upkeep import StageUpkeep
 from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.storage import book_directory
 from tests.harness.builders.domain import (
@@ -45,6 +49,8 @@ from tests.harness.builders.domain import (
 from tests.harness.builders.page_services import make_base_versions, make_page_service
 from tests.harness.builders.seeding import store_book
 from tests.harness.fakes.acting_renditions import ActingRenditionWriter
+from tests.harness.fakes.processing import FakeCatalogue
+from tests.harness.fakes.processors import BookSizedProcessor
 from tests.harness.images.samples import pixel, ruled_page, same_colour
 
 if TYPE_CHECKING:
@@ -583,7 +589,10 @@ class TestGetTheScanBack:
         assert_expectations()
 
     async def test_the_stages_after_the_page_order_become_stale_when_the_image_changes(self, fx_desk: LeafDesk) -> None:
-        """Verify the result of a later stage, made from the old image, is marked out of date both ways.
+        """Verify the result of a later stage, made from the old image, is out of date both ways.
+
+        The record of the geometry stage is saved with no basis, so the upkeep takes what the stage reads then as what
+        its version was made from, as it does for a version a run accepts.
 
         :param fx_desk: What the tests of the choice of leaves share.
         :type fx_desk: LeafDesk
@@ -598,16 +607,19 @@ class TestGetTheScanBack:
         )
 
         def add_geometry(repos: BookRepositories, _book_record: BookRecord) -> None:
-            """Add the version of the geometry stage and the record that names it as current.
+            """Add the recipe of the geometry stage, a version of the stage and the record that names it as current.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
             :param _book_record: The record of the book as the change finds it, which the work does not need.
             :type _book_record: BookRecord
             """
+            repos.recipes.add(make_recipe(kind=blank.recipe_kind))
             repos.page_versions.add(geometry)
             repos.page_stages.save(make_page_stage(page_id=blank.id, head_version_id=geometry.id))
 
+        processors = FakeCatalogue([SplitNone(), BlankPage(), BookSizedProcessor(), Deskew()])
+        fx_desk.databases.keep_with(StageUpkeep(processors=processors).keep)
         await fx_desk.databases.open(book.book_id).change(add_geometry)
         await fx_desk.choose(book, [1], BlankFill.WHITE)
         await fx_desk.prepare()

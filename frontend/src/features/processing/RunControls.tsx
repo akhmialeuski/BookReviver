@@ -2,6 +2,7 @@ import { ChevronDownIcon, LoaderCircleIcon, PlayIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { RunMode } from '@/api';
 import type { BarStep } from '@/features/processing/barSteps';
+import { jobLabel, latestActiveJob } from '@/features/processing/jobs';
 import { OverwriteDialog } from '@/features/processing/OverwriteDialog';
 import { useOwnWork } from '@/features/processing/queries';
 import { hasResult, type PageGroup, RunScope, troubleOf } from '@/features/processing/scope';
@@ -98,10 +99,13 @@ export function RunControls({
   const summaries = useStageSummaries(bookId);
   const trouble = troubleOf(items);
   const stopped = summaries.data?.find((entry) => entry.stage === stage)?.stopped ?? [];
-  // A run of this stage that is still going says so, since its pages read up to date before it has placed them all
-  const running = useActiveJobs(bookId).data?.find(
-    (job) => job.kind === 'run-stage' && job.stage === stage,
-  );
+  const active = useActiveJobs(bookId).data ?? [];
+  // While a run of this stage is queued or going the pages are not counted, since they read up to date before the run
+  // has placed them all
+  const running = active.some((job) => job.kind === 'run-stage' && job.stage === stage);
+  // The job that holds a run back is the one the chip of the header shows, which has its progress and its Stop, so
+  // the foot only names it
+  const holding = latestActiveJob(active);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pageKey, setPageKey] = useState<string>(RunScope.Attention);
   const [through, setThrough] = useState<Through>(Through.Open);
@@ -170,38 +174,44 @@ export function RunControls({
 
   return (
     <div className="grid gap-3">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-testid="run-summary">
-        {running !== undefined ? (
-          <span className="flex items-center gap-1.5" data-testid="run-summary-running">
-            <LoaderCircleIcon className="size-3.5 animate-spin" aria-hidden="true" />
-            {labels.footer.running(running.progress.done, running.progress.total)}
-          </span>
-        ) : trouble.stale === 0 && trouble.failed === 0 ? (
-          // Pages that stopped short are up to date but not done, which the strip filter and the page section say
-          stopped.length === 0 && (
-            <span className="text-muted-foreground">{labels.footer.allClear}</span>
-          )
-        ) : (
-          <>
-            {trouble.stale === 0 ? null : (
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-status-attention" aria-hidden="true" />
-                {labels.footer.outOfDate(trouble.stale)}
-              </span>
-            )}
-            {trouble.failed === 0 ? null : (
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-status-failed" aria-hidden="true" />
-                {labels.footer.failed(trouble.failed)}
-              </span>
-            )}
-          </>
-        )}
-      </p>
+      {running ? null : (
+        <p
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+          data-testid="run-summary"
+        >
+          {trouble.stale === 0 && trouble.failed === 0 ? (
+            // Pages that stopped short are up to date but not done, which the strip filter and the page section say
+            stopped.length === 0 && (
+              <span className="text-muted-foreground">{labels.footer.allClear}</span>
+            )
+          ) : (
+            <>
+              {trouble.stale === 0 ? null : (
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-status-attention" aria-hidden="true" />
+                  {labels.footer.outOfDate(trouble.stale)}
+                </span>
+              )}
+              {trouble.failed === 0 ? null : (
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-status-failed" aria-hidden="true" />
+                  {labels.footer.failed(trouble.failed)}
+                </span>
+              )}
+            </>
+          )}
+        </p>
+      )}
       {processing.dirty ? (
         <p className="text-xs text-muted-foreground">{labels.save.saveFirst}</p>
+      ) : holding !== undefined ? (
+        <p className="text-xs text-muted-foreground" data-testid="run-held">
+          {labels.footer.busy(jobLabel(holding))}
+        </p>
       ) : run.busy ? (
-        <p className="text-xs text-muted-foreground">{labels.footer.busy}</p>
+        <p className="text-xs text-muted-foreground" data-testid="run-held">
+          {labels.footer.starting}
+        </p>
       ) : null}
       <div className="flex">
         <Button

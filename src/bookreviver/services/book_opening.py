@@ -6,10 +6,12 @@ whether the user opens the book or sees it in the library, and before the reques
 - the upload an import was receiving or running on when the process before ended is removed, since no job can use it
   any more, and its sources that were stored stay. A book is prepared before any request of the process can upload to
   it, so no upload of this process is removed;
-- when the processors installed are not those the record of the book says it was last checked against, the stages
-  whose result a replaced version of a processor made are marked stale, the blank leaves among them are given a pending
-  version, which the next ``prepare-pages`` job of the book writes, and the record is given the processors installed,
-  so the next process with the same plugins skips both.
+- when the processors installed are not those the record of the book says it was last checked against, the blank
+  leaves a replaced version of their processor made are given a pending version, which the next ``prepare-pages`` job
+  of the book writes, and the record is given the processors installed, so the next process with the same plugins
+  skips both. The version of a processor is an input of every stage it has a step in, so the change that writes the
+  processors to the record has the upkeep of the book judge every stage record against them, and those a replaced
+  version made read stale.
 
 Which book each account works on, and when a book the user left is let go of, is the business of the API, which knows
 the signed-in account.
@@ -26,7 +28,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookDirectoryName
     from bookreviver.ports.persistence import BookRepositories
-    from bookreviver.services.outdated_results import OutdatedResults
     from bookreviver.services.pages import PageService
 
 
@@ -38,18 +39,15 @@ class BookOpening:
     :ivar pages: The page service, which makes again the leaves a replaced version made.
     """
 
-    def __init__(self, *, processors: ProcessorCatalog, outdated: OutdatedResults, pages: PageService) -> None:
+    def __init__(self, *, processors: ProcessorCatalog, pages: PageService) -> None:
         """Prepare the books against the processors installed, with the services that bring a book up to them.
 
         :param processors: The processors the application can run, with the versions that are installed.
         :type processors: ProcessorCatalog
-        :param outdated: What marks the stages a replaced version of a processor made stale.
-        :type outdated: OutdatedResults
         :param pages: The page service, which makes again the leaves a replaced version made.
         :type pages: PageService
         """
         self.installed = frozenset(spec.ref for spec in processors.specs())
-        self.outdated = outdated
         self.pages = pages
         # Never emptied, so an upload of this process is never taken for one the process before left
         self._prepared: set[BookDirectoryName] = set()
@@ -102,7 +100,6 @@ class BookPreparation:
         checked = await self._book.read(lambda repos: repos.book_record.get().checked_processors)
         if checked == self._opening.installed:
             return
-        await self._opening.outdated.mark_stale(self._book)
         await self._opening.pages.remake_outdated_leaves(self._book)
         await self._book.change(self._record_checked)
 

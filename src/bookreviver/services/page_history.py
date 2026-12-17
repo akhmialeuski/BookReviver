@@ -7,7 +7,7 @@ needs the layer to hold what the change left in it, since writing ``before`` ove
 lose the later change. A change of a batch is taken back with the rest of its batch, on every page the batch reached,
 and the undos of one batch share a batch of their own, so the undo of a batch is one action as well.
 
-Taking back marks the stage of each page that changed stale and processes nothing, like the changes it undoes.
+Taking back leaves the stage of each page that changed stale and processes nothing, like the changes it undoes.
 
 A clear is the one way a history shrinks: it takes the settings and the edit of a step away from one page, deletes that
 step's history on that page, and deletes the results of the step on the page with every result that read them, so the
@@ -50,7 +50,7 @@ class PageHistoryService:
         :param recipes: The recipes of the books and the check of their steps, which the undo of a replacement of the
                         type of a step asks.
         :type recipes: RecipeBook
-        :param records: Writer of the stage records, which an undo marks stale.
+        :param records: Writer of the stage records, which the clear of a step stands on an earlier version.
         :type records: StageRecords
         :param starter: Queuer of the jobs, which queues a clear and the cutting of the pyramid of the version it
                         makes current.
@@ -143,10 +143,11 @@ class PageHistoryService:
         It is the work of a ``clear-step`` job, which runs when the jobs put before it have ended. The results of the
         step on the page go with the versions that read them, directly or through a chain, whatever their stage, and
         with the marks and comments of those versions. The stage of the page then stands on the version the step read,
-        marked stale, or has no current version when the step is the first of its recipe. A later stage whose current
-        version went has no record any longer, and the later stages of the page are marked stale. The versions of other
-        pages, of steps that did not read the step, and the changes of a batch that reached other pages stay, and an
-        undo of such a batch goes on working, since it takes back only the changes it finds.
+        which leaves it stale, or has no current version when the step is the first of its recipe. A later stage whose
+        current version went has no record any longer, and the later stages of the page read another version, so they
+        are stale. The versions of other pages, of steps that did not read the step, and the changes of a batch that
+        reached other pages stay, and an undo of such a batch goes on working, since it takes back only the changes it
+        finds.
 
         The page and the step are checked again inside the transaction, since they may have gone while the job waited.
         The version the stage stands on was made by a step in the middle of the recipe, which cuts no pyramid, and the

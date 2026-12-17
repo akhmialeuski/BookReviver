@@ -9,10 +9,10 @@ so an edit behaves like a parameter: a changed line gives a new version, and the
 cache. A mask is stored under the key of its edit, in a directory of the hash, so a later mask never replaces an
 earlier one.
 
-An edit computes nothing. It marks the stage of its page stale, and a run of the stage picks it up like any other.
+An edit computes nothing. It leaves the stage of its page stale, and a run of the stage picks it up like any other.
 Saving and deleting an edit write the manual layer of the step to the history of the page, with the edit before and
 after as snapshots, so an undo can put either back. The rows of an edit are written by the work of one
-``Book.change``, with the stale marks.
+``Book.change``, which the upkeep of the book judges the stage by.
 
 A mask arrives as an upload. It is written to a scratch key while its digest is worked out, since its final key holds
 the hash of the whole edit, and then copied to that key and the scratch removed, all before the transaction opens.
@@ -48,7 +48,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.storage import AssetStore, IncomingFile
-    from bookreviver.services.stage_records import StageRecords
 
 WRONG_EDITOR: str = 'The processor {key} reads an edit of the {expected} editor, not of the {actual} editor.'
 NEEDS_GEOMETRY: str = 'An edit of the {editor} editor needs its shape.'
@@ -72,20 +71,16 @@ class EditService:
         self,
         *,
         processors: ProcessorCatalog,
-        records: StageRecords,
     ) -> None:
         """Work over the ports of one request.
 
         :param processors: The processors the application can run, which say what edit each reads.
         :type processors: ProcessorCatalog
-        :param records: Writer of the stage records, which an edit marks stale.
-        :type records: StageRecords
         """
         self._processors = processors
-        self._records = records
 
     async def save(self, book: Book, key: PageStepKey, edit: NewPageEdit, mask: IncomingFile | None) -> PageEdit:
-        """Store the edit a step reads, replacing the one it read before, and mark the stage stale.
+        """Store the edit a step reads, replacing the one it read before, which leaves the stage stale.
 
         :param book: The open book.
         :type book: Book
@@ -137,7 +132,7 @@ class EditService:
         )
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> None:
-            """Check the request again, write the edit, and mark the stage stale.
+            """Check the request again and write the edit, which leaves the stage stale.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
@@ -154,7 +149,6 @@ class EditService:
                 page_id=key.page_id, stage=key.stage, step_id=key.step_id, updated_at=stored.updated_at
             )
             self._store(repos, state, evolve(state, edit=stored, updated_at=stored.updated_at))
-            self._records.mark_stale(repos, key.page_id, key.stage)
 
         # A mask stays when the change fails, since its key holds the hash of the edit and an equal edit finds it there
         await book.change(work)
@@ -190,7 +184,7 @@ class EditService:
         return await book.read(work)
 
     async def delete(self, book: Book, key: PageStepKey) -> None:
-        """Delete the edit a step reads, and mark the stage stale.
+        """Delete the edit a step reads, which leaves the stage stale.
 
         The files of its mask stay, since an edit is the input of the user and an equal edit stored again finds them.
 
@@ -202,7 +196,7 @@ class EditService:
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> None:
-            """Delete the edit from the state of the step, and mark the stage stale.
+            """Delete the edit from the state of the step, which leaves the stage stale.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
@@ -216,7 +210,6 @@ class EditService:
             if state is None or state.edit is None:
                 raise NotFoundError(key)
             self._store(repos, state, evolve(state, edit=None, updated_at=datetime.now(UTC)))
-            self._records.mark_stale(repos, key.page_id, key.stage)
 
         await book.change(work)
 

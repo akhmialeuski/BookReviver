@@ -49,7 +49,7 @@ class StepOnPage:
     """One step on one page inside one transaction.
 
     :ivar types: The replacer of the types of the steps, which the undo of a replacement asks.
-    :ivar records: Writer of the stage records, which an undo and a clear mark stale.
+    :ivar records: Writer of the stage records, which a clear stands on an earlier version or removes.
     :ivar repos: Repositories of the transaction.
     :ivar key: The page, the stage and the step.
     """
@@ -111,7 +111,7 @@ class StepOnPage:
         return StepUndo(self, change_id).write()
 
     def clear(self) -> tuple[ClearedStep, Sequence[PageVersionId]]:
-        """Delete the history, the state and the results of the step on the page, and mark the stages stale.
+        """Delete the history, the state and the results of the step on the page, which leaves the stages stale.
 
         :returns: What was deleted, and the versions that became current without a pyramid.
         :rtype: tuple[ClearedStep, Sequence[PageVersionId]]
@@ -147,7 +147,7 @@ class StepUndo:
         self.batch = ChangeBatchId(uuid4()) if len(self.targets) > 1 else None
 
     def write(self) -> Sequence[PageHistoryEntry]:
-        """Write the undos, put the layers, the values and the types back, and mark the stages of the pages stale.
+        """Write the undos, put the layers, the values and the types back, which leaves the stages of the pages stale.
 
         The undos of the layers are written while the step has the type they were made under, and the types are put
         back after them.
@@ -160,10 +160,7 @@ class StepUndo:
             return ()
         repos = self.step.repos
         layers = repos.page_history.add_many([*self._pages_back(), *self._parts_back()])
-        added = [*layers, *repos.page_history.add_many(self._types_back())]
-        for page_id, stage in dict.fromkeys((change.page_id, change.stage) for change in added):
-            self.step.records.mark_stale(repos, page_id, stage)
-        return added
+        return [*layers, *repos.page_history.add_many(self._types_back())]
 
     def _pages_back(self) -> Sequence[PageHistoryEntry]:
         """Put back the layers of the pages that the targets changed, and store the states that result.
@@ -205,11 +202,6 @@ class StepUndo:
         one that left the values as they are now, to the oldest, and the values are written once. Every change is then
         taken back in the history of its page.
 
-        The pages the part covers now are marked stale in the stage of the step, which are not the pages its changes
-        name, since a page added, moved or put into the group after the change takes the values without a change in
-        its history. A page that takes the field from a stronger value of its own is marked as well, and a run finds
-        its version in the cache.
-
         :returns: The undos of the changes of the parts of the pages.
         :rtype: Sequence[PageHistoryEntry]
         :raises ConflictError: If the values of a part changed after the changes, by a change that is not taken back.
@@ -220,7 +212,6 @@ class StepUndo:
             if target.scope is not ValueScope.PAGES:
                 parts.setdefault(StepValuesKey(target.step_id, target.scope, target.group_label), []).append(target)
         undone: list[PageHistoryEntry] = []
-        book = repos.pages.list_all() if parts else []
         for key, changes in parts.items():
             stored = repos.step_values.find(key)
             current = {} if stored is None else dict(stored.params)
@@ -242,17 +233,6 @@ class StepUndo:
             for change in changes:
                 undo = change.taken_back(moment, self.batch)
                 undone.append(evolve(undo, id=undos.setdefault(change.id, undo.id)))
-            kinds = {
-                recipe.kind
-                for recipe in repos.recipes.list_for_stage(stage)
-                if any(step.step_id == key.step_id for step in recipe.steps)
-            }
-            covered = [
-                page.id
-                for place, page in enumerate(book, start=1)
-                if page.recipe_kind in kinds and holder.covers(group_label=page.group_label, position=place)
-            ]
-            self.step.records.mark_pages_stale(repos, covered, {stage})
         return undone
 
     @staticmethod
@@ -342,7 +322,7 @@ class StepClear:
     """The clear of a step on a page, which returns the step to the state it had before it first ran or changed there.
 
     The results of the step on the page go with the versions that read them, directly or through a chain, whatever
-    their stage. The stage of the page then stands on the version the step read, marked stale, or has no current
+    their stage. The stage of the page then stands on the version the step read, which reads stale, or has no current
     version when the step is the first of its recipe.
 
     :ivar step: The step on the page, through which the transaction is reached.
@@ -357,7 +337,7 @@ class StepClear:
         self.step = step
 
     def delete(self) -> tuple[ClearedStep, Sequence[PageVersionId]]:
-        """Delete the history, the state and the results of the step on the page, and mark the stages stale.
+        """Delete the history, the state and the results of the step on the page, which leaves the stages stale.
 
         :returns: What was deleted, and the versions that became current without a pyramid.
         :rtype: tuple[ClearedStep, Sequence[PageVersionId]]
@@ -374,7 +354,6 @@ class StepClear:
         if stored is None and not changes and not chain.doomed:
             return ClearedStep(changes=0, versions=()), ()
         untiled = self._restore_heads(chain, recipes)
-        self.step.records.mark_stale(repos, key.page_id, key.stage)
         deleted = tuple(version for version in versions if version.id in chain.doomed)
         repos.page_versions.delete_many([version.id for version in deleted])
         return ClearedStep(changes=changes, versions=deleted), untiled
@@ -401,9 +380,7 @@ class StepClear:
             if (kept := chain.versions[head]).renditions is not None and not kept.tiles_ready:
                 untiled.append(head)
             through_step_id = self._through_step(recipes, record.recipe_id, chain.depths[head])
-            records.set_head(
-                repos, record.key, head_version_id=head, recipe_id=record.recipe_id, through_step_id=through_step_id
-            )
+            records.stand_on(repos, record.key, head_version_id=head, through_step_id=through_step_id)
         return untiled
 
     @staticmethod

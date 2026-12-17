@@ -107,6 +107,8 @@ async def placed_page(
     :rtype: Page
     """
     page, _ = await kit.seed_scan_page(book_id, order_key=order_key)
+    # The Geometry stage reads the base version of the page, without which it has nothing to be out of date against
+    await kit.seed_base_version(book_id, page)
     normalize = evolve(
         make_page_version(page_id=page.id),
         id=version_id(),
@@ -423,16 +425,15 @@ class TestMeasureBook:
         written = await fx_cv_kit.databases.open(book_id).read(lambda repos: repos.recipes.get(recipe.id))
 
         def make_fresh(repos: BookRepositories, _book_record: BookRecord) -> None:
-            """Make the record of the Geometry stage of the page fresh again.
+            """Make the record of the Geometry stage of the page fresh again, as a run with the measure leaves it.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
             :param _book_record: Record of the book, which the work does not need.
             :type _book_record: BookRecord
             """
-            repos.page_stages.save(
-                evolve(repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY)), state=StageState.FRESH)
-            )
+            record = repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
+            repos.page_stages.save(evolve(record, state=StageState.FRESH, basis_id=None))
 
         await fx_cv_kit.databases.open(book_id).change(make_fresh)
         job = await measure(fx_cv_kit, actor, book_id)

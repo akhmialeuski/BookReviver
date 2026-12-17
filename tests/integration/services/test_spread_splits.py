@@ -22,9 +22,10 @@ from bookreviver.domain.pages import Page
 from bookreviver.domain.recipes import Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
-from bookreviver.domain.step_values import ValueScope
+from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.domain.versions import VersionState
-from tests.harness.builders.domain import make_page_stage, make_step_values, open_for
+from bookreviver.plugins.geometry.deskew import Deskew
+from tests.harness.builders.domain import open_for
 from tests.harness.builders.processing import stored_job
 from tests.harness.builders.spreads import (
     HEIGHT_PX,
@@ -44,7 +45,6 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from bookreviver.domain.accounts import Actor
-    from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.slices import Slice
     from bookreviver.domain.stages import PageStage
@@ -61,6 +61,9 @@ CUT_LINE: Line = Line(start=Point(x=880, y=0), end=Point(x=900, y=HEIGHT_PX - 1)
 # Where another run that split the scan first put its right half, after the one page of the book
 RIGHT_HALF_ORDER_KEY: str = 'a1'
 EVERYTHING: SliceRequest = SliceRequest(limit=100)
+# The field of the deskew step the odd pages have a value for, and that value
+VALUED_FIELD: str = 'max_angle'
+ODD_MAX_ANGLE: float = 4.0
 
 
 async def width_of(kit: ProcessingKit, book_id: BookId, version: PageVersion) -> int:
@@ -96,29 +99,29 @@ async def versions_of(book_id: BookId, page: Page, *, databases: LocatedBookData
     return list(await databases.open(book_id).read(lambda repos: repos.page_versions.list_for_page(page.id)))
 
 
-async def give_odd_pages_a_value(book_id: BookId, page: Page, *, databases: LocatedBookDatabases) -> None:
-    """Give the odd pages a value for a step of the geometry stage, and the page a fresh record of that stage.
+async def run_geometry_with_a_value_of_the_odd_pages(
+    kit: ProcessingKit, actor: Actor, book_id: BookId, page: Page
+) -> None:
+    """Give the odd pages a value for the deskew step of the geometry stage, and run that stage on a page.
 
+    :param kit: What the processing services of the test share, whose upkeep judges the records of the book.
+    :type kit: ProcessingKit
+    :param actor: Account owning the book.
+    :type actor: Actor
     :param book_id: Identifier of the book owning the page.
     :type book_id: BookId
-    :param page: The page that has been through the geometry stage.
+    :param page: The page, whose record of the geometry stage is up to date when this returns.
     :type page: Page
-    :param databases: Opens the databases of the books of the test.
-    :type databases: LocatedBookDatabases
     """
-
-    def save_value_and_record(repos: BookRepositories, _book_record: BookRecord) -> None:
-        """Save the value of the odd pages and the fresh record of the geometry stage.
-
-        :param repos: Repositories of the transaction.
-        :type repos: BookRepositories
-        :param _book_record: The record of the book as the change finds it, which the work does not need.
-        :type _book_record: BookRecord
-        """
-        repos.step_values.save(make_step_values(scope=ValueScope.ODD))
-        repos.page_stages.save(make_page_stage(page_id=page.id, stage=Stage.GEOMETRY))
-
-    await databases.open(book_id).change(save_value_and_record)
+    await kit.seed_base_version(book_id, page, image=png_bytes(spread(PAGE_WIDTH_PX, HEIGHT_PX)))
+    recipe = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+    step = next(step for step in recipe.steps if step.processor_key == Deskew.spec.key)
+    field = ValueField(
+        stage=Stage.GEOMETRY, step_id=step.step_id, name=VALUED_FIELD, target=ValueTarget(scope=ValueScope.ODD)
+    )
+    await kit.page_settings().change(open_for(actor, book_id), field, ODD_MAX_ANGLE)
+    await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
+    assert (await stage_of(book_id, page, Stage.GEOMETRY, databases=kit.databases)).state is StageState.FRESH
 
 
 class TestSplit:
@@ -133,7 +136,7 @@ class TestSplit:
         :type fx_cv_kit: ProcessingKit
         """
         actor, book_id, [first, second] = await seed_spreads(fx_cv_kit, count=2)
-        await give_odd_pages_a_value(book_id, second, databases=fx_cv_kit.databases)
+        await run_geometry_with_a_value_of_the_odd_pages(fx_cv_kit, actor, book_id, second)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
         assert (
@@ -362,7 +365,7 @@ class TestUnsplit:
         actor, book_id, [first, second] = await seed_spreads(fx_cv_kit, count=2)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
-        await give_odd_pages_a_value(book_id, second, databases=fx_cv_kit.databases)
+        await run_geometry_with_a_value_of_the_odd_pages(fx_cv_kit, actor, book_id, second)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, 'split.none')
         await run_stage(
             fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,), confirm_unsplit=True)

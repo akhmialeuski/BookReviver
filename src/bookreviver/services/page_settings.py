@@ -14,9 +14,9 @@ runs with on each page it reaches, so a field the processor does not have, or a 
 before anything is stored. The value that is stored is the one the processor returns, which has its type made right.
 
 Every change is written to the history of each page whose parameters it changes, in the ``settings`` layer, with the
-whole layer before and after, and marks the stage of those pages stale, since the version they show was made with other
-parameters. A page that already takes the value from a stronger part is untouched. Nothing is computed: a run of the
-stage picks the values up like the parameters of the recipe.
+whole layer before and after, which leaves the stage of those pages stale, since the version they show was made with
+other parameters. A page that already takes the value from a stronger part is untouched. Nothing is computed: a run of
+the stage picks the values up like the parameters of the recipe.
 """
 
 from datetime import UTC, datetime
@@ -51,7 +51,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.step_values import ValueField
     from bookreviver.ports.persistence import BookRepositories
-    from bookreviver.services.stage_records import StageRecords
 
 
 @frozen(kw_only=True)
@@ -202,16 +201,13 @@ class _Scene:
 class PageSettingsService:
     """Lists, sets and takes back the values of the steps for parts of the pages of the acting account's books."""
 
-    def __init__(self, *, processors: ProcessorCatalog, records: StageRecords) -> None:
+    def __init__(self, *, processors: ProcessorCatalog) -> None:
         """Work over the ports of one request.
 
         :param processors: The processors the application can run, which check the value of a field.
         :type processors: ProcessorCatalog
-        :param records: Writer of the stage records, which a changed value marks stale.
-        :type records: StageRecords
         """
         self._processors = processors
-        self._records = records
 
     async def list(self, book: Book, page_id: PageId, stage: Stage) -> Sequence[PageStepSettings]:
         """List the steps of one stage of a page that have values of the page or of a part of the pages.
@@ -269,7 +265,7 @@ class PageSettingsService:
         return await book.read(work)
 
     async def change(self, book: Book, field: ValueField, value: object) -> ValueChanges:
-        """Set one field of the parameters of a step for the pages the target names, and mark their stages stale.
+        """Set one field of the parameters of a step for the pages the target names, which leaves their stages stale.
 
         :param book: The open book.
         :type book: Book
@@ -329,7 +325,7 @@ class PageSettingsService:
         return await book.change(work)
 
     async def reset(self, book: Book, field: ValueField) -> ValueChanges:
-        """Take a field back from the pages the target names, so they take it from the next part, and mark them stale.
+        """Take a field back from the pages the target names, so they take it from the next part and read stale.
 
         :param book: The open book.
         :type book: Book
@@ -377,12 +373,11 @@ class PageSettingsService:
     def _store(
         self, repos: BookRepositories, scene: _Scene, *, own: Mapping[PageId, MetadataMap], params: MetadataMap | None
     ) -> ValueChanges:
-        """Write the new values, the changes that made them and the stale marks, in the work of the caller.
+        """Write the new values and the changes that made them, in the work of the caller.
 
-        It opens no transaction, so the marks join the transaction of the caller. A state
+        It opens no transaction, so the writes join the transaction of the caller. A state
         with neither a setting nor an edit left is deleted, and values with no field left are deleted. Values equal to
-        the stored ones change nothing and write nothing. The stage of a page is marked stale only when what the step
-        runs with on it changes, so a page that takes the field from a stronger part is left alone.
+        the stored ones change nothing and write nothing.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
@@ -396,20 +391,15 @@ class PageSettingsService:
         :rtype: ValueChanges
         """
         batch = PageBatch(repos=repos, source=ChangeSource.USER, moment=scene.moment)
-        reached: list[PageId] = []
         if scene.holder is None:
             for page in scene.pages:
                 state = scene.state_of(page)
                 if page.id not in own or own[page.id] == state.params:
                     continue
-                if scene.effective(page, own=own[page.id]) != scene.effective(page):
-                    reached.append(page.id)
                 batch.write(state, StepLayer.SETTINGS, own[page.id] or None)
         else:
             after = scene.replacing(params or {})
             reached = [page.id for page in scene.pages if scene.effective(page, parts=after) != scene.effective(page)]
             batch.write_values(scene.holder, params or {}, reached)
         changes = batch.flush()
-        for page_id in reached:
-            self._records.mark_stale(repos, page_id, scene.field.stage)
         return ValueChanges(batch_id=batch.batch_id, changes=tuple(changes))

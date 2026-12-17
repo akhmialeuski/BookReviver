@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookDirectoryName
     from bookreviver.ports.ordering import OrderKeys
-    from bookreviver.ports.persistence import BookRepositories
+    from bookreviver.ports.persistence import BookRepositories, BookUpkeep
 
 
 # Where SQLite keeps a database that lives in memory alone, as the copy of a book does
@@ -74,9 +74,17 @@ class SqlAlchemyBookDatabase(BookDatabase):
                   :mod:`bookreviver.adapters.persistence.sqlalchemy.database` says what that covers.
     :ivar _events: The event channel of the book, where a committed change is announced with the new version.
     :ivar _order_keys: The order keys the repositories place the steps of a recipe with.
+    :ivar _upkeep: What every change runs before it commits, on what it wrote of the things the stages read.
     """
 
-    def __init__(self, dir_name: BookDirectoryName, *, books: BookRegistry, order_keys: OrderKeys) -> None:
+    def __init__(
+        self,
+        dir_name: BookDirectoryName,
+        *,
+        books: BookRegistry,
+        order_keys: OrderKeys,
+        upkeep: BookUpkeep,
+    ) -> None:
         """Run the transactions of a book over the registry of the databases of the books.
 
         :param dir_name: Name of the directory of the book, which the event channel of the book is opened by too.
@@ -85,10 +93,13 @@ class SqlAlchemyBookDatabase(BookDatabase):
         :type books: BookRegistry
         :param order_keys: The order keys the repositories place the steps of a recipe with.
         :type order_keys: OrderKeys
+        :param upkeep: The upkeep of the book, which a change runs once its work is done and before it commits.
+        :type upkeep: BookUpkeep
         """
         self._dir_name = dir_name
         self._books = books
         self._order_keys = order_keys
+        self._upkeep = upkeep
         self._events = BookEvents.open(dir_name)
 
     @override
@@ -229,7 +240,8 @@ class SqlAlchemyBookDatabase(BookDatabase):
         """Read the record of the book on the session of a change, hand it with the repositories to the work, prune.
 
         A group of pages is made by the first row that names it, so once the work is done the groups no row names any
-        longer are removed in the same transaction.
+        longer are removed in the same transaction. The upkeep of the book then runs in it, on what the work wrote of
+        the things the stages of the pages read, so the stage records commit judged against what the change leaves.
 
         :param work: Function over the repositories of the transaction and the record of the book.
         :type work: Callable[[BookRepositories, BookRecord], T]
@@ -243,6 +255,8 @@ class SqlAlchemyBookDatabase(BookDatabase):
         written = WrittenParts(session)
         done = work(repositories, repositories.book_record.get())
         repositories.groups.prune()
+        session.flush()
+        self._upkeep(repositories, written.inputs())
         session.flush()
         if not written.parts:
             return done, None

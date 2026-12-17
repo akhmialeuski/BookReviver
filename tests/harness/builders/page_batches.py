@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 from attrs import frozen
 
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
-from bookreviver.services.page_carry import CarryOverService
 from bookreviver.services.run_plans import RunImpactService
 from tests.harness.builders.domain import open_for
 
@@ -15,17 +14,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.page_steps import PageStepKey
     from tests.harness.builders.processing import ProcessingKit
-
-
-def carry_over(kit: ProcessingKit) -> CarryOverService:
-    """Build the carry-over service over a new catalogue database.
-
-    :param kit: What the processing services of the test share.
-    :type kit: ProcessingKit
-    :returns: The service.
-    :rtype: CarryOverService
-    """
-    return CarryOverService(records=kit.records)
 
 
 def run_impact(kit: ProcessingKit) -> RunImpactService:
