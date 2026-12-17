@@ -155,7 +155,7 @@ class PictureGrid:
         :returns: Protection mask for the final raster.
         :rtype: Samples
         """
-        if self.ratio <= 1 or self.native == len(regions.zones):
+        if self.ratio <= NO_ENLARGEMENT or self.native == len(regions.zones):
             return PictureZones.paint(shape, regions)
         # A polygon vertex denotes a pixel centre. Scaling vertices alone
         # drops the final row and column. Rasterise on the selection grid,

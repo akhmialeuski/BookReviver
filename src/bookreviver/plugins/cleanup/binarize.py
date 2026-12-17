@@ -860,7 +860,7 @@ class Binarize(ModelProcessor):
         found, native = self._picture_zones(scan, step_input)
         pictures = Regions(zones=tuple(found) + tuple(scan.raster.forward(zone) for zone in drawn))
         grid = scan.raster.grid(native)
-        if enlargement > 1 and native < len(pictures.zones):
+        if enlargement > NO_ENLARGEMENT and native < len(pictures.zones):
             scan.picture_grid = grid
         picture = grid.paint(scan.gray.shape, pictures).astype(np.bool_)
         zones = [grid.inverse(zone).to_data() for zone in found]
