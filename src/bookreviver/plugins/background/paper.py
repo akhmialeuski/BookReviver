@@ -1,6 +1,6 @@
 """Restore a uniform paper tone by morphological flat-field correction."""
 
-from typing import TYPE_CHECKING, Literal, override
+from typing import TYPE_CHECKING, Final, Literal, override
 
 import cv2
 import numpy as np
@@ -13,7 +13,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper_book import PaperBook
-from bookreviver.plugins.kit.base import ModelProcessor, Params
+from bookreviver.plugins.kit.base import HexColour, ModelProcessor, OptionalHexColour, Params
 from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
     NO_IMAGE,
@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
 
+# The warm white a page is given in sample mode until the user picks the colour of the paper of the book
+WARM_WHITE_PAPER_RGB: Final[str] = '#fffaf0'
+
 
 class PaperParams(Params):
     """Physical extent of the largest dark mark and the target paper."""
@@ -44,16 +47,13 @@ class PaperParams(Params):
         title='Paper',
         description='Choose a common book colour, white, a sample, the page median or fine texture.',
     )
-    book_colour: str = Field(
+    book_colour: OptionalHexColour = Field(
         default='',
-        pattern=r'^(#[0-9a-fA-F]{6})?$',
         title='Book paper',
         description='Leave empty to measure the common RGB colour across the book.',
     )
-    colour: str = Field(
-        default='#fffaf0',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    colour: HexColour = Field(
+        default=WARM_WHITE_PAPER_RGB,
         title='Paper colour',
         description='Target paper in sample mode.',
     )
