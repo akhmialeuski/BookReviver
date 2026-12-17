@@ -169,6 +169,26 @@ describe('ParamsForm', () => {
     expect(first?.getAttribute('aria-invalid')).toBe('true');
   });
 
+  it('flags a value out of its bounds only under its own field, with nothing of the other methods', () => {
+    render(deskewMethods(), {
+      method: 'hough',
+      max_angle: 5,
+      min_confidence: 0.3,
+      min_line_share: 0.3,
+    });
+    const share = container.querySelector<HTMLInputElement>(
+      'input[type="number"][id$="min_line_share"]',
+    );
+
+    typeInto(share as HTMLInputElement, '2');
+
+    expect(share?.getAttribute('aria-invalid')).toBe('true');
+    expect(container.textContent?.match(/must be <= 1/g)).toHaveLength(1);
+    expect(container.textContent).not.toContain('oneOf');
+    expect(container.textContent).not.toContain('additional properties');
+    expect(container.textContent).not.toContain('equal to constant');
+  });
+
   it('offers the methods of a processor and shows only the fields of the method that is chosen', () => {
     render(deskewMethods(), { method: 'projection', max_angle: 5, min_confidence: 0.3 });
 

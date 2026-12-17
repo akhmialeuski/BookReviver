@@ -1,4 +1,4 @@
-import type { RJSFSchema, UiSchema } from '@rjsf/utils';
+import type { RJSFSchema, RJSFValidationError, UiSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 
 /**
@@ -48,18 +48,33 @@ function propertiesOf(schema: RJSFSchema): Properties {
  * @returns The schema of each method in the order of the processor, none for a processor with a single method.
  */
 export function methodsOf(schema: RJSFSchema): RJSFSchema[] {
+  return placedMethodsOf(schema).map(({ method }) => method);
+}
+
+/** A method of a processor with the path of its schema, which the errors of the validator name. */
+interface PlacedMethod {
+  method: RJSFSchema;
+  /** What the schema path of an error inside this method starts with. */
+  path: string;
+}
+
+function placedMethodsOf(schema: RJSFSchema): PlacedMethod[] {
   const definitions = isRecord(schema.$defs) ? schema.$defs : {};
-  const found: RJSFSchema[] = [];
-  for (const option of schema.oneOf ?? []) {
+  const found: PlacedMethod[] = [];
+
+  for (const [index, option] of (schema.oneOf ?? []).entries()) {
     if (!isRecord(option)) {
       continue;
     }
+
     const reference = typeof option.$ref === 'string' ? option.$ref.split('/').at(-1) : undefined;
     const resolved = reference === undefined ? option : definitions[reference];
     if (isRecord(resolved)) {
-      found.push(resolved as RJSFSchema);
+      const path = reference === undefined ? `#/oneOf/${index}/` : `#/$defs/${reference}/`;
+      found.push({ method: resolved as RJSFSchema, path });
     }
   }
+
   return found;
 }
 
@@ -224,4 +239,35 @@ export function fitsSchema(schema: RJSFSchema, params: Readonly<Record<string, u
   const named =
     first !== undefined && !('method' in params) ? { ...params, method: first } : params;
   return validator.validateFormData({ ...named }, schema).errors.length === 0;
+}
+
+/**
+ * Keep the errors of the method the values name, so a value out of its bounds is marked once, under its own field.
+ *
+ * The validator checks the values against every method of a `oneOf`, so it also reports what each other method
+ * refuses, such as the fields that method lacks or the name of the method, and that no method fits. None of those is
+ * a fault of the chosen method, and RJSF drew the ones that name no field under the last field of the form.
+ *
+ * @param schema The form schema.
+ * @param params The values of the form.
+ * @param errors The errors of the validator.
+ * @returns The errors of the chosen method, which are every error for a processor with a single method.
+ */
+export function errorsOfChosenMethod(
+  schema: RJSFSchema,
+  params: Readonly<Record<string, unknown>>,
+  errors: RJSFValidationError[],
+): RJSFValidationError[] {
+  const chosen = params.method ?? defaultsOf(schema).method;
+  const others = placedMethodsOf(schema)
+    .filter(({ method }) => {
+      const name = propertiesOf(method).method;
+      return !isRecord(name) || name.const !== chosen;
+    })
+    .map(({ path }) => path);
+  return errors.filter(
+    (error) =>
+      error.name !== 'oneOf' &&
+      !others.some((path) => error.schemaPath?.startsWith(path) === true),
+  );
 }
