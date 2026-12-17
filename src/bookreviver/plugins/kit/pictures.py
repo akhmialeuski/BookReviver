@@ -10,7 +10,7 @@ for the shadow it would be.
 
 ``PictureZones`` finds the pictures. Text is made of strokes that are ink or paper with a thin edge between, and a
 picture is made of continuous tones, so a place where a large share of the pixels is neither ink nor paper and the
-tones vary is a picture. The zones are rectangles, since that is what the user changes with the ``regions`` editor: a
+tones vary is a picture. The zones are rectangles or ordered contours, editable with the ``regions`` editor: a
 zone the user drew is added to those the search found, or cut out of them.
 """
 
@@ -22,6 +22,7 @@ import numpy as np
 
 from bookreviver.domain.geometry import Point, Regions, Zone, ZoneMode
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE, OtsuSplit, odd_size
+from bookreviver.plugins.kit.picture_contours import BACKGROUND_LABEL, PICTURE_CONNECTIVITY, ZONE_VALUE, trace_pictures
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -57,8 +58,6 @@ PICTURE_MIN_SPREAD: float = 8.0
 PICTURE_JOIN_FACTOR: int = 2
 # The least area of a picture as a share of the page, which leaves out the ornaments and the stains
 PICTURE_MIN_AREA_SHARE: float = 0.02
-# What a zone is painted with in a mask of the pictures
-ZONE_VALUE: int = 1
 
 
 def _planes_of(weight: Planes, grid: Planes) -> Planes:
@@ -190,7 +189,6 @@ class PictureZones:
         height, width = gray.shape
         size = _analysis_size(width, height, PICTURE_LONG_SIDE_PX)
         self._small = np.asarray(cv2.resize(gray, size, interpolation=cv2.INTER_AREA), dtype=np.uint8)
-        self._scale_x, self._scale_y = width / size[0], height / size[1]
         self._size = (width, height)
 
     def _cells(self, window: int) -> Samples:
@@ -214,9 +212,9 @@ class PictureZones:
     def find(self, *, contours: bool = False) -> list[Zone]:
         """Search the pictures.
 
-        :param contours: Trace the outside of each connected image region.
+        :param contours: Trace artwork, enclosed paper and nested illustrations.
         :type contours: bool
-        :returns: One polygonal zone to add for each picture, in the pixels of the page.
+        :returns: Ordered picture zones in the pixels of the page.
         :rtype: list[Zone]
         """
         window = odd_size(PICTURE_WINDOW_SHARE * max(self._small.shape))
@@ -225,8 +223,12 @@ class PictureZones:
             cv2.MORPH_CLOSE,
             cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(PICTURE_JOIN_FACTOR * window),) * 2),
         )
-        count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=PICTURE_CONNECTIVITY)
         least = PICTURE_MIN_AREA_SHARE * self._small.shape[0] * self._small.shape[1]
+        if contours:
+            keep = stats[:, cv2.CC_STAT_AREA] >= least
+            keep[BACKGROUND_LABEL] = False
+            return trace_pictures(np.asarray(keep[np.asarray(labels, dtype=np.int32)], dtype=np.uint8), self._size)
         zones: list[Zone] = []
         for label in range(1, count):
             if stats[label, cv2.CC_STAT_AREA] < least:
@@ -234,22 +236,6 @@ class PictureZones:
             left, top = int(stats[label, cv2.CC_STAT_LEFT]), int(stats[label, cv2.CC_STAT_TOP])
             right = left + int(stats[label, cv2.CC_STAT_WIDTH])
             bottom = top + int(stats[label, cv2.CC_STAT_HEIGHT])
-            if contours:
-                # Suzuki border following on this label alone preserves concavities. CHAIN_APPROX_SIMPLE
-                # only removes collinear points, keeping the original raster boundary without a tolerance.
-                paths, _ = cv2.findContours(
-                    np.asarray(labels[top:bottom, left:right] == label, dtype=np.uint8),
-                    cv2.RETR_EXTERNAL,
-                    cv2.CHAIN_APPROX_SIMPLE,
-                    offset=(left, top),
-                )
-                if paths and cv2.contourArea(paths[0]) > 0:
-                    points = tuple(
-                        Point(x=(float(x) + 0.5) * self._scale_x - 0.5, y=(float(y) + 0.5) * self._scale_y - 0.5)
-                        for x, y in paths[0][:, 0, :]
-                    )
-                    zones.append(Zone(mode=ZoneMode.ADD, points=points))
-                    continue
             zones.append(self._box(left, top, right, bottom))
         return zones
 

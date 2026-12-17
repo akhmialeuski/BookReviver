@@ -531,7 +531,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='19',
+        version='20',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,

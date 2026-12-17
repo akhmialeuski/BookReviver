@@ -47,7 +47,7 @@ class LayoutParams(Params):
     trace_pictures: bool = Field(
         default=False,
         title='Trace continuous tones inside pictures',
-        description='Follow contours instead of preserving full illustration rectangles.',
+        description='Trace artwork contours and leave enclosed paper available for text processing.',
     )
 
 
@@ -81,7 +81,7 @@ class Layout(ModelProcessor):
     params_model = LayoutParams
     spec = ProcessorSpec(
         key='layout.blocks',
-        version='4',
+        version='5',
         title='Page regions',
         summary='Find text, tables, rulings and pictures in reading order',
         stage=Stage.LAYOUT,
