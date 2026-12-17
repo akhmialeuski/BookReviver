@@ -130,6 +130,7 @@ class CommonParams(Params):
     :ivar stain_rgb: Reference colour of the stain on the sampled paper.
     :ivar original_pictures: Keep the original colour and brightness within mixed picture zones.
     :ivar thickness: How much thinner (below zero) or thicker (above zero) the strokes come out.
+    :ivar preserve_strokes: Keep the connectivity of thresholded ink during smoothing.
     :ivar smooth: Whether the staircase of the edges is rounded.
     :ivar output_dpi: Resolution in dots per inch of a black and white page, or zero to keep the one of the scan.
     """
@@ -224,6 +225,11 @@ class CommonParams(Params):
         le=THICKNESS_LIMIT,
         title='Stroke thickness',
         description='Thinner strokes below zero, thicker above',
+    )
+    preserve_strokes: bool = Field(
+        default=True,
+        title='Keep strokes connected during smoothing',
+        description='Protect thin strokes, dots and holes in letters. Turn off for unrestricted edge smoothing.',
     )
     smooth: bool = Field(default=False, title='Smooth edges', description='Round the staircase of the edges of letters')
     output_dpi: int = Field(
@@ -539,7 +545,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='23',
+        version='24',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -573,7 +579,7 @@ class Binarize(ModelProcessor):
         elif params.mode is OutputMode.MIXED:
             result, zones, pictures = self._mixed(tones, step_input, enlargement)
         else:
-            result = self._paint(self._ink(tones, step_input, enlargement))
+            result = InkMask.paint(ink=self._ink(tones, step_input, enlargement))
         color_mode = color_mode_of(image=result, facts={})
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
@@ -717,17 +723,6 @@ class Binarize(ModelProcessor):
             return NO_ENLARGEMENT
         return min(MAX_ENLARGEMENT, max(NO_ENLARGEMENT, params.output_dpi / size.dpi))
 
-    @staticmethod
-    def _paint(ink: NDArray[np.bool_]) -> Samples:
-        """Paint the ink black on white.
-
-        :param ink: True where the pixel is ink.
-        :type ink: NDArray[np.bool_]
-        :returns: A plane of black and white samples.
-        :rtype: Samples
-        """
-        return np.multiply(~ink, WHITE, dtype=np.uint8)
-
     def _illustrations(self, scan: ScanTones) -> list[Zone]:
         """Find illustrations on the original scan while colour is still available.
 
@@ -796,7 +791,7 @@ class Binarize(ModelProcessor):
             text_scan = ScanTones(scan.raster, scan.params)
             text_scan.artwork = np.asarray(picture[scan.area], dtype=np.uint8)
             text_scan.page = scan.raster.isolated_page(artwork=text_scan.artwork)
-        text = self._paint(self._ink(text_scan, step_input, enlargement, picture))
+        text = InkMask.paint(ink=self._ink(text_scan, step_input, enlargement, picture))
         scan.recovered = text_scan.recovered
         if not picture.any():
             return text, zones, pictures

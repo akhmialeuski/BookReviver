@@ -7,6 +7,7 @@ import doxapy
 import numpy as np
 
 from bookreviver.domain.step_settings import BinarizationMethod
+from bookreviver.plugins.cleanup.stroke_topology import preserve_strokes
 from bookreviver.plugins.kit.base import METHOD_KEY
 from bookreviver.plugins.kit.cv_image import BLACK, WHITE
 
@@ -65,6 +66,17 @@ class InkMask:
         self._params = params
         self._window_factor = window_factor
         self._sigma_factor = sigma_factor
+
+    @staticmethod
+    def paint(ink: NDArray[np.bool_]) -> Samples:
+        """Paint the ink black on white.
+
+        :param ink: True where the pixel is ink.
+        :type ink: NDArray[np.bool_]
+        :returns: A plane of black and white samples.
+        :rtype: Samples
+        """
+        return np.multiply(~ink, WHITE, dtype=np.uint8)
 
     def find(self, artwork: Samples | None = None) -> NDArray[np.bool_]:
         """Find the ink.
@@ -126,7 +138,12 @@ class InkMask:
             mass = cv2.GaussianBlur((artwork == 0).astype(np.float32), (0, 0), sigma)
             np.divide(soft, mass, out=soft, where=mass > 0)
         cut = NEUTRAL_CUT - NEUTRAL_CUT * THICKNESS_REACH * self._params.thickness / THICKNESS_LIMIT
-        return np.asarray(soft > cut, dtype=np.bool_)
+        proposed = np.asarray(soft > cut, dtype=np.bool_)
+        if self._params.smooth and self._params.preserve_strokes:
+            if artwork is not None:
+                proposed[artwork != 0] = False
+            return preserve_strokes(ink=ink, proposed=proposed)
+        return proposed
 
 
 # Doxa v0.9.9 uses the midpoint of the 8-bit range for Sauvola
