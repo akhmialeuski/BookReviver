@@ -26,7 +26,7 @@ import statistics
 from collections import Counter
 from typing import TYPE_CHECKING, ClassVar, Self, override
 
-from attrs import frozen
+from attrs import evolve, frozen
 
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
@@ -84,6 +84,8 @@ class BlockMeasure:
     :ivar height: Height of the content box in the same pixels.
     :ivar line_height: Distance between the lines of the box in those pixels, or None when the step found none.
     :ivar dpi: Resolution of the pixels of the full image, or None when the page has none.
+    :ivar limit: The largest change of size the step of the page allowed, in percent, or None to take the one of the
+                 step being measured.
     """
 
     width: float
@@ -94,6 +96,7 @@ class BlockMeasure:
     keep_type: bool = False
     match: bool = False
     corrected: bool = False
+    limit: float | None = None
 
     @property
     def calibrated_dpi(self) -> float | None:
@@ -131,6 +134,7 @@ class BlockMeasure:
         # Older versions only recorded the scaled resolution. With a book DPI the two scales are independent.
         if VersionData.SCAN_DPI in version.data:
             dpi = physical_dpi(version.data[VersionData.SCAN_DPI])
+        limit = version.params.get(NormalizeParam.MAX_SCALE_CHANGE)
         return cls(
             width=rect.width,
             height=rect.height,
@@ -140,6 +144,7 @@ class BlockMeasure:
             keep_type=bool(version.params.get(NormalizeParam.KEEP_TYPE)),
             match=bool(version.data.get(VersionData.MATCH_TYPE)),
             corrected=version.data.get(VersionData.DPI_CORRECTED) is True,
+            limit=float(limit) if isinstance(limit, int | float) else None,
         )
 
 
@@ -383,7 +388,9 @@ class BookSize:
         """
         width = height = 0.0
         for measure in self._measures:
-            factor, _ = target.factor(
+            # A page of another recipe is placed by the limit of its own step, so it is counted at that size
+            own = target if measure.limit is None else evolve(target, limit=measure.limit)
+            factor, _ = own.factor(
                 source=measure.calibrated_dpi or 0,
                 letters=measure.letters,
                 pitch=measure.line_height or 0,

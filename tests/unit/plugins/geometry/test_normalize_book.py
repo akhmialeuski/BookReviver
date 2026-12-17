@@ -117,6 +117,22 @@ class TestBookSizeCapsTheScale:
             expected, abs=SIZE_TOLERANCE_PX
         )
 
+    def test_a_page_of_another_recipe_counts_by_the_limit_of_its_own_step(self) -> None:
+        """Verify the limit of the step being measured does not enlarge a page that its own step leaves at its size.
+
+        The far page is a third below the target and was placed by a step that allows no change, so it stays 300 by
+        600 even though the step being measured would scale it by half again, and the page within the limit is the
+        largest box.
+        """
+        *others, far = book_with(far_line_height=20.0)
+        pinned = [*others, BlockMeasure(width=far.width, height=far.height, line_height=far.line_height, limit=0.0)]
+        page = BookSize(pinned).by_the_book({NormalizeParam.MAX_SCALE_CHANGE: 50.0})
+        width, height = (side * TARGET_LINE_PX / WITHIN_LINE_PX for side in WITHIN_BLOCK_PX)
+        margin_px = width * DEFAULT_SIDE_MM / NOMINAL_BLOCK_MM
+        assert (page[NormalizeParam.PAGE_WIDTH], page[NormalizeParam.PAGE_HEIGHT]) == pytest.approx(
+            (width + margin_px, height + margin_px), abs=SIZE_TOLERANCE_PX
+        )
+
     def test_the_resolution_of_the_margins_follows_the_scale_the_step_applies(self) -> None:
         """Verify a page the step leaves at its size does not make the pixels of a millimetre larger than they are.
 
