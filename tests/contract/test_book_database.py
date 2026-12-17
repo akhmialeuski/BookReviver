@@ -3,7 +3,8 @@
 ``change`` runs its work on one transaction of the book, with the record of the book as the previous change committed
 it, and ``read`` runs its work on one committed state. ``version`` and ``snapshot`` read the version and a copy of the
 store of the book. A book that is not stored is found on the first call. ``create`` makes the database of a new book and
-stores its first record, ``close`` ends the use of a book for good, and ``adopt`` takes the file of an imported book in.
+stores its first record, ``close`` ends the use of a book for good, ``release`` lets go of an open book without cutting
+off a change, and ``adopt`` takes the file of an imported book in.
 Changes of one book that queue behind a held book keep the writes of each. That every kind of change commits, rolls
 back, waits and gives up, and that no read writes, is in the contract of the catalogue database, where the book is
 run beside the catalogue. Concurrency is real: tasks of an ``anyio`` task group, ordered by a held book, by events
@@ -312,6 +313,52 @@ class TestCreateAndClose:
             release.set()
 
         assert order == ['committed', 'closed']
+
+
+class TestRelease:
+    """Contract of BookDatabase.release(), which lets go of what an open book holds when the user leaves it."""
+
+    async def test_release_cuts_off_no_change_and_the_book_reads_after_it(
+        self, fx_databases: BookDatabasesFactory, fx_book: Book
+    ) -> None:
+        """Verify a release while a change runs lets the change commit, and the next read opens the book and finds it.
+
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        :param fx_book: Stored book.
+        :type fx_book: Book
+        """
+        databases = fx_databases()
+        page = make_page()
+        entered, release = anyio.Event(), anyio.Event()
+
+        async def hold_a_change() -> None:
+            """Run a change of the book that waits for the test before it commits."""
+
+            def work(repos: BookRepositories, _book_record: BookRecord) -> None:
+                """Add a page, tell the test the change runs, and wait for its word.
+
+                :param repos: Repositories of the transaction.
+                :type repos: BookRepositories
+                :param _book_record: Record of the book, which the work does not need.
+                :type _book_record: BookRecord
+                """
+                repos.pages.add(page)
+                anyio.from_thread.run_sync(entered.set)
+                anyio.from_thread.run(release.wait)
+
+            await databases.open(fx_book.book_id).change(work)
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(hold_a_change)
+            await entered.wait()
+            await databases.open(fx_book.book_id).release()
+            release.set()
+
+        await databases.open(fx_book.book_id).release()
+        stored = await databases.open(fx_book.book_id).read(lambda repos: repos.pages.get(page.id))
+
+        assert stored.id == page.id
 
 
 class TestAdopt:

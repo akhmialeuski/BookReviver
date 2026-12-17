@@ -1871,9 +1871,11 @@ class TestAddMany:
             databases=fx_open_book.databases,
             files=fx_directories,
         )
+
         first, _, last = book.pages
         keys = CountingOrderKeys()
         service = make_page_service(fx_runtime, order_keys=keys)
+
         before_last = PageAnchor(page_id=last.id, side=Side.BEFORE)
         after_first = PageAnchor(page_id=first.id, side=Side.AFTER)
         # The labels of the scan pages are empty, so the new ones tell the places apart
