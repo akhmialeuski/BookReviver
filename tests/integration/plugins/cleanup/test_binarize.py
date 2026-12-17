@@ -58,6 +58,8 @@ STAIN_STRENGTH: str = 'stain_strength'
 STAIN_RGB: str = 'stain_rgb'
 INK_RGB: str = 'ink_rgb'
 ORIGINAL_PICTURES: str = 'original_pictures'
+TWO_STAINS: str = 'two_stains'
+SECOND_STAIN_RGB: str = 'second_stain_rgb'
 STRENGTH: str = 'strength'
 AMOUNT: str = 'amount'
 FORMAT: str = 'format'
@@ -90,8 +92,8 @@ COMMON_FIELDS: set[str] = {
     STAIN_STRENGTH,
     'illumination_span',
     STAIN_RGB,
-    'two_stains',
-    'second_stain_rgb',
+    TWO_STAINS,
+    SECOND_STAIN_RGB,
     INK_RGB,
     ORIGINAL_PICTURES,
     'picture_contours',
@@ -225,11 +227,11 @@ class TestStainSeparation:
             tmp_path,
             {
                 METHOD: SAUVOLA,
-                'stain_strength': 1.0,
-                'two_stains': True,
-                'ink_rgb': '#7F7F7F',
-                'stain_rgb': '#7F3F1F',
-                'second_stain_rgb': '#1F7F3F',
+                STAIN_STRENGTH: FITTED_STAIN,
+                TWO_STAINS: True,
+                INK_RGB: '#7F7F7F',
+                STAIN_RGB: '#7F3F1F',
+                SECOND_STAIN_RGB: '#1F7F3F',
                 'illumination_span': 41,
             },
         )
