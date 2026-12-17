@@ -14,9 +14,9 @@ from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import ResultMark, ResultNote, VersionScale
 from bookreviver.services.result_marks import ResultMarksService
+from tests.harness.builders.geometry_books import ran_geometry
 from tests.harness.builders.spreads import run_stage
 from tests.harness.fakes.processors import STRENGTH_PARAMETER
-from tests.integration.services.test_processing_versions import ran_geometry
 
 if TYPE_CHECKING:
     from tests.harness.builders.domain import BookOpener
