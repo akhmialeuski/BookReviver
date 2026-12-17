@@ -508,6 +508,26 @@ class NormalizeBook(BookStep):
     shared_extents: ClassVar[tuple[str, ...]] = (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
 
     @override
+    def common_inputs(self, steps: Sequence[MetadataMap]) -> MetadataMap:
+        """Choose the physical unit before computing pixel sizes across page kinds.
+
+        :param steps: Active settings of the book's page kinds.
+        :type steps: Sequence[MetadataMap]
+        :returns: Explicit book DPI if any participating recipe sets it.
+        :rtype: MetadataMap
+        :raises ConflictError: If the physical references disagree.
+        """
+        # A target DPI is an equality constraint. Taking a median here would
+        # silently change an explicit print size. Only scan DPI is estimated.
+        values = {dpi for step in steps if (dpi := physical_dpi(step.get(NormalizeParam.BOOK_DPI)))}
+        if len(values) > 1:
+            message = (
+                f'Conflicting {NormalizeParam.BOOK_DPI} values for {self.key} across page kinds: {sorted(values)}.'
+            )
+            raise ConflictError(message)
+        return {NormalizeParam.BOOK_DPI: values.pop()} if values else {}
+
+    @override
     def leaves_to_book(self, params: MetadataMap) -> bool:
         """Tell whether the page size or the line height is 0, which the book fills in when the step runs.
 
@@ -559,7 +579,8 @@ class NormalizeBook(BookStep):
         if not measures:
             raise ConflictError(NOTHING_TO_MEASURE)
         sizes = BookSize(measures)
-        own = [sizes.measured(params) for params in steps]
+        shared = self.common_inputs(steps=steps)
+        own = [sizes.measured(current={**params, **shared}) for params in steps]
         page: dict[str, int] = {
             name: max(int(fields[name]) for fields in own)
             for name in (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
