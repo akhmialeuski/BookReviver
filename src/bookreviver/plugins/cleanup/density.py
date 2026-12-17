@@ -21,6 +21,8 @@ DARK_COUNT: Final[int] = 1
 _DENSITY: Final[Floats] = np.log((WHITE + DARK_COUNT) / (np.arange(WHITE + 1, dtype=np.float32) + DARK_COUNT))
 # The rows of a strip of the page, which bound the memory the densities of one strip take
 _STRIP_ROWS: Final[int] = 256
+# Paper that is already white, beside which a swatch needs no correction
+WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
 
 
 def on_white(colour: str, paper: str, *, local: bool) -> str:
@@ -36,7 +38,7 @@ def on_white(colour: str, paper: str, *, local: bool) -> str:
     :rtype: str
     :raises ValueError: If a channel has no measurable paper reflectance.
     """
-    if paper.upper() == '#FFFFFF':
+    if paper.upper() == WHITE_PAPER_RGB:
         return colour
     substrate = np.frombuffer(bytes.fromhex(paper[1:]), dtype=np.uint8)
     if not substrate.all():
