@@ -3245,8 +3245,12 @@ export type SourceStatus = 'imported' | 'rejected' | 'skipped';
  * Stage
  *
  * A step of the digitisation pipeline, in pipeline order.
+ *
+ * The image of a page is read for its regions and its paper is evened before it is made black and white, so Layout
+ * finds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and
+ * Cleanup reads the corrected paper and the picture regions of Layout.
  */
-export type Stage = 'import' | 'page-split' | 'page-order' | 'geometry' | 'cleanup' | 'layout' | 'background' | 'recognition' | 'proofreading' | 'typesetting';
+export type Stage = 'import' | 'page-split' | 'page-order' | 'geometry' | 'layout' | 'background' | 'cleanup' | 'recognition' | 'proofreading' | 'typesetting';
 
 /**
  * StagePageSchema

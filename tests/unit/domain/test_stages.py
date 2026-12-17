@@ -14,6 +14,12 @@ class TestStage:
     def test_earlier_stages_come_nearest_first_and_leave_out_the_stage_itself(self) -> None:
         """Verify the stages a stage looks for its input in are the ones before it, the nearest one first."""
         assert (Stage.CLEANUP.earlier, Stage.IMPORT.earlier) == (
-            (Stage.GEOMETRY, Stage.PAGE_ORDER, Stage.PAGE_SPLIT, Stage.IMPORT),
+            (Stage.BACKGROUND, Stage.LAYOUT, Stage.GEOMETRY, Stage.PAGE_ORDER, Stage.PAGE_SPLIT, Stage.IMPORT),
             (),
         )
+
+    def test_the_page_is_made_black_and_white_after_its_regions_and_its_paper(self) -> None:
+        """Verify Cleanup reads what Layout and Background made, so it thresholds evened paper with known pictures."""
+        stages = list(Stage)
+        image = stages[stages.index(Stage.GEOMETRY) : stages.index(Stage.CLEANUP) + 1]
+        assert image == [Stage.GEOMETRY, Stage.LAYOUT, Stage.BACKGROUND, Stage.CLEANUP]
