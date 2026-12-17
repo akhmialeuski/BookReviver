@@ -14,6 +14,9 @@ import validator from '@rjsf/validator-ajv8';
 /** The name of the widget that draws a number with both bounds as a slider with an input. */
 export const BOUNDED_NUMBER_WIDGET = 'bounded-number';
 
+/** The name under which RJSF looks up the widget of a string whose JSON Schema format is `color`. */
+export const COLOUR_WIDGET = 'ColorWidget';
+
 /** The range and the step of a slider. */
 export interface SliderSpec {
   min: number;
