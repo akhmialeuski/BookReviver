@@ -82,7 +82,7 @@ class Block:
         )
 
 
-def _bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]:
+def projection_bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]:
     """Find maximal overlapping intervals on a single axis of the page.
 
     :param blocks: Rectangles to project.
@@ -117,7 +117,7 @@ def _sections(rows: list[list[Block]]) -> list[list[Block]]:
     current = rows[0]
     for row in rows[1:]:
         combined = current + row
-        if len(_bands(combined, columns=True)) > 1:
+        if len(projection_bands(combined, columns=True)) > 1:
             current = combined
         else:
             sections.append(current)
@@ -135,9 +135,9 @@ def reading_order(blocks: list[Block]) -> list[Block]:
     """
     if len(blocks) <= 1:
         return blocks
-    groups = _bands(blocks, columns=True)
+    groups = projection_bands(blocks, columns=True)
     if len(groups) == 1:
-        rows = _bands(blocks, columns=False)
+        rows = projection_bands(blocks, columns=False)
         if len(rows) == 1:
             return sorted(blocks, key=lambda b: (b.rect.top, b.rect.left))
         # A spanning footer closes the vertical gutter. Taking the first horizontal

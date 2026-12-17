@@ -93,9 +93,11 @@ class LineSample:
 class TextLineSearch:
     """Finds the lines of text of a page as the points along each of them."""
 
-    def __init__(self, image: Samples) -> None:
+    def __init__(self, image: Samples, *, mask: Samples | None = None) -> None:
         """Shrink the page and make it black and white.
 
+        :param mask: Optional text coverage, excluding unrelated material from Otsu.
+        :type mask: Samples | None
         :param image: The samples of the page.
         :type image: Samples
         """
@@ -107,8 +109,14 @@ class TextLineSearch:
         self._gray = np.asarray(gray, dtype=np.uint8)
         # The ratios that turn a place of the shrunk page into a place of the page
         self._to_page = np.array([width / size[0], height / size[1]])
-        self._split = OtsuSplit.of(self._gray)
-        is_ink = self._gray <= self._split.threshold
+        if mask is None:
+            self._split = OtsuSplit.of(self._gray)
+            is_ink = self._gray <= self._split.threshold
+        else:
+            included = cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST_EXACT) != 0
+            samples = self._gray[included]
+            self._split = OtsuSplit.of(samples) if samples.size else OtsuSplit(threshold=0, contrast=0, separability=0)
+            is_ink = included & (self._gray <= self._split.threshold)
         self._ink = np.asarray(is_ink, dtype=np.uint8) * WHITE
         # The ink weighs by how dark it is, so the grays at the edge of a letter place its middle to a fraction of a
         # pixel

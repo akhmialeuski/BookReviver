@@ -19,7 +19,14 @@ import numpy as np
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Mesh, Point
 from bookreviver.domain.stages import ReviewReason
-from bookreviver.plugins.geometry.mesh_warp import CURVE_DEGREE, MIN_ROW_GAP_PX, Flattening, FlatteningField, Unfound
+from bookreviver.plugins.geometry.mesh_warp import (
+    CURVE_DEGREE,
+    MIN_ROW_GAP_PX,
+    Flattening,
+    FlatteningField,
+    Unfound,
+    full_scan_grid,
+)
 from bookreviver.plugins.geometry.text_lines import (
     BAND_WIDTH_PX,
     MIN_BANDS,
@@ -511,6 +518,9 @@ class UvDocMethod:
         """
         height, width = self._image.shape[:2]
         grid = self._model.grid(self._image)
+        if min(height, width) <= 1 or not oriented_grid(grid):
+            return Unfound(lines=0, reason=ReviewReason.LOW_CONFIDENCE)
+        grid, scale = full_scan_grid(grid, width, height)
         if not oriented_grid(grid):
             return Unfound(lines=0, reason=ReviewReason.LOW_CONFIDENCE)
-        return Flattening(field=FlatteningField.from_grid(grid, width, height))
+        return Flattening(field=FlatteningField.from_grid(grid, width, height, scan_scale=scale))

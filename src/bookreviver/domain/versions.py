@@ -54,6 +54,7 @@ class VersionData(LabeledStrEnum):
     LINES = 'lines', 'Number of lines of text or edges of the sheet a dewarping followed'
     DEWARP_CHOICE = 'dewarp_choice', 'Method with the smallest verified horizontal line error'
     GRID_ERRORS = 'grid_errors', 'Matched table cells and mean rectangularity errors before and after UVDoc'
+    DEWARP_COLUMN_LINES = 'dewarp_column_lines', 'Source line counts by detected body column'
     DEWARP_RMS = 'dewarp_rms', 'Median row RMS for the same matched source lines across candidates'
     GUTTER_WIDTHS = 'gutter_widths', 'Fitted curl widths in percent of the paper, top then bottom'
     BEND = 'bend', 'How far the lines of the page were bent, in pixels for each thousand of its width'
