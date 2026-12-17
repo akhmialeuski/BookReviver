@@ -4,13 +4,14 @@ import enum
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid4
 
-from attrs import field, frozen, validators
+from attrs import evolve, field, frozen, validators
 
+from bookreviver.domain.errors import InvalidParametersError, NotFoundError
 from bookreviver.domain.ids import StepId
 from bookreviver.domain.labels import LabeledStrEnum
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from datetime import datetime
 
     from bookreviver.domain.ids import RecipeId, RecipeProfileId
@@ -244,6 +245,28 @@ class Recipe:
         :rtype: int | None
         """
         return next((index for index, step in enumerate(self.steps) if step.step_id == step_id), None)
+
+    def checked(self, check: Callable[[Step], Step]) -> Self:
+        """Give the recipe with every step as a check gives it, and a step the check refuses as stored.
+
+        A run and the freshness of a stage read a stored recipe by this one rule, so they work out the same identifier
+        of a version. A processor that gains a parameter after a recipe was saved leaves the stored step without it,
+        which the check fills in, and a step whose processor is gone or refuses its parameters stays as stored, for the
+        run to report.
+
+        :param check: What gives a step with its parameters as its processor writes them now.
+        :type check: Callable[[Step], Step]
+        :returns: The recipe with the checked steps.
+        :rtype: Self
+        """
+        steps: list[Step] = []
+        for step in self.steps:
+            try:
+                steps.append(check(step))
+            except NotFoundError, InvalidParametersError:
+                steps.append(step)
+
+        return evolve(self, steps=tuple(steps))
 
     def indexed_steps_through(self, through_step_id: StepId | None) -> tuple[tuple[int, Step], ...]:
         """Give the steps that are on up to one of them, each with its index in the recipe.
