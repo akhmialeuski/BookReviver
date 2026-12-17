@@ -97,3 +97,42 @@ def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_sta
             np.testing.assert_array_equal(np.asarray(page.crop(STROKE)), BLACK)
             texts.append(np.asarray(page)[:, EDGE:])
     np.testing.assert_array_equal(texts[0], texts[1])
+
+
+CALIBRATED_PAPER = '#F3E5C2'
+CALIBRATED_INK = '#828282'
+RUST = '#BB5D38'
+BLUE = '#3F7FDF'
+RUST_SPOT = (EDGE + 25, 63, EDGE + 32, 70)
+BLUE_SPOT = (EDGE + 60, 63, EDGE + 68, 71)
+
+
+def test_calibrated_grey_ink_on_yellow_paper(tmp_path: Path) -> None:
+    """Calibrate a stroke whose spectral transmittance differs from neutral ink.
+
+    :param tmp_path: Directory of the yellow scan and its binary output.
+    :type tmp_path: Path
+    """
+    source = tmp_path / 'yellow.png'
+    scan = Image.new('RGB', (WIDTH, HEIGHT), CALIBRATED_PAPER)
+    expected = Image.new('L', scan.size, WHITE)
+    for mark in (STROKE, DOT):
+        scan.paste(CALIBRATED_INK, mark)
+        expected.paste(BLACK, mark)
+    scan.paste(RUST, RUST_SPOT)
+    scan.paste(BLUE, BLUE_SPOT)
+    scan.save(source)
+    params = {
+        'method': 'sauvola',
+        'window': WINDOW,
+        'stain_strength': FITTED_STAIN,
+        'two_stains': True,
+        'paper_rgb': CALIBRATED_PAPER,
+        'ink_rgb': CALIBRATED_INK,
+        'stain_rgb': RUST,
+        'second_stain_rgb': BLUE,
+    }
+    output = run_on(Binarize(), source, tmp_path, params)
+    assert output.image is not None
+    with Image.open(output.image) as page:
+        np.testing.assert_array_equal(page.convert('L'), expected)

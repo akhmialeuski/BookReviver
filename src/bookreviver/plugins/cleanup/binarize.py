@@ -183,7 +183,8 @@ class CommonParams(Params):
     two_stains: bool = Field(
         default=False,
         title='Separate two stain colours',
-        description='Use three independent reference colours. Suppress colour stains controls both stains.',
+        description='Sample paper, ink and both stains under the same light. On yellow paper, default colours can '
+        'erase pale text. Check a preview before applying to the book. Suppress colour stains controls both stains.',
     )
     second_stain_rgb: HexColour = Field(
         default=BLUE_STAIN_RGB,
