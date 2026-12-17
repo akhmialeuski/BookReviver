@@ -19,6 +19,7 @@ they are called outside any work.
 """
 
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -223,13 +224,7 @@ class RecipeBook:
         :returns: The recipe with the checked parameters of each step it could check.
         :rtype: Recipe
         """
-        steps: list[Step] = []
-        for step in recipe.steps:
-            try:
-                steps.append(self._check_step(recipe.stage, step))
-            except InvalidParametersError:
-                steps.append(step)
-        return evolve(recipe, steps=tuple(steps))
+        return recipe.checked(partial(self._check_step, recipe.stage))
 
     async def of_kind(self, book: Book, stage: Stage, kind: RecipeKind) -> Recipe:
         """Return the recipe of a stage for one kind of page, called outside any work as ``recipes`` is.

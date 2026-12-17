@@ -274,17 +274,21 @@ class PageRun(PageWork):
                 through_step_id=stopped_at,
                 updated_at=datetime.now(UTC),
             )
+
             holds, undoing = self._basis_holds(repos, basis, made)
             if not holds:
                 return False, None
+
             stored = repos.page_versions.get(version.id)
             if version.tiles_ready and not stored.tiles_ready:
                 repos.page_versions.update(evolve(stored, tiles_ready=True))
+
             run.runs.records.set_head(
                 repos, key, head_version_id=version.id, recipe_id=recipe.id, through_step_id=stopped_at
             )
             if undoing is not None:
                 run.splits.unsplit(repos, undoing)
+
             return True, undoing
 
         stored, undoing = await self.work.book.change(lambda repos, _book_record: apply(repos))
