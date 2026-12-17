@@ -1,6 +1,6 @@
 """One isotropic DPI conversion for the measured scan, its placement and picture coordinates."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import cv2
 import numpy as np
@@ -13,6 +13,9 @@ from bookreviver.plugins.kit.pictures import PictureZones
 if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
+
+# The factor of a page made at the size of its scan
+NO_ENLARGEMENT: Final[float] = 1.0
 
 
 def _place(start: int, extent: int, limit: int, factor: float) -> slice:
@@ -51,7 +54,7 @@ class OutputRaster:
         self.dx = self.dy = 0.0
         self.area = scan_area(step_input.input_data, scan.shape, step_input.scale)
         self.page = scan
-        if factor <= 1:
+        if factor <= NO_ENLARGEMENT:
             return
         # Cubic interpolation on the whole sheet mixes the artificial paper
         # into edge strokes. Resample only the source, with its own pixel origin.
@@ -89,7 +92,7 @@ class OutputRaster:
         :returns: Source to output transform.
         :rtype: Transform
         """
-        if self.factor <= 1:
+        if self.factor <= NO_ENLARGEMENT:
             return Transform()
         return Transform(
             kind=TransformKind.PLACE if self.dx or self.dy else TransformKind.SCALE,
@@ -166,7 +169,7 @@ class PictureGrid:
         :returns: Protection mask for the final raster.
         :rtype: Samples
         """
-        if self.ratio <= 1 or self.native == len(regions.zones):
+        if self.ratio <= NO_ENLARGEMENT or self.native == len(regions.zones):
             return PictureZones.paint(shape, regions)
         # A polygon vertex denotes a pixel centre. Scaling vertices alone
         # drops the final row and column. Rasterise on the selection grid,
