@@ -21,6 +21,8 @@ uv run pytest -m unit                    # the unit tests alone, which run in me
 uv run pytest tests/contract             # port contracts, run against every adapter of the port
 uv run lint-imports                      # the layer contracts on their own
 uv run bookreviver-openapi               # write docs/openapi.json again after a route or a schema changes
+uv run bookreviver-models                # download the models of every processor into data/models, which the
+                                         # tests of the models need and skip without
 uv run bookreviver-trace-report spans.jsonl --check  # summarise a file of spans and check the time budgets
 uv run pre-commit run --all-files        # the gate: ruff, ty, mypy, pyrefly, import-linter, code-line limits, fixers
 bash tools/crap-gate.sh                  # pytest with coverage, CRAP per function, changed-line coverage, before a PR

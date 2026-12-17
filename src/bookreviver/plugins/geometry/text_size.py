@@ -8,13 +8,14 @@ from PIL import Image
 from pydantic import Field
 from tesserocr import PT, RIL, iterate_level
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
-from bookreviver.plugins.kit.tess import LanguageParams, tesseract
+from bookreviver.plugins.kit.tess import LanguageParams, install_languages, tesseract
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ class TypeParams(LanguageParams):
     )
 
 
-class TextSize(ModelProcessor):
+class TextSize(ModelProcessor, ModelUser):
     """Record a full-resolution measurement without interpolating the image a second time."""
 
     params_model = TypeParams
@@ -58,6 +59,14 @@ class TextSize(ModelProcessor):
         parameters=TypeParams.model_json_schema(),
         requires_after=(OrderRule(processor_key='geometry.crop', reason='Measure only the selected text.'),),
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the Tesseract model of every language the step offers.
+
+        :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
+        """
+        install_languages(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:

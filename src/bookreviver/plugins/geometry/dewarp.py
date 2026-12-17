@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, override
 import numpy as np
 from pydantic import ConfigDict, Field, RootModel, Tag
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Mesh
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
@@ -192,7 +193,7 @@ class DewarpParams(RootModel[DewarpChoice]):
     """The method of the search and its parameters, the lines of text when none is named."""
 
 
-class Dewarp(ModelProcessor):
+class Dewarp(ModelProcessor, ModelUser):
     """Remaps a bent page so that its lines are straight."""
 
     params_model = DewarpParams
@@ -236,6 +237,17 @@ class Dewarp(ModelProcessor):
         """
         super().configure(settings)
         self._uvdoc = UvDocModel(settings.models_dir)
+
+    @override
+    def install_models(self) -> None:
+        """Download the files of the network of the method ``uvdoc``.
+
+        :raises ConflictError: If the processor was not given a models directory, or a file cannot be downloaded or
+            has the wrong digest.
+        """
+        if self._uvdoc is None:
+            raise ConflictError(NOT_CONFIGURED)
+        self._uvdoc.install()
 
     @override
     def run(self, step_input: StepInput) -> StepResult:
