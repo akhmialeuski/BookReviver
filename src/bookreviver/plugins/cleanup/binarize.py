@@ -561,7 +561,7 @@ class Binarize(ModelProcessor):
         params = tones.params
         mask = InkMask(gray, params, window_factor=scale * enlargement, sigma_factor=enlargement)
         if isinstance(params, NeuralParams):
-            source = gray if params.stain_strength else tones.corrected
+            source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
             return mask.finish(predict(source, self.settings, params.probability))
         return mask.find()
 
