@@ -2,6 +2,7 @@
 
 from dishka import Provider, Scope, provide
 
+from bookreviver.api.access import WorkingBooks
 from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.ports.imaging import Tiler
 from bookreviver.ports.ordering import OrderKeys
@@ -137,6 +138,15 @@ class BooksProvider(Provider):
         :rtype: BookOpening
         """
         return BookOpening(processors=processors, pages=pages)
+
+    @provide(scope=Scope.APP)
+    def working_books(self) -> WorkingBooks:
+        """Build the record of the one book each account works on, built once, since it outlives the requests.
+
+        :returns: The working books.
+        :rtype: WorkingBooks
+        """
+        return WorkingBooks()
 
     @provide(scope=Scope.APP)
     def pagination(self) -> PaginationService:

@@ -39,6 +39,7 @@ export async function mailedLink(email: string, route: string): Promise<string> 
   const linkPattern = new RegExp(`https?://\\S+/${route}\\?token=\\S+`);
   const recordStart = `Mail to ${email}:`;
   let link = '';
+
   await expect
     .poll(async () => {
       const log = await readFile(workerServer().log, 'utf8').catch(() => '');
@@ -48,6 +49,7 @@ export async function mailedLink(email: string, route: string): Promise<string> 
       return link;
     })
     .not.toBe('');
+
   return link;
 }
 
