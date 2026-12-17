@@ -14,7 +14,7 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.cleanup.binarize import FITTED_STAIN
+from bookreviver.plugins.cleanup.density import FITTED_STAIN
 from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH
 from bookreviver.plugins.kit.base import COLOUR_FORMAT
 from bookreviver.ports.processing import StepInput
