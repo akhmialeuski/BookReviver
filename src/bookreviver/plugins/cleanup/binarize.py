@@ -46,6 +46,7 @@ from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
     METHOD_TITLE,
+    HexColour,
     ModelProcessor,
     Params,
     labelled,
@@ -66,7 +67,7 @@ from bookreviver.plugins.kit.cv_image import (
 from bookreviver.plugins.kit.heron import detect, picture_zones
 from bookreviver.plugins.kit.illumination import flatten_light
 from bookreviver.plugins.kit.pictures import PictureZones, level_light
-from bookreviver.ports.processing import StepOutput, StepResult
+from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -89,10 +90,21 @@ SHIFT_SIGMA_PX: float = 0.7
 MIN_WINDOW_PX: int = 3
 MAX_WINDOW_PX: int = 301
 MAX_ENLARGEMENT: float = 4.0
+# The factor of a page made at the size of its scan
+NO_ENLARGEMENT: float = 1.0
 # Zero keeps the resolution of the scan, and no scan is made below the least resolution
 KEEP_RESOLUTION: int = 0
 MIN_OUTPUT_DPI: int = 72
 MAX_OUTPUT_DPI: int = 1_200
+# How much of the fitted stain is taken out of the density of the page: zero turns the separation off, one removes the
+# whole fitted stain, and the limit takes out twice as much for a stain the sample was taken too light for
+KEEP_STAINS: float = 0.0
+FITTED_STAIN: float = 1.0
+STAIN_STRENGTH_LIMIT: float = 2.0
+# The ink of most old books is black, and the stain is the rust brown of foxing on a page whose paper is levelled to
+# white
+BLACK_INK_RGB: Final[str] = '#000000'
+FOXING_STAIN_RGB: Final[str] = '#BB5D38'
 # The names the parameters of the form have, and the words of the form that several methods share
 WINDOW_PARAM: Final[str] = 'window'
 K_PARAM: Final[str] = 'k'
@@ -166,11 +178,14 @@ class CommonParams(Params):
         description='Zero keeps the current tone method. Set wider than the largest stroke to remove gutter shading.',
     )
     stain_strength: float = Field(
-        default=0.0,
-        ge=0.0,
-        le=2.0,
+        default=KEEP_STAINS,
+        ge=KEEP_STAINS,
+        le=STAIN_STRENGTH_LIMIT,
         title='Suppress colour stains',
-        description='For BW and mixed output. Set to 1 to remove the fitted stain or 0 to disable separation.',
+        description=(
+            f'For BW and mixed output. Set to {FITTED_STAIN:g} to remove the fitted stain or {KEEP_STAINS:g} to '
+            'disable separation.'
+        ),
     )
     paper_rgb: str = Field(
         default='#FFFFFF',
@@ -179,17 +194,13 @@ class CommonParams(Params):
         title='Paper beside the colour samples',
         description='Sample blank paper under the same light as ink and stains. Keep white for corrected samples.',
     )
-    ink_rgb: str = Field(
-        default='#000000',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    ink_rgb: HexColour = Field(
+        default=BLACK_INK_RGB,
         title='Ink colour',
         description='Sample a clean stroke on the sampled paper. Keep black for neutral ink.',
     )
-    stain_rgb: str = Field(
-        default='#BB5D38',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    stain_rgb: HexColour = Field(
+        default=FOXING_STAIN_RGB,
         title='Stain colour',
         description='Sample a stain on the sampled paper. Choose a different hue from the ink.',
     )
@@ -563,7 +574,7 @@ class ScanTones:
         :returns: A single channel for the threshold algorithm.
         :rtype: Samples
         """
-        if not self.params.stain_strength or self.page.ndim != COLOR_PLANES:
+        if self.params.stain_strength == KEEP_STAINS or self.page.ndim != COLOR_PLANES:
             return self.gray
         ink, first, second = self.params.swatches
         if self.params.two_stains:
@@ -631,7 +642,7 @@ class Binarize(ModelProcessor):
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
         transform = tones.raster.transform()
-        if enlargement > 1.0:
+        if enlargement > NO_ENLARGEMENT:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * enlargement
         write_png(result, target, facts=data)
         review = settle_review(data, None, facts)
@@ -740,9 +751,9 @@ class Binarize(ModelProcessor):
         """
         size = PageSize.from_data(step_input.input_data)
         wanted = params.output_dpi != KEEP_RESOLUTION and params.mode in {OutputMode.BW, OutputMode.MIXED}
-        if not wanted or size is None or size.dpi is None or step_input.scale < 1.0:
-            return 1.0
-        return min(MAX_ENLARGEMENT, max(1.0, params.output_dpi / size.dpi))
+        if not wanted or size is None or size.dpi is None or step_input.scale < FULL_SCALE:
+            return NO_ENLARGEMENT
+        return min(MAX_ENLARGEMENT, max(NO_ENLARGEMENT, params.output_dpi / size.dpi))
 
     @staticmethod
     def _paint(ink: NDArray[np.bool_]) -> Samples:
