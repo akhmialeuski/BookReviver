@@ -35,9 +35,8 @@ from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_v
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
-from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
-from bookreviver.domain.stages import Stage
+from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
 from bookreviver.plugins.cleanup.density import (
@@ -49,6 +48,7 @@ from bookreviver.plugins.cleanup.density import (
 )
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
+from bookreviver.plugins.cleanup.text_guard import recover_print
 from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT, InkMask
 from bookreviver.plugins.kit.base import (
     METHOD_TITLE,
@@ -59,11 +59,10 @@ from bookreviver.plugins.kit.base import (
     method_discriminator,
 )
 from bookreviver.plugins.kit.cv_image import (
-    BLACK,
     COLOR_PLANES,
     NO_IMAGE,
     WHITE,
-    content_frame_of,
+    color_mode_of,
     image_data,
     read_samples,
     settle_review,
@@ -121,6 +120,7 @@ class CommonParams(Params):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
+    :ivar guard_text: Restore empty layout blocks after stain removal.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
     :ivar bound_stains: Bound the stain concentrations by the supplied references.
@@ -148,6 +148,12 @@ class CommonParams(Params):
         title='Preserve strokes touching the scan edge',
         description='For tight crops, choose a window radius wider than the edge stroke. '
         'Leave off for dark gutter shadows. Requires a positive shadow correction window.',
+    )
+    guard_text: bool = Field(
+        default=True,
+        title='Protect text during stain removal',
+        description='If a Layout text block loses all ink, retry it without stain removal and mark recovered blocks '
+        'for review. This may restore stains inside the affected text.',
     )
     stain_strength: float = Field(
         default=KEEP_STAINS,
@@ -438,6 +444,7 @@ class ScanTones:
         self.threshold: float | None = None
         self.picture_grid: PictureGrid | None = None
         self.artwork: Samples | None = None
+        self.recovered: list[int] = []
 
     @cached_property
     def background(self) -> Samples | Planes:
@@ -532,7 +539,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='22',
+        version='23',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -567,7 +574,7 @@ class Binarize(ModelProcessor):
             result, zones, pictures = self._mixed(tones, step_input, enlargement)
         else:
             result = self._paint(self._ink(tones, step_input, enlargement))
-        color_mode = self._color_mode(result)
+        color_mode = color_mode_of(image=result, facts={})
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, tones.threshold, zones)
@@ -580,12 +587,49 @@ class Binarize(ModelProcessor):
         data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
         write_png(result, target, facts=data)
-        review = settle_review(data, None, facts)
+        if tones.recovered:
+            data[VersionData.RECOVERED_BLOCKS] = tones.recovered
+        review = settle_review(data, ReviewReason.LOW_CONFIDENCE if tones.recovered else None, facts)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
         )
 
     def _ink(
+        self, tones: ScanTones, step_input: StepInput, enlargement: float, picture: NDArray[np.bool_] | None = None
+    ) -> NDArray[np.bool_]:
+        """Check for lost text only when a colour separation can change the ink layer.
+
+        :param tones: Input layers.
+        :type tones: ScanTones
+        :param step_input: Layout and scale.
+        :type step_input: StepInput
+        :param enlargement: Resolution factor.
+        :type enlargement: float
+        :param picture: Final protected pixels.
+        :type picture: NDArray[np.bool_] | None
+        :returns: Ink with missing text blocks restored where possible.
+        :rtype: NDArray[np.bool_]
+        """
+        ink = self._threshold(tones, step_input, enlargement, picture)
+        params = tones.params
+        if not params.guard_text or not params.stain_strength or tones.page.ndim != COLOR_PLANES:
+            return ink
+        blocks = step_input.input_data.get(VersionData.BLOCKS)
+        if not isinstance(blocks, list) or not blocks:
+            return ink
+        reference = ScanTones(tones.raster, params.model_copy(update={'stain_strength': KEEP_STAINS}))
+        reference.page = tones.page
+        reference.artwork = tones.artwork
+        tones.recovered = recover_print(
+            ink=ink,
+            blocks=blocks,
+            raster=tones.raster,
+            picture=picture,
+            reference=lambda: self._threshold(reference, step_input, enlargement, picture),
+        )
+        return ink
+
+    def _threshold(
         self, tones: ScanTones, step_input: StepInput, enlargement: float, picture: NDArray[np.bool_] | None = None
     ) -> NDArray[np.bool_]:
         """Keep colour as SBB evidence unless the user selected calibrated ink separation.
@@ -610,7 +654,9 @@ class Binarize(ModelProcessor):
         area = tones.area
         mask = InkMask(gray[area], params, window_factor=ratio, sigma_factor=enlargement)
         if isinstance(params, OtsuParams):
-            selected = self._text_pixels(gray, step_input, ratio, picture) if params.text_threshold else None
+            selected = (
+                tones.raster.text_pixels(step_input=step_input, picture=picture) if params.text_threshold else None
+            )
             tones.threshold, ink = mask.otsu(None if selected is None else selected[area])
         elif isinstance(params, NeuralParams):
             source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
@@ -630,33 +676,6 @@ class Binarize(ModelProcessor):
         result = np.zeros(gray.shape, dtype=np.bool_)
         result[area] = ink
         return result
-
-    @staticmethod
-    def _text_pixels(
-        gray: Samples, step_input: StepInput, ratio: float, picture: NDArray[np.bool_] | None
-    ) -> Samples | None:
-        """Intersect the working frame with the complement of the final picture mask.
-
-        :param gray: Threshold plane.
-        :type gray: Samples
-        :param step_input: Frame metadata in input coordinates.
-        :type step_input: StepInput
-        :param ratio: Scale from source coordinates to output pixels.
-        :type ratio: float
-        :param picture: Protected pixels after all additions and exclusions.
-        :type picture: NDArray[np.bool_] | None
-        :returns: Histogram selection or None if unrestricted.
-        :rtype: Samples | None
-        """
-        frame = content_frame_of(step_input.input_data, step_input.scale)
-        if frame is None:
-            return np.asarray(~picture, dtype=np.uint8) if picture is not None else None
-        area = frame.scaled(ratio)
-        left, top, right, bottom = area.pixel_bounds(gray.shape[1], gray.shape[0])
-        rows, cols = slice(top, bottom), slice(left, right)
-        selected = np.zeros_like(gray)
-        selected[rows, cols] = 1 if picture is None else ~picture[rows, cols]
-        return selected
 
     @staticmethod
     def _method_data(
@@ -776,23 +795,12 @@ class Binarize(ModelProcessor):
             # that cache for artwork and estimate the text layer independently.
             text_scan = ScanTones(scan.raster, scan.params)
             text_scan.artwork = np.asarray(picture[scan.area], dtype=np.uint8)
+            text_scan.page = scan.raster.isolated_page(artwork=text_scan.artwork)
         text = self._paint(self._ink(text_scan, step_input, enlargement, picture))
+        scan.recovered = text_scan.recovered
         if not picture.any():
             return text, zones, pictures
         tones = scan.page if scan.params.original_pictures else scan.balanced
         if tones.ndim == COLOR_PLANES:
             picture, text = picture[..., np.newaxis], text[..., np.newaxis]
         return np.asarray(np.where(picture, tones, text), dtype=np.uint8), zones, pictures
-
-    @staticmethod
-    def _color_mode(result: Samples) -> ColorMode:
-        """Tell what the page is by its samples.
-
-        :param result: The page that was made.
-        :type result: Samples
-        :returns: Colour for three planes, black and white for a plane of two tones, gray else.
-        :rtype: ColorMode
-        """
-        if result.ndim == COLOR_PLANES:
-            return ColorMode.COLOR
-        return ColorMode.BILEVEL if np.all((result == BLACK) | (result == WHITE)) else ColorMode.GRAY
