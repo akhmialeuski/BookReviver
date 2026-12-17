@@ -22,6 +22,12 @@ DARK_COUNT: Final[int] = 1
 _DENSITY: Final[Floats] = np.log((WHITE + DARK_COUNT) / (np.arange(WHITE + 1, dtype=np.float32) + DARK_COUNT))
 # The rows of a strip of the page, which bound the memory the densities of one strip take
 _STRIP_ROWS: Final[int] = 256
+# Paper that is already white, beside which a swatch needs no correction
+WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
+# The strength that removes the whole fitted stain, at which the density left is that of the ink alone
+FITTED_STAIN: Final[float] = 1.0
+# The least count of the paper a scan is divided by, which keeps the division finite where the estimate is black
+LEAST_PAPER_COUNT: Final[int] = 1
 
 
 def _density_vector(colour: str, paper: str) -> Floats:
@@ -60,13 +66,13 @@ def _absorption(image: Samples, background: Samples | Planes | None, rows: slice
         return np.asarray(cv2.LUT(image[rows], _DENSITY), dtype=np.float32)
     # Division before logarithms must retain fractional counts: a one-count
     # error in a dark channel can move the NNLS solution onto a different face.
-    field = np.maximum(background[rows], 1)
+    field = np.maximum(background[rows], LEAST_PAPER_COUNT)
     values = cv2.divide(image[rows], field, scale=WHITE, dtype=cv2.CV_32F)
     np.minimum(values, WHITE, out=values)
-    return np.asarray(np.log((WHITE + 1) / (values + 1)), dtype=np.float32)
+    return np.asarray(np.log((WHITE + DARK_COUNT) / (values + DARK_COUNT)), dtype=np.float32)
 
 
-def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floats, Floats, float]:
+def ink_weights(sample: str, ink_rgb: str, paper: str = WHITE_PAPER_RGB) -> tuple[Floats, Floats, float]:
     """Solve for ink with both absorbers present and with ink alone.
 
     :param paper: Paper colour at the samples.
@@ -96,7 +102,7 @@ def ink_weights(sample: str, ink_rgb: str, paper: str = '#FFFFFF') -> tuple[Floa
 class ThreeDyes:
     """A calibrated three-channel ink and two-stain model with nonnegative concentrations."""
 
-    def __init__(self, ink: str, first: str, second: str, paper: str = '#FFFFFF') -> None:
+    def __init__(self, ink: str, first: str, second: str, paper: str = WHITE_PAPER_RGB) -> None:
         """Factor the basis once and project the two stains orthogonally to the ink.
 
         :param paper: Paper colour at the samples.
@@ -174,7 +180,7 @@ class ThreeDyes:
             rows = slice(top, top + _STRIP_ROWS)
             density = np.asarray(_absorption(balanced, background, rows), dtype=np.float64)
             remaining = self.ink_density(density, bounded=bounded)
-            if strength != 1:
+            if strength != FITTED_STAIN:
                 mean = density.mean(axis=2)
                 remaining = np.maximum(0, mean + strength * (remaining - mean))
             result[rows] = np.rint((WHITE + DARK_COUNT) * np.exp(-remaining) - DARK_COUNT)
