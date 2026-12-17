@@ -15,7 +15,8 @@ A page of text is followed along its lines, so its geometry is deskewed by the p
 dewarped by the curves of the lines of text. A blank page is processed as a page of text, since a scan of a blank page
 has the paper and the specks of a page of text. A picture is not followed along lines of text, so it is deskewed by the
 long straight lines of rules and frames and dewarped by the edges of the sheet, and it keeps its tones, which is why
-its cleanup makes it grayscale where a page of text is made black and white.
+its cleanup makes it grayscale. A page of text is made black and white in mixed mode, which keeps in their tones the
+pictures Layout found on it, and a page without pictures comes out as plain black and white.
 
 The geometry of a page of text measures the height of its letters with Text size right before Margins, so Margins
 brings the type of every page to one size. A picture has no body type to measure. Its dewarp fits the curl of each
@@ -27,9 +28,10 @@ what is left of the dust is separate small spots. These are then removed, the st
 the eraser of the user comes last. The black and white page is smoothed, and the despeckle keeps the punctuation and
 the accents that recognition finds, which are the size of dust.
 
-The background of every kind of page is cleared outside the frame of the content, the pictures excepted. The options
-that need samples taken on the book, such as the colours of the stains, or a width set for the scan, such as the
-window of the correction of shadows, stay off, since no default fits every book.
+Layout and Background run before Cleanup, so the threshold reads paper whose shadows Background already removed and
+the picture regions Layout found, and the binarization needs no correction of shadows of its own. The background of
+every kind of page is cleared outside the frame of the content, the pictures excepted. The options that need samples
+taken on the book, such as the colours of the stains, stay off, since no default fits every book.
 """
 
 from typing import TYPE_CHECKING

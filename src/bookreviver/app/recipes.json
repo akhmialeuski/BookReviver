@@ -117,7 +117,7 @@
       ],
       "params": {
         "cleanup.binarize": {
-          "mode": "bw",
+          "mode": "mixed",
           "method": "sauvola",
           "smooth": true
         },
@@ -163,7 +163,7 @@
       ],
       "params": {
         "cleanup.binarize": {
-          "mode": "bw",
+          "mode": "mixed",
           "method": "sauvola",
           "smooth": true
         },
