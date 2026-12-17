@@ -10,9 +10,18 @@ a plugin that checks its parameters another way implements ``Processor`` without
 
 from abc import ABC
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, ClassVar, get_args, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, get_args, override
 
-from pydantic import BaseModel, ConfigDict, Discriminator, RootModel, ValidationError, WithJsonSchema
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    RootModel,
+    StringConstraints,
+    ValidationError,
+    WithJsonSchema,
+)
 
 from bookreviver.core.plugins import Processor
 from bookreviver.domain.errors import InvalidParametersError
@@ -27,6 +36,15 @@ if TYPE_CHECKING:
 METHOD_KEY: str = 'method'
 # The label of that field in the form of the processor, though the choice of the method is drawn by the form itself
 METHOD_TITLE: str = 'Method'
+# A colour a parameter takes is written as ``#RRGGBB``, the one form the colour picker of a browser reads and writes,
+# and the JSON Schema format ``color`` is what makes the form draw that picker for the field
+HEX_COLOUR_PATTERN: Final[str] = r'^#[0-9a-fA-F]{6}$'
+COLOUR_FORMAT: Final[str] = 'color'
+
+# A colour parameter, which every processor declares through this type so the form and the check agree on its form
+HexColour = Annotated[
+    str, StringConstraints(pattern=HEX_COLOUR_PATTERN), Field(json_schema_extra={'format': COLOUR_FORMAT})
+]
 
 
 def leave_out_description(schema: dict[str, Any]) -> None:
