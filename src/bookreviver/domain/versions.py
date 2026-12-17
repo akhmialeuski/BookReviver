@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 from typing import TYPE_CHECKING, Any, Self
 
@@ -74,6 +75,7 @@ class VersionData(LabeledStrEnum):
     CONTENT_TYPE = 'content_type', 'What the page shows: text, a colour picture or a black-and-white one'
     PICTURE_SHARE = 'picture_share', 'Share of the page that pictures cover, from 0 to 1'
     CONTENT_BOX = 'content_box', 'Content box the step placed on the page, in the pixels of the full image it read'
+    DPI_CORRECTED = 'dpi_corrected', 'Scan resolution calibrated manually before type matching'
     SCAN_DPI = 'scan_dpi', 'Input DPI before placement, zero if unknown'
     REFERENCE_HEIGHT = 'reference_height', 'Median height of the reference character'
     REFERENCE_COUNT = 'reference_count', 'Occurrences of the reference characters'
@@ -135,6 +137,19 @@ class ProcessorRef:
     version: str = field(validator=validators.min_len(1))
 
 
+def physical_dpi(value: object) -> float | None:
+    """Read a usable resolution without treating a boolean flag as one dot per inch.
+
+    :param value: Untrusted scan metadata.
+    :type value: object
+    :returns: Positive finite resolution or None if the scale is unknown.
+    :rtype: float | None
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
 @frozen(kw_only=True)
 class PageSize:
     """The size of a page image in pixels and the resolution it was made at, as a base version records them.
@@ -163,7 +178,7 @@ class PageSize:
         width, height, dpi = (data.get(key) for key in (VersionData.WIDTH_PX, VersionData.HEIGHT_PX, VersionData.DPI))
         if not (isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0):
             return None
-        return cls(width_px=width, height_px=height, dpi=dpi if isinstance(dpi, int | float) and dpi > 0 else None)
+        return cls(width_px=width, height_px=height, dpi=physical_dpi(dpi))
 
     def as_data(self) -> dict[str, Any]:
         """Return the size as the data of a base version, which leaves out an unknown resolution.

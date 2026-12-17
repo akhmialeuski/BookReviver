@@ -33,7 +33,7 @@ from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
-from bookreviver.domain.versions import VersionData, VersionState
+from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -93,6 +93,16 @@ class BlockMeasure:
     letters: float = 0.0
     keep_type: bool = False
     match: bool = False
+    corrected: bool = False
+
+    @property
+    def calibrated_dpi(self) -> float | None:
+        """Separate the source of the physical scale from the glyph matching policy.
+
+        :returns: A manual correction or a scanner tag that has not been rejected.
+        :rtype: float | None
+        """
+        return self.dpi if self.corrected or not self.match else None
 
     @classmethod
     def of(cls, version: PageVersion) -> Self | None:
@@ -109,18 +119,18 @@ class BlockMeasure:
         rect = Rect.from_data(box)
         recorded = version.data.get(VersionData.LINE_HEIGHT_PX)
         factor = version.data.get(VersionData.BLOCK_SCALE)
-        recorded_dpi = version.data.get(VersionData.DPI)
+        recorded_dpi = physical_dpi(version.data.get(VersionData.DPI))
         line_height = dpi = None
         # The step records the distance and the resolution after it scaled the box, so they are brought back to the
         # pixels of the page itself
         if isinstance(factor, int | float) and factor > 0:
             if isinstance(recorded, int | float) and recorded > 0:
                 line_height = float(recorded) / float(factor)
-            if isinstance(recorded_dpi, int | float) and recorded_dpi > 0:
+            if recorded_dpi is not None:
                 dpi = float(recorded_dpi) / float(factor)
         # Older versions only recorded the scaled resolution. With a book DPI the two scales are independent.
-        if isinstance(source := version.data.get(VersionData.SCAN_DPI), int | float):
-            dpi = float(source) if source > 0 else None
+        if VersionData.SCAN_DPI in version.data:
+            dpi = physical_dpi(version.data[VersionData.SCAN_DPI])
         return cls(
             width=rect.width,
             height=rect.height,
@@ -129,6 +139,7 @@ class BlockMeasure:
             letters=float(version.data.get(VersionData.GLYPH_HEIGHT, 0)),
             keep_type=bool(version.params.get(NormalizeParam.KEEP_TYPE)),
             match=bool(version.data.get(VersionData.MATCH_TYPE)),
+            corrected=version.data.get(VersionData.DPI_CORRECTED) is True,
         )
 
 
@@ -204,7 +215,7 @@ class BookSize:
         :type measures: Sequence[BlockMeasure]
         """
         self._measures = measures
-        dpis = [measure.dpi for measure in measures if measure.dpi and not measure.match]
+        dpis = [dpi for measure in measures if (dpi := measure.calibrated_dpi)]
         self._dpi = statistics.median(dpis) if dpis else 0.0
 
     def _median(self, dpi: float, *, pitch: bool, letters: float = 0.0) -> float:
@@ -226,8 +237,8 @@ class BookSize:
             value = block.line_height if pitch else block.letters
             if block.keep_type or not value:
                 continue
-            if dpi and block.dpi and not block.match:
-                calibrated.append(value * dpi / block.dpi)
+            if dpi and (source := block.calibrated_dpi):
+                calibrated.append(value * dpi / source)
             elif pitch and letters and block.letters and block.match:
                 # Similarity preserves the ratio of pitch to glyph height. A
                 # discarded DPI tag must not re-enter through the line spacing.
@@ -373,7 +384,7 @@ class BookSize:
         width = height = 0.0
         for measure in self._measures:
             factor, _ = target.factor(
-                source=measure.dpi or 0,
+                source=measure.calibrated_dpi or 0,
                 letters=measure.letters,
                 pitch=measure.line_height or 0,
                 keep=measure.keep_type,
@@ -423,7 +434,6 @@ class BookBlocks:
             height = data.get(VersionData.SOURCE_HEIGHT_PX)
             if data.get(VersionData.SKIPPED) or not (isinstance(width, int) and isinstance(height, int)):
                 continue
-            dpi = data.get(VersionData.SCAN_DPI)
             if width > 0 and height > 0:
                 blocks.append(
                     BlockMeasure(
@@ -431,9 +441,9 @@ class BookBlocks:
                         height=height,
                         line_height=None,
                         keep_type=True,
-                        dpi=float(dpi)
-                        if isinstance(dpi, int | float) and dpi > 0 and not data.get(VersionData.MATCH_TYPE)
-                        else None,
+                        dpi=physical_dpi(data.get(VersionData.SCAN_DPI)),
+                        match=bool(data.get(VersionData.MATCH_TYPE)),
+                        corrected=data.get(VersionData.DPI_CORRECTED) is True,
                     )
                 )
         return blocks

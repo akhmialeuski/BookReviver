@@ -119,8 +119,9 @@ class TypeParams(LanguageParams):
     source_dpi: float = Field(
         default=0,
         ge=0,
+        allow_inf_nan=False,
         title='Corrected scan DPI',
-        description='Override a wrong or missing scanner tag. Zero keeps the recorded value.',
+        description='Set book calibration even when matching by letter. Zero keeps the scan tag.',
     )
     trust_letter: bool = Field(
         default=False,
@@ -174,7 +175,7 @@ class TextSize(ModelProcessor):
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='5',
+        version='6',
         title='Text size',
         summary='Measure matching body characters for Margins',
         stage=Stage.GEOMETRY,
@@ -199,6 +200,7 @@ class TextSize(ModelProcessor):
         data = dict(step_input.input_data)
         if params.source_dpi:
             data[VersionData.DPI] = params.source_dpi
+            data[VersionData.DPI_CORRECTED] = True
         with Image.open(step_input.image) as page, tesseract(self.settings, params.language) as engine:
             mode = color_mode_of(np.asarray(page), data)
             frame = content_frame_of(data, step_input.scale)

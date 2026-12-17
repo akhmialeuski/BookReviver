@@ -23,7 +23,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.sources import COLOR_MODE_KEY
 from bookreviver.domain.stages import ReviewReason
-from bookreviver.domain.versions import PageSize, VersionData
+from bookreviver.domain.versions import PageSize, VersionData, physical_dpi
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -217,8 +217,8 @@ def write_png(image: Samples, path: Path, *, facts: MetadataMap | None = None) -
     :type facts: MetadataMap | None
     :raises ConflictError: If the file cannot be written.
     """
-    dpi = facts.get(VersionData.DPI) if facts else None
-    if isinstance(dpi, int | float) and dpi > 0:
+    dpi = physical_dpi(facts.get(VersionData.DPI)) if facts else None
+    if dpi is not None:
         # OpenCV drops physical resolution. Pillow writes the PNG pHYs chunk in the same encoding pass.
         pixels = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) if image.ndim == COLOR_PLANES else image
         try:
@@ -246,7 +246,7 @@ def image_data(image: Samples, facts: MetadataMap, color_mode: ColorMode) -> dic
     """
     height, width = image.shape[:2]
     dpi = facts.get(VersionData.DPI)
-    size = PageSize(width_px=width, height_px=height, dpi=dpi if isinstance(dpi, int | float) and dpi > 0 else None)
+    size = PageSize(width_px=width, height_px=height, dpi=physical_dpi(dpi))
     data: dict[str, object] = {**size.as_data(), COLOR_MODE_KEY: color_mode.value}
     data.update({key.value: facts[key] for key in CARRIED_DATA if key in facts})
     return data

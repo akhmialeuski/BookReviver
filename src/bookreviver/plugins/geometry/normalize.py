@@ -46,7 +46,7 @@ from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
-from bookreviver.domain.versions import VersionData
+from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges_of
 from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
 from bookreviver.plugins.kit.base import ModelProcessor, Params
@@ -124,6 +124,7 @@ class NormalizeParams(Params):
     book_dpi: float = Field(
         default=0,
         ge=0,
+        allow_inf_nan=False,
         title='Book DPI',
         description='Output resolution before matching type. Zero takes the median known scan DPI.',
     )
@@ -421,7 +422,8 @@ class Placing:
             pitch = line_pitch(self._block)
             self._measured = None if pitch is None else pitch / self._scale
         dpi = step_input.input_data.get(VersionData.DPI)
-        self._dpi = float(dpi) if isinstance(dpi, int | float) and dpi > 0 else 0.0
+        self._dpi = physical_dpi(dpi) or 0.0
+        self._corrected = bool(self._dpi) and step_input.input_data.get(VersionData.DPI_CORRECTED) is True
         reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
         self._match = bool(step_input.input_data.get(VersionData.MATCH_TYPE))
         self._letters = (
@@ -436,8 +438,9 @@ class Placing:
         target = TypeTarget(
             dpi=params.book_dpi, letters=params.letter_height, pitch=params.line_height, limit=params.max_scale_change
         )
+        source = 0.0 if self._match and not self._corrected else self._dpi
         self.factor, self.review = target.factor(
-            source=self._dpi,
+            source=source,
             letters=self._letters,
             pitch=self._measured or 0,
             keep=params.keep_type or content is None,
@@ -446,9 +449,10 @@ class Placing:
         if content is None:
             self.review = ReviewReason.NOT_APPLIED
         block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
-        # A tag explicitly superseded by the reference glyph cannot set the physical margins.
+        # Matching glyphs supersedes scanner tags, but an explicit calibration
+        # still defines millimetres for this scan and the book-wide fit.
         # Without a calibrated page, all pages use the same sheet-based margin scale.
-        self._output_dpi = params.book_dpi or (0.0 if self._match else self._dpi * self.factor)
+        self._output_dpi = params.book_dpi or source * self.factor
         resolution = self._output_dpi or None
         self._plan = PagePlan(params, step_input.side, block, resolution)
         self.target = self._fit(block=block)
@@ -556,6 +560,7 @@ class Placing:
             # FRAME tracks the placed block. Cleanup must see the entire reserved area, even on a short page.
             VersionData.CONTENT_FRAME: self._plan.area.to_data(),
             VersionData.SCAN_DPI: self._dpi,
+            VersionData.DPI_CORRECTED: self._corrected,
             VersionData.GLYPH_HEIGHT: self._letters,
             VersionData.MATCH_TYPE: self._match,
             VersionData.CONFIDENCE: 0.0 if content is None else content.confidence,
@@ -595,7 +600,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='9',
+        version='10',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
