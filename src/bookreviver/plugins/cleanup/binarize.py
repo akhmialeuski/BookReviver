@@ -453,7 +453,7 @@ class ScanTones:
                 edge_ink=self.params.edge_ink,
                 protected=self.artwork,
             )
-        return fitted_light(image)
+        return fitted_light(image, protected=self.artwork)
 
     @cached_property
     def corrected(self) -> Samples:
@@ -531,7 +531,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='20',
+        version='21',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,

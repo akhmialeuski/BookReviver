@@ -1,0 +1,99 @@
+"""Protected artwork cannot tint the estimated substrate for stain separation."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.binarize import Binarize
+from bookreviver.plugins.cleanup.density import FITTED_STAIN
+from bookreviver.plugins.kit.cv_image import BLACK, WHITE
+from bookreviver.plugins.kit.heron import Block
+from bookreviver.plugins.kit.pictures import LIGHT_LONG_SIDE_PX, fitted_light
+from tests.harness.images.runner import run_on
+
+WIDTH, HEIGHT = 390, 525
+EDGE = 143
+PAPER = (243, 229, 194)
+DARK_PLATE = (35, 40, 70)
+LIGHT_PLATE = (255, 232, 154)
+STROKE = (EDGE, 40, EDGE + 5, 280)
+DOT = (EDGE, 26, EDGE + 5, 31)
+# Neutral print attenuates each paper channel by the same fraction.
+INK_TRANSMISSION = 0.5
+INK = tuple(round(channel * INK_TRANSMISSION) for channel in PAPER)
+WINDOW = 41
+FULL_SCAN = (HEIGHT, LIGHT_LONG_SIDE_PX + EDGE)
+PLATE_REGION = np.s_[30:420, 91:651]
+SAMPLE_TOLERANCE = 1 / WHITE
+
+
+@pytest.mark.parametrize('colour', [False, True])
+def test_masked_reduction(*, colour: bool) -> None:
+    """A partial detector cell must include only the exposed substrate.
+
+    :param colour: Exercise both scan formats.
+    :type colour: bool
+    """
+    shape = (*FULL_SCAN, len(PAPER)) if colour else FULL_SCAN
+    paper = np.empty(shape, dtype=np.uint8)
+    paper[...] = PAPER if colour else PAPER[0]
+    excluded = np.zeros(FULL_SCAN, dtype=np.uint8)
+    np.testing.assert_array_equal(fitted_light(paper), fitted_light(paper, protected=excluded))
+    excluded[PLATE_REGION] = WHITE
+    dark, light = paper.copy(), paper.copy()
+    dark[PLATE_REGION] = BLACK
+    light[PLATE_REGION] = WHITE
+    field = fitted_light(dark, protected=excluded)
+    np.testing.assert_array_equal(field, fitted_light(light, protected=excluded))
+    np.testing.assert_allclose(field, paper, atol=SAMPLE_TOLERANCE)
+
+
+def test_sparse_paper_support() -> None:
+    """A single observed column supports a constant fit and no paper leaves identity gain."""
+    scan = np.full(FULL_SCAN, PAPER[0], dtype=np.uint8)
+    excluded = np.full(FULL_SCAN, WHITE, dtype=np.uint8)
+    np.testing.assert_array_equal(fitted_light(scan, protected=excluded), WHITE)
+    excluded[:, EDGE] = BLACK
+    np.testing.assert_allclose(fitted_light(scan, protected=excluded), scan, atol=SAMPLE_TOLERANCE)
+
+
+@pytest.mark.parametrize('two_stains', [False, True])
+def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_stains: bool) -> None:
+    """The physical pigment on a plate must not change a neighbouring faded letter.
+
+    :param tmp_path: Folder for original and processed pages.
+    :type tmp_path: Path
+    :param two_stains: Number of stain references used by the density model.
+    :type two_stains: bool
+    """
+    source = tmp_path / 'plate.png'
+    plate = Block('picture', Rect(left=0, top=0, width=EDGE, height=HEIGHT), None)
+    facts = {VersionData.BLOCKS.value: [], VersionData.PICTURE_REGIONS.value: Regions(zones=(plate.zone(),)).to_data()}
+    params = {
+        'method': 'sauvola',
+        'isolate_pictures': True,
+        'mode': 'mixed',
+        'window': WINDOW,
+        'original_pictures': True,
+        'stain_strength': FITTED_STAIN,
+        'two_stains': two_stains,
+    }
+    texts = []
+    for colour in (DARK_PLATE, LIGHT_PLATE):
+        scan = Image.new('RGB', (WIDTH, HEIGHT), PAPER)
+        scan.paste(colour, (0, 0, EDGE, HEIGHT))
+        scan.paste(INK, STROKE)
+        scan.paste(INK, DOT)
+        scan.save(source)
+        output = run_on(Binarize(), source, tmp_path, params, facts=facts)
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(np.asarray(page)[:, :EDGE], np.asarray(scan)[:, :EDGE])
+            np.testing.assert_array_equal(np.asarray(page.crop(DOT)), BLACK)
+            np.testing.assert_array_equal(np.asarray(page.crop(STROKE)), BLACK)
+            texts.append(np.asarray(page)[:, EDGE:])
+    np.testing.assert_array_equal(texts[0], texts[1])

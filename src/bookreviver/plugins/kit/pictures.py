@@ -22,6 +22,7 @@ import numpy as np
 
 from bookreviver.domain.geometry import Point, Regions, Zone, ZoneMode
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE, OtsuSplit, odd_size
+from bookreviver.plugins.kit.illumination import close_paper
 from bookreviver.plugins.kit.picture_contours import BACKGROUND_LABEL, PICTURE_CONNECTIVITY, ZONE_VALUE, trace_pictures
 
 if TYPE_CHECKING:
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
 
 type Planes = NDArray[np.float32]
 
+# One scanner level is the smallest nonzero denominator for reflected light.
+MIN_LIGHT: float = 1.0
 # The longer side in pixels the page is shrunk to for the estimate of the light of the paper
 LIGHT_LONG_SIDE_PX: int = 800
 # Size of the closing that removes the text from the estimate, as a share of the longer side of the shrunk page
@@ -60,20 +63,20 @@ PICTURE_JOIN_FACTOR: int = 2
 PICTURE_MIN_AREA_SHARE: float = 0.02
 
 
-def _planes_of(weight: Planes, grid: Planes) -> Planes:
+def _planes_of(weight: Planes, grid: Planes | Samples) -> Planes:
     """Give a plane of weights the shape of the grid it weighs, with a copy for each colour plane.
 
     :param weight: One weight for each cell.
     :type weight: Planes
     :param grid: The cells, with or without colour planes.
-    :type grid: Planes
+    :type grid: Planes | Samples
     :returns: The weights, shaped to multiply or divide the grid.
     :rtype: Planes
     """
     return weight[..., np.newaxis] if grid.ndim == COLOR_PLANES else weight
 
 
-def _paper_surface(grid: Planes, tone: Planes) -> Planes:
+def _paper_surface(grid: Planes, tone: Planes, support: Planes) -> Planes:
     """Fit a smooth surface to the paper, leaving out the cells that are darker than paper is.
 
     The light of a scan falls off smoothly, so a quadratic surface follows it. A picture or a plate that fills a part of
@@ -82,6 +85,8 @@ def _paper_surface(grid: Planes, tone: Planes) -> Planes:
 
     :param grid: The cells of the shrunk page, with or without colour planes.
     :type grid: Planes
+    :param support: Fraction of each cell covered by observed paper.
+    :type support: Planes
     :param tone: The brightness of each cell.
     :type tone: Planes
     :returns: The surface, of the shape of the grid.
@@ -93,12 +98,24 @@ def _paper_surface(grid: Planes, tone: Planes) -> Planes:
     x = across.ravel() / max(columns - 1, 1)
     design = np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], axis=1)
     values = grid.reshape(rows * columns, -1)
-    keep = np.ones(rows * columns, dtype=np.bool_)
+    # Weighted least squares gives boundary cells only their paper area.
+    # Scale both sides by sqrt(area) so the squared residual counts it once.
+    weights = np.sqrt(support.reshape(-1, 1))
+    observed = support.ravel() > 0
+    keep = observed
     fitted = values
     for _ in range(SURFACE_ROUNDS):
-        coefficients = np.linalg.lstsq(design[keep], values[keep], rcond=None)[0]
-        fitted = np.maximum(design @ coefficients, 1.0)
-        keep = tone.ravel() / fitted.mean(axis=1) >= PAPER_SHARE
+        coefficients, _, rank, _ = np.linalg.lstsq(
+            design[keep] * weights[keep], values[keep] * weights[keep], rcond=None
+        )
+        if rank < design.shape[1] and not observed.all():
+            # A narrow exposed strip cannot identify a quadratic across
+            # the page. The constant least-squares fit is still identifiable.
+            fitted = np.average(values[keep], axis=0, weights=support.ravel()[keep])
+            fitted = np.maximum(np.broadcast_to(fitted, values.shape), MIN_LIGHT)
+            break
+        fitted = np.maximum(design @ coefficients, MIN_LIGHT)
+        keep = observed & (tone.ravel() / fitted.mean(axis=1) >= PAPER_SHARE)
         if keep.sum() < design.shape[1]:
             break
     return np.asarray(fitted.reshape(grid.shape), dtype=np.float32)
@@ -116,7 +133,7 @@ def level_light(image: Samples, *, background: Planes | Samples | None = None) -
     """
     if background is None:
         background = fitted_light(image)
-    leveled = image.astype(np.float32) * WHITE / np.maximum(background, 1.0)
+    leveled = image.astype(np.float32) * WHITE / np.maximum(background, MIN_LIGHT)
     return np.asarray(np.clip(leveled, 0, WHITE), dtype=np.uint8)
 
 
@@ -136,9 +153,33 @@ def _analysis_size(width: int, height: int, limit: int) -> tuple[int, int]:
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
-def fitted_light(image: Samples) -> Planes:
+def _paper_average(image: Samples | Planes, support: Planes, size: tuple[int, int]) -> tuple[Planes, Planes]:
+    """Reduce paper flux and visible area separately before dividing.
+
+    :param image: Visible samples plus protected artwork.
+    :type image: Samples | Planes
+    :param support: Fraction of paper per input sample.
+    :type support: Planes
+    :param size: Target grid width and height.
+    :type size: tuple[int, int]
+    :returns: Area mean on paper and its support.
+    :rtype: tuple[Planes, Planes]
+    """
+    # Normalised area resampling prevents mixed cells along the picture
+    # boundary from transferring any pigment into the optical density fit.
+    flux = image * _planes_of(support, image)
+    total = np.asarray(cv2.resize(flux, size, interpolation=cv2.INTER_AREA), dtype=np.float32)
+    area = np.asarray(cv2.resize(support, size, interpolation=cv2.INTER_AREA), dtype=np.float32)
+    divisor = _planes_of(area, total)
+    np.divide(total, divisor, out=total, where=divisor > 0)
+    return total, area
+
+
+def fitted_light(image: Samples, *, protected: Samples | None = None) -> Planes:
     """Fit the paper surface without quantising the corrected image.
 
+    :param protected: Optional artwork excluded from every reduction and fit.
+    :type protected: Samples | None
     :param image: Grayscale or colour input.
     :type image: Samples
     :returns: Estimated illumination in scanner units.
@@ -146,35 +187,54 @@ def fitted_light(image: Samples) -> Planes:
     """
     height, width = image.shape[:2]
     size = _analysis_size(width, height, LIGHT_LONG_SIDE_PX)
-    small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (odd_size(LIGHT_CLOSING_SHARE * max(small.shape[:2])),) * 2)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (odd_size(LIGHT_CLOSING_SHARE * max(size)),) * 2)
     cells = max(1, round(LIGHT_CELLS * min(height, width) / max(height, width)))
     grid_size = (LIGHT_CELLS, cells) if width >= height else (cells, LIGHT_CELLS)
-    grid = cv2.resize(cv2.morphologyEx(small, cv2.MORPH_CLOSE, kernel), grid_size, interpolation=cv2.INTER_AREA)
-    estimate = _light_estimate(np.asarray(grid, dtype=np.float32))
+    if protected is None or not protected.any():
+        small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+        closed = cv2.morphologyEx(small, cv2.MORPH_CLOSE, kernel)
+        grid = np.asarray(cv2.resize(closed, grid_size, interpolation=cv2.INTER_AREA), dtype=np.float32)
+        support = np.ones(grid.shape[:2], dtype=np.float32)
+    else:
+        if protected.all():
+            # No substrate to measure. White is the identity for division.
+            return np.full(image.shape, WHITE, dtype=np.float32)
+        samples, area = _paper_average(image, np.asarray(protected == 0, dtype=np.float32), size)
+        paper = np.asarray(close_paper(samples, kernel, area == 0), dtype=np.float32)
+        grid, support = _paper_average(paper, area, grid_size)
+    estimate = _light_estimate(grid, support)
     return np.asarray(cv2.resize(estimate, (width, height), interpolation=cv2.INTER_LINEAR), dtype=np.float32)
 
 
-def _light_estimate(grid: Planes) -> Planes:
+def _light_estimate(grid: Planes, support: Planes) -> Planes:
     """Estimate the tone of the paper in each cell: the fitted surface, and the shadow it does not explain.
 
     :param grid: The cells of the shrunk page with the text closed away, with or without colour planes.
     :type grid: Planes
+    :param support: Visible paper area in each cell.
+    :type support: Planes
     :returns: The tone of the paper in each cell, of the shape of the grid.
     :rtype: Planes
     """
     tone = np.asarray(grid.mean(axis=2) if grid.ndim == COLOR_PLANES else grid, dtype=np.float32)
-    surface = _paper_surface(grid, tone)
+    surface = _paper_surface(grid, tone, support)
     # What the surface does not explain is the shadow of a fold or a binding, which the paper round a cell gives it
     surface_tone = surface.mean(axis=2) if grid.ndim == COLOR_PLANES else surface
-    weight = (tone / surface_tone >= PAPER_SHARE).astype(np.float32)
+    weight = support * (tone / surface_tone >= PAPER_SHARE)
     smoothed = np.asarray(cv2.GaussianBlur(weight, (0, 0), LIGHT_SMOOTHING_CELLS), dtype=np.float32)
     numerator = np.asarray(
         cv2.GaussianBlur(grid / surface * _planes_of(weight, grid), (0, 0), LIGHT_SMOOTHING_CELLS), dtype=np.float32
     )
-    return np.asarray(
-        surface * numerator / np.maximum(_planes_of(smoothed, grid), np.finfo(np.float32).eps), dtype=np.float32
-    )
+    if support.min() == 1:
+        # Preserve the existing unmasked light field for other processors.
+        return np.asarray(
+            surface * numerator / np.maximum(_planes_of(smoothed, grid), np.finfo(np.float32).eps), dtype=np.float32
+        )
+    # No local evidence for an additional shadow means unit gain. A
+    # zero gain would bleach every stroke in an unsupported neighbourhood.
+    divisor = _planes_of(smoothed, grid)
+    gain = np.divide(numerator, divisor, out=np.ones_like(numerator), where=divisor > 0)
+    return np.asarray(surface * gain, dtype=np.float32)
 
 
 class PictureZones:

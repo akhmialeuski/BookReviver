@@ -5,10 +5,35 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from bookreviver.plugins.kit.cv_image import WHITE, odd_size
+from bookreviver.plugins.kit.cv_image import BLACK, WHITE, odd_size
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from bookreviver.plugins.kit.cv_image import Samples
+
+
+def close_paper(
+    image: Samples | NDArray[np.float32], kernel: cv2.typing.MatLike, excluded: NDArray[np.bool_]
+) -> cv2.typing.MatLike:
+    """Restrict both extrema of a morphological closing to observed paper.
+
+    :param image: Samples in scanner units.
+    :type image: Samples | NDArray[np.float32]
+    :param kernel: Structuring element for both extrema.
+    :type kernel: cv2.typing.MatLike
+    :param excluded: Centres outside the paper domain.
+    :type excluded: NDArray[np.bool_]
+    :returns: Closed light field on observed centres.
+    :rtype: cv2.typing.MatLike
+    """
+    # Black is neutral for dilation and white for erosion. Masking the
+    # intermediate maxima also prevents paint leaking through a thin border.
+    observed = image.copy()
+    observed[excluded] = BLACK
+    peaks = cv2.dilate(observed, kernel)
+    peaks[excluded] = WHITE
+    return cv2.erode(peaks, kernel)
 
 
 def paper_field(image: Samples, span: float, *, edge_ink: bool = False, protected: Samples | None = None) -> Samples:
@@ -41,14 +66,7 @@ def paper_field(image: Samples, span: float, *, edge_ink: bool = False, protecte
         # OpenCV uses the neutral value for each extremum at the outer border.
         closed = cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel)
     else:
-        # Closing on the observed paper domain. Exclude artwork from the
-        # maximum with zero, then exclude the same centres from the minimum
-        # with white. Neither a dark plate nor bright paint can leak into ink.
-        observed = image.copy()
-        observed[protected != 0] = 0
-        peaks = cv2.dilate(observed, kernel)
-        peaks[protected != 0] = WHITE
-        closed = cv2.erode(peaks, kernel)
+        closed = close_paper(image, kernel, protected != 0)
     if edge_ink:
         return np.asarray(closed, dtype=np.uint8)
     return np.asarray(closed[dy : dy + height, dx : dx + width], dtype=np.uint8)
