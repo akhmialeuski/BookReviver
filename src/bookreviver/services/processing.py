@@ -25,7 +25,16 @@ from typing import TYPE_CHECKING
 from bookreviver.core.content import BookContent
 from bookreviver.core.pages import BookPage
 from bookreviver.domain.errors import ConflictError, DomainError, InvalidParametersError, NotFoundError
-from bookreviver.domain.jobs import JobEnd, JobKind, JobState, StageRun, StepPreview, TileCut, VersionChoice
+from bookreviver.domain.jobs import (
+    JobEnd,
+    JobKind,
+    JobState,
+    StageMeasure,
+    StageRun,
+    StepPreview,
+    TileCut,
+    VersionChoice,
+)
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode
@@ -289,18 +298,19 @@ class ProcessingService:
         """
         return RunPlan(recipes=self._recipes, book=book, run=run)
 
-    async def start_measure(self, book: Book) -> Job:
-        """Record a job that measures the book and writes the measures into the steps that read the book, and queue it.
+    async def start_measure(self, book: Book, stage: Stage) -> Job:
+        """Record a job that measures the book for the steps of a stage that read the book, and queue it.
 
         :param book: The open book.
         :type book: Book
+        :param stage: The stage whose steps the measure writes into.
+        :type stage: Stage
         :returns: The queued job; a preview of the book that is queued or running is cancelled for it.
         :rtype: Job
-        :raises NotFoundError: If a stage whose steps measure the book has no recipe.
+        :raises NotFoundError: If the stage has no recipe.
         """
-        for stage in self._recipes.book_stages():
-            await self._recipes.recipes(book, stage)
-        return await self._starter.enqueue(book, JobKind.MEASURE_BOOK)
+        await self._recipes.recipes(book, stage)
+        return await self._starter.enqueue(book, JobKind.MEASURE_BOOK, StageMeasure(stage=stage))
 
     async def start_preview(self, book: Book, preview: StepPreview) -> Job:
         """Record a job that previews the steps of a form on a page, and queue it.

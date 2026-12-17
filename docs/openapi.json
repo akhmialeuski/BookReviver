@@ -3914,14 +3914,14 @@
         }
       }
     },
-    "/api/v1/books/{book_id}/stages/geometry/measure": {
+    "/api/v1/books/{book_id}/stages/{stage}/measure": {
       "post": {
         "tags": [
           "processing"
         ],
         "summary": "Measure Book",
-        "description": "Measure the book in the background, and answer with the queued job.\n\nThe job reads the line height and the frame of the block of text that ``geometry.crop`` recorded on every page, and\nwrites the median line height and a page size of the median block with its margins into the parameters of the\n``geometry.normalize`` step of every Geometry recipe, which marks the pages of those recipes stale. A preview of the\nbook is cancelled, and the measure waits behind a job of the book that is queued or running.",
-        "operationId": "measure_book_api_v1_books__book_id__stages_geometry_measure_post",
+        "description": "Measure the book for a stage in the background, and answer with the queued job.\n\nThe job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and\nwrites the answer into the parameters of that step in every recipe of the stage, which marks the pages of those\nrecipes stale. On Geometry that is the median line height and a page size of the median block with its margins,\nwritten into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job\nof the book that is queued or running.",
+        "operationId": "measure_book_api_v1_books__book_id__stages__stage__measure_post",
         "parameters": [
           {
             "name": "book_id",
@@ -3934,6 +3934,16 @@
               "title": "Book Id"
             },
             "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
           }
         ],
         "responses": {

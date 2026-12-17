@@ -1,5 +1,6 @@
 """Tests for the admission of the jobs of a book to the board: what it refuses, what it queues and what it cancels."""
 
+from functools import partial
 from operator import attrgetter
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.jobs import Job, JobWork
     from bookreviver.domain.pages import Page
     from bookreviver.services.job_starter import JobStarter
+    from bookreviver.services.processing import ProcessingService
     from tests.harness.builders.domain import BookOpener
     from tests.harness.builders.processing import ProcessingKit
 
@@ -43,7 +45,17 @@ NO_SUCH_VERSION: PageVersionId = PageVersionId(str(uuid4()))
 NO_SUCH_TILES: TileCut = TileCut(version_ids=(NO_SUCH_VERSION,))
 # The ways the user asks for a collection and for a measure of the book, from the processing service
 ASK_FOR_COLLECTION = attrgetter('start_collection')
-ASK_FOR_MEASURE = attrgetter('start_measure')
+
+
+def ask_for_measure(service: ProcessingService) -> Callable[[Book], Awaitable[Job]]:
+    """Give the way the user asks for a measure of the book for Geometry, from the processing service.
+
+    :param service: The processing service.
+    :type service: ProcessingService
+    :returns: What starts the measure of an open book.
+    :rtype: Callable[[Book], Awaitable[Job]]
+    """
+    return partial(service.start_measure, stage=Stage.GEOMETRY)
 
 
 async def prepared_page(kit: ProcessingKit) -> tuple[Actor, BookId, Page]:
@@ -195,9 +207,12 @@ class TestRunFollowUp:
 class TestCancelledRunHoldsTheBook:
     """Tests for a job asked for right after a run was cancelled, which waits for the task the run is inside."""
 
-    @pytest.mark.parametrize('ask', [ASK_FOR_COLLECTION, ASK_FOR_MEASURE], ids=['collection', 'measure'])
+    @pytest.mark.parametrize('ask', [ASK_FOR_COLLECTION, ask_for_measure], ids=['collection', 'measure'])
     async def test_job_asked_for_after_the_cancel_starts_only_when_the_task_under_way_has_returned(
-        self, fx_kit: ProcessingKit, ask: attrgetter[Callable[[Book], Awaitable[Job]]], fx_open_book: BookOpener
+        self,
+        fx_kit: ProcessingKit,
+        ask: Callable[[ProcessingService], Callable[[Book], Awaitable[Job]]],
+        fx_open_book: BookOpener,
     ) -> None:
         """Verify the book is not worked on by two jobs at once, though the cancelled run no longer counts as active.
 
@@ -208,7 +223,7 @@ class TestCancelledRunHoldsTheBook:
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         :param ask: The way to ask for the job from the processing service.
-        :type ask: attrgetter[Callable[[Book], Awaitable[Job]]]
+        :type ask: Callable[[ProcessingService], Callable[[Book], Awaitable[Job]]]
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """

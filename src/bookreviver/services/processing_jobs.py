@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, ClassVar
 from bookreviver.domain.errors import DomainError
 from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.images import Rendition
-from bookreviver.domain.jobs import JobEnd, JobState, StageRun, StepPreview, TileCut, VersionCollection
+from bookreviver.domain.jobs import JobEnd, JobState, StageMeasure, StageRun, StepPreview, TileCut, VersionCollection
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.runs import RunOutcome
 from bookreviver.domain.stages import Stage
@@ -190,15 +190,15 @@ class ProcessingJobs:
             return JobEnd(state=JobState.FAILED, error=VERSIONS_LEFT.format(count=left))
         return JobEnd(state=JobState.SUCCEEDED)
 
-    async def measure_book(self, book: Book, _job: Job, control: JobControl) -> JobEnd:
-        """Run a ``measure-book`` job: the median line height and page size of the book, written into its recipe.
+    async def measure_book(self, book: Book, job: Job, control: JobControl) -> JobEnd:
+        """Run a ``measure-book`` job: what the pages of a stage give the steps of the stage that read the whole book.
 
-        The measure reads the boxes the pages were placed by and writes one result, so it is one task of its own.
+        The measure reads what the pages of the stage made and writes one result, so it is one task of its own.
 
         :param book: The book of the queue the job was taken from.
         :type book: Book
-        :param _job: The running job, which the measure reads nothing of.
-        :type _job: Job
+        :param job: The running job, which names the stage to measure.
+        :type job: Job
         :param control: What the job reports through, and learns of its cancellation from, after each task.
         :type control: JobControl
         :returns: How the job ended: failed with the reason when the book cannot be measured, else succeeded.
@@ -207,7 +207,7 @@ class ProcessingJobs:
         """
         control.plan(1)
         try:
-            await self._measure.run(book)
+            await self._measure.run(book, job.asked(StageMeasure).stage)
         except DomainError as error:
             return JobEnd(state=JobState.FAILED, error=str(error))
         await control.task_done()

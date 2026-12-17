@@ -162,7 +162,7 @@ def block_data(width: float, height: float, line_height: float | None, dpi: floa
 
 
 async def measure(kit: ProcessingKit, actor: Actor, book_id: BookId) -> Job:
-    """Start the measure of the book and let the board run it.
+    """Start the measure of the book for Geometry and let the board run it.
 
     :param kit: What the processing services of the test share.
     :type kit: ProcessingKit
@@ -173,7 +173,7 @@ async def measure(kit: ProcessingKit, actor: Actor, book_id: BookId) -> Job:
     :returns: The job as it stands when the board is done.
     :rtype: Job
     """
-    job = await kit.service().start_measure(open_for(actor, book_id))
+    job = await kit.service().start_measure(open_for(actor, book_id), Stage.GEOMETRY)
     await kit.work_queue()
     return stored_job(kit, job.id)
 
