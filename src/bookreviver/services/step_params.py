@@ -140,11 +140,13 @@ class PageLayers:
         skipped = self.page.is_leaf
         params: MetadataMap = {}
         edit_hash = ''
+
         if not skipped:
             base = {**step.params, **read.book} if read.book else step.params
             laid = self.lay(repos, step.step_id, base, None if state is None else state.params)
             params = processor.validate_params(laid) if self._check is None else self._check(processor, laid)
             edit_hash = '' if state is None or state.edit is None else state.edit.edit_hash
+
         by_side = processor.spec.by_page_side and not skipped
         return VersionInputs(
             page_id=self.page.id,
