@@ -176,3 +176,31 @@ def test_fractional_frame_matches_placement_pixels(tmp_path: Path) -> None:
     assert outside.data[VersionData.REFERENCE_COUNT] == 0
     assert not outside.data[VersionData.MATCH_TYPE]
     assert outside.review is not None
+
+
+@pytest.mark.skipif(not MODEL.exists(), reason='Russian tessdata is not installed')
+def test_minimum_distinct_lines_controls_dpi_override(tmp_path: Path) -> None:
+    """Retain statistics for review when too few different lines have the requested characters.
+
+    :param tmp_path: Output directory.
+    :type tmp_path: Path
+    """
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    source = SCANS_DIR / 'book_clean_page.jpg'
+    params: dict[str, object] = {
+        'additional_letters': '\N{CYRILLIC SMALL LETTER IE}\N{CYRILLIC SMALL LETTER ES}',
+        'trust_letter': True,
+        'balance_lines': True,
+    }
+    sample = run_on(processor, source, tmp_path, params)
+    lines = sample.data[VersionData.REFERENCE_LINES]
+    assert sample.data[VersionData.REFERENCE_COUNT] > lines > 1
+    accepted = run_on(processor, source, tmp_path, {**params, 'minimum_lines': lines})
+    rejected = run_on(processor, source, tmp_path, {**params, 'minimum_lines': lines + 1})
+    assert accepted.data[VersionData.MATCH_TYPE]
+    assert accepted.data[VersionData.REFERENCE_HEIGHT] == sample.data[VersionData.REFERENCE_HEIGHT]
+    assert not rejected.data[VersionData.MATCH_TYPE]
+    assert rejected.data[VersionData.REFERENCE_HEIGHT] == 0
+    assert rejected.data[VersionData.REFERENCE_GLYPHS] == sample.data[VersionData.REFERENCE_GLYPHS]
+    assert rejected.review is not None

@@ -1,10 +1,10 @@
 """Measure recurring glyphs with Tesseract before placing it on the common sheet."""
 
-from collections import defaultdict
 from statistics import median
 from typing import TYPE_CHECKING, cast, override
 
 import numpy as np
+from attrs import define, field
 from PIL import Image
 from pydantic import Field
 from tesserocr import PT, RIL, iterate_level
@@ -26,6 +26,51 @@ if TYPE_CHECKING:
     from bookreviver.ports.processing import StepInput
 
 
+MINIMUM_EVIDENCE = 1
+NO_MEASUREMENT = 0.0
+type LineBox = tuple[int, int, int, int]
+
+
+@define
+class GlyphEvidence:
+    """Accepted heights indexed by character and by the parent Tesseract text line."""
+
+    characters: dict[str, list[float]] = field(factory=dict)
+    lines: dict[LineBox, list[float]] = field(factory=dict)
+
+    def add(self, character: str, line: LineBox, height: float) -> None:
+        """Record one symbol in full scan units.
+
+        :param character: Matched character.
+        :type character: str
+        :param line: Full bounding box of the parent line, identifying its column as well.
+        :type line: LineBox
+        :param height: Height in original pixels.
+        :type height: float
+        """
+        self.characters.setdefault(character, []).append(height)
+        self.lines.setdefault(line, []).append(height)
+
+    @property
+    def count(self) -> int:
+        """Number of accepted symbols across all lines."""
+        return sum(map(len, self.characters.values()))
+
+    def height(self, *, balance_lines: bool) -> float:
+        """Estimate the height for a nonempty sample.
+
+        :param balance_lines: Give each line the same weight regardless of length.
+        :type balance_lines: bool
+        :returns: Median in full-resolution pixels.
+        :rtype: float
+        """
+        # The median of line medians bounds the influence of a long footnote
+        # even when it contains more reference letters than the whole body.
+        if balance_lines:
+            return median(median(values) for values in self.lines.values())
+        return median(value for group in self.characters.values() for value in group)
+
+
 class TypeParams(LanguageParams):
     """Compare like characters, regardless of leading or the proportion of capitals."""
 
@@ -42,10 +87,21 @@ class TypeParams(LanguageParams):
         description='Enter characters whose printed height matches the reference in this typeface. Case matters.',
     )
     minimum_count: int = Field(
-        default=1,
-        ge=1,
+        default=MINIMUM_EVIDENCE,
+        ge=MINIMUM_EVIDENCE,
         title='Minimum number of matching symbols',
         description='Request review instead of trusting a smaller sample to override the scan DPI.',
+    )
+    minimum_lines: int = Field(
+        default=MINIMUM_EVIDENCE,
+        ge=MINIMUM_EVIDENCE,
+        title='Minimum matching lines',
+        description='Require accepted symbols on this many distinct OCR lines before trusting the height.',
+    )
+    balance_lines: bool = Field(
+        default=False,
+        title='Give each line equal weight',
+        description='Use the median of line medians when a long caption or footnote could dominate short paragraphs.',
     )
     minimum_confidence: float = Field(
         default=0,
@@ -72,9 +128,7 @@ class TypeParams(LanguageParams):
     )
 
 
-def _heights(
-    engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None, scale: float
-) -> dict[str, list[float]]:
+def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None, scale: float) -> GlyphEvidence:
     """Filter recognized symbol boxes by their centres in scan coordinates.
 
     :param engine: Page OCR engine, restricted to the selected frame.
@@ -85,10 +139,10 @@ def _heights(
     :type body: list[Rect] | None
     :param scale: Preview scale.
     :type scale: float
-    :returns: Full-resolution heights grouped by character.
-    :rtype: dict[str, list[float]]
+    :returns: Full-resolution heights grouped by character and line.
+    :rtype: GlyphEvidence
     """
-    heights: dict[str, list[float]] = defaultdict(list)
+    heights = GlyphEvidence()
     letters = set(params.letter + params.additional_letters)
     if not engine.Recognize() or not (iterator := engine.GetIterator()):
         return heights
@@ -109,7 +163,7 @@ def _heights(
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
         if body is None or any(r.left <= x < r.left + r.width and r.top <= y < r.top + r.height for r in body):
-            heights[letter].append((bottom - top) / scale)
+            heights.add(letter, symbol.BoundingBox(RIL.TEXTLINE), (bottom - top) / scale)
     return heights
 
 
@@ -119,7 +173,7 @@ class TextSize(ModelProcessor):
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='4',
+        version='5',
         title='Text size',
         summary='Measure matching body characters for Margins',
         stage=Stage.GEOMETRY,
@@ -150,7 +204,7 @@ class TextSize(ModelProcessor):
             left, top, right, bottom = 0, 0, page.width, page.height
             if frame:
                 left, top, right, bottom = frame.scaled(step_input.scale).pixel_bounds(*page.size)
-            groups: dict[str, list[float]] = {}
+            groups = GlyphEvidence()
             if left < right and top < bottom:
                 engine.SetImage(page)
                 if frame:
@@ -160,13 +214,16 @@ class TextSize(ModelProcessor):
                     body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
                 groups = _heights(engine, params, body, step_input.scale)
         data[VersionData.REFERENCE_GLYPHS] = {
-            key: {'count': len(values), 'height': median(values)} for key, values in groups.items()
+            key: {'count': len(values), 'height': median(values)} for key, values in groups.characters.items()
         }
-        heights = [height for group in groups.values() for height in group]
-        sufficient = len(heights) >= params.minimum_count
-        # Each occurrence votes once. The median is invariant to isolated OCR box outliers.
-        data[VersionData.REFERENCE_HEIGHT] = median(heights) if sufficient else 0.0
+        count = groups.count
+        lines = len(groups.lines)
+        sufficient = count >= params.minimum_count and lines >= params.minimum_lines
+        data[VersionData.REFERENCE_HEIGHT] = (
+            groups.height(balance_lines=params.balance_lines) if sufficient else NO_MEASUREMENT
+        )
         data[VersionData.MATCH_TYPE] = sufficient and params.trust_letter
-        data[VersionData.REFERENCE_COUNT] = len(heights)
+        data[VersionData.REFERENCE_COUNT] = count
+        data[VersionData.REFERENCE_LINES] = lines
         review = settle_review(data, None if sufficient else ReviewReason.LOW_CONFIDENCE, step_input.input_data)
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data, review=review)])

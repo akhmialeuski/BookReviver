@@ -77,6 +77,7 @@ class VersionData(LabeledStrEnum):
     SCAN_DPI = 'scan_dpi', 'Input DPI before placement, zero if unknown'
     REFERENCE_HEIGHT = 'reference_height', 'Median height of the reference character'
     REFERENCE_COUNT = 'reference_count', 'Occurrences of the reference characters'
+    REFERENCE_LINES = 'reference_lines', 'Distinct OCR lines containing accepted reference symbols'
     REFERENCE_GLYPHS = 'reference_glyphs', 'Median height and count by accepted character'
     MATCH_TYPE = 'match_type', 'Use the reference character even for an inconsistent scan resolution'
     GLYPH_HEIGHT = 'glyph_height', 'Median body glyph height in input pixels'
