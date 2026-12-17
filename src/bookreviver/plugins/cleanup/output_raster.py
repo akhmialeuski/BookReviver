@@ -87,7 +87,7 @@ class OutputRaster:
             data[VersionData.CONTENT_FRAME] = frame.scaled(self.factor).to_data()
         if VersionData.SCAN_FRAME in facts:
             data[VersionData.SCAN_FRAME] = self.scan_frame(step_input.scale).to_data()
-        if self.factor > 1.0:
+        if self.factor > NO_ENLARGEMENT:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * self.factor
         return data
 
