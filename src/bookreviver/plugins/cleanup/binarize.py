@@ -40,7 +40,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import ThreeDyes, ink_weights, on_white, separate_ink
+from bookreviver.plugins.cleanup.density import WHITE_PAPER_RGB, ThreeDyes, ink_weights, on_white, separate_ink
 from bookreviver.plugins.cleanup.output_raster import OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
@@ -102,9 +102,10 @@ KEEP_STAINS: float = 0.0
 FITTED_STAIN: float = 1.0
 STAIN_STRENGTH_LIMIT: float = 2.0
 # The ink of most old books is black, and the stain is the rust brown of foxing on a page whose paper is levelled to
-# white
+# white, and the second stain is a blue one, far in hue from both
 BLACK_INK_RGB: Final[str] = '#000000'
 FOXING_STAIN_RGB: Final[str] = '#BB5D38'
+BLUE_STAIN_RGB: Final[str] = '#3F7FDF'
 # The names the parameters of the form have, and the words of the form that several methods share
 WINDOW_PARAM: Final[str] = 'window'
 K_PARAM: Final[str] = 'k'
@@ -187,10 +188,8 @@ class CommonParams(Params):
             'disable separation.'
         ),
     )
-    paper_rgb: str = Field(
-        default='#FFFFFF',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    paper_rgb: HexColour = Field(
+        default=WHITE_PAPER_RGB,
         title='Paper beside the colour samples',
         description='Sample blank paper under the same light as ink and stains. Keep white for corrected samples.',
     )
@@ -209,10 +208,8 @@ class CommonParams(Params):
         title='Separate two stain colours',
         description='Use three independent reference colours. Suppress colour stains controls both stains.',
     )
-    second_stain_rgb: str = Field(
-        default='#3F7FDF',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    second_stain_rgb: HexColour = Field(
+        default=BLUE_STAIN_RGB,
         title='Second stain colour',
         description='Sample the second stain on the sampled paper, away from the ink and the first stain.',
     )
