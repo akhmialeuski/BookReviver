@@ -40,7 +40,14 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import WHITE_PAPER_RGB, ThreeDyes, ink_weights, on_white, separate_ink
+from bookreviver.plugins.cleanup.density import (
+    FITTED_STAIN,
+    WHITE_PAPER_RGB,
+    ThreeDyes,
+    ink_weights,
+    on_white,
+    separate_ink,
+)
 from bookreviver.plugins.cleanup.output_raster import OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
@@ -96,10 +103,9 @@ NO_ENLARGEMENT: float = 1.0
 KEEP_RESOLUTION: int = 0
 MIN_OUTPUT_DPI: int = 72
 MAX_OUTPUT_DPI: int = 1_200
-# How much of the fitted stain is taken out of the density of the page: zero turns the separation off, one removes the
-# whole fitted stain, and the limit takes out twice as much for a stain the sample was taken too light for
+# How much of the fitted stain is taken out of the density of the page: zero turns the separation off, and the limit
+# takes out twice the fitted stain, for a stain the sample was taken too light for
 KEEP_STAINS: float = 0.0
-FITTED_STAIN: float = 1.0
 STAIN_STRENGTH_LIMIT: float = 2.0
 # The ink of most old books is black, and the stain is the rust brown of foxing on a page whose paper is levelled to
 # white, and the second stain is a blue one, far in hue from both
