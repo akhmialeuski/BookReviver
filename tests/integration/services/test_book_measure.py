@@ -61,13 +61,11 @@ EXPECTED_PAGE: dict[str, float] = {
     NormalizeParam.MARGIN_OUTER: 8.0,
 }
 TOO_WIDE_PX: float = 30_000
-# Three pages on the target of 30, one a tenth below it that the step scales, and one a third below it, which the step
-# leaves as it is unless it is allowed to change the size by half
+# Two pages on the target of 30 and one a third below it, which the step leaves as it is unless it is allowed to change
+# the size by half
 FAR_PAGE_BLOCKS: tuple[tuple[float, float, float], ...] = (
     (300, 600, 30),
     (300, 600, 30),
-    (300, 600, 30),
-    (330, 660, 27),
     (300, 600, 20),
 )
 # The margins the measure writes add 18 percent to the block each way
@@ -369,7 +367,7 @@ class TestMeasureBook:
 
     @pytest.mark.parametrize(
         ('limit', 'width'),
-        [(None, 366.67 * MARGINS_SHARE), (50.0, 450.0 * MARGINS_SHARE)],
+        [(None, 300.0 * MARGINS_SHARE), (50.0, 450.0 * MARGINS_SHARE)],
         ids=['the-limit-the-step-starts-with', 'a-limit-the-user-set'],
     )
     async def test_a_page_the_step_leaves_unscaled_is_measured_at_its_own_size(
@@ -377,8 +375,8 @@ class TestMeasureBook:
     ) -> None:
         """Verify the page is sized by the boxes as the step places them, which leaves a far page at its own size.
 
-        Three pages are on the target of 30 pixels, one is a tenth below it and is scaled, and one is at 20, a third
-        below it, which the default limit of 25 percent leaves at 300 by 600; a limit of 50 percent scales it to 450.
+        Two pages are on the target of 30 pixels and one is at 20, a third below it, which the default limit of 25
+        percent leaves at 300 by 600 and out of the text block; a limit of 50 percent scales it to 450.
 
         :param fx_cv_kit: The processing kit with the real OpenCV plugins.
         :type fx_cv_kit: ProcessingKit

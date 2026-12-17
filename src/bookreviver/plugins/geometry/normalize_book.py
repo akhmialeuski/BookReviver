@@ -13,8 +13,11 @@ stage, and the preview of the step, lay them over the parameters that are 0, whi
 writing them anywhere, so a book needs no press of the button to have one page size.
 
 Compare glyph heights and line pitches at the same DPI. Use the median of the per-page measurements so a dense
-page has no more influence than a short page. The common page holds all scaled boxes, including those whose type is
-intentionally different. Reprocessing a subset keeps the existing sheet.
+page has no more influence than a short page. The common block is the text block of the book: the largest scaled box of
+the pages of text that is not an outlier by Tukey's fence, so every page of text has the same work area and the same
+page round it. A page of text past the fence, a page whose type is kept or too far from the target, a title or a plate
+is fitted into that block by the step, smaller and marked for review when it does not fit. Only a book with no page of
+text holds every box. Reprocessing a subset keeps the existing sheet.
 While the margins are measured they are shares of the block, written in millimetres; once the user sets one by hand the
 margins are left as they are, and the page is the largest block with the margins the step has. The line height and the
 page size are written either way. Changing the parameters of a recipe marks the pages it processed stale by the rules
@@ -48,6 +51,11 @@ NOTHING_TO_MEASURE: str = (
     'Margins has not placed any page of the book yet, so there is nothing to measure. Run the Geometry stage first.'
 )
 PERCENT: float = 100.0
+# Tukey's fence: an extent farther above the upper quartile than this many interquartile ranges is an outlier
+OUTLIER_FENCE: float = 1.5
+QUARTILES: int = 4
+# The fewest extents statistics.quantiles accepts
+FEWEST_FOR_QUARTILES: int = 2
 # The fields of the normalize step that are 0 until the book gives them a value
 BOOK_FIELDS: tuple[NormalizeParam, ...] = (
     NormalizeParam.PAGE_WIDTH,
@@ -378,27 +386,53 @@ class BookSize:
             NormalizeParam.PAGE_HEIGHT: math.ceil(block.height + vertical),
         }
 
+    @staticmethod
+    def _text_extent(extents: Sequence[float]) -> float:
+        """Take the largest extent of the pages of text that Tukey's fence does not mark as an outlier.
+
+        :param extents: Widths or heights of the scaled boxes of the pages of text, at least one.
+        :type extents: Sequence[float]
+        :returns: The extent of the text block of the book.
+        :rtype: float
+        """
+        if len(extents) < FEWEST_FOR_QUARTILES:
+            return max(extents)
+        lower, _, upper = statistics.quantiles(extents, n=QUARTILES, method='inclusive')
+        fence = upper + OUTLIER_FENCE * (upper - lower)
+        return max(extent for extent in extents if extent <= fence)
+
     def _block(self, target: TypeTarget) -> BookBlock:
-        """Find the smallest common rectangle that contains all blocks at the intended type size.
+        """Find the text block of the book at the intended type size, which every page is fitted into.
+
+        A page of text is one whose type the step scales to the target without asking for a review. Without such a
+        page the block holds every box.
 
         :param target: Output resolution and type measurements.
         :type target: TypeTarget
         :returns: Dimensions and the scale of the common margins.
         :rtype: BookBlock
         """
-        width = height = 0.0
+        boxes: list[tuple[float, float]] = []
+        text: list[tuple[float, float]] = []
         for measure in self._measures:
             # A page of another recipe is placed by the limit of its own step, so it is counted at that size
             own = target if measure.limit is None else evolve(target, limit=measure.limit)
-            factor, _ = own.factor(
+            factor, review = own.factor(
                 source=measure.calibrated_dpi or 0,
                 letters=measure.letters,
                 pitch=measure.line_height or 0,
                 keep=measure.keep_type,
                 match=measure.match,
             )
-            width = max(width, measure.width * factor)
-            height = max(height, measure.height * factor)
+            box = (measure.width * factor, measure.height * factor)
+            boxes.append(box)
+            if review is None and not measure.keep_type and (measure.letters or measure.line_height):
+                text.append(box)
+        if text:
+            width, height = (self._text_extent(extents) for extents in zip(*text, strict=True))
+        else:
+            width = max((box[0] for box in boxes), default=0.0)
+            height = max((box[1] for box in boxes), default=0.0)
         scale = MarginScale.from_dpi(target.dpi) if target.dpi else MarginScale.from_block(width)
         return BookBlock(width=width, height=height, scale=scale)
 

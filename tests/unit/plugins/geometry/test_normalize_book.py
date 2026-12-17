@@ -2,7 +2,9 @@
 
 The step scales a box to the target line height, except where the line height of its page is farther from the target
 than ``max_scale_change``: that page is left at its own size. The size of the page of the book is worked out from the
-boxes as they will stand, so a box the step leaves alone is counted as it is.
+boxes as they will stand, so a box the step leaves alone is counted as it is. The page holds the text block of the book,
+the largest box of the pages of text within Tukey's fence, and a page whose type the step does not scale is fitted into
+it rather than making it larger.
 """
 
 from typing import TYPE_CHECKING, NamedTuple
@@ -21,14 +23,13 @@ FIXED_HEIGHT_PX = 700
 BLOCK_PX: tuple[float, float] = (300.0, 600.0)
 # The line height of the book, which the median of the pages is
 TARGET_LINE_PX: float = 30.0
-# A page whose line height is within the limit of the target, and so is scaled to it: 27 is a tenth below 30
-WITHIN_LINE_PX: float = 27.0
-WITHIN_BLOCK_PX: tuple[float, float] = (330.0, 660.0)
 # The share of the box that the margins the measure writes add, which are 8, 10, 10 and 8 percent of the box
 MEASURED_SHARE: float = 1.18
 # The margins of a step that was not measured, which are 25 mm across the page and 25 mm down it
 DEFAULT_SIDE_MM: float = 25.0
 SIZE_TOLERANCE_PX: float = 3.0
+# A box half again as high as the block of the book, past Tukey's fence of the pages around it
+OUTLIER_HEIGHT_PX: float = 900.0
 CASE_ARG: str = 'case'
 NORMALIZE_KEY: str = 'geometry.normalize'
 
@@ -49,17 +50,17 @@ class CapCase(NamedTuple):
 
 
 CAP_CASES: tuple[CapCase, ...] = (
-    # 20 is a third below the target, past the default limit of 25 percent, so the box stays 300 by 600 and the box of
-    # the page that is within the limit, 330 by 660 brought down by a tenth to 367 by 733, is the largest
-    CapCase(current={}, far_line_height=20.0, width=366.67, height=733.33),
-    # With the limit at 50 percent the same page is scaled by half as much again, to 450 by 900
+    # 20 is a third below the target, past the default limit of 25 percent, so the page stays 300 by 600 and is no
+    # page of text, and the block is the two pages on the target
+    CapCase(current={}, far_line_height=20.0, width=300.0, height=600.0),
+    # With the limit at 50 percent the same page is scaled by half again, to 450 by 900, inside Tukey's fence
     CapCase(current={NormalizeParam.MAX_SCALE_CHANGE: 50.0}, far_line_height=20.0, width=450.0, height=900.0),
     # 22.5 is exactly a quarter below the target, which is still within the limit, so the box becomes 400 by 800
     CapCase(current={}, far_line_height=22.5, width=400.0, height=800.0),
-    # 22.4 is just past the limit, so the box stays as it is
-    CapCase(current={}, far_line_height=22.4, width=366.67, height=733.33),
-    # A limit of 0 scales no page that is not on the target, so the largest box is the one of 330 by 660 as it is
-    CapCase(current={NormalizeParam.MAX_SCALE_CHANGE: 0.0}, far_line_height=20.0, width=330.0, height=660.0),
+    # 22.4 is just past the limit, so the box stays as it is and the block is the pages on the target
+    CapCase(current={}, far_line_height=22.4, width=300.0, height=600.0),
+    # A limit of 0 scales no page that is not on the target, so the block is the pages on the target
+    CapCase(current={NormalizeParam.MAX_SCALE_CHANGE: 0.0}, far_line_height=20.0, width=300.0, height=600.0),
 )
 CAP_IDS: tuple[str, ...] = (
     'beyond-the-default-limit',
@@ -71,7 +72,9 @@ CAP_IDS: tuple[str, ...] = (
 
 
 def book_with(far_line_height: float) -> list[BlockMeasure]:
-    """Make the boxes of a book: three pages on the target, one within the limit of it, and one far from it.
+    """Make the boxes of a book: two pages on the target and one far from it.
+
+    Three pages are too few for Tukey's fence to mark one as an outlier, so the block is the largest page of text.
 
     :param far_line_height: The line height of the last page, in pixels.
     :type far_line_height: float
@@ -79,10 +82,8 @@ def book_with(far_line_height: float) -> list[BlockMeasure]:
     :rtype: list[BlockMeasure]
     """
     width, height = BLOCK_PX
-    on_target = [BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX) for _ in range(3)]
-    within = BlockMeasure(width=WITHIN_BLOCK_PX[0], height=WITHIN_BLOCK_PX[1], line_height=WITHIN_LINE_PX)
-    far = BlockMeasure(width=width, height=height, line_height=far_line_height)
-    return [*on_target, within, far]
+    on_target = [BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX) for _ in range(2)]
+    return [*on_target, BlockMeasure(width=width, height=height, line_height=far_line_height)]
 
 
 class TestBookSizeCapsTheScale:
@@ -120,14 +121,13 @@ class TestBookSizeCapsTheScale:
     def test_a_page_of_another_recipe_counts_by_the_limit_of_its_own_step(self) -> None:
         """Verify the limit of the step being measured does not enlarge a page that its own step leaves at its size.
 
-        The far page is a third below the target and was placed by a step that allows no change, so it stays 300 by
-        600 even though the step being measured would scale it by half again, and the page within the limit is the
-        largest box.
+        The far page is a third below the target and was placed by a step that allows no change, so it stays out of
+        the text block even though the step being measured would scale it by half again, to 450 by 900.
         """
-        *others, far = book_with(far_line_height=20.0)
-        pinned = [*others, BlockMeasure(width=far.width, height=far.height, line_height=far.line_height, limit=0.0)]
+        *on_target, far = book_with(far_line_height=20.0)
+        pinned = [*on_target, BlockMeasure(width=far.width, height=far.height, line_height=far.line_height, limit=0.0)]
         page = BookSize(pinned).by_the_book({NormalizeParam.MAX_SCALE_CHANGE: 50.0})
-        width, height = (side * TARGET_LINE_PX / WITHIN_LINE_PX for side in WITHIN_BLOCK_PX)
+        width, height = BLOCK_PX
         margin_px = width * DEFAULT_SIDE_MM / NOMINAL_BLOCK_MM
         assert (page[NormalizeParam.PAGE_WIDTH], page[NormalizeParam.PAGE_HEIGHT]) == pytest.approx(
             (width + margin_px, height + margin_px), abs=SIZE_TOLERANCE_PX
@@ -145,6 +145,51 @@ class TestBookSizeCapsTheScale:
         measured = BookSize([*on_target, far]).measured({})
         # A tenth of a block of 300 pixels at 300 dpi is 2.54 mm
         assert measured[NormalizeParam.MARGIN_INNER] == pytest.approx(width / 10 / (300.0 / MM_PER_INCH), abs=0.05)
+
+
+class TestBookSizeTakesTheTextBlock:
+    """Tests for the block of the book: the pages of text make it, and every other page is fitted into it."""
+
+    @staticmethod
+    def page_of(measures: list[BlockMeasure]) -> tuple[float, float]:
+        """Give the width and the height of the block of a book, the page without the margins of a step not measured.
+
+        :param measures: The boxes of the pages of the book.
+        :type measures: list[BlockMeasure]
+        :returns: Width and height of the block in pixels.
+        :rtype: tuple[float, float]
+        """
+        page = BookSize(measures).by_the_book({})
+        page_width, page_height = float(page[NormalizeParam.PAGE_WIDTH]), float(page[NormalizeParam.PAGE_HEIGHT])
+        width = page_width / (1 + DEFAULT_SIDE_MM / NOMINAL_BLOCK_MM)
+        return width, page_height - (page_width - width)
+
+    def test_a_page_of_text_past_the_fence_does_not_enlarge_the_block(self) -> None:
+        """Verify a taller page of text, such as one whose box takes in a stain under the text, is left out of the block.
+
+        Six pages are 300 by 600 and 610 high, and one is 900 high, far past the upper quartile, so the block is the
+        tallest of the six.
+        """
+        width, height = BLOCK_PX
+        pages = [BlockMeasure(width=width, height=height + index * 2, line_height=TARGET_LINE_PX) for index in range(6)]
+        tall = BlockMeasure(width=width, height=OUTLIER_HEIGHT_PX, line_height=TARGET_LINE_PX)
+        assert self.page_of([*pages, tall]) == pytest.approx((width, height + 10), abs=SIZE_TOLERANCE_PX)
+
+    def test_a_page_whose_type_is_kept_is_fitted_into_the_block_of_the_text(self) -> None:
+        """Verify a plate wider than the text, whose type the step keeps, does not make the page of the book wider."""
+        width, height = BLOCK_PX
+        text = [BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX) for _ in range(2)]
+        plate = BlockMeasure(width=width * 2, height=height, line_height=None, keep_type=True)
+        assert self.page_of([*text, plate]) == pytest.approx(BLOCK_PX, abs=SIZE_TOLERANCE_PX)
+
+    def test_a_book_with_no_page_of_text_holds_every_box(self) -> None:
+        """Verify the block of a book of pages whose type is kept is the largest box in each direction."""
+        width, height = BLOCK_PX
+        boxes = [
+            BlockMeasure(width=width, height=height, line_height=None, keep_type=True),
+            BlockMeasure(width=width / 2, height=OUTLIER_HEIGHT_PX, line_height=None, keep_type=True),
+        ]
+        assert self.page_of(boxes) == pytest.approx((width, OUTLIER_HEIGHT_PX), abs=SIZE_TOLERANCE_PX)
 
 
 class TestNormalizeBook:
