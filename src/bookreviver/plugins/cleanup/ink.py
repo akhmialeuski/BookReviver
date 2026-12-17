@@ -1,17 +1,19 @@
 """The base of the steps that change the black ink of a black and white page.
 
-``cleanup.despeckle`` and ``cleanup.thickness`` both read a page whose ink is every pixel that is pure black, so the
-tones of a picture on a mixed page are never taken for ink, change that ink, and hand the page on with the facts of its
+``cleanup.despeckle`` and ``cleanup.thickness`` both read a page whose ink is every pure black pixel outside the
+picture regions of a mixed page. They change that ink and hand the page on with the facts of its
 input carried over: the size, the colour mode, the frame of the content and the reason an earlier step wants the page
 looked at. This base does the reading and the handing on, and a step only says what it does to the ink.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, override
 
 import numpy as np
 
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.geometry import Regions
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import (
@@ -24,10 +26,10 @@ from bookreviver.plugins.kit.cv_image import (
     read_samples,
     settle_review,
 )
+from bookreviver.plugins.kit.pictures import PictureZones
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
     from numpy.typing import NDArray
@@ -66,15 +68,24 @@ class InkProcessor(ModelProcessor, ABC):
         """
 
     @staticmethod
-    def ink_of(image: Samples) -> NDArray[np.bool_]:
-        """Find the ink of a page, which is every pixel that is pure black.
+    def ink_of(image: Samples, step_input: StepInput) -> tuple[NDArray[np.bool_], NDArray[np.bool_] | None]:
+        """Exclude picture pixels from text analysis and return the boundary for stroke growth.
 
-        :param image: The samples of the page.
+        :param image: Samples of the page.
         :type image: Samples
-        :returns: True where the pixel is black in every plane.
-        :rtype: NDArray[np.bool_]
+        :param step_input: Input carrying the effective picture polygons from binarization.
+        :type step_input: StepInput
+        :returns: Text ink and the picture mask, absent on pages without picture regions.
+        :rtype: tuple[NDArray[np.bool_], NDArray[np.bool_] | None]
         """
-        return np.all(image == BLACK, axis=2) if image.ndim == COLOR_PLANES else image == BLACK
+        ink = np.all(image == BLACK, axis=2) if image.ndim == COLOR_PLANES else image == BLACK
+        stored = step_input.input_data.get(VersionData.PICTURE_REGIONS)
+        if not isinstance(stored, Mapping):
+            return ink, None
+        regions = Regions.from_data(stored).scaled(step_input.scale)
+        protected = PictureZones.paint(image.shape, regions).astype(np.bool_)
+        ink[protected] = False
+        return ink, protected
 
     @staticmethod
     def finish(
@@ -104,6 +115,8 @@ class InkProcessor(ModelProcessor, ABC):
         color_mode = color_mode_of(samples, facts)
         carried = image_data(samples, facts, color_mode)
         carried |= data
+        if VersionData.PICTURE_REGIONS in facts:
+            carried[VersionData.PICTURE_REGIONS] = facts[VersionData.PICTURE_REGIONS]
         if frame := content_frame_of(facts):
             carried[VersionData.CONTENT_FRAME] = frame.to_data()
         review = settle_review(carried, None, facts)

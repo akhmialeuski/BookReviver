@@ -14,6 +14,9 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.binarize import FITTED_STAIN
+from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH
+from bookreviver.plugins.kit.base import COLOUR_FORMAT
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.cleanup_pages import (
     INK,
@@ -51,6 +54,15 @@ MODE: str = 'mode'
 WINDOW: str = 'window'
 K: str = 'k'
 OUTPUT_DPI_PARAM: str = 'output_dpi'
+STAIN_STRENGTH: str = 'stain_strength'
+STAIN_RGB: str = 'stain_rgb'
+INK_RGB: str = 'ink_rgb'
+ORIGINAL_PICTURES: str = 'original_pictures'
+STRENGTH: str = 'strength'
+AMOUNT: str = 'amount'
+FORMAT: str = 'format'
+# The yellowed paper the pages of the stain tests are drawn on
+YELLOWED_PAPER: tuple[int, int, int] = (245, 220, 160)
 OTSU: BinarizationMethod = BinarizationMethod.OTSU
 SAUVOLA: BinarizationMethod = BinarizationMethod.SAUVOLA
 MIXED: OutputMode = OutputMode.MIXED
@@ -72,7 +84,17 @@ WINDOW_FIELDS: dict[str, set[str]] = {
     'su': {WINDOW},
     'bradley': {WINDOW},
 }
-COMMON_FIELDS: set[str] = {MODE, 'thickness', 'smooth', OUTPUT_DPI_PARAM, METHOD}
+COMMON_FIELDS: set[str] = {
+    MODE,
+    STAIN_STRENGTH,
+    STAIN_RGB,
+    INK_RGB,
+    ORIGINAL_PICTURES,
+    'thickness',
+    'smooth',
+    OUTPUT_DPI_PARAM,
+    METHOD,
+}
 # The names of the work directories of the tests that run a step twice, and the frame the crop recorded
 GLOBAL_DIR: str = 'global'
 REMOVED_DIR: str = 'removed'
@@ -125,6 +147,217 @@ def _rectangle(rows: slice, columns: slice, mode: ZoneMode) -> Regions:
     return Regions(zones=(Zone(mode=mode, points=tuple(Point(x=x, y=y) for x, y in corners)),))
 
 
+class TestStainSeparation:
+    """Tests for optical density and protected picture zones."""
+
+    def test_stain_suppression_separates_brown_dirt_from_gray_ink(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Draw marks of equal brightness, compare defaults and suppression, then check a protected picture.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Output directory.
+        :type tmp_path: Path
+        """
+        scan = Image.new('RGB', (600, 800), YELLOWED_PAPER)
+        stain = (180, 80, 35)
+        stroke = (105, 105, 105)
+        scan.paste(stain, (40, 50, 45, 55))
+        scan.paste(stroke, (60, 50, 65, 55))
+        scan.paste(stain, (150, 150, 155, 155))
+        image = save(image=scan, path=tmp_path / PAGE_NAME)
+        original = run_step(processor=fx_binarize, image=image, workdir=tmp_path)
+        assert original.image is not None
+        before = read_gray(path=original.image)
+        expect(before[52, 42] == before[52, 62] == INK)
+        output = run_step(
+            processor=fx_binarize,
+            image=image,
+            workdir=tmp_path,
+            params={MODE: MIXED, STAIN_STRENGTH: FITTED_STAIN},
+            edit=_rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD),
+        )
+        assert output.image is not None
+        after = read_gray(path=output.image)
+        expect(after[52, 42] == PAPER)
+        expect(after[52, 62] == INK)
+        expect(INK < after[152, 152] < PAPER)
+        assert_expectations()
+
+    @pytest.mark.parametrize('sample', ['#888888', 'brown', '#11223Z'])
+    def test_invalid_stain_reference_is_rejected(self, fx_binarize: Processor, sample: str) -> None:
+        """Reject neutral and malformed reference colours.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param sample: Invalid reference.
+        :type sample: str
+        """
+        with pytest.raises(InvalidParametersError):
+            fx_binarize.validate_params({STAIN_RGB: sample})
+
+    def test_ink_crossing_a_blue_stain_is_continuous(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Draw a calibrated stain over a faint stroke, separate them, and verify the entire ink mask.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        page = np.full((800, 600, 3), PAPER, dtype=np.uint8)
+        page[390:400, 80:520] = (63, 127, 223)
+        page[300:500, 298:302] = 127
+        page[390:400, 298:302] = (31, 63, 111)
+        source = save(image=Image.fromarray(page), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            processor=fx_binarize,
+            image=source,
+            workdir=tmp_path,
+            params={STAIN_STRENGTH: FITTED_STAIN, STAIN_RGB: '#3F7FDF'},
+        )
+        assert output.image is not None
+        expected = np.full(page.shape[:2], PAPER, dtype=np.uint8)
+        expected[300:500, 298:302] = INK
+        np.testing.assert_array_equal(read_gray(path=output.image), expected)
+
+    @pytest.mark.parametrize('ink', ['#FFFFFF', '#7F3F1F', '#3F0F03'])
+    def test_collinear_ink_and_stain_are_rejected(self, fx_binarize: Processor, ink: str) -> None:
+        """Reject white, identical and doubled stain densities before the batch starts.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param ink: Reference with no independent colour information.
+        :type ink: str
+        """
+        with pytest.raises(InvalidParametersError):
+            fx_binarize.validate_params({INK_RGB: ink, STAIN_RGB: '#7F3F1F'})
+
+    def test_ochre_ink_survives_a_brown_stain(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Recover every coloured stroke pixel, including the overlap of two calibrated absorbers.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        page = np.full((800, 600, 3), PAPER, dtype=np.uint8)
+        page[390:400, 80:520] = (127, 63, 31)
+        page[300:500, 298:302] = (127, 95, 31)
+        # Reflectances multiply in the overlap, using the same one-count black offset as the scanner model.
+        page[390:400, 298:302] = (63, 23, 3)
+        source = save(image=Image.fromarray(page), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            processor=fx_binarize,
+            image=source,
+            workdir=tmp_path,
+            params={STAIN_STRENGTH: FITTED_STAIN, STAIN_RGB: '#7F3F1F', INK_RGB: '#7F5F1F'},
+        )
+        assert output.image is not None
+        expected = np.full(page.shape[:2], PAPER, dtype=np.uint8)
+        expected[300:500, 298:302] = INK
+        np.testing.assert_array_equal(read_gray(path=output.image), expected)
+
+    @pytest.mark.parametrize('amount', [-1, 0, 1])
+    def test_mixed_halftone_survives_ink_steps_and_manual_exclusions(
+        self, fx_binarize: Processor, fx_despeckle: Processor, fx_thickness: Processor, tmp_path: Path, amount: int
+    ) -> None:
+        """Verify black dots, stroke edges and the valid text inside a hole in a protected picture.
+
+        :param fx_binarize: Mixed output processor.
+        :type fx_binarize: Processor
+        :param fx_despeckle: Dust removal processor.
+        :type fx_despeckle: Processor
+        :param fx_thickness: Stroke processor.
+        :type fx_thickness: Processor
+        :param tmp_path: Output folder.
+        :type tmp_path: Path
+        :param amount: Shrink, preserve or grow strokes.
+        :type amount: int
+        """
+        pixels = np.full((800, 600, 3), PAPER, dtype=np.uint8)
+        pixels[DRAWN_ROWS, DRAWN_COLUMNS] = (215, 193, 125)
+        pixels[120, 120] = INK
+        pixels[140:150, 130:140] = INK
+        pixels[140:150, 95:100] = INK
+        pixels[110:190, 200:300] = PAPER
+        pixels[150, 250] = INK
+        pixels[250:550:30, 60:540] = INK
+        source = save(image=Image.fromarray(pixels), path=tmp_path / PAGE_NAME)
+        add = _rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD)
+        exclude = _rectangle(slice(110, 189), slice(200, 299), ZoneMode.REMOVE)
+        mixed = run_step(
+            fx_binarize,
+            source,
+            tmp_path,
+            {MODE: MIXED, ORIGINAL_PICTURES: True},
+            edit=Regions(zones=add.zones + exclude.zones),
+        )
+        assert mixed.image is not None
+        cleaned = run_step(fx_despeckle, mixed.image, tmp_path, {STRENGTH: MAX_STRENGTH}, facts=mixed.data)
+        assert cleaned.image is not None
+        assert cleaned.mask is not None
+        mask = read_gray(cleaned.mask)
+        expect(mask[120, 120] == INK)
+        expect(mask[150, 250] == PAPER)
+        changed = run_step(fx_thickness, cleaned.image, tmp_path, {AMOUNT: amount}, facts=cleaned.data)
+        assert changed.image is not None
+        with Image.open(changed.image) as image:
+            np.testing.assert_array_equal(np.asarray(image)[DRAWN_ROWS, 100:200], pixels[DRAWN_ROWS, 100:200])
+        assert_expectations()
+
+    @pytest.mark.parametrize('scale', [1.0, 0.5])
+    def test_picture_coordinates_follow_output_dpi_and_preview_scale(
+        self, fx_binarize: Processor, tmp_path: Path, scale: float
+    ) -> None:
+        """Verify the saved polygons are in full output pixels, including on a preview.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param scale: Ratio of the input image to the full scan.
+        :type scale: float
+        """
+        width, height = 600, 800
+        scan = Image.new('L', (round(width * scale), round(height * scale)), PAPER)
+        source = save(image=scan, path=tmp_path / PAGE_NAME)
+        drawn = _rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD)
+        out = run_step(
+            fx_binarize,
+            source,
+            tmp_path,
+            {MODE: MIXED, OUTPUT_DPI_PARAM: OUTPUT_DPI},
+            edit=drawn,
+            scale=scale,
+            facts={VersionData.DPI: SCAN_DPI, VersionData.WIDTH_PX: width, VersionData.HEIGHT_PX: height},
+        )
+        factor = OUTPUT_DPI / SCAN_DPI if scale == 1 else 1.0
+        assert out.data[VersionData.PICTURE_REGIONS] == drawn.scaled(factor).to_data()
+
+    def test_original_picture_pixels_survive_stain_removal(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Compare a protected gradient with the input pixel for pixel after stain separation.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        pixels = np.full((800, 600, 3), YELLOWED_PAPER, dtype=np.uint8)
+        pixels[DRAWN_ROWS, DRAWN_COLUMNS, 0] = np.arange(300).astype(np.uint8)
+        source = save(image=Image.fromarray(pixels), path=tmp_path / PAGE_NAME)
+        output = run_step(
+            processor=fx_binarize,
+            image=source,
+            workdir=tmp_path,
+            params={MODE: MIXED, STAIN_STRENGTH: FITTED_STAIN, ORIGINAL_PICTURES: True},
+            edit=_rectangle(DRAWN_ROWS, DRAWN_COLUMNS, ZoneMode.ADD),
+        )
+        assert output.image is not None
+        with Image.open(output.image) as result:
+            np.testing.assert_array_equal(
+                np.asarray(result)[DRAWN_ROWS, DRAWN_COLUMNS], pixels[DRAWN_ROWS, DRAWN_COLUMNS]
+            )
+
+
 class TestBinarize:
     """Tests for Binarize."""
 
@@ -155,6 +388,9 @@ class TestBinarize:
         fields = {properties[METHOD][CONST]: set(properties) for properties in options}
         offered = set(fields)
         expect(offered == METHODS_OFFERED)
+        for properties in options:
+            expect(properties[INK_RGB][FORMAT] == COLOUR_FORMAT)
+            expect(properties[STAIN_RGB][FORMAT] == COLOUR_FORMAT)
         for method, extra in WINDOW_FIELDS.items():
             expect(fields[method] == COMMON_FIELDS | extra)
         assert_expectations()
@@ -383,6 +619,7 @@ class TestBinarize:
         expect(set(np.unique(text)) == {INK, PAPER})
         expect(output.color_mode is ColorMode.GRAY)
         expect(len(output.data[VersionData.ZONES]) == 1)
+        expect(output.data[VersionData.PICTURE_REGIONS] == {Regions.ZONES_KEY: output.data[VersionData.ZONES]})
         assert_expectations()
 
     def test_mixed_mode_of_a_page_with_no_picture_is_black_and_white(

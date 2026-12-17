@@ -157,6 +157,19 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
       .getByTestId('panel-settings')
       .locator('button[aria-haspopup="listbox"]')
       .first();
+    const ink = page.getByRole('textbox', { name: 'Ink colour on white paper', exact: true });
+    const stain = page.getByRole('textbox', { name: 'Stain colour on white paper', exact: true });
+    const swatch = page.getByLabel('Ink colour on white paper (RGB)', { exact: true });
+    await expect(ink).toHaveValue('#000000');
+    await expect(stain).toHaveValue('#BB5D38');
+    await ink.fill('#7F5F1F');
+    await expect(swatch).toHaveValue('#7f5f1f');
+    await stain.fill('#7F3F1F');
+    await stain.scrollIntoViewIfNeeded();
+    await snap(page, 'cleanup-ink-samples');
+    await swatch.fill('#000000');
+    await expect(ink).toHaveValue('#000000');
+    await stain.fill('#BB5D38');
     await expect(method).toHaveText('Sauvola');
     await page.getByRole('slider', { name: 'Coefficient k' }).scrollIntoViewIfNeeded();
     await snap(page, 'cleanup-method-form');

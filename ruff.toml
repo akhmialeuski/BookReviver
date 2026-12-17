@@ -29,6 +29,8 @@ runtime-evaluated-base-classes = [
     "bookreviver.adapters.persistence.sqlalchemy.tables.base.BookTable",
     "bookreviver.api.schemas.base.RequestModel",
     "bookreviver.api.schemas.base.ResponseModel",
+    # The parameters of a processor derive from the base of the plugin kit, and Pydantic reads their types at runtime
+    "bookreviver.plugins.kit.base.Params",
 ]
 # dishka resolves the return annotations of its providers, and FastAPI and dishka those of routes, at runtime.
 # Ruff infers that a module's router is an APIRouter, so ``@router.get`` matches ``fastapi.APIRouter.get`` and a

@@ -19,13 +19,12 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from bookreviver.domain.geometry import Point, Zone, ZoneMode
+from bookreviver.domain.geometry import Point, Regions, Zone, ZoneMode
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE, OtsuSplit, odd_size
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from bookreviver.domain.geometry import Regions
     from bookreviver.plugins.kit.cv_image import Samples
 
 type Planes = NDArray[np.float32]
@@ -217,8 +216,22 @@ class PictureZones:
         :rtype: Samples
         """
         width, height = self._size
-        mask = np.zeros((height, width), dtype=np.uint8)
-        for zone in [*found, *(() if edit is None else edit.zones)]:
+        regions = Regions(zones=tuple(found) + (() if edit is None else edit.zones))
+        return self.paint((height, width), regions)
+
+    @staticmethod
+    def paint(shape: tuple[int, ...], regions: Regions) -> Samples:
+        """Rasterise the ordered additions and exclusions identically at every cleanup step.
+
+        :param shape: Page height and width, optionally followed by the channel count.
+        :type shape: tuple[int, ...]
+        :param regions: Picture polygons in the coordinates of the current raster.
+        :type regions: Regions
+        :returns: A binary plane with one inside the protected pictures.
+        :rtype: Samples
+        """
+        mask = np.zeros(shape[:2], dtype=np.uint8)
+        for zone in regions.zones:
             polygon = np.array([[round(point.x), round(point.y)] for point in zone.points], dtype=np.int32)
             value = ZONE_VALUE if zone.mode is ZoneMode.ADD else 0
             cv2.fillPoly(mask, [polygon], value)
