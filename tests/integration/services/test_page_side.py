@@ -14,8 +14,9 @@ from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.processing import StepResult
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.builders.domain import SPLIT_NONE
-from tests.harness.builders.processing import ProcessingKit
+from tests.harness.builders.processing import ProcessingKit, found_stage
 from tests.harness.builders.spreads import run_stage
+from tests.harness.concurrency.meanwhile import change_while_writing
 from tests.harness.fakes.processors import FakeProcessor
 
 if TYPE_CHECKING:
@@ -142,3 +143,30 @@ class TestPageSide:
         expect([version.data[SIDE_KEY] for version in after] == [PageSide.LEFT.value, PageSide.RIGHT.value])
         expect(all(old.id != new.id for old, new in zip(before, after, strict=True)))
         assert_expectations()
+
+    async def test_a_page_moved_to_the_other_side_while_its_step_runs_is_skipped(
+        self, fx_sided_kit: ProcessingKit, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify a run whose page changes sides while the step computes makes nothing current.
+
+        The step read the right side, and a page put before it while the step runs moves it to the left, so the version
+        made is no longer the one the inputs of the stage give, and the change that would make it current is skipped.
+
+        :param fx_sided_kit: The processing kit with the step that reads the side.
+        :type fx_sided_kit: ProcessingKit
+        :param monkeypatch: Fixture that restores the writer of renditions.
+        :type monkeypatch: pytest.MonkeyPatch
+        """
+        actor, book_id = await fx_sided_kit.seed_book()
+        page, _ = await fx_sided_kit.seed_scan_page(book_id, order_key='b0')
+        await fx_sided_kit.seed_base_version(book_id, page)
+
+        async def put_a_page_before() -> None:
+            """Put a page before the page, which moves it to the left side."""
+            newcomer, _ = await fx_sided_kit.seed_scan_page(book_id, order_key='a0')
+            await fx_sided_kit.seed_base_version(book_id, newcomer)
+
+        change_while_writing(fx_sided_kit, monkeypatch, put_a_page_before)
+        await run_stage(fx_sided_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
+
+        assert await found_stage(book_id, page, Stage.GEOMETRY, databases=fx_sided_kit.databases) is None

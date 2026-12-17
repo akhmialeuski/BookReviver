@@ -53,7 +53,11 @@ if TYPE_CHECKING:
 
 
 class StageFreshness:
-    """Works out whether stage records are up to date from the inputs of their stages, built once by the container."""
+    """Works out whether stage records are up to date from the inputs of their stages, built by ``StageRuns``.
+
+    :ivar processors: The processors the application can run, with the versions installed.
+    :ivar book_steps: The halves of the plugins that read the book, by step.
+    """
 
     def __init__(self, *, processors: ProcessorCatalog) -> None:
         """Work with the processors of the application.
@@ -92,7 +96,12 @@ class StageFreshness:
 
 
 class FreshnessWork:
-    """The freshness of the records of one transaction, over what is read for all of them once."""
+    """The freshness of the records of one transaction, over what is read for all of them once.
+
+    :ivar freshness: What the work belongs to, which holds the processors.
+    :ivar repos: Repositories of the transaction, which are only read.
+    :ivar records: The records to judge, without those whose freshness is not asked.
+    """
 
     def __init__(self, freshness: StageFreshness, repos: BookRepositories, records: Sequence[PageStage]) -> None:
         """Take the records to judge.
@@ -106,9 +115,11 @@ class FreshnessWork:
         """
         self.freshness = freshness
         self.repos = repos
+
         self.records = [
             record for record in records if record.state is not StageState.FAILED and not record.stage.manual
         ]
+
         self._checked: dict[tuple[str, str], MetadataMap] = {}
         self._parts: list[StepValues] | None = None
         self._positions: dict[PageId, int] | None = None
@@ -160,22 +171,15 @@ class FreshnessWork:
     def current(self, recipe: Recipe) -> Recipe:
         """Give a stored recipe with the parameters of each step as its processor writes them now, as a run reads it.
 
-        A step whose processor is gone or refuses its stored parameters is given as stored, as ``RecipeBook`` does.
-
         :param recipe: The recipe as stored.
         :type recipe: Recipe
         :returns: The recipe with the checked parameters of each step it could check.
         :rtype: Recipe
         """
-        steps: list[Step] = []
-        for step in recipe.steps:
-            try:
-                steps.append(
-                    evolve(step, params=self.check(self.freshness.processors.get(step.processor_key), step.params))
-                )
-            except NotFoundError, InvalidParametersError:
-                steps.append(step)
-        return evolve(recipe, steps=tuple(steps))
+        processors = self.freshness.processors
+        return recipe.checked(
+            lambda step: evolve(step, params=self.check(processors.get(step.processor_key), step.params))
+        )
 
     def layers(self, page: Page) -> PageLayers:
         """Give the layers of a page over the values of the parts of the book and the order read once.
@@ -198,7 +202,15 @@ class FreshnessWork:
 
 
 class StageJudgement:
-    """The records of one stage, judged against the recipes of the stage and the states of their steps."""
+    """The records of one stage, judged against the recipes of the stage and the states of their steps.
+
+    :ivar work: The work of the transaction.
+    :ivar stage: The stage.
+    :ivar records: The records of the stage.
+    :ivar pages: The pages of the records, by identifier.
+    :ivar recipes: The recipes of the stage by kind, as a run reads them.
+    :ivar inputs: The current input of the stage on each page of the records.
+    """
 
     def __init__(
         self, work: FreshnessWork, stage: Stage, records: Sequence[PageStage], pages: Mapping[PageId, Page]
@@ -218,11 +230,13 @@ class StageJudgement:
         self.stage = stage
         self.records = records
         self.pages = pages
+
         repos = work.repos
         self.recipes: dict[RecipeKind, Recipe] = {
             recipe.kind: work.current(recipe) for recipe in repos.recipes.list_for_stage(stage)
         }
         self.inputs = BookContent(repos).pages.inputs(stage, [record.page_id for record in records])
+
         self._states: dict[PageStepKey, PageStepState] = {}
         self._states_read: set[RecipeId] = set()
         self._left_halves: dict[ScanId, Page] | None = None
@@ -251,11 +265,13 @@ class StageJudgement:
         page = self.pages[record.page_id]
         if (recipe := self.recipes.get(page.recipe_kind)) is None:
             return None
+
         steps = self.steps(record, recipe)
         source = self.inputs.get(record.page_id)
         # The page split reads the scan of the page, so its first step reads no version
         if not steps or (source is None and self.stage is not Stage.PAGE_SPLIT):
             return PageVersionId('')
+
         layers = self.work.layers(page)
         input_id: PageVersionId | None = None if source is None else source.id
         try:
@@ -270,6 +286,7 @@ class StageJudgement:
             return None
         except InvalidParametersError:
             return PageVersionId('')
+
         return input_id
 
     def _splits(self, step: Step) -> bool:
@@ -460,9 +477,11 @@ class BookChains:
         book_step = None if first is None else work.freshness.book_steps.of(first)
         if first is None or made is None or book_step is None:
             return {}
+
         processor = work.freshness.processors.get(first.processor_key)
         params = work.check(processor, first.params)
         if not book_step.leaves_to_book(params):
             return {}
+
         gave = made.params if made.book is None else made.book
         return {name: gave[name] for name in processor.spec.book_fields if name in gave and not params.get(name)}
