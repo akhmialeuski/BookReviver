@@ -28,11 +28,19 @@ const PAGES_READ = 'listPagesApiV1BooksBookIdPagesGet';
 // What the reads of the settings and the histories, which match by a predicate, are recorded as
 const BY_PREDICATE = 'predicate';
 
-function job(state: JobSchema['state'], done = 1, total = 4): JobSchema {
+// A run of a stage, which the progress of the book counts while it runs
+const STAGE_RUN: Pick<JobSchema, 'kind' | 'stage'> = { kind: 'run-stage', stage: 'geometry' };
+
+function job(
+  state: JobSchema['state'],
+  done = 1,
+  total = 4,
+  { kind, stage }: Pick<JobSchema, 'kind' | 'stage'> = { kind: 'import-source', stage: null },
+): JobSchema {
   return {
     id: 'j-1',
-    kind: 'import-source',
-    stage: null,
+    kind,
+    stage,
     state,
     progress: { done, total, fraction: total === 0 ? 0 : done / total },
     error: '',
@@ -261,11 +269,11 @@ describe('applyBookEvent', () => {
     ).toEqual(job('running'));
   });
 
-  it('reads the reads that show the jobs when a job ends, and not the pages', () => {
+  it('reads the jobs, the stages and the book when a run of a stage ends, and not the pages', () => {
     applyBookEvent(
       queryClient,
       BOOK_ID,
-      { event: EventName.JobChanged, data: job('succeeded', 4) },
+      { event: EventName.JobChanged, data: job('succeeded', 4, 4, STAGE_RUN) },
       sync,
     );
 
@@ -277,6 +285,17 @@ describe('applyBookEvent', () => {
       'listStagePagesApiV1BooksBookIdStagesStagePagesGet',
       'listStagesApiV1BooksBookIdStagesGet',
     ]);
+  });
+
+  it('reads the jobs alone when a job that runs no stage ends', () => {
+    applyBookEvent(
+      queryClient,
+      BOOK_ID,
+      { event: EventName.JobChanged, data: job('succeeded', 4) },
+      sync,
+    );
+
+    expect(invalidated()).toEqual(['listBookJobsApiV1BooksBookIdJobsGet']);
   });
 
   it('marks the jobs stale at the start and at the end of a burst of progress events of a running job', () => {

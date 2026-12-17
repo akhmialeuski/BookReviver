@@ -1,5 +1,6 @@
 """Application factory: wires the container, error handling, pagination, security and routers."""
 
+import gc
 import logging
 from collections.abc import Callable
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -106,11 +107,15 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         """Prepare the start, run the application, and close the container at shutdown, which cancels the jobs running.
 
-        ``prepare_start`` does what is done once before the first request. A task group runs around the application:
-        it closes the books nobody used for their idle limit, deletes the sessions that outlived their lifetime, and,
-        while the measurements are on, it runs the probe of the event-loop lag. The group is cancelled before the
-        container closes, so the last tick of the probe is recorded before the exporter flushes the file and no book is
-        closed under the disposal of the registry.
+        ``prepare_start`` does what is done once before the first request. What the start built, the modules, the
+        plugins and the container, lives as long as the process, so it is frozen out of the garbage collector. A full
+        collection holds the interpreter lock while it walks every object it tracks, which held the event loop for 100
+        to 350 ms, and it never walks a frozen object. The shutdown hands the frozen objects back to the collector.
+
+        A task group runs around the application: it closes the books nobody used for their idle limit, deletes the
+        sessions that outlived their lifetime, and, while the measurements are on, it runs the probe of the event-loop
+        lag. The group is cancelled before the container closes, so the last tick of the probe is recorded before the
+        exporter flushes the file and no book is closed under the disposal of the registry.
 
         :param _app: The application, required by FastAPI's lifespan signature and unused.
         :type _app: FastAPI
@@ -120,6 +125,7 @@ def create_app(
         """
         try:
             await prepare_start(container)
+            gc.freeze()
             async with AsyncExitStack() as stack:
                 group = await stack.enter_async_context(anyio.create_task_group())
                 # Registered after the group, so it runs first on exit and the group has nothing left to wait for
@@ -134,6 +140,7 @@ def create_app(
                     group.start_soon(probe.run)
                 yield
         finally:
+            gc.unfreeze()
             await container.close()
 
     app = FastAPI(title='BookReviver', lifespan=lifespan)
