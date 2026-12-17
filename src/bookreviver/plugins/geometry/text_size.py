@@ -16,7 +16,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
 from bookreviver.plugins.kit.heron import detect
-from bookreviver.plugins.kit.tess import LanguageParams, tesseract
+from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE, LanguageParams, tesseract
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -104,9 +104,10 @@ class TypeParams(LanguageParams):
         description='Use the median of line medians when a long caption or footnote could dominate short paragraphs.',
     )
     minimum_confidence: float = Field(
-        default=0,
-        ge=0,
-        le=100,
+        default=ANY_CONFIDENCE,
+        ge=ANY_CONFIDENCE,
+        le=FULL_CONFIDENCE,
+        allow_inf_nan=False,
         title='Minimum OCR confidence (%)',
         description='Exclude uncertain symbols from the measurements. Zero accepts every recognized reference.',
     )

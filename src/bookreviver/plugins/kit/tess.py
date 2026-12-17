@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
     from bookreviver.ports.processing import ProcessorSettings
 
+# Tesseract reports symbol confidence on the closed percentage scale.
+ANY_CONFIDENCE = 0.0
+FULL_CONFIDENCE = 100.0
+
 REVISION = '87416418657359cb625c412a48b6e1d6d41c29bd'
 DIGESTS = {
     'rus': 'e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225',
