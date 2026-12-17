@@ -41,8 +41,14 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, Version
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
-from bookreviver.plugins.cleanup.density import ink_weights, separate_ink, three_dyes
-from bookreviver.plugins.cleanup.output_raster import OutputRaster
+from bookreviver.plugins.cleanup.density import (
+    FITTED_STAIN,
+    WHITE_PAPER_RGB,
+    ink_weights,
+    separate_ink,
+    three_dyes,
+)
+from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
@@ -93,21 +99,19 @@ SHIFT_SIGMA_PX: float = 0.7
 MIN_WINDOW_PX: int = 3
 MAX_WINDOW_PX: int = 301
 MAX_ENLARGEMENT: float = 4.0
-# The factor of a page made at the size of its scan
-NO_ENLARGEMENT: float = 1.0
 # Zero keeps the resolution of the scan, and no scan is made below the least resolution
 KEEP_RESOLUTION: int = 0
 MIN_OUTPUT_DPI: int = 72
 MAX_OUTPUT_DPI: int = 1_200
-# How much of the fitted stain is taken out of the density of the page: zero turns the separation off, one removes the
-# whole fitted stain, and the limit takes out twice as much for a stain the sample was taken too light for
+# How much of the fitted stain is taken out of the density of the page: zero turns the separation off, and the limit
+# takes out twice the fitted stain, for a stain the sample was taken too light for
 KEEP_STAINS: float = 0.0
-FITTED_STAIN: float = 1.0
 STAIN_STRENGTH_LIMIT: float = 2.0
 # The ink of most old books is black, and the stain is the rust brown of foxing on a page whose paper is levelled to
-# white
+# white, and the second stain is a blue one, far in hue from both
 BLACK_INK_RGB: Final[str] = '#000000'
 FOXING_STAIN_RGB: Final[str] = '#BB5D38'
+BLUE_STAIN_RGB: Final[str] = '#3F7FDF'
 # The names the parameters of the form have, and the words of the form that several methods share
 WINDOW_PARAM: Final[str] = 'window'
 K_PARAM: Final[str] = 'k'
@@ -181,10 +185,8 @@ class CommonParams(Params):
             'disable separation.'
         ),
     )
-    paper_rgb: str = Field(
-        default='#FFFFFF',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    paper_rgb: HexColour = Field(
+        default=WHITE_PAPER_RGB,
         title='Paper beside the colour samples',
         description='Sample blank paper under the same light as ink and stains. Keep white for corrected samples.',
     )
@@ -209,10 +211,8 @@ class CommonParams(Params):
         title='Separate two stain colours',
         description='Use three independent reference colours. Suppress colour stains controls both stains.',
     )
-    second_stain_rgb: str = Field(
-        default='#3F7FDF',
-        pattern=r'^#[0-9a-fA-F]{6}$',
-        json_schema_extra={'format': 'color'},
+    second_stain_rgb: HexColour = Field(
+        default=BLUE_STAIN_RGB,
         title='Second stain colour',
         description='Sample the second stain on the sampled paper, away from the ink and the first stain.',
     )
@@ -838,7 +838,7 @@ class Binarize(ModelProcessor):
         found, native = self._picture_zones(scan, step_input)
         pictures = Regions(zones=tuple(found) + tuple(scan.raster.forward(zone) for zone in drawn))
         grid = scan.raster.grid(native)
-        if enlargement > 1 and native < len(pictures.zones):
+        if enlargement > NO_ENLARGEMENT and native < len(pictures.zones):
             scan.picture_grid = grid
         picture = grid.paint(scan.gray.shape, pictures).astype(np.bool_)
         zones = [grid.inverse(zone).to_data() for zone in found]
