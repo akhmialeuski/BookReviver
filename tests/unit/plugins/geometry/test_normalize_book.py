@@ -15,6 +15,9 @@ from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, 
 if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
 
+KNOWN_DPI = 300
+FIXED_WIDTH_PX = 500
+FIXED_HEIGHT_PX = 700
 BLOCK_PX: tuple[float, float] = (300.0, 600.0)
 # The line height of the book, which the median of the pages is
 TARGET_LINE_PX: float = 30.0
@@ -135,14 +138,34 @@ class TestNormalizeBook:
         ('params', 'left'),
         [
             ({}, True),
-            ({NormalizeParam.PAGE_WIDTH: 500, NormalizeParam.PAGE_HEIGHT: 700}, True),
+            ({NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX, NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX}, True),
             (
-                {NormalizeParam.PAGE_WIDTH: 500, NormalizeParam.PAGE_HEIGHT: 700, NormalizeParam.LINE_HEIGHT: 30.0},
+                {
+                    NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX,
+                    NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX,
+                    NormalizeParam.LINE_HEIGHT: TARGET_LINE_PX,
+                },
+                True,
+            ),
+            (
+                {
+                    NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX,
+                    NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX,
+                    NormalizeParam.LINE_HEIGHT: TARGET_LINE_PX,
+                    NormalizeParam.BOOK_DPI: KNOWN_DPI,
+                },
                 False,
             ),
-            ({NormalizeParam.PAGE_WIDTH: 0, NormalizeParam.PAGE_HEIGHT: 700, NormalizeParam.LINE_HEIGHT: 30.0}, True),
+            (
+                {
+                    NormalizeParam.PAGE_WIDTH: 0,
+                    NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX,
+                    NormalizeParam.LINE_HEIGHT: TARGET_LINE_PX,
+                },
+                True,
+            ),
         ],
-        ids=['nothing-given', 'no-line-height', 'everything-given', 'a-zero-width'],
+        ids=['nothing-given', 'no-line-height', 'no-resolution', 'everything-given', 'a-zero-width'],
     )
     def test_a_field_that_is_zero_or_missing_is_left_to_the_book(self, params: MetadataMap, *, left: bool) -> None:
         """Verify the page size and the line height are left to the book until each has a value.
@@ -157,9 +180,9 @@ class TestNormalizeBook:
     @pytest.mark.parametrize(
         ('params', 'size'),
         [
-            ({NormalizeParam.PAGE_WIDTH: 500, NormalizeParam.PAGE_HEIGHT: 700}, (500, 700)),
-            ({NormalizeParam.PAGE_WIDTH: 500, NormalizeParam.PAGE_HEIGHT: 0}, None),
-            ({NormalizeParam.PAGE_WIDTH: 500.5, NormalizeParam.PAGE_HEIGHT: 700}, None),
+            ({NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX, NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX}, (500, 700)),
+            ({NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX, NormalizeParam.PAGE_HEIGHT: 0}, None),
+            ({NormalizeParam.PAGE_WIDTH: 500.5, NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX}, None),
             ({}, None),
         ],
         ids=['both-sides', 'a-zero-height', 'a-width-that-is-no-whole-number', 'nothing-given'],

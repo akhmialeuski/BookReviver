@@ -66,13 +66,14 @@ def wants_the_book(params: MetadataMap) -> bool:
 
     :param params: The parameters of the step.
     :type params: MetadataMap
-    :returns: Whether the page size or the line height is left to the book.
+    :returns: Whether the page size, type or physical scale still needs a book measurement.
     :rtype: bool
     """
     dimensions = params.get(NormalizeParam.PAGE_WIDTH) and params.get(NormalizeParam.PAGE_HEIGHT)
-    if params.get(NormalizeParam.LETTER_HEIGHT):
-        return not (dimensions and params.get(NormalizeParam.BOOK_DPI))
-    return not (dimensions and params.get(NormalizeParam.LINE_HEIGHT))
+    # Fixed sheet dimensions and pitch do not establish a physical scale.
+    # Without a shared DPI the same millimetre margins change on every scan.
+    type_size = params.get(NormalizeParam.LETTER_HEIGHT) or params.get(NormalizeParam.LINE_HEIGHT)
+    return not (dimensions and type_size and params.get(NormalizeParam.BOOK_DPI))
 
 
 @frozen(kw_only=True)
@@ -295,7 +296,7 @@ class BookSize:
             written: dict[str, float] = {}
         else:
             written = margins
-        return {**self._page(block, margins), **written, **self._settings(target=target)}
+        return {**self._page(block, margins, dpi=target.dpi), **written, **self._settings(target=target)}
 
     def by_the_book(self, current: MetadataMap, held: PageSetting | None = None) -> MetadataMap:
         """Work out the fields of the step that are 0, which is to say by the book, for a run that lays them over it.
@@ -323,7 +324,12 @@ class BookSize:
         }
         # A partial run must not silently change the page format of only the pages it touches.
         page: dict[str, int] = (
-            self._page(self._block(target=target), margins)
+            self._page(
+                self._block(target=target),
+                margins,
+                dpi=target.dpi,
+                fixed_width=int(current.get(NormalizeParam.PAGE_WIDTH, 0)),
+            )
             if held is None
             else {NormalizeParam.PAGE_WIDTH: held.width, NormalizeParam.PAGE_HEIGHT: held.height}
         )
@@ -331,20 +337,28 @@ class BookSize:
         return {name: value for name, value in sizes.items() if not current.get(name)}
 
     @staticmethod
-    def _page(block: BookBlock, margins: Mapping[str, float]) -> dict[str, int]:
+    def _page(block: BookBlock, margins: Mapping[str, float], *, dpi: float, fixed_width: int = 0) -> dict[str, int]:
         """Give the size of the page that holds a box with margins round it.
 
         :param block: The box of the book.
         :type block: BookBlock
+        :param dpi: Calibrated book resolution, zero if unavailable.
+        :type dpi: float
+        :param fixed_width: Explicit sheet width, zero for automatic sizing.
+        :type fixed_width: int
         :param margins: The four margins in millimetres, by the name of the parameter that holds each.
         :type margins: Mapping[str, float]
         :returns: The width and the height of the page in pixels, by the name of the parameter that holds each.
         :rtype: dict[str, int]
         """
-        side = block.scale.pixels(margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER])
-        vertical = block.scale.pixels(margins[NormalizeParam.MARGIN_TOP] + margins[NormalizeParam.MARGIN_BOTTOM])
+        side_mm = margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER]
+        width = fixed_width or math.ceil(block.width + block.scale.pixels(side_mm))
+        # With no calibration PagePlan infers millimetres from the final
+        # integer width. Use that exact scale for the vertical fit too.
+        scale = block.scale if dpi else MarginScale.from_page(width, side_mm)
+        vertical = scale.pixels(margins[NormalizeParam.MARGIN_TOP] + margins[NormalizeParam.MARGIN_BOTTOM])
         return {
-            NormalizeParam.PAGE_WIDTH: math.ceil(block.width + side),
+            NormalizeParam.PAGE_WIDTH: width,
             NormalizeParam.PAGE_HEIGHT: math.ceil(block.height + vertical),
         }
 
