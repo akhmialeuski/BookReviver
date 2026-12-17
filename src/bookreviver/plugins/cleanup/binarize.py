@@ -531,7 +531,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='21',
+        version='22',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -720,12 +720,7 @@ class Binarize(ModelProcessor):
             page = Image.fromarray(
                 cv2.cvtColor(scan.page, cv2.COLOR_BGR2RGB) if scan.page.ndim == COLOR_PLANES else scan.page
             )
-            return [
-                zone
-                for b in detect(page, self.settings)
-                if b.kind == 'picture'
-                for zone in picture_zones(page, b, trace=scan.params.picture_contours)
-            ]
+            return picture_zones(page, detect(page, self.settings), trace=scan.params.picture_contours)
         search = PictureZones(scan.balanced_gray)
         return search.find(contours=scan.params.picture_contours)
 

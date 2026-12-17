@@ -81,7 +81,7 @@ class Layout(ModelProcessor):
     params_model = LayoutParams
     spec = ProcessorSpec(
         key='layout.blocks',
-        version='5',
+        version='6',
         title='Page regions',
         summary='Find text, tables, rulings and pictures in reading order',
         stage=Stage.LAYOUT,
@@ -122,11 +122,8 @@ class Layout(ModelProcessor):
                 data[VersionData.BLOCKS] = [b.to_data() for b in manual.blocks]
             found: list[Zone] = []
             if params.protect_blocks:
-                for block in detections:
-                    if block.kind in {'picture', 'ornament'}:
-                        found.extend(
-                            zone.scaled(scale) for zone in picture_zones(page, block, trace=params.trace_pictures)
-                        )
+                zones = picture_zones(page, detections, trace=params.trace_pictures)
+                found.extend(zone.scaled(scale) for zone in zones)
         previous = data.get(VersionData.PICTURE_REGIONS)
         if isinstance(previous, dict):
             found.extend(Regions.from_data(previous).zones)

@@ -32,24 +32,17 @@ def _centres(source: int, reduced: int) -> NDArray[np.intp]:
     return (np.arange(source, dtype=np.intp) * HALF_CELLS + 1) * reduced // (HALF_CELLS * source)
 
 
-def _outline(mask: Samples, left: int, top: int, mode: ZoneMode) -> Zone:
-    """Trace the exterior of one connected region in original pixel coordinates.
+def _polygon(path: cv2.typing.MatLike, mode: ZoneMode) -> Zone:
+    """Encode a single contour, including isolated points and strokes.
 
-    :param mask: Isolated component clipped to its own bounding box.
-    :type mask: Samples
-    :param left: Horizontal origin.
-    :type left: int
-    :param top: Vertical origin.
-    :type top: int
-    :param mode: Whether this region is artwork or an interior paper region.
+    :param path: Exterior boundary in page coordinates.
+    :type path: cv2.typing.MatLike
+    :param mode: Operation at the current nesting level.
     :type mode: ZoneMode
-    :returns: Polygon whose inclusive rasterization covers the region.
+    :returns: Editable zone.
     :rtype: Zone
     """
-    # Suzuki border following keeps all changes of direction. Collinear
-    # samples are redundant for the inclusive OpenCV polygon rasterizer.
-    paths, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(left, top))
-    points = tuple(Point(x=int(x), y=int(y)) for x, y in paths[0][:, 0, :])
+    points = tuple(Point(x=int(x), y=int(y)) for x, y in path[:, 0, :])
     if len(points) < Zone.MIN_POINTS:
         # A one-cell spot or straight stroke has coincident polygon edges.
         # Closing it at its start preserves exactly that degenerate boundary.
@@ -79,7 +72,8 @@ def _expanded_zone(path: cv2.typing.MatLike, x: NDArray[np.intp], y: NDArray[np.
     local = np.zeros((h, w), dtype=np.uint8)
     cv2.fillPoly(local, [path], ZONE_VALUE, offset=(-left, -top))
     part = local[np.ix_(y[upper:lower] - top, x[start:end] - left)]
-    return _outline(part, start, upper, mode)
+    paths, _ = cv2.findContours(part, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(start, upper))
+    return _polygon(paths[0], mode)
 
 
 def trace_pictures(mask: Samples, size: tuple[int, int]) -> list[Zone]:
@@ -94,7 +88,9 @@ def trace_pictures(mask: Samples, size: tuple[int, int]) -> list[Zone]:
     """
     width, height = size
     rows, cols = mask.shape
-    x, y = _centres(width, cols), _centres(height, rows)
+    # Full-resolution masks already lie on the output grid. Suzuki border
+    # following with collinear compression preserves their inclusive edges.
+    axes = None if size == (cols, rows) else (_centres(width, cols), _centres(height, rows))
     regions: list[Zone] = []
     mode = ZoneMode.ADD
     pending = mask
@@ -106,7 +102,7 @@ def trace_pictures(mask: Samples, size: tuple[int, int]) -> list[Zone]:
         covered = np.zeros_like(pending)
         for path in paths:
             cv2.fillPoly(covered, [path], ZONE_VALUE)
-            regions.append(_expanded_zone(path, x, y, mode))
+            regions.append(_polygon(path, mode) if axes is None else _expanded_zone(path, *axes, mode))
         # Every pass removes the current exterior boundary. Only strictly
         # enclosed pixels remain, so no depth limit or tolerance is needed.
         pending = np.asarray(cv2.subtract(covered, pending), dtype=np.uint8)
