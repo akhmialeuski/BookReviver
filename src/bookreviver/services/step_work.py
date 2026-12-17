@@ -182,21 +182,25 @@ class StepWork:
         work = self.page_work.work
         if self.processor.spec.scope is ProcessorScope.SPLIT:
             raise ConflictError(SPLIT_NOT_AVAILABLE.format(key=self.step.processor_key))
+
         attributes = {
             SpanAttribute.STEP_TYPE: self.step.processor_key,
             SpanAttribute.STEP_SCALE: self.source.scale,
             SpanAttribute.STEP_OUTCOME: StepOutcome.FAILED,
         }
+
         with work.engine.tracer.span(SpanName.STEP, attributes) as span:
             inputs, edit, existing = await work.book.read(self._look)
             # A version found made with other fields by the book is written again, so it says what this run gave it
             if existing is not None and existing.state is VersionState.READY and self._says(existing):
                 span.set_attribute(SpanAttribute.STEP_OUTCOME, StepOutcome.CACHED)
                 return existing
+
             version, cached = await work.book.change(lambda repos, _book_record: self._begin(repos, inputs))
             if cached:
                 span.set_attribute(SpanAttribute.STEP_OUTCOME, StepOutcome.CACHED)
                 return version
+
             run = StepRun(
                 processor_key=self.step.processor_key,
                 params=inputs.params,
@@ -263,11 +267,13 @@ class StepWork:
         page_work = self.page_work
         repos.pages.get(page_work.page.id)
         found = repos.page_versions.find(inputs.identify())
+
         if found is not None and found.state is VersionState.READY:
             if not self._says(found):
                 found = evolve(found, book=self.book)
                 repos.page_versions.update(found)
             return found, True
+
         running = PageVersion(
             id=inputs.identify(),
             page_id=page_work.page.id,
@@ -284,10 +290,12 @@ class StepWork:
             comment='' if found is None else found.comment,
             book=self.book if found is None or self.book is not None else found.book,
         )
+
         if found is None:
             repos.page_versions.add(running)
         else:
             repos.page_versions.update(running)
+
         return running, False
 
     async def _attempt(self, version: PageVersion, run: StepRun) -> PageVersion:
