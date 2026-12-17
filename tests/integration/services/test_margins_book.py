@@ -19,10 +19,11 @@ from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.spans import SpanName
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
-from tests.harness.builders.geometry_books import BLOCKS, NORMALIZE, SHEET_SIZE_PX, seed_sheet_book
+from tests.harness.builders.geometry_books import BLOCKS, NORMALIZE, SHEET_SIZE_PX, SPLIT_NONE, seed_sheet_book, sheet
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import stored_job
-from tests.harness.builders.spreads import head_of, run_stage
+from tests.harness.builders.spreads import book_of, head_of, run_stage
+from tests.harness.images.samples import png_bytes
 
 if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
