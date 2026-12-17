@@ -45,6 +45,7 @@ DESPECKLED_IMAGE_NAME: str = 'despeckled.png'
 # The strengths the step has, and the area of a speck of each as a share of the square of the height of a line
 MIN_STRENGTH: int = 1
 MAX_STRENGTH: int = 3
+DEFAULT_STRENGTH: int = 2
 SPECK_AREA_SHARES: tuple[float, ...] = (0.0025, 0.008, 0.02)
 # The heights a component has when it is a letter, as shares of the height of the page, and the line height of a page
 # that has no such component
@@ -54,6 +55,10 @@ FALLBACK_LINE_SHARE: float = 0.015
 UPPER_QUARTILE: float = 75.0
 # How far a letter protects what is near it, as a share of the height of a line
 PROTECT_REACH_SHARE: float = 0.5
+# How far to each side a letter protects what is near it, at most a whole line height, and the narrow reach that takes
+# the dust between letters while it still keeps a comma beside its letter
+SIDE_REACH_LIMIT: float = 1.0
+NARROW_SIDE_REACH: float = 0.15
 
 
 class DespeckleParams(LanguageParams):
@@ -64,18 +69,18 @@ class DespeckleParams(LanguageParams):
     """
 
     strength: int = Field(
-        default=2,
+        default=DEFAULT_STRENGTH,
         ge=MIN_STRENGTH,
         le=MAX_STRENGTH,
         title='Strength',
-        description='How large a speck may be to be removed: 1 is careful, 3 is aggressive',
+        description=f'How large a speck may be to be removed: {MIN_STRENGTH} is careful, {MAX_STRENGTH} is aggressive',
     )
     side_reach: float = Field(
         default=PROTECT_REACH_SHARE,
         ge=0.0,
-        le=1.0,
+        le=SIDE_REACH_LIMIT,
         title='Side protection in letter heights',
-        description='Reduce to 0.15 for dust between letters. Check punctuation and slanted accents.',
+        description=f'Reduce to {NARROW_SIDE_REACH} for dust between letters. Check punctuation and slanted accents.',
     )
     protect_symbols: bool = Field(
         default=False,
