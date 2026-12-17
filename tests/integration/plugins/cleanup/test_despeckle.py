@@ -12,6 +12,7 @@ from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorScope, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH, NARROW_SIDE_REACH
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.cleanup_pages import INK, PAPER, marks_line, read_gray, run_step
 from tests.harness.images.samples import save
@@ -24,11 +25,11 @@ if TYPE_CHECKING:
 PAGE_NAME: str = 'page.png'
 KEY_PATTERN: str = r'cleanup\.despeckle'
 STRENGTH: str = 'strength'
+SIDE_REACH: str = 'side_reach'
 PROTECT: str = 'protect_diacritics'
 # A speck of dust in the margin, far from every letter, as rows then columns, and its side in pixels
 DUST_AT: tuple[int, int] = (60, 560)
 DUST_SIDE_PX: int = 3
-MAX_STRENGTH: int = 3
 # A black speck inside a gray picture, whose tones are not ink
 PICTURE_TONE: int = 90
 
@@ -67,7 +68,7 @@ class TestDespeckle:
             processor=fx_despeckle,
             image=image,
             workdir=tmp_path,
-            params={STRENGTH: MAX_STRENGTH, 'side_reach': 0.15},
+            params={STRENGTH: MAX_STRENGTH, SIDE_REACH: NARROW_SIDE_REACH},
         )
         assert output.image is not None
         assert output.mask is not None
