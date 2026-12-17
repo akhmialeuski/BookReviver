@@ -710,7 +710,7 @@ class Binarize(ModelProcessor):
             selected = self._text_pixels(gray, step_input, ratio, picture) if params.text_threshold else None
             tones.threshold, ink = mask.otsu(None if selected is None else selected[area])
         elif isinstance(params, NeuralParams):
-            source = gray if params.stain_strength else tones.corrected
+            source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
             ink = mask.finish(predict(source[area], self.settings, params.probability))
         else:
             ink = mask.find()
