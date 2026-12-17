@@ -597,7 +597,7 @@ class Binarize(ModelProcessor):
             tones.threshold, ink = mask.otsu(selected)
             return ink
         if isinstance(params, NeuralParams):
-            source = gray if params.stain_strength else tones.corrected
+            source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
             return mask.finish(predict(source, self.settings, params.probability))
         return mask.find()
 
