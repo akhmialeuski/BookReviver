@@ -22,6 +22,8 @@ _DENSITY: Final[Floats] = np.log((WHITE + DARK_COUNT) / (np.arange(WHITE + 1, dt
 _STRIP_ROWS: Final[int] = 256
 # Paper that is already white, beside which a swatch needs no correction
 WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
+# The strength that removes the whole fitted stain, at which the density left is that of the ink alone
+FITTED_STAIN: Final[float] = 1.0
 
 
 def on_white(colour: str, paper: str, *, local: bool) -> str:
@@ -155,7 +157,7 @@ class ThreeDyes:
             rows = slice(top, top + _STRIP_ROWS)
             density = np.asarray(cv2.LUT(balanced[rows], _DENSITY), dtype=np.float64)
             remaining = self.ink_density(density)
-            if strength != 1:
+            if strength != FITTED_STAIN:
                 mean = density.mean(axis=2)
                 remaining = np.maximum(0, mean + strength * (remaining - mean))
             result[rows] = np.rint((WHITE + DARK_COUNT) * np.exp(-remaining) - DARK_COUNT)
