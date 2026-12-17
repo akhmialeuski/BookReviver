@@ -13302,15 +13302,15 @@
           "page-split",
           "page-order",
           "geometry",
-          "cleanup",
           "layout",
           "background",
+          "cleanup",
           "recognition",
           "proofreading",
           "typesetting"
         ],
         "title": "Stage",
-        "description": "A step of the digitisation pipeline, in pipeline order."
+        "description": "A step of the digitisation pipeline, in pipeline order.\n\nThe image of a page is read for its regions and its paper is evened before it is made black and white, so Layout\nfinds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and\nCleanup reads the corrected paper and the picture regions of Layout."
       },
       "StagePageSchema": {
         "properties": {
