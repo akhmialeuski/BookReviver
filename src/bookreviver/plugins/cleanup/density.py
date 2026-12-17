@@ -4,7 +4,7 @@ Beer-Lambert attenuation gives a linear model in optical density. Scanner RGB is
 reflectance, so use a sample from the same scan. The samples must have independent density vectors.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import cv2
 import numpy as np
@@ -15,9 +15,12 @@ if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Floats, Samples
     from bookreviver.plugins.kit.pictures import Planes
 
-# One count regularises black pixels. The table keeps logarithms out of the per-pixel loop.
-_DENSITY = np.log((WHITE + 1) / (np.arange(WHITE + 1, dtype=np.float32) + 1))
-_STRIP_ROWS: int = 256
+# One count added to every sample keeps the density of a black pixel finite, and the table of the density of every
+# sample keeps the logarithm out of the loop over the pixels
+DARK_COUNT: Final[int] = 1
+_DENSITY: Final[Floats] = np.log((WHITE + DARK_COUNT) / (np.arange(WHITE + 1, dtype=np.float32) + DARK_COUNT))
+# The rows of a strip of the page, which bound the memory the densities of one strip take
+_STRIP_ROWS: Final[int] = 256
 
 
 def _density_vector(colour: str, paper: str) -> Floats:
@@ -37,7 +40,7 @@ def _density_vector(colour: str, paper: str) -> Floats:
         raise ValueError(message)
     sample = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)[::-1].astype(np.float64)
     values = np.minimum(WHITE, sample * WHITE / substrate)
-    return np.log((WHITE + 1) / (values + 1))
+    return np.log((WHITE + DARK_COUNT) / (values + DARK_COUNT))
 
 
 def _absorption(image: Samples, background: Samples | Planes | None, rows: slice) -> Planes:
@@ -161,7 +164,7 @@ class ThreeDyes:
             if strength != 1:
                 mean = density.mean(axis=2)
                 remaining = np.maximum(0, mean + strength * (remaining - mean))
-            result[rows] = np.rint((WHITE + 1) * np.exp(-remaining) - 1)
+            result[rows] = np.rint((WHITE + DARK_COUNT) * np.exp(-remaining) - DARK_COUNT)
         return result
 
 
@@ -200,5 +203,5 @@ def separate_ink(
         # If the ink coefficient is negative, the optimum has zero ink. Clamp before blending.
         removed = mean - np.clip(ink, 0, upper)
         remaining = np.maximum(0, mean - strength * removed)
-        result[band] = np.rint((WHITE + 1) * np.exp(-remaining) - 1)
+        result[band] = np.rint((WHITE + DARK_COUNT) * np.exp(-remaining) - DARK_COUNT)
     return result
