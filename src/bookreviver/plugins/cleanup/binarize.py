@@ -368,6 +368,17 @@ class NeuralParams(CommonParams):
 
     model_config = ConfigDict(title='SBB neural network')
     method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
+    patch_batch: int = Field(
+        default=1,
+        ge=1,
+        title='Patches per model call',
+        description='A larger batch uses more memory. One processes one patch at a time.',
+    )
+    blend_tiles: bool = Field(
+        default=False,
+        title='Blend overlapping patches',
+        description='Spread unused tile space over seams and average foreground probabilities before thresholding.',
+    )
     probability: float = Field(
         default=0.5,
         gt=0,
@@ -509,7 +520,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='17',
+        version='18',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -594,7 +605,15 @@ class Binarize(ModelProcessor):
             tones.threshold, ink = mask.otsu(None if selected is None else selected[area])
         elif isinstance(params, NeuralParams):
             source = gray if params.stain_strength else tones.corrected
-            ink = mask.finish(predict(source[area], self.settings, params.probability))
+            ink = mask.finish(
+                predict(
+                    source[area],
+                    self.settings,
+                    params.probability,
+                    batch_size=params.patch_batch,
+                    blend=params.blend_tiles,
+                )
+            )
         else:
             ink = mask.find(tones.artwork)
         if ink.shape == gray.shape:
