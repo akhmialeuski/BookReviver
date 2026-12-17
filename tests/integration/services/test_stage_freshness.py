@@ -7,6 +7,8 @@ from uuid import uuid4
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.ids import StepId
@@ -18,14 +20,21 @@ from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.versions import VersionState
 from bookreviver.plugins.geometry.normalize_book import NormalizeBook
 from bookreviver.services.stage_freshness import StageFreshness
+from tests.harness.adapters.statements import STATEMENT_EVENT, StatementCounter
+from tests.harness.builders.geometry_books import (
+    on,
+    ran_book,
+    ran_geometry,
+    ran_two_steps,
+    seed_sheet_book,
+    step_of,
+    strength_field,
+)
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import head_of, run_stage
 from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeProcessor
-from tests.integration.services.test_margins_book import seed_book
-from tests.integration.services.test_page_settings import on, ran_book, step_of, strength_field
-from tests.integration.services.test_processing_versions import ran_geometry, ran_two_steps
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -147,7 +156,10 @@ class NoRecipes:
 
 
 class WithoutRecipes:
-    """The repositories of a transaction, whose recipes list none."""
+    """The repositories of a transaction, whose recipes list none.
+
+    :ivar recipes: The recipes of the transaction, which list none.
+    """
 
     def __init__(self, repos: BookRepositories) -> None:
         """Hide the recipes of the repositories.
@@ -180,69 +192,6 @@ def without_recipes(repos: BookRepositories) -> BookRepositories:
     return cast('BookRepositories', WithoutRecipes(repos))
 
 
-class CountingRepositories:
-    """The repositories of a transaction, counting every call of a method of any of them, which is a query each."""
-
-    def __init__(self, repos: BookRepositories) -> None:
-        """Count the calls made through the repositories.
-
-        :param repos: Repositories of the transaction.
-        :type repos: BookRepositories
-        """
-        self._repos = repos
-        self.calls = 0
-
-    def __getattr__(self, name: str) -> Any:
-        """Give a repository whose methods count their calls.
-
-        :param name: Name of the repository.
-        :type name: str
-        :returns: The counting repository.
-        :rtype: Any
-        """
-        return CountingRepository(self, getattr(self._repos, name))
-
-
-class CountingRepository:
-    """One repository whose method calls are counted by the repositories it belongs to."""
-
-    def __init__(self, counter: CountingRepositories, repository: object) -> None:
-        """Count the calls of a repository.
-
-        :param counter: The repositories that count.
-        :type counter: CountingRepositories
-        :param repository: The repository.
-        :type repository: object
-        """
-        self._counter = counter
-        self._repository = repository
-
-    def __getattr__(self, name: str) -> Any:
-        """Give a method of the repository that counts its call.
-
-        :param name: Name of the method.
-        :type name: str
-        :returns: The method.
-        :rtype: Any
-        """
-        method = getattr(self._repository, name)
-
-        def counted(*args: object, **kwargs: object) -> object:
-            """Count the call, then make it.
-
-            :param args: Positional arguments.
-            :type args: object
-            :param kwargs: Keyword arguments.
-            :type kwargs: object
-            :returns: What the method returns.
-            :rtype: object
-            """
-            self._counter.calls += 1
-            return method(*args, **kwargs)
-
-        return counted
-
-
 async def reads_for(kit: ProcessingKit, count: int, fx_open_book: BookOpener) -> int:
     """Run the geometry on a book of some pages with a value for the odd ones, and count the reads of its freshness.
 
@@ -252,7 +201,7 @@ async def reads_for(kit: ProcessingKit, count: int, fx_open_book: BookOpener) ->
     :type count: int
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
-    :returns: The calls of repository methods that judging every page makes.
+    :returns: The SQL statements that judging every page sends.
     :rtype: int
     """
     actor, book_id, pages, step_id = await ran_book(kit, count=count)
@@ -262,17 +211,23 @@ async def reads_for(kit: ProcessingKit, count: int, fx_open_book: BookOpener) ->
     freshness = StageFreshness(processors=kit.processors)
 
     def work(repos: BookRepositories) -> int:
-        """Judge every page through repositories that count.
+        """Judge every page while the statements every engine sends are counted.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
-        :returns: The calls made.
+        :returns: The statements sent.
         :rtype: int
         """
         records = list(repos.page_stages.list_for_stage(Stage.GEOMETRY))
-        counting = CountingRepositories(repos)
-        freshness.stale(cast('BookRepositories', counting), records)
-        return counting.calls
+        counter = StatementCounter()
+
+        event.listen(Engine, STATEMENT_EVENT, counter)
+        try:
+            freshness.stale(repos, records)
+        finally:
+            event.remove(Engine, STATEMENT_EVENT, counter)
+
+        return counter.count
 
     assert len(pages) == count
     return await (await open_book(kit, book_id)).read(work)
@@ -305,9 +260,11 @@ class TestFreshness:
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, (await step_of(fx_kit, book_id)).processor_key)
         values = PageValues(fx_kit, actor, book_id)
+
         await values.set(key, STRENGTH_PARAMETER, STRONGER)
         changed = await stale_pages(fx_kit, book_id, [page])
         await values.take_back(key, STRENGTH_PARAMETER)
+
         expect(changed == [True])
         expect(await stale_pages(fx_kit, book_id, [page]) == [False])
         assert_expectations()
@@ -338,10 +295,12 @@ class TestFreshness:
         """
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         step = await step_of(fx_kit, book_id)
+
         stronger = evolve(step, params={**step.params, STRENGTH_PARAMETER: STRONGER})
         await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[stronger]))
         changed = await stale_pages(fx_kit, book_id, [page])
         await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[step]))
+
         expect(changed == [True])
         expect(await stale_pages(fx_kit, book_id, [page]) == [False])
         assert_expectations()
@@ -388,7 +347,7 @@ class TestFreshness:
     async def test_the_reads_of_many_pages_do_not_grow_with_the_number_of_pages(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify judging every page of a book of 30 pages reads as often as judging a book of 3.
+        """Verify judging every page of a book of 30 pages sends as many statements as judging a book of 3.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -485,13 +444,15 @@ class TestFreshnessOfAStepThatReadsTheBook:
         :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
         :type fx_cv_kit: ProcessingKit
         """
-        actor, book_id, pages = await seed_book(fx_cv_kit)
+        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         ran = await stale_pages(fx_cv_kit, book_id, pages)
+
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         [normalize] = recipe.steps
         wider = evolve(normalize, params={**normalize.params, NormalizeParam.MARGIN_TOP: WIDER_MARGIN})
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[wider]))
+
         expect(ran == [False] * len(pages))
         expect(await stale_pages(fx_cv_kit, book_id, pages) == [True] * len(pages))
         assert_expectations()
@@ -507,15 +468,18 @@ class TestFreshnessOfAStepThatReadsTheBook:
         :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
         :type fx_cv_kit: ProcessingKit
         """
-        actor, book_id, pages = await seed_book(fx_cv_kit)
+        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         [by_the_book] = recipe.steps
+
         given = {NormalizeParam.PAGE_WIDTH.value: GIVEN_SIZE_PX[0], NormalizeParam.PAGE_HEIGHT.value: GIVEN_SIZE_PX[1]}
         in_full = evolve(by_the_book, params={**by_the_book.params, **given})
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
+
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         ran = await stale_pages(fx_cv_kit, book_id, pages)
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[by_the_book]))
+
         expect(ran == [False] * len(pages))
         expect(await stale_pages(fx_cv_kit, book_id, pages) == [True] * len(pages))
         assert_expectations()
@@ -528,15 +492,17 @@ class TestFreshnessOfAStepThatReadsTheBook:
         :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
         :type fx_cv_kit: ProcessingKit
         """
-        actor, book_id, pages = await seed_book(fx_cv_kit)
+        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         made = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         [by_the_book] = recipe.steps
         sizes = (NormalizeParam.PAGE_WIDTH.value, NormalizeParam.PAGE_HEIGHT.value)
         same = {name: made.params[name] for name in sizes}
         in_full = evolve(by_the_book, params={**by_the_book.params, **same})
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
+
         assert await stale_pages(fx_cv_kit, book_id, pages) == [False] * len(pages)
 
     async def test_a_version_found_made_says_what_the_book_gave_the_run_that_found_it(
@@ -550,24 +516,30 @@ class TestFreshnessOfAStepThatReadsTheBook:
         :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
         :type fx_cv_kit: ProcessingKit
         """
-        actor, book_id, pages = await seed_book(fx_cv_kit)
+        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         by_book = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         [by_the_book] = recipe.steps
         sizes = (NormalizeParam.PAGE_WIDTH.value, NormalizeParam.PAGE_HEIGHT.value)
         same = {name: by_book.params[name] for name in sizes}
         in_full = evolve(by_the_book, params={**by_the_book.params, **same})
+
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         given_in_full = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[by_the_book]))
         left_again = await stale_pages(fx_cv_kit, book_id, pages)
+
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         found = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
+
         expect(set(sizes) <= set(by_book.book or {}))
         expect(given_in_full.id == by_book.id)
         expect(given_in_full.book is not None and not set(sizes) & set(given_in_full.book))
+
         expect(left_again == [True] * len(pages))
         expect((found.id, found.book) == (by_book.id, by_book.book))
         expect(await stale_pages(fx_cv_kit, book_id, pages) == [False] * len(pages))
@@ -581,7 +553,7 @@ class TestFreshnessOfAStepThatReadsTheBook:
         :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
         :type fx_cv_kit: ProcessingKit
         """
-        actor, book_id, pages = await seed_book(fx_cv_kit)
+        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
 
         def forget(repos: BookRepositories, _book: object) -> None:
@@ -589,6 +561,8 @@ class TestFreshnessOfAStepThatReadsTheBook:
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
+            :param _book: Record of the book, which the work does not need.
+            :type _book: object
             """
             for record in repos.page_stages.list_for_stage(Stage.GEOMETRY):
                 assert record.head_version_id is not None
@@ -607,12 +581,14 @@ class TestFreshnessOfAStepThatReadsTheBook:
         :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
         :type fx_cv_kit: ProcessingKit
         """
-        actor, book_id, pages = await seed_book(fx_cv_kit)
+        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         [normalize] = recipe.steps
+
         again = evolve(normalize, step_id=StepId(uuid4()))
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[normalize, again]))
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
         heads = [await head_of(fx_cv_kit, book_id, page, Stage.GEOMETRY) for page in pages]
         expect(all(head.state is VersionState.READY for head in heads))
         expect(await stale_pages(fx_cv_kit, book_id, pages) == [False] * len(pages))
@@ -626,7 +602,7 @@ class TestFreshnessOfAStepThatReadsTheBook:
         :param fx_cv_kit: What the processing services of the test share, with the processors of OpenCV.
         :type fx_cv_kit: ProcessingKit
         """
-        actor, book_id, pages = await seed_book(fx_cv_kit)
+        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         freshness = StageFreshness(processors=fx_cv_kit.processors)
 

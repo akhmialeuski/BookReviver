@@ -58,6 +58,22 @@ export const SERVERS: readonly E2eServer[] = Array.from({ length: WORKERS }, (_,
 );
 
 /**
+ * The server of the worker slot with the given parallel index, refusing a slot the run started no server for.
+ *
+ * The servers follow `BOOKREVIVER_E2E_WORKERS`, while Playwright's `--workers` option overrides the workers of the
+ * configuration, so more workers than servers would send the scenarios of the extra slots to a port nobody listens on.
+ */
+export function serverOfSlot(slot: number): E2eServer {
+  if (slot >= WORKERS) {
+    throw new Error(
+      `Worker slot ${slot} has no server: set BOOKREVIVER_E2E_WORKERS instead of passing --workers.`,
+    );
+  }
+
+  return serverOf(slot);
+}
+
+/**
  * The server of the worker this code runs in. Playwright names the slot of a worker in `TEST_PARALLEL_INDEX`, the same
  * number as `parallelIndex` of its `TestInfo` and `WorkerInfo`, so a helper that is given no test finds its server too.
  */
@@ -66,5 +82,6 @@ export function workerServer(): E2eServer {
   if (slot === undefined) {
     throw new Error('The server of a worker is asked for outside a Playwright worker.');
   }
-  return serverOf(Number(slot));
+
+  return serverOfSlot(Number(slot));
 }
