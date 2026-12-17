@@ -47,7 +47,7 @@ from bookreviver.plugins.cleanup.density import (
     ink_weights,
     separate_ink,
 )
-from bookreviver.plugins.cleanup.output_raster import OutputRaster
+from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.kit.base import (
     METHOD_KEY,
@@ -97,8 +97,6 @@ SHIFT_SIGMA_PX: float = 0.7
 MIN_WINDOW_PX: int = 3
 MAX_WINDOW_PX: int = 301
 MAX_ENLARGEMENT: float = 4.0
-# The factor of a page made at the size of its scan
-NO_ENLARGEMENT: float = 1.0
 # Zero keeps the resolution of the scan, and no scan is made below the least resolution
 KEEP_RESOLUTION: int = 0
 MIN_OUTPUT_DPI: int = 72
