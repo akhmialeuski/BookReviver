@@ -28,6 +28,7 @@ from bookreviver.plugins.kit.cv_image import (
 )
 from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import PictureZones
+from bookreviver.plugins.kit.print_areas import print_areas
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -73,6 +74,12 @@ class PaperParams(Params):
         default=False,
         title='Clear margins',
         description='Replace the space outside the text frame with the chosen paper. Picture zones stay protected.',
+    )
+    keep_margin_text: bool = Field(
+        default=True,
+        title='Keep printed blocks in cleared margins',
+        description='Retain Layout text including headers, footnotes and page numbers outside the main frame. '
+        'Turn off to remove everything except protected artwork from the margins.',
     )
 
 
@@ -240,11 +247,14 @@ def _restore_sheet(
             page[_inside(frame.scaled(step_input.scale), image.shape)] = tone
         page[scan] = layer
     if params.clear_margins and frame:
-        rows, columns = _inside(frame.scaled(step_input.scale), image.shape)
-        page[: rows.start] = tone
-        page[rows.stop :] = tone
-        page[:, : columns.start] = tone
-        page[:, columns.stop :] = tone
+        # The paper sample already excludes the margins. Reuse its mask
+        # after estimation so marginal text keeps the corrected lighting
+        # without changing the common frame or contributing to book colour.
+        if params.keep_margin_text:
+            areas = print_areas(blocks=facts.get(VersionData.BLOCKS), shape=image.shape, scale=step_input.scale)
+            for area in areas.values():
+                excluded[area] = False
+        np.copyto(page, tone, where=excluded[..., None].astype(np.bool_))
     cv2.copyTo(image, protected, page)
     return page, sample
 
@@ -256,7 +266,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key='background.paper',
-        version='6',
+        version='7',
         book_fields=('book_colour',),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,

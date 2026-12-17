@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from bookreviver.domain.geometry import Rect
+from bookreviver.plugins.kit.print_areas import print_areas
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -12,48 +12,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.plugins.cleanup.output_raster import OutputRaster
-
-# Only regions explicitly classified as print are evidence of missing ink.
-PRINT_KINDS = frozenset(
-    {
-        'text',
-        'list_item',
-        'title',
-        'section_header',
-        'caption',
-        'footnote',
-        'page_header',
-        'page_footer',
-        'formula',
-        'code',
-    }
-)
-KIND_KEY = 'kind'
-RECT_KEY = 'rect'
-type Area = tuple[slice, slice]
-
-
-def _areas(blocks: list[object], raster: OutputRaster) -> dict[int, Area]:
-    """Map full-resolution layout blocks to the current output sheet.
-
-    :param blocks: Layout in reading order.
-    :type blocks: list[object]
-    :param raster: Scan placement including preview scale and DPI enlargement.
-    :type raster: OutputRaster
-    :returns: Pixel bounds of visible printed blocks by original index.
-    :rtype: dict[int, Area]
-    """
-    height, width = raster.page.shape[:2]
-    areas: dict[int, Area] = {}
-    for index, block in enumerate(blocks):
-        if not isinstance(block, dict) or block.get(KIND_KEY) not in PRINT_KINDS:
-            continue
-        rect = Rect.from_data(block[RECT_KEY]).scaled(raster.ratio)
-        placed = Rect(left=rect.left + raster.dx, top=rect.top + raster.dy, width=rect.width, height=rect.height)
-        left, top, right, bottom = placed.pixel_bounds(width=width, height=height)
-        if left < right and top < bottom:
-            areas[index] = slice(top, bottom), slice(left, right)
-    return areas
+    from bookreviver.plugins.kit.print_areas import Area
 
 
 def recover_print(
@@ -81,7 +40,8 @@ def recover_print(
     # Compare exact foreground occupancy outside artwork. Collect the empty
     # blocks first so overlapping rectangles cannot affect each other's test.
     empty: dict[int, Area] = {}
-    for index, area in _areas(blocks=blocks, raster=raster).items():
+    areas = print_areas(blocks=blocks, shape=ink.shape, scale=raster.ratio, dx=raster.dx, dy=raster.dy)
+    for index, area in areas.items():
         if picture is None:
             if not ink[area].any():
                 empty[index] = area
