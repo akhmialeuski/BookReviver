@@ -103,6 +103,7 @@ class NormalizeParams(Params):
     :ivar max_scale_change: How far the line height of a page may be from the target, in percent of the target, before
                             the page is left unscaled and marked for review.
     :ivar page_width: Width of the page in pixels, 0 for the width by the book.
+    :ivar height_coverage: Percentage of inlier text blocks to fit at their width-adjusted height.
     :ivar page_height: Height of the page in pixels, 0 for the height by the book.
     :ivar margin_top: Margin at the top of the page in millimetres.
     :ivar margin_bottom: Margin at the bottom of the page in millimetres.
@@ -160,15 +161,24 @@ class NormalizeParams(Params):
         ge=0,
         le=MAX_PAGE_PX,
         title='Page width',
-        description='Width of the page, in pixels; 0 takes the largest content box of the book and the side margins. '
+        description='Width of the page, in pixels; 0 uses the book text width and the side margins. '
         'Measure the book fills it in',
+    )
+    height_coverage: float = Field(
+        default=PERCENT,
+        ge=PERCENT / HALF,
+        le=PERCENT,
+        allow_inf_nan=False,
+        title='Text block height coverage (%)',
+        description='For automatic height, choose the share of typical text pages that fit without further shrinking. '
+        'Taller pages shrink proportionally and go to review. 100 uses the tallest inlier.',
     )
     page_height: int = Field(
         default=0,
         ge=0,
         le=MAX_PAGE_PX,
         title='Page height',
-        description='Height of the page, in pixels; 0 takes the largest content box of the book and the top and '
+        description='Height of the page, in pixels; 0 uses text block height coverage and the top and '
         'bottom margins. Measure the book fills it in',
     )
     margin_top: float = Field(

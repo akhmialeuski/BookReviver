@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
+from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, NormalizeParam
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, NormalizeBook
 
@@ -35,6 +36,9 @@ OUTLIER_HEIGHT_PX: float = 900.0
 WIDE_SCAN_PX = (918.0, 1520.0)
 TEXT_WIDTH_PX = 892.0
 FULL_HEIGHTS_PX = (1350, 1380, 1400, 1420, 1440, 1460)
+COMPACT_COVERAGE = 80.0
+ALTERNATE_COVERAGE = 90.0
+CHAPTER_END_HEIGHT = 180.0
 CASE_ARG: str = 'case'
 NORMALIZE_KEY: str = 'geometry.normalize'
 
@@ -168,6 +172,37 @@ class TestBookSizeTakesTheTextBlock:
         page_width, page_height = float(page[NormalizeParam.PAGE_WIDTH]), float(page[NormalizeParam.PAGE_HEIGHT])
         width = page_width / (1 + DEFAULT_SIDE_MM / NOMINAL_BLOCK_MM)
         return width, page_height - (page_width - width)
+
+    def test_coverage_uses_real_heights_and_excludes_short_endings(self) -> None:
+        """The empirical quantile covers five of six regular pages after removing the short chapter ending."""
+        pages = [
+            BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
+            for height in (*FULL_HEIGHTS_PX, CHAPTER_END_HEIGHT)
+        ]
+        book = BookSize(measures=pages)
+        compact = book.by_the_book(current={NormalizeParam.HEIGHT_COVERAGE: COMPACT_COVERAGE})
+        height = FULL_HEIGHTS_PX[-2]
+        assert compact[NormalizeParam.PAGE_HEIGHT] == math.ceil(height + DEFAULT_SIDE_MM * KNOWN_DPI / MM_PER_INCH)
+        assert compact[NormalizeParam.PAGE_WIDTH] == book.by_the_book(current={})[NormalizeParam.PAGE_WIDTH]
+
+    def test_fixed_width_controls_automatic_height_without_dpi(self) -> None:
+        """Fit to the inner width derived from the user's sheet before determining its height."""
+        width, height = WIDE_SCAN_PX
+        book = BookSize(measures=[BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX)])
+        page = book.by_the_book(current={NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX})
+        inner = FIXED_WIDTH_PX * NOMINAL_BLOCK_MM / (NOMINAL_BLOCK_MM + DEFAULT_SIDE_MM)
+        assert page[NormalizeParam.PAGE_HEIGHT] == math.ceil(height * inner / width + FIXED_WIDTH_PX - inner)
+        assert NormalizeParam.PAGE_WIDTH not in page
+
+    def test_one_compact_setting_applies_to_all_recipes(self) -> None:
+        """An illustration recipe at the default must not undo the text recipe's requested coverage."""
+        plugin = NormalizeBook(key=NORMALIZE_KEY)
+        field = NormalizeParam.HEIGHT_COVERAGE
+        compact = {field.value: COMPACT_COVERAGE}
+        assert plugin.common_inputs(steps=[{}, compact]) == compact
+        assert plugin.common_inputs(steps=[compact, {}]) == compact
+        with pytest.raises(ConflictError, match=field.value):
+            plugin.common_inputs(steps=[compact, {field.value: ALTERNATE_COVERAGE}])
 
     def test_height_follows_the_uniform_width_fit(self) -> None:
         """A block outside only the width fence must contribute its fitted height to both measurements."""

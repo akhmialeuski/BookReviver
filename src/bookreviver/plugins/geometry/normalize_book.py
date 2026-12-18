@@ -29,6 +29,7 @@ import statistics
 from collections import Counter
 from typing import TYPE_CHECKING, ClassVar, Self, override
 
+import numpy as np
 from attrs import evolve, frozen
 
 from bookreviver.core.plugins import BookStep
@@ -307,7 +308,7 @@ class BookSize:
         :rtype: MetadataMap
         """
         target = self._target(current=current)
-        block = self._block(target=target)
+        block = self._block(target=target, coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)))
         along = {NormalizeParam.MARGIN_TOP: block.height, NormalizeParam.MARGIN_BOTTOM: block.height}
         # The margins are shares of the block, in the millimetres of the paper, to a tenth of a millimetre
         margins: dict[str, float] = {
@@ -349,7 +350,11 @@ class BookSize:
         # A partial run must not silently change the page format of only the pages it touches.
         page: dict[str, int] = (
             self._page(
-                self._block(target=target),
+                self._block(
+                    target=target,
+                    coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)),
+                    fit_width=self._available_width(current=current, margins=margins, dpi=target.dpi),
+                ),
                 margins,
                 dpi=target.dpi,
                 fixed_width=int(current.get(NormalizeParam.PAGE_WIDTH, 0)),
@@ -387,9 +392,31 @@ class BookSize:
         }
 
     @staticmethod
-    def _text_extent(extents: Sequence[float]) -> float:
-        """Take the largest extent of the pages of text that Tukey's fence does not mark as an outlier.
+    def _available_width(current: MetadataMap, margins: Mapping[str, float], dpi: float) -> float | None:
+        """Use the same side margins as PagePlan when only the height is automatic.
 
+        :param current: Recipe parameters.
+        :type current: MetadataMap
+        :param margins: Margins in millimetres.
+        :type margins: Mapping[str, float]
+        :param dpi: Output resolution or zero for uncalibrated scans.
+        :type dpi: float
+        :returns: Available text width if fixed, otherwise None.
+        :rtype: float | None
+        """
+        width = int(current.get(NormalizeParam.PAGE_WIDTH, 0))
+        if not width:
+            return None
+        side = margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER]
+        scale = MarginScale.from_dpi(dpi) if dpi else MarginScale.from_page(width, side)
+        return width - scale.pixels(side)
+
+    @staticmethod
+    def _text_extent(extents: Sequence[float], coverage: float = PERCENT) -> float:
+        """Choose the smallest observed extent covering the requested share of ordinary text pages.
+
+        :param coverage: Required percentage of inliers.
+        :type coverage: float
         :param extents: Widths or heights of the scaled boxes of the pages of text, at least one.
         :type extents: Sequence[float]
         :returns: The extent of the text block of the book.
@@ -398,15 +425,22 @@ class BookSize:
         if len(extents) < FEWEST_FOR_QUARTILES:
             return max(extents)
         lower, _, upper = statistics.quantiles(extents, n=QUARTILES, method='inclusive')
-        fence = upper + OUTLIER_FENCE * (upper - lower)
-        return max(extent for extent in extents if extent <= fence)
+        distance = OUTLIER_FENCE * (upper - lower)
+        # The lower Tukey fence excludes short chapter endings. The empirical inverse CDF
+        # picks a real page height and guarantees coverage even for small samples and ties.
+        ordinary = [extent for extent in extents if lower - distance <= extent <= upper + distance]
+        return float(np.percentile(ordinary, coverage, method='inverted_cdf'))
 
-    def _block(self, target: TypeTarget) -> BookBlock:
+    def _block(self, target: TypeTarget, coverage: float = PERCENT, fit_width: float | None = None) -> BookBlock:
         """Find the text block of the book at the intended type size, which every page is fitted into.
 
         A page of text is one whose type the step scales to the target without asking for a review. Without such a
         page the block holds every box.
 
+        :param coverage: Text height coverage in percent.
+        :type coverage: float
+        :param fit_width: Available width of a fixed sheet.
+        :type fit_width: float | None
         :param target: Output resolution and type measurements.
         :type target: TypeTarget
         :returns: Dimensions and the scale of the common margins.
@@ -429,11 +463,11 @@ class BookSize:
             if review is None and not measure.keep_type and (measure.letters or measure.line_height):
                 text.append(box)
         if text:
-            width = self._text_extent(extents=[wide for wide, _ in text])
+            width = fit_width or self._text_extent(extents=[wide for wide, _ in text])
             # Similar triangles give the height after the horizontal constraint in Placing._fit.
             # Never enlarge short lines. Apply the height fence to the printable heights only.
             heights = [tall * min(1.0, width / wide) for wide, tall in text]
-            height = self._text_extent(extents=heights)
+            height = self._text_extent(extents=heights, coverage=coverage)
         else:
             width = max((box[0] for box in boxes), default=0.0)
             height = max((box[1] for box in boxes), default=0.0)
@@ -570,7 +604,16 @@ class NormalizeBook(BookStep):
                 f'Conflicting {NormalizeParam.BOOK_DPI} values for {self.key} across page kinds: {sorted(values)}.'
             )
             raise ConflictError(message)
-        return {NormalizeParam.BOOK_DPI: values.pop()} if values else {}
+        shared: dict[str, float] = {NormalizeParam.BOOK_DPI: values.pop()} if values else {}
+        # A recipe left at maximum coverage must not undo a compact format selected for the book.
+        field = NormalizeParam.HEIGHT_COVERAGE
+        choices = {float(step[field]) for step in steps if field in step and step[field] != PERCENT}
+        if len(choices) > 1:
+            message = f'Conflicting {field} values for {self.key} across page kinds: {sorted(choices)}.'
+            raise ConflictError(message)
+        if choices:
+            shared[field] = choices.pop()
+        return shared
 
     @override
     def leaves_to_book(self, params: MetadataMap) -> bool:
