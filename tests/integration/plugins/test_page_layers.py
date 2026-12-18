@@ -8,14 +8,15 @@ import pytest
 from PIL import Image
 
 from bookreviver.app.settings import ProcessingSettings
+from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect, Regions
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.background.paper_book import book_colour
 from bookreviver.plugins.cleanup.binarize import Binarize
-from bookreviver.plugins.kit.heron import Block, reading_order
+from bookreviver.plugins.kit.heron import MODEL_NAME, Block, reading_order
 from bookreviver.plugins.layout.blocks import Layout
-from bookreviver.ports.processing import ProcessorSettings
+from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 
@@ -77,13 +78,39 @@ def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
         np.testing.assert_array_equal(np.asarray(page), expected)
 
 
-@pytest.mark.skipif(not (MODELS / 'heron.onnx').exists(), reason='Heron weights are not installed')
+@pytest.mark.skipif(not (MODELS / MODEL_NAME).exists(), reason='Heron weights are not installed')
 def test_real_page_contains_a_footnote(tmp_path: Path) -> None:
     """Detect the footnote below the body on the reference page."""
     processor = Layout()
     processor.configure(ProcessorSettings(models_dir=MODELS))
     output = run_on(processor, SCANS_DIR / 'book_clean_page.jpg', tmp_path)
     assert output.data[VersionData.BLOCKS][-1]['kind'] == 'footnote'
+
+
+@pytest.mark.skipif(not (MODELS / MODEL_NAME).exists(), reason='Heron weights are not installed')
+def test_earlier_and_drawn_pictures_stay_protected(tmp_path: Path) -> None:
+    """Keep the pictures of an earlier step and those drawn by hand beside the ones the model finds."""
+    processor = Layout()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    earlier = Block('picture', Rect(left=10, top=10, width=40, height=30), 1).zone()
+    drawn = Block('picture', Rect(left=60, top=80, width=50, height=20), 1).zone()
+    output = run_on(
+        processor,
+        SCANS_DIR / 'book_clean_page.jpg',
+        tmp_path,
+        facts={VersionData.PICTURE_REGIONS: Regions(zones=(earlier,)).to_data()},
+        edit=Regions(zones=(drawn,)),
+    )
+    zones = Regions.from_data(output.data[VersionData.PICTURE_REGIONS]).zones
+    assert earlier in zones
+    assert drawn in zones
+
+
+def test_page_without_image_is_refused(tmp_path: Path) -> None:
+    """Refuse to segment a version that has no picture before any model is loaded."""
+    processor = Layout()
+    with pytest.raises(ConflictError, match=processor.spec.key):
+        processor.run(StepInput(image=None, params=processor.validate_params({}), workdir=tmp_path))
 
 
 def test_wide_white_margins_do_not_vote_for_paper_colour(tmp_path: Path) -> None:

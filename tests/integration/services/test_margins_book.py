@@ -13,7 +13,7 @@ from PIL import Image
 
 from bookreviver.domain.geometry import ContentBox, Rect, TransformKind
 from bookreviver.domain.jobs import Progress, StageRun
-from bookreviver.domain.margins import NOMINAL_BLOCK_MM, NormalizeParam
+from bookreviver.domain.margins import MIN_PAGE_PX, NOMINAL_BLOCK_MM, NormalizeParam
 from bookreviver.domain.page_steps import NewPageEdit
 from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
@@ -427,3 +427,27 @@ class TestMarginsAfterSelectContent:
         expect(abs(box.left - HAND_FRAME.left) <= 1 and abs(box.top - HAND_FRAME.top) <= 1)
         expect(abs(box.width - HAND_FRAME.width) <= 2 and abs(box.height - HAND_FRAME.height) <= 2)
         assert_expectations()
+
+
+SMALL_SCANS = ((40, 41), (41, 40))
+
+
+async def test_small_inputs_produce_a_valid_shared_sheet(fx_cv_kit: ProcessingKit) -> None:
+    """Leave tiny scans at native scale and pad to the smallest sheet the second pass accepts.
+
+    :param fx_cv_kit: Isolated image processing service.
+    :type fx_cv_kit: ProcessingKit
+    """
+    actor, book_id = await fx_cv_kit.seed_book()
+    for index, size in enumerate(SMALL_SCANS):
+        image = png_bytes(Image.new('L', size, PAPER))
+        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
+    for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+        await use_recipe(fx_cv_kit, actor, book_id, stage, key)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+    pages = await book_of(book_id, databases=fx_cv_kit.databases)
+    for page, original in zip(pages, SMALL_SCANS, strict=True):
+        result = await margins_of(fx_cv_kit, book_id, page)
+        assert size_of(result) == (MIN_PAGE_PX, MIN_PAGE_PX)
+        scan = Rect.from_data(result.data[VersionData.SCAN_FRAME])
+        assert (scan.width, scan.height) == original

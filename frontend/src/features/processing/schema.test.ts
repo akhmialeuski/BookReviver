@@ -228,6 +228,13 @@ describe('methods of a processor', () => {
     });
   });
 
+  it('ignores cleared fields after a method change but rejects values from the old method', () => {
+    const current = { method: 'projection', max_angle: 5, min_confidence: 0.3 };
+    expect(fitsSchema(schema, { ...current, min_line_share: undefined })).toBe(true);
+    expect(fitsSchema(schema, { ...current, min_line_share: 0 })).toBe(false);
+    expect(fitsSchema(schema, { ...current, min_line_share: null })).toBe(false);
+  });
+
   it('checks the values against the schema of the method they name', () => {
     expect(fitsSchema(schema, { method: 'hough', min_line_share: 0.5 })).toBe(true);
     expect(fitsSchema(schema, { method: 'hough', min_line_share: 2 })).toBe(false);

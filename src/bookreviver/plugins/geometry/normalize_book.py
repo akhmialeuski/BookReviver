@@ -31,7 +31,7 @@ from attrs import frozen
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
-from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
 
@@ -363,14 +363,15 @@ class BookSize:
         :rtype: dict[str, int]
         """
         side_mm = margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER]
-        width = fixed_width or math.ceil(block.width + block.scale.pixels(side_mm))
+        # Pad the canvas only. Enlarging the measured block here would change type scale.
+        width = fixed_width or max(MIN_PAGE_PX, math.ceil(block.width + block.scale.pixels(side_mm)))
         # With no calibration PagePlan infers millimetres from the final
         # integer width. Use that exact scale for the vertical fit too.
         scale = block.scale if dpi else MarginScale.from_page(width, side_mm)
         vertical = scale.pixels(margins[NormalizeParam.MARGIN_TOP] + margins[NormalizeParam.MARGIN_BOTTOM])
         return {
             NormalizeParam.PAGE_WIDTH: width,
-            NormalizeParam.PAGE_HEIGHT: math.ceil(block.height + vertical),
+            NormalizeParam.PAGE_HEIGHT: max(MIN_PAGE_PX, math.ceil(block.height + vertical)),
         }
 
     def _block(self, target: TypeTarget) -> BookBlock:

@@ -33,6 +33,7 @@ from attrs import asdict
 from PIL import Image
 from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_validator
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
 from bookreviver.domain.images import ColorMode
@@ -48,7 +49,7 @@ from bookreviver.plugins.cleanup.density import (
     three_dyes,
 )
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
-from bookreviver.plugins.cleanup.sbb import predict
+from bookreviver.plugins.cleanup.sbb import install_binarization_model, predict
 from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT, InkMask
 from bookreviver.plugins.kit.base import (
     METHOD_TITLE,
@@ -70,7 +71,7 @@ from bookreviver.plugins.kit.cv_image import (
     source_size_data,
     write_png,
 )
-from bookreviver.plugins.kit.heron import detect, picture_zones
+from bookreviver.plugins.kit.heron import detect, install_layout_model, picture_zones
 from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import PictureZones, fitted_light, level_light
 from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
@@ -525,7 +526,7 @@ class ScanTones:
         )
 
 
-class Binarize(ModelProcessor):
+class Binarize(ModelProcessor, ModelUser):
     """Makes a page black and white, or levels its light, by the method the user chose."""
 
     params_model = BinarizeParams
@@ -540,6 +541,15 @@ class Binarize(ModelProcessor):
         parameters=BinarizeParams.model_json_schema(),
         editor=EditorKind.REGIONS,
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the SBB model of the binarization and the Heron model that finds the pictures.
+
+        :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
+        """
+        install_binarization_model(self.settings)
+        install_layout_model(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:

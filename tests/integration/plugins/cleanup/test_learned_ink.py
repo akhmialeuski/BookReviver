@@ -10,6 +10,7 @@ from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.despeckle import DespeckleParams, SpeckFinder, is_mark
+from bookreviver.plugins.cleanup.sbb import MODEL_NAME
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
@@ -38,7 +39,7 @@ def test_whole_component_survives_even_if_ocr_box_intersects_one_pixel() -> None
     np.testing.assert_array_equal(removed, expected)
 
 
-@pytest.mark.skipif(not (MODELS / 'sbb.onnx').exists(), reason='SBB weights are not installed')
+@pytest.mark.skipif(not (MODELS / MODEL_NAME).exists(), reason='SBB weights are not installed')
 def test_neural_output_covers_partial_tiles(tmp_path: Path) -> None:
     """Run the pinned graph over a scan with incomplete right and bottom tiles."""
     processor = Binarize()
