@@ -464,3 +464,30 @@ async def test_fixed_plate_sets_the_physical_scale_before_rendering(fx_cv_kit: P
     rerun = await margins_of(fx_cv_kit, book_id, pages[CHANGED])
     assert size_of(rerun) == SHEET_SIZE_PX
     assert rerun.data[VersionData.DPI] == PLATE_PRINT_DPI
+
+
+async def test_kept_plate_pitch_cannot_resize_text(fx_cv_kit: ProcessingKit) -> None:
+    """An explicit line pitch on a plate that keeps its scale must never enlarge the text sheet.
+
+    :param fx_cv_kit: Real OpenCV processing kit.
+    :type fx_cv_kit: ProcessingKit
+    """
+    actor, book_id = await fx_cv_kit.seed_book()
+    for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
+        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(CHANGED)))
+    for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+        draft = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, draft, kind=recipe_kind)
+    await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+    await use_recipe(fx_cv_kit, actor, book_id, Stage.GEOMETRY, NORMALIZE)
+    pages = await book_of(book_id, databases=fx_cv_kit.databases)
+    sizes = []
+    for pitch in (PLATE_LINE_PITCH, 0.0):
+        draft = RecipeDraft(steps=[Step(processor_key=NORMALIZE, params={'keep_type': True, 'line_height': pitch})])
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft, kind=RecipeKind.COLOR_PICTURE)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
+        assert size_of(text) == size_of(plate)
+        sizes.append(size_of(text))
+    explicit, automatic = sizes
+    assert explicit == automatic
