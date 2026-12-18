@@ -45,6 +45,11 @@
         },
         "geometry.dewarp": {
           "method": "text-lines"
+        },
+        "geometry.normalize": {
+          "fill": "paper",
+          "align_horizontal": "inner",
+          "align_vertical": "scan"
         }
       },
       "off": []
@@ -64,6 +69,10 @@
         "geometry.dewarp": {
           "method": "page-edges",
           "independent_gutters": true
+        },
+        "geometry.normalize": {
+          "fill": "paper",
+          "keep_type": true
         }
       },
       "off": []
@@ -83,6 +92,10 @@
         "geometry.dewarp": {
           "method": "page-edges",
           "independent_gutters": true
+        },
+        "geometry.normalize": {
+          "fill": "paper",
+          "keep_type": true
         }
       },
       "off": []
@@ -102,6 +115,9 @@
         },
         "geometry.dewarp": {
           "method": "text-lines"
+        },
+        "geometry.normalize": {
+          "fill": "paper"
         }
       },
       "off": []

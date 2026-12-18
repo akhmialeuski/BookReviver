@@ -17,7 +17,7 @@ from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
-from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
+from bookreviver.domain.step_settings import BinarizationMethod, HorizontalAlign, OutputMode, PaperFill, VerticalAlign
 from bookreviver.ports.persistence import BookDatabase
 from tests.harness.adapters.database import keeps_nothing
 from tests.harness.builders.domain import make_page_stage, open_for
@@ -46,6 +46,7 @@ pytestmark = pytest.mark.anyio
 FAKE_KEY: str = FakeProcessor.spec.key
 DESKEW_KEY: str = 'geometry.deskew'
 DEWARP_KEY: str = 'geometry.dewarp'
+NORMALIZE_KEY: str = 'geometry.normalize'
 # Tasks that ask for the recipes of one stage at the same time
 TASKS: int = 2
 GEOMETRY_STEPS: tuple[str, ...] = (
@@ -54,7 +55,7 @@ GEOMETRY_STEPS: tuple[str, ...] = (
     DEWARP_KEY,
     'geometry.crop',
     'geometry.text_size',
-    'geometry.normalize',
+    NORMALIZE_KEY,
 )
 # The Cleanup steps of the recipe of pictures in the order they run, which the recipe of text pages has the despeckling and
 # the thickness between
@@ -203,6 +204,22 @@ class TestRecipes:
             RecipeKind.BW_PICTURE: (HOUGH, PAGE_EDGES),
             RecipeKind.BLANK: (PROJECTION, TEXT_LINES),
         }
+
+    async def test_new_books_use_scan_paper_and_keep_plate_scale(self, fx_cv_kit: ProcessingKit) -> None:
+        """New recipes preserve the paper at placement and only align body text to the gutter.
+
+        :param fx_cv_kit: The processing kit with real plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipes = await recipes_of(fx_cv_kit, actor, book_id, Stage.GEOMETRY)
+        for kind, recipe in recipes.items():
+            placement = next(step.params for step in recipe.steps if step.processor_key == NORMALIZE_KEY)
+            assert placement['fill'] == PaperFill.PAPER
+            assert bool(placement.get('keep_type')) == (kind in {RecipeKind.COLOR_PICTURE, RecipeKind.BW_PICTURE})
+            if kind is RecipeKind.TEXT:
+                assert placement['align_horizontal'] == HorizontalAlign.INNER
+                assert placement['align_vertical'] == VerticalAlign.SCAN
 
     async def test_default_cleanup_recipes_keep_pictures_in_tones_and_make_text_black_and_white(
         self, fx_cv_kit: ProcessingKit
