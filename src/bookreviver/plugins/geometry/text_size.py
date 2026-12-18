@@ -1,13 +1,13 @@
 """Measure recurring glyphs with Tesseract before placing it on the common sheet."""
 
 from statistics import median
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, override
 
 import numpy as np
 from attrs import define, field
 from PIL import Image
 from pydantic import Field
-from tesserocr import PT, RIL, iterate_level
+from tesserocr import PT
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
@@ -17,7 +17,15 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
 from bookreviver.plugins.kit.heron import detect
-from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE, LanguageParams, tesseract
+from bookreviver.plugins.kit.tess import (
+    ANY_CONFIDENCE,
+    FULL_CONFIDENCE,
+    LINE_LEVEL,
+    SYMBOL_LEVEL,
+    LanguageParams,
+    recognized_symbols,
+    tesseract,
+)
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -146,26 +154,24 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None,
     """
     heights = GlyphEvidence()
     letters = set(params.letter + params.additional_letters)
-    if not engine.Recognize() or not (iterator := engine.GetIterator()):
-        return heights
-    for symbol in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-        letter = symbol.GetUTF8Text(RIL.SYMBOL)
+    for symbol in recognized_symbols(engine=engine):
+        letter = symbol.GetUTF8Text(SYMBOL_LEVEL)
         if not letter or letter not in letters:
             continue
         # Use Tesseract's own typographic and confidence evidence. A drop
         # capital or a footnote index is a different size even in body text.
         if symbol.SymbolIsSuperscript() or symbol.SymbolIsSubscript() or symbol.SymbolIsDropcap():
             continue
-        if symbol.Confidence(RIL.SYMBOL) < params.minimum_confidence:
+        if symbol.Confidence(SYMBOL_LEVEL) < params.minimum_confidence:
             continue
         if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
-        left, top, right, bottom = symbol.BoundingBox(RIL.SYMBOL)
+        left, top, right, bottom = symbol.BoundingBox(SYMBOL_LEVEL)
         # Centre membership counts a glyph once even when neighbouring detections overlap.
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
         if body is None or any(r.left <= x < r.left + r.width and r.top <= y < r.top + r.height for r in body):
-            heights.add(letter, symbol.BoundingBox(RIL.TEXTLINE), (bottom - top) / scale)
+            heights.add(letter, symbol.BoundingBox(LINE_LEVEL), (bottom - top) / scale)
     return heights
 
 

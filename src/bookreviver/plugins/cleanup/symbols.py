@@ -1,13 +1,12 @@
 """Locate printed symbols on the candidate ink shared by cleanup processors."""
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
-from tesserocr import RIL, iterate_level
 
 from bookreviver.plugins.kit.cv_image import WHITE
-from bookreviver.plugins.kit.tess import tesseract
+from bookreviver.plugins.kit.tess import SYMBOL_LEVEL, recognized_symbols, tesseract
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -39,15 +38,13 @@ def symbol_mask(
     :rtype: NDArray[np.bool_]
     """
     protected = np.zeros_like(ink)
-    level = cast('RIL', RIL.SYMBOL)
     with tesseract(settings, language) as engine:
         engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
-        if engine.Recognize() and (iterator := engine.GetIterator()):
-            for item in iterate_level(iterator, level):
-                # Symbol boxes include disconnected parts of the glyph. Word boxes
-                # would also protect unrelated spots in the gaps between letters.
-                valid = accept(item) if accept else bool((item.GetUTF8Text(level) or '').strip())
-                if valid and (box := item.BoundingBox(level)):
-                    left, top, right, bottom = box
-                    protected[top:bottom, left:right] = True
+        for item in recognized_symbols(engine=engine):
+            # Symbol boxes include disconnected parts of the glyph. Word boxes
+            # would also protect unrelated spots in the gaps between letters.
+            valid = accept(item) if accept else bool((item.GetUTF8Text(SYMBOL_LEVEL) or '').strip())
+            if valid:
+                left, top, right, bottom = item.BoundingBox(SYMBOL_LEVEL)
+                protected[top:bottom, left:right] = True
     return protected

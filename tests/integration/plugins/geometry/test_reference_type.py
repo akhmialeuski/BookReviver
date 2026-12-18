@@ -7,10 +7,12 @@ from PIL import Image
 
 from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize
 from bookreviver.plugins.geometry.text_size import TextSize
+from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
@@ -204,3 +206,23 @@ def test_minimum_distinct_lines_controls_dpi_override(tmp_path: Path) -> None:
     assert rejected.data[VersionData.REFERENCE_HEIGHT] == 0
     assert rejected.data[VersionData.REFERENCE_GLYPHS] == sample.data[VersionData.REFERENCE_GLYPHS]
     assert rejected.review is not None
+
+
+EMPTY_SCAN = (240, 240)
+
+
+@pytest.mark.skipif(not MODEL.exists(), reason='Russian tessdata is not installed')
+def test_iterator_without_symbols_is_a_missing_reference(tmp_path: Path) -> None:
+    """A blank scan has an iterator on which reading symbol text would raise.
+
+    :param tmp_path: Isolated blank scan.
+    :type tmp_path: Path
+    """
+    source = tmp_path / 'blank.png'
+    Image.new('L', EMPTY_SCAN, WHITE).save(source)
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    result = run_on(processor, source, tmp_path, {'trust_letter': True})
+    assert result.review is ReviewReason.LOW_CONFIDENCE
+    assert result.data[VersionData.REFERENCE_COUNT] == 0
+    assert not result.data[VersionData.MATCH_TYPE]

@@ -14,7 +14,7 @@ from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 
 ENGINE = 'bookreviver.plugins.geometry.text_size.tesseract'
-ITERATE = 'bookreviver.plugins.geometry.text_size.iterate_level'
+ITERATE = 'bookreviver.plugins.kit.tess.iterate_level'
 REFERENCE = '\N{CYRILLIC SMALL LETTER O}'
 BODY_BOX = (32, 40, 42, 54)
 SCAN = SCANS_DIR / 'book_clean_page.jpg'
@@ -28,6 +28,7 @@ def _letter() -> Mock:
     :rtype: Mock
     """
     item = Mock(spec=PyResultIterator)
+    item.Empty.return_value = False
     item.GetUTF8Text.return_value = REFERENCE
     item.SymbolIsSuperscript.return_value = False
     item.SymbolIsSubscript.return_value = False

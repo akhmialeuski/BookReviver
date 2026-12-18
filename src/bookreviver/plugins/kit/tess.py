@@ -1,19 +1,25 @@
 """Local Tesseract LSTM models shared by the geometry, layout and cleanup processors."""
 
 from functools import lru_cache
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import Field
-from tesserocr import PyTessBaseAPI
+from tesserocr import RIL, PyTessBaseAPI, iterate_level
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.plugins.kit.base import Params
 from bookreviver.plugins.kit.models import install_model
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
+    from tesserocr import PyResultIterator
+
     from bookreviver.ports.processing import ProcessorSettings
+
+SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
+LINE_LEVEL = cast('RIL', RIL.TEXTLINE)
 
 # Tesseract reports symbol confidence on the closed percentage scale.
 ANY_CONFIDENCE = 0.0
@@ -71,3 +77,20 @@ def tesseract(settings: ProcessorSettings | None, language: str) -> PyTessBaseAP
         raise ConflictError(message)
     directory = install_language(directory=settings.models_dir / TESSDATA, language=language)
     return PyTessBaseAPI(path=str(directory), lang=language)
+
+
+def recognized_symbols(engine: PyTessBaseAPI) -> Iterator[PyResultIterator]:
+    """Read only iterator positions for which Tesseract reports a symbol.
+
+    :param engine: OCR engine with a page and optional selection already set.
+    :type engine: PyTessBaseAPI
+    :yields: The current symbol, valid until the iterator advances.
+    :rtype: Iterator[PyResultIterator]
+    """
+    if not engine.Recognize() or not (iterator := engine.GetIterator()):
+        return
+    for item in iterate_level(iterator, SYMBOL_LEVEL):
+        # Recognition may succeed on a blank page or reach a non-text block.
+        # Empty checks the current level before GetUTF8Text can raise on it.
+        if not item.Empty(SYMBOL_LEVEL):
+            yield cast('PyResultIterator', item)
