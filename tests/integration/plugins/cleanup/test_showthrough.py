@@ -224,3 +224,19 @@ def test_symbol_recovery_on_a_bound_scan(tmp_path: Path) -> None:
     assert len(restored) == after[RESCUED] > 0
     assert before[EXCLUDED] == len(restored) + after[EXCLUDED]
     np.testing.assert_array_equal(guarded, filtered | np.isin(labels, restored))
+
+
+@pytest.mark.parametrize('mixed', [False, True])
+def test_existing_print_never_requests_another_pass(*, mixed: bool) -> None:
+    """Leave surviving print untouched, even in a mixed output with protected artwork.
+
+    :param mixed: Include the artwork mask in the print coverage check.
+    :type mixed: bool
+    """
+    ink = np.zeros(SHEET, dtype=np.bool_)
+    ink[BACK_POINT[::-1]] = True
+    raster = Mock(spec=OutputRaster, ratio=1.0, dx=0.0, dy=0.0)
+    baseline = Mock()
+    picture = np.zeros_like(ink) if mixed else None
+    assert not recover_print(ink, [PARTIAL_TEXT.to_data()], raster, picture, baseline)
+    baseline.assert_not_called()

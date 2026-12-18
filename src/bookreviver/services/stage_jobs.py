@@ -154,10 +154,11 @@ class PagesRun:
         participating = {recipe.id: recipe for recipe in recipes.values()}
         inputs: dict[str, list[MetadataMap]] = {}
         for recipe in participating.values():
-            for _, step in recipe.indexed_steps_through(through_step_id):
-                if self.executor.engine.book_steps.of(step) is not None:
-                    inputs.setdefault(step.processor_key, []).append(step.params)
-                    break
+            steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
+            position = self.executor.engine.book_steps.position(steps)
+            if position is not None:
+                step = steps[position]
+                inputs.setdefault(step.processor_key, []).append(step.params)
         for recipe in {recipes[page.id].id: recipes[page.id] for page in pages}.values():
             await self.executor.settle_book(recipe, made, inputs=inputs, through_step_id=through_step_id)
         self.executor.engine.book_steps.share_extents(

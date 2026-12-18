@@ -1,6 +1,7 @@
 """Require independent evidence before accepting text smoothing."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -74,3 +75,29 @@ def test_verify_real_page_in_both_orders(tmp_path: Path) -> None:
         np.testing.assert_array_equal(
             np.asarray(output.convert('L')) == BLACK, treated if evidence['accepted'] else plain
         )
+
+
+CHECK_SMOOTHING = 'bookreviver.plugins.cleanup.binarize.check_smoothing'
+
+
+@pytest.mark.parametrize('reading', [BETTER, SHORTER])
+def test_ocr_decision_selects_the_actual_raster(tmp_path: Path, reading: Reading) -> None:
+    """Compare both OCR decisions against the corresponding independent output.
+
+    :param tmp_path: Output directory for each binary scan.
+    :type tmp_path: Path
+    :param reading: Evidence after smoothing.
+    :type reading: Reading
+    """
+    source = SCANS_DIR / 'book_clean_page.jpg'
+    choice = SmoothingCheck.compare(original=REFERENCE, smoothed=reading)
+    expected = run_on(Binarize(), source, tmp_path, {'smooth': choice.accepted})
+    assert expected.image is not None
+    with Image.open(expected.image) as reference:
+        original = np.asarray(reference.convert('L'))
+    with patch(CHECK_SMOOTHING, return_value=choice) as compare:
+        actual = run_on(Binarize(), source, tmp_path, {'smooth': True, 'verify_smoothing': True})
+    compare.assert_called_once()
+    assert actual.image is not None
+    with Image.open(actual.image) as result:
+        np.testing.assert_array_equal(result.convert('L'), original)
