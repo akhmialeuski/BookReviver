@@ -49,7 +49,7 @@ class StageCase(NamedTuple):
 
 CASES: tuple[StageCase, ...] = (
     StageCase(Stage.GEOMETRY, FakeProcessor.spec.key, earlier=Stage.PAGE_SPLIT, later=Stage.CLEANUP),
-    StageCase(Stage.CLEANUP, CleanupProcessor.spec.key, earlier=Stage.GEOMETRY, later=Stage.LAYOUT),
+    StageCase(Stage.CLEANUP, CleanupProcessor.spec.key, earlier=Stage.GEOMETRY, later=Stage.RECOGNITION),
 )
 CASE_IDS: tuple[str, ...] = tuple(str(case.stage) for case in CASES)
 STEP_INDEXES: tuple[int, ...] = tuple(range(STEP_COUNT))
