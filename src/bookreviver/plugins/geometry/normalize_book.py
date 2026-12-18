@@ -429,7 +429,11 @@ class BookSize:
             if review is None and not measure.keep_type and (measure.letters or measure.line_height):
                 text.append(box)
         if text:
-            width, height = (self._text_extent(extents) for extents in zip(*text, strict=True))
+            width = self._text_extent(extents=[wide for wide, _ in text])
+            # Similar triangles give the height after the horizontal constraint in Placing._fit.
+            # Never enlarge short lines. Apply the height fence to the printable heights only.
+            heights = [tall * min(1.0, width / wide) for wide, tall in text]
+            height = self._text_extent(extents=heights)
         else:
             width = max((box[0] for box in boxes), default=0.0)
             height = max((box[1] for box in boxes), default=0.0)

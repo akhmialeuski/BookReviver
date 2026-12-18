@@ -7,6 +7,7 @@ the largest box of the pages of text within Tukey's fence, and a page whose type
 it rather than making it larger.
 """
 
+import math
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
@@ -30,6 +31,10 @@ DEFAULT_SIDE_MM: float = 25.0
 SIZE_TOLERANCE_PX: float = 3.0
 # A box half again as high as the block of the book, past Tukey's fence of the pages around it
 OUTLIER_HEIGHT_PX: float = 900.0
+# A wide scan whose height is within the height fence until it is fitted to the common width.
+WIDE_SCAN_PX = (918.0, 1520.0)
+TEXT_WIDTH_PX = 892.0
+FULL_HEIGHTS_PX = (1350, 1380, 1400, 1420, 1440, 1460)
 CASE_ARG: str = 'case'
 NORMALIZE_KEY: str = 'geometry.normalize'
 
@@ -163,6 +168,26 @@ class TestBookSizeTakesTheTextBlock:
         page_width, page_height = float(page[NormalizeParam.PAGE_WIDTH]), float(page[NormalizeParam.PAGE_HEIGHT])
         width = page_width / (1 + DEFAULT_SIDE_MM / NOMINAL_BLOCK_MM)
         return width, page_height - (page_width - width)
+
+    def test_height_follows_the_uniform_width_fit(self) -> None:
+        """A block outside only the width fence must contribute its fitted height to both measurements."""
+        pages = [
+            BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
+            for height in FULL_HEIGHTS_PX
+        ]
+        width, height = WIDE_SCAN_PX
+        pages.append(BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI))
+        book = BookSize(measures=pages)
+        expected = height * TEXT_WIDTH_PX / width
+        for result in (book.by_the_book(current={}), book.measured(current={})):
+            horizontal = result.get(NormalizeParam.MARGIN_INNER, 0) + result.get(NormalizeParam.MARGIN_OUTER, 0)
+            vertical = result.get(NormalizeParam.MARGIN_TOP, 0) + result.get(NormalizeParam.MARGIN_BOTTOM, 0)
+            assert result[NormalizeParam.PAGE_WIDTH] == math.ceil(
+                TEXT_WIDTH_PX + (horizontal or DEFAULT_SIDE_MM) * KNOWN_DPI / MM_PER_INCH
+            )
+            assert result[NormalizeParam.PAGE_HEIGHT] == math.ceil(
+                expected + (vertical or DEFAULT_SIDE_MM) * KNOWN_DPI / MM_PER_INCH
+            )
 
     def test_a_page_of_text_past_the_fence_does_not_enlarge_the_block(self) -> None:
         """Verify a taller page of text, such as one whose box takes in a stain under the text, is left out of the block.
