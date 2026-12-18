@@ -235,10 +235,16 @@ export function defaultsOf(schema: RJSFSchema): Record<string, unknown> {
  * @param params The values of the form.
  */
 export function fitsSchema(schema: RJSFSchema, params: Readonly<Record<string, unknown>>): boolean {
+  // RJSF clears fields of the previous method with undefined. JSON omits those keys,
+  // but AJV counts them against additionalProperties. Validate exactly the keys sent.
+  const values = Object.fromEntries(
+    Object.entries(params).filter(([, value]) => value !== undefined),
+  );
   const first = defaultsOf(schema).method;
-  const named =
-    first !== undefined && !('method' in params) ? { ...params, method: first } : params;
-  return validator.validateFormData({ ...named }, schema).errors.length === 0;
+  if (first !== undefined && !('method' in values)) {
+    values.method = first;
+  }
+  return validator.validateFormData(values, schema).errors.length === 0;
 }
 
 /**

@@ -213,7 +213,7 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
   await test.step('a run on all pages keeps the curves of the user on the page', async () => {
     await runAll(page);
     // The sheet, the angle, the curves, the frame, the type and the block on the page
-    await expect(barSteps).toHaveCount(5, { timeout: RUN_TIMEOUT_MS });
+    await expect(barSteps).toHaveCount(TEXT_GEOMETRY.length, { timeout: RUN_TIMEOUT_MS });
     await expect(curvesStep).toHaveAttribute('data-state', 'by-hand');
     await expect(layer).toHaveAttribute('data-node-1-2', `${node.x},${node.y}`);
     expect((await dewarpVersion(page)).edit_hash).not.toBe('');

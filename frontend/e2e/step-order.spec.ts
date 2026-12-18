@@ -166,7 +166,19 @@ test('a step off its usual place is marked and put back, a place where it cannot
 
     const recipe = await recipeOf(page, 'geometry');
     expect(recipe.steps.map((step) => step.processor_key)).toEqual(placed);
-    expect(recipe.order_issues).toMatchObject([{ kind: 'required', processor_key: NORMALIZE }]);
+    // Moving Margins above Select content crosses both the required crop
+    // dependency and the recommended type measurement.
+    expect(recipe.order_issues).toHaveLength(TO_CROP);
+    expect(recipe.order_issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'usual',
+          processor_key: NORMALIZE,
+          other_key: 'geometry.text_size',
+        }),
+        expect.objectContaining({ kind: 'required', processor_key: NORMALIZE, other_key: CROP }),
+      ]),
+    );
     // A recipe saved in the free order is opened in it, so the next save is not refused
     await expect(window.getByTestId('order-free')).toHaveAttribute('data-state', 'checked');
   });
