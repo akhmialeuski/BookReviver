@@ -151,3 +151,43 @@ def test_calibrated_grey_ink_on_yellow_paper(tmp_path: Path) -> None:
     assert output.image is not None
     with Image.open(output.image) as page:
         np.testing.assert_array_equal(page.convert('L'), expected)
+
+
+CAPTION_INK = (180, 180, 180)
+
+
+@pytest.mark.parametrize('covered', [False, True])
+@pytest.mark.parametrize('plate_colour', [DARK_PLATE, LIGHT_PLATE])
+def test_otsu_keeps_caption_outside_empty_frame(
+    tmp_path: Path, plate_colour: tuple[int, int, int], *, covered: bool
+) -> None:
+    """Recover a caption when the text frame contains only artwork or blank paper.
+
+    :param tmp_path: Temporary scan folder.
+    :type tmp_path: Path
+    :param plate_colour: Protected original picture.
+    :type plate_colour: tuple[int, int, int]
+    :param covered: Limit the measurement frame to the plate.
+    :type covered: bool
+    """
+    source = tmp_path / 'caption.png'
+    scan = Image.new('RGB', (WIDTH, HEIGHT), PAPER)
+    plate = Rect(left=0, top=0, width=EDGE, height=HEIGHT)
+    scan.paste(plate_colour, plate.pixel_bounds(*scan.size))
+    scan.paste(CAPTION_INK, STROKE)
+    scan.paste(CAPTION_INK, DOT)
+    scan.save(source)
+    blank = Rect(left=0, top=STROKE[-1], width=WIDTH, height=HEIGHT - STROKE[-1])
+    facts = {
+        VersionData.CONTENT_FRAME.value: (plate if covered else blank).to_data(),
+        VersionData.PICTURE_REGIONS.value: Regions(zones=(Block('picture', plate, None).zone(),)).to_data(),
+    }
+    params = {'method': 'otsu', 'mode': 'mixed', 'original_pictures': True, 'smooth': False}
+    output = run_on(Binarize(), source, tmp_path, params, facts=facts)
+    assert output.image is not None
+    assert output.data[VersionData.THRESHOLD] == CAPTION_INK[0]
+    with Image.open(output.image) as page:
+        np.testing.assert_array_equal(np.asarray(page)[:, :EDGE], np.asarray(scan)[:, :EDGE])
+        for mark in (STROKE, DOT):
+            np.testing.assert_array_equal(np.asarray(page.crop(mark)), BLACK)
+        np.testing.assert_array_equal(np.asarray(page)[STROKE[-1] :, EDGE:], WHITE)

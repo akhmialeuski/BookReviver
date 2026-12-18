@@ -113,7 +113,14 @@ class InkMask:
         # Otsu maximises between-class variance. A large dark illustration can otherwise
         # form that second class by itself and leave faint strokes in the paper class.
         flags = cv2.THRESH_BINARY | cv2.THRESH_OTSU
-        if selection is None or not selection.any():
+        if selection is not None:
+            # A constant or empty frame admits no split into two nonempty
+            # classes. Measure all exposed paper to include captions outside
+            # the frame, without letting the plate vote in their threshold.
+            low, high, _, _ = cv2.minMaxLoc(self._gray, mask=selection)
+            if low == high:
+                selection = None if artwork is None else np.asarray(artwork == 0, dtype=np.uint8)
+        if selection is None:
             threshold, binary = cv2.threshold(self._gray, BLACK, WHITE, flags)
             ink = binary == BLACK
         else:
