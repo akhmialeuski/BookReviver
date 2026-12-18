@@ -33,6 +33,7 @@ from attrs import asdict
 from PIL import Image
 from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_validator
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
@@ -47,7 +48,7 @@ from bookreviver.plugins.cleanup.density import (
     three_dyes,
 )
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
-from bookreviver.plugins.cleanup.sbb import predict
+from bookreviver.plugins.cleanup.sbb import install_binarization_model, predict
 from bookreviver.plugins.cleanup.scan_tones import ScanTones
 from bookreviver.plugins.cleanup.showthrough import reconstruct
 from bookreviver.plugins.cleanup.smoothing_check import check_smoothing
@@ -71,9 +72,9 @@ from bookreviver.plugins.kit.cv_image import (
     source_size_data,
     write_png,
 )
-from bookreviver.plugins.kit.heron import detect, picture_zones
+from bookreviver.plugins.kit.heron import detect, install_layout_model, picture_zones
 from bookreviver.plugins.kit.pictures import PictureZones
-from bookreviver.plugins.kit.tess import LanguageParams
+from bookreviver.plugins.kit.tess import LanguageParams, install_languages
 from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -465,7 +466,7 @@ class BinarizeParams(RootModel[BinarizeChoice]):
     """The method of the binarization and its parameters, Sauvola when none is named."""
 
 
-class Binarize(ModelProcessor):
+class Binarize(ModelProcessor, ModelUser):
     """Makes a page black and white, or levels its light, by the method the user chose."""
 
     params_model = BinarizeParams
@@ -480,6 +481,16 @@ class Binarize(ModelProcessor):
         parameters=BinarizeParams.model_json_schema(),
         editor=EditorKind.REGIONS,
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the models of SBB, of Heron for the pictures and of Tesseract for the printed symbols.
+
+        :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
+        """
+        install_binarization_model(self.settings)
+        install_layout_model(self.settings)
+        install_languages(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:

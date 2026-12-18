@@ -33,6 +33,7 @@ DIGESTS = {
     'bel': '9c6668a0b202f3dcfe074b64620d108e1902ca7498a40b5a11b4a3da6112d58f',
     'ukr': 'd59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b',
 }
+NOT_CONFIGURED: str = 'Tesseract requires a configured model directory.'
 
 
 class LanguageParams(Params):
@@ -61,6 +62,31 @@ def install_language(directory: Path, language: str) -> Path:
     return directory
 
 
+def install_languages(settings: ProcessorSettings | None) -> None:
+    """Download the model of every language a step can choose, so OCR later runs without the network.
+
+    :param settings: Processor installation settings.
+    :type settings: ProcessorSettings | None
+    :raises ConflictError: If no model directory was configured, or a model cannot be downloaded or verified.
+    """
+    for language in DIGESTS:
+        install_language(directory=_directory(settings), language=language)
+
+
+def _directory(settings: ProcessorSettings | None) -> Path:
+    """Find the folder of the trained data in the models directory of the settings.
+
+    :param settings: Processor installation settings.
+    :type settings: ProcessorSettings | None
+    :returns: The folder of the trained data.
+    :rtype: Path
+    :raises ConflictError: If no model directory was configured.
+    """
+    if settings is None:
+        raise ConflictError(NOT_CONFIGURED)
+    return settings.models_dir / TESSDATA
+
+
 def tesseract(settings: ProcessorSettings | None, language: str) -> PyTessBaseAPI:
     """Create an isolated OCR engine so concurrent workers never share adaptive page state.
 
@@ -72,10 +98,7 @@ def tesseract(settings: ProcessorSettings | None, language: str) -> PyTessBaseAP
     :rtype: PyTessBaseAPI
     :raises ConflictError: If no model directory was configured.
     """
-    if settings is None:
-        message = 'Tesseract requires a configured model directory.'
-        raise ConflictError(message)
-    directory = install_language(directory=settings.models_dir / TESSDATA, language=language)
+    directory = install_language(directory=_directory(settings), language=language)
     return PyTessBaseAPI(path=str(directory), lang=language)
 
 

@@ -68,14 +68,24 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked --all-extras --all-groups
-      # Model-dependent checks are collected only when their pinned files already exist.
-      # Verify on every run, including cache hits, before pytest starts its workers.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      # The tests of the models skip where a model is missing, so the pinned models are put in place before them. The
+      # models of the last run are restored, the command downloads only what they lack, and the directory is saved
+      # again under the digest of its files when that differs.
+      - name: Restore the models of the processors
+        id: models
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: data/models
-          key: processing-models-${{ hashFiles('src/bookreviver/plugins/kit/heron.py', 'src/bookreviver/plugins/kit/tess.py', 'src/bookreviver/plugins/cleanup/sbb.py', 'src/bookreviver/plugins/geometry/uvdoc.py', 'tests/harness/images/prepare_models.py') }}
-      - name: Verify processing models for integration tests
-        run: uv run python -m tests.harness.images.prepare_models
+          key: models-${{ github.sha }}
+          restore-keys: models-
+      - name: Download the models the restored ones lack
+        run: uv run bookreviver-models
+      - name: Save the models for the next run
+        if: ${{ steps.models.outputs.cache-matched-key != format('models-{0}', hashFiles('data/models/**')) }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: data/models
+          key: models-${{ hashFiles('data/models/**') }}
       - name: Tests, CRAP per function and changed-line coverage
         env:
           # The base of the pull request, or main itself for a push, where no line has changed

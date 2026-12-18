@@ -9,6 +9,7 @@ from PIL import Image
 from pydantic import Field
 from tesserocr import PT
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -16,13 +17,14 @@ from bookreviver.domain.text_scale import NO_MEASUREMENT
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
-from bookreviver.plugins.kit.heron import BODY_KINDS, detect
+from bookreviver.plugins.kit.heron import BODY_KINDS, detect, install_layout_model
 from bookreviver.plugins.kit.tess import (
     ANY_CONFIDENCE,
     FULL_CONFIDENCE,
     LINE_LEVEL,
     SYMBOL_LEVEL,
     LanguageParams,
+    install_languages,
     recognized_symbols,
     tesseract,
 )
@@ -200,7 +202,7 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, regions: list[Block] | N
     return heights
 
 
-class TextSize(ModelProcessor):
+class TextSize(ModelProcessor, ModelUser):
     """Record a full-resolution measurement without interpolating the image a second time."""
 
     params_model = TypeParams
@@ -214,6 +216,15 @@ class TextSize(ModelProcessor):
         parameters=TypeParams.model_json_schema(),
         requires_after=(OrderRule(processor_key='geometry.crop', reason='Measure only the selected text.'),),
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the Tesseract model of every language the step offers and the Heron model of the text blocks.
+
+        :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
+        """
+        install_languages(self.settings)
+        install_layout_model(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:
