@@ -1,6 +1,7 @@
 """Faint reverse print, weak foreground and protected content on a controlled scan."""
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -95,3 +96,37 @@ def test_mixed_picture_and_faded_block(tmp_path: Path, dpi: int) -> None:
         with Image.open(result.image) as output:
             for (x, y), value in ((FRONT_POINT, BLACK), (BACK_POINT, expected), (PICTURE_POINT, BACK_TONE)):
                 assert output.convert('L').getpixel((x * factor, y * factor)) == value
+
+
+def test_ocr_recovers_only_connected_parts_of_recognised_ink() -> None:
+    """One marked pixel recovers a detached accent, leaving an identical spot outside."""
+    gray = np.full(SHEET, WHITE, dtype=np.uint8)
+    accent = np.s_[25:30, 40:46]
+    stain = np.s_[25:30, 110:116]
+    gray[accent] = gray[stain] = BACK_TONE
+    gray[40:160, 40:46] = BLACK
+    ink = gray != WHITE
+    protected = np.zeros_like(ink)
+    protected[29:160, 40:46] = True
+    recognize = Mock(return_value=protected)
+    result, evidence = reconstruct(gray, ink, None, recognize)
+    recognize.assert_called_once()
+    assert np.array_equal(recognize.call_args.args[0], ink)
+    assert evidence is not None
+    assert evidence.rescued_components == evidence.excluded_components == 1
+    assert result[accent].all()
+    assert not result[stain].any()
+    assert not (result & ~ink).any()
+
+
+def test_no_ocr_when_all_components_have_markers() -> None:
+    """Avoid loading the model if the first pass retains every stroke."""
+    gray = np.full(SHEET, WHITE, dtype=np.uint8)
+    np.fill_diagonal(gray, BLACK)
+    ink = gray == BLACK
+    recognize = Mock()
+    result, evidence = reconstruct(gray, ink, None, recognize)
+    recognize.assert_not_called()
+    assert evidence is not None
+    assert evidence.rescued_components == evidence.excluded_components == 0
+    assert result is ink

@@ -27,9 +27,8 @@ from typing import TYPE_CHECKING, Final, cast, override
 
 import cv2
 import numpy as np
-from PIL import Image
 from pydantic import Field
-from tesserocr import RIL, iterate_level
+from tesserocr import RIL
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import MM_PER_INCH
@@ -37,8 +36,9 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
+from bookreviver.plugins.cleanup.symbols import symbol_mask
 from bookreviver.plugins.kit.cv_image import WHITE, ink_height, scan_area, write_png
-from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE, LanguageParams, tesseract
+from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE, LanguageParams
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -324,16 +324,10 @@ class Despeckle(InkProcessor):
         :returns: Mask of protected OCR symbols.
         :rtype: NDArray[np.bool_]
         """
-        protected = np.zeros_like(ink)
         extra = frozenset(unicodedata.normalize(CANONICAL_COMPOSITION, params.protected_characters))
-        with tesseract(self.settings, params.language) as engine:
-            engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
-            if engine.Recognize() and (iterator := engine.GetIterator()):
-                for item in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-                    if protects_symbol(item, params, extra) and (box := item.BoundingBox(RIL.SYMBOL)):
-                        left, top, right, bottom = box
-                        protected[top:bottom, left:right] = True
-        return protected
+        return symbol_mask(
+            ink, self.settings, params.language, accept=partial(protects_symbol, params=params, extra=extra)
+        )
 
     @override
     def process(self, step_input: StepInput, image: Samples) -> StepResult:

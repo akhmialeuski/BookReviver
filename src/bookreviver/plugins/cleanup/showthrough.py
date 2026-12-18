@@ -10,6 +10,8 @@ from bookreviver.plugins.cleanup.stroke_topology import INK_CONNECTIVITY
 from bookreviver.plugins.kit.cv_image import BACKGROUND_ONLY_LABELS, BLACK, WHITE
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from numpy.typing import NDArray
 
     from bookreviver.plugins.kit.cv_image import Samples
@@ -20,15 +22,20 @@ class Reconstruction:
     """Evidence for a candidate before the layout guard restores missing print.
 
     :ivar threshold: Last intensity in the darker class.
+    :ivar rescued_components: Number of weak components covered by recognised symbols.
     :ivar excluded_components: Number of foreground components without a marker.
     """
 
     threshold: float
     excluded_components: int
+    rescued_components: int
 
 
 def reconstruct(
-    gray: Samples, ink: NDArray[np.bool_], selection: Samples | None
+    gray: Samples,
+    ink: NDArray[np.bool_],
+    selection: Samples | None,
+    recognize: Callable[[NDArray[np.bool_]], NDArray[np.bool_]] | None = None,
 ) -> tuple[NDArray[np.bool_], Reconstruction | None]:
     """Reconstruct classified ink from dark markers inside the text area.
 
@@ -38,6 +45,8 @@ def reconstruct(
     :type ink: NDArray[np.bool_]
     :param selection: Printable samples excluding artwork and margins, or None for the entire scan.
     :type selection: Samples | None
+    :param recognize: Optional symbol locator, called only for a nonempty rejection set.
+    :type recognize: Callable[[NDArray[np.bool_]], NDArray[np.bool_]] | None
     :returns: Retained ink and the measured separation, or unchanged ink without sufficient evidence.
     :rtype: tuple[NDArray[np.bool_], Reconstruction | None]
     """
@@ -62,5 +71,13 @@ def reconstruct(
     keep = np.zeros(count, dtype=np.bool_)
     keep[labels[marker | (ink & (active == 0))]] = True
     excluded = count - BACKGROUND_ONLY_LABELS - int(np.count_nonzero(keep))
-    evidence = Reconstruction(threshold=float(threshold), excluded_components=excluded)
+    rescued = 0
+    if excluded and recognize is not None:
+        # Recognise before suppression so a detached accent still contributes to its
+        # letter. Restore whole labels, never fill OCR rectangles with new ink.
+        keep[labels[recognize(ink & (active != 0)) & ink]] = True
+        remaining = count - BACKGROUND_ONLY_LABELS - int(np.count_nonzero(keep))
+        rescued = excluded - remaining
+        excluded = remaining
+    evidence = Reconstruction(threshold=float(threshold), excluded_components=excluded, rescued_components=rescued)
     return (keep[labels] if excluded else ink), evidence

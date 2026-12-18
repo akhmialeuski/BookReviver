@@ -92,6 +92,7 @@ COMMON_FIELDS: set[str] = {
     STAIN_STRENGTH,
     'guard_text',
     'suppress_showthrough',
+    'protect_faint_symbols',
     'illumination_span',
     'edge_ink',
     STAIN_RGB,

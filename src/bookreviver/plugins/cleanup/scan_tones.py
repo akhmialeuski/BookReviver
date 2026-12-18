@@ -12,6 +12,8 @@ from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import fitted_light, level_light
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from bookreviver.plugins.cleanup.binarize import CommonParams
     from bookreviver.plugins.cleanup.output_raster import OutputRaster, PictureGrid
     from bookreviver.plugins.cleanup.showthrough import Reconstruction
@@ -104,6 +106,20 @@ class ScanTones:
         if self.params.illumination_span:
             return self.corrected
         return self.raster.sheet(level_light(image=self.page[self.area], background=self.background))
+
+    def restore_canvas(self, ink: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """Put the classified scan back onto its full sheet with unprinted padding.
+
+        :param ink: Ink within the physical scan.
+        :type ink: NDArray[np.bool_]
+        :returns: Ink at sheet coordinates.
+        :rtype: NDArray[np.bool_]
+        """
+        if ink.shape == self.page.shape[:2]:
+            return ink
+        result = np.zeros(self.page.shape[:2], dtype=np.bool_)
+        result[self.area] = ink
+        return result
 
     def ink_plane(self) -> Samples:
         """Apply stain separation before the selected threshold, only to the text layer.

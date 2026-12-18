@@ -24,6 +24,7 @@ the enlarged page, with the window enlarged in step. A page whose resolution is 
 is a preview, which is made to be fast.
 """
 
+from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, override
 
 import cv2
@@ -50,6 +51,7 @@ from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.cleanup.scan_tones import ScanTones
 from bookreviver.plugins.cleanup.showthrough import reconstruct
 from bookreviver.plugins.cleanup.smoothing_check import check_smoothing
+from bookreviver.plugins.cleanup.symbols import symbol_mask
 from bookreviver.plugins.cleanup.text_guard import recover_print
 from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT, InkMask
 from bookreviver.plugins.kit.base import (
@@ -118,6 +120,7 @@ class CommonParams(LanguageParams):
 
     :ivar mode: What the page is made into.
     :ivar suppress_showthrough: Suppress disconnected faint ink after thresholding.
+    :ivar protect_faint_symbols: Preserve weak components overlapping recognised print.
     :ivar guard_text: Restore empty layout blocks after stain or show-through removal.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
@@ -154,6 +157,12 @@ class CommonParams(LanguageParams):
         title='Suppress faint show-through',
         description='For black and white or mixed output, keep strokes connected to dark ink. '
         'Faint isolated punctuation and faded print may disappear. Check the preview.',
+    )
+    protect_faint_symbols: bool = Field(
+        default=False,
+        title='Protect faint symbols',
+        description='During show-through suppression, use local Tesseract in the selected language to keep '
+        'recognised print, including detached dots and accents. Unrecognised marks can still disappear.',
     )
     guard_text: bool = Field(
         default=True,
@@ -447,7 +456,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='26',
+        version='27',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -582,11 +591,13 @@ class Binarize(ModelProcessor):
         # as when processing the original raster on its own.
         area = tones.area
         mask = InkMask(gray[area], params, window_factor=ratio, sigma_factor=enlargement)
+        selection = None
+        if params.suppress_showthrough or (isinstance(params, OtsuParams) and params.text_threshold):
+            selected = tones.raster.text_pixels(step_input=step_input, picture=picture)
+            if selected is not None:
+                selection = selected[area]
         if isinstance(params, OtsuParams):
-            selected = (
-                tones.raster.text_pixels(step_input=step_input, picture=picture) if params.text_threshold else None
-            )
-            tones.threshold, ink = mask.otsu(None if selected is None else selected[area])
+            tones.threshold, ink = mask.otsu(selection if params.text_threshold else None)
         elif isinstance(params, NeuralParams):
             source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
             ink = mask.finish(
@@ -611,15 +622,15 @@ class Binarize(ModelProcessor):
             if tones.check is not None and not tones.check.accepted:
                 ink = mask.unsmoothed
         if params.suppress_showthrough:
-            selection = tones.raster.text_pixels(step_input=step_input, picture=picture)
             ink, tones.reconstruction = reconstruct(
-                gray=gray[area], ink=ink, selection=None if selection is None else selection[area]
+                gray=gray[area],
+                ink=ink,
+                selection=selection,
+                recognize=partial(symbol_mask, settings=self.settings, language=params.language)
+                if params.protect_faint_symbols
+                else None,
             )
-        if ink.shape == gray.shape:
-            return ink
-        result = np.zeros(gray.shape, dtype=np.bool_)
-        result[area] = ink
-        return result
+        return tones.restore_canvas(ink)
 
     @staticmethod
     def _method_data(
