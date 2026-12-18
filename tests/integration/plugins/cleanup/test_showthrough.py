@@ -3,10 +3,12 @@
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
 
+from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.step_settings import OutputMode
@@ -14,10 +16,13 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.output_raster import OutputRaster
 from bookreviver.plugins.cleanup.showthrough import reconstruct
+from bookreviver.plugins.cleanup.stroke_topology import INK_CONNECTIVITY
 from bookreviver.plugins.cleanup.text_guard import recover_print
 from bookreviver.plugins.kit.cv_image import BLACK, WHITE
 from bookreviver.plugins.kit.heron import Block
+from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
+from tests.harness.images.scans import SCANS_DIR
 
 SHEET = (240, 240)
 FRONT = (40, 40, 46, 160)
@@ -178,3 +183,44 @@ def test_recovered_ink_cannot_cross_artwork() -> None:
     assert np.array_equal(ink[:barrier], baseline[:barrier])
     assert not ink[barrier:].any()
     assert baseline[barrier].any()
+
+
+MODELS = ProcessingSettings().models_dir.resolve()
+LANGUAGE = 'rus'
+MODEL = MODELS / 'tessdata' / f'{LANGUAGE}.traineddata'
+PROTECTION = 'protect_faint_symbols'
+RESCUED = 'rescued_components'
+EXCLUDED = 'excluded_components'
+
+
+@pytest.mark.skipif(not MODEL.exists(), reason='Russian OCR model required')
+def test_symbol_recovery_on_a_bound_scan(tmp_path: Path) -> None:
+    """Check actual restored component identities independently of the OCR transcription.
+
+    :param tmp_path: Isolated classifier outputs.
+    :type tmp_path: Path
+    """
+    processor = Binarize()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    source = SCANS_DIR / 'book_scan_on_binding.jpg'
+    masks = []
+    reports = []
+    for suppress, protect in ((False, False), (True, False), (True, True)):
+        params = {'method': 'sauvola', 'language': LANGUAGE, SHOW_THROUGH: suppress, PROTECTION: protect}
+        result = run_on(processor, source, tmp_path, params)
+        assert result.image is not None
+        with Image.open(result.image) as output:
+            masks.append(np.asarray(output.convert('L')) == BLACK)
+        if suppress:
+            reports.append(result.data[VersionData.INK_RECONSTRUCTION])
+    original, filtered, guarded = masks
+    assert not (guarded & ~original).any()
+    assert not (filtered & ~guarded).any()
+    # Reconstruct the expected pixel set independently from the original labels.
+    # A partial accent or an invented pixel inside a symbol box violates equality.
+    _, labels = cv2.connectedComponents(original.astype(np.uint8), connectivity=INK_CONNECTIVITY)
+    restored = np.unique(labels[guarded & ~filtered])
+    before, after = reports
+    assert len(restored) == after[RESCUED] > 0
+    assert before[EXCLUDED] == len(restored) + after[EXCLUDED]
+    np.testing.assert_array_equal(guarded, filtered | np.isin(labels, restored))
