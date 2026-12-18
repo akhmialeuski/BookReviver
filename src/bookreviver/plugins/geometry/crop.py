@@ -128,7 +128,7 @@ def cut_edges_of(facts: MetadataMap) -> frozenset[SheetEdge]:
 class CropParams(Params):
     """How the content is found.
 
-    ``CropMethod.LAYOUT`` is not accepted here while no Layout stage exists to give the regions it takes the frame from.
+    ``CropMethod.LAYOUT`` detects regions directly on the input scan before the Layout stage.
     A recipe saved while the step still cut the page may hold its ``margin_percent``, which is left out, since the step
     cuts nothing and the margins of the page are set by ``geometry.normalize``.
 
@@ -278,7 +278,7 @@ class FrameSearch:
         )
 
     def _supported(self, stats: Indices, regions: tuple[Block, ...]) -> NDArray[np.bool_]:
-        """Test lateral isolation by intersecting projected ink and layout intervals on the original scan.
+        """Test lateral isolation by intersecting ink boxes with layout regions on the original scan.
 
         :param stats: Connected components in the reduced image.
         :type stats: Indices
@@ -299,7 +299,11 @@ class FrameSearch:
             box = region.rect
             if region.kind in {'text', 'list_item'}:
                 beside |= (top >= box.top) & (bottom <= box.top + box.height)
-            supported |= (right > box.left) & (left < box.left + box.width)
+            # Positive intersection of half-open rectangles requires overlap on
+            # both axes. A wide header must not protect a gutter stain below it.
+            horizontal = (right > box.left) & (left < box.left + box.width)
+            vertical = (bottom > box.top) & (top < box.top + box.height)
+            supported |= horizontal & vertical
         return ~beside | supported
 
     def _strays(self, stats: Indices) -> NDArray[np.bool_]:
@@ -408,7 +412,7 @@ class Crop(ModelProcessor):
     params_model = CropParams
     spec = ProcessorSpec(
         key='geometry.crop',
-        version='4',
+        version='5',
         title='Select content',
         summary='Finds the borders of the content and leaves the page as it is',
         stage=Stage.GEOMETRY,

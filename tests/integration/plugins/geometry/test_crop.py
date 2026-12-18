@@ -642,7 +642,7 @@ class TestCrop:
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.crop', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.RECT)
-        expect(spec.version == '4')
+        expect(spec.version == '5')
         assert_expectations()
 
     def test_parameters_stored_before_the_methods_existed_keep_the_blocks_of_ink(self, fx_crop: Processor) -> None:
@@ -692,13 +692,26 @@ def test_layout_checks_side_ink_without_clipping_the_print(fx_crop: Processor, t
     params = {METHOD: CropMethod.LAYOUT}
     body = Block(kind='text', rect=BODY_BOX, score=None)
     note = Block(kind='caption', rect=SIDE_STAIN, score=None)
-    cases: tuple[list[Block], ...] = ([body], [body, note], [])
+    # A header or illustration aligned with a stain horizontally cannot vouch
+    # for a component half a page below it.
+    remote = Block(
+        kind='picture',
+        rect=Rect(left=SIDE_STAIN.left, top=HEADER[1], width=SIDE_STAIN.width, height=SIDE_STAIN.height),
+        score=None,
+    )
+    cases: tuple[list[Block], ...] = ([body], [body, note], [], [body, remote])
     with patch(LAYOUT_DETECT, side_effect=cases) as detector:
         results = [run_on(fx_crop, scan, tmp_path, params) for _ in cases]
         run_on(fx_crop, scan, tmp_path, params, edit=BODY_BOX)
         assert detector.call_count == len(results)
-    assert [result.review for result in results] == [ReviewReason.LOW_CONFIDENCE, None, None]
-    cleaned, protected, uncertain = (Rect.from_data(result.data[VersionData.FRAME]) for result in results)
+    assert [result.review for result in results] == [
+        ReviewReason.LOW_CONFIDENCE,
+        None,
+        None,
+        ReviewReason.LOW_CONFIDENCE,
+    ]
+    cleaned, protected, uncertain, disjoint = (Rect.from_data(result.data[VersionData.FRAME]) for result in results)
+    assert disjoint == cleaned
     assert SIDE_STAIN.left + SIDE_STAIN.width < cleaned.left <= BODY_BOX.left
     assert cleaned.top <= HEADER[1]
     assert cleaned.top + cleaned.height >= FOOTNOTE[-1]
