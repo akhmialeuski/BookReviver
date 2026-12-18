@@ -2,10 +2,13 @@
 
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from bookreviver.domain.geometry import Rect
-from bookreviver.domain.margins import NormalizeParam
+from bookreviver.domain.margins import MarginScale, NormalizeParam
+from bookreviver.domain.sides import PageSide
+from bookreviver.domain.step_settings import HorizontalAlign, VerticalAlign
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, wants_the_book
@@ -74,3 +77,43 @@ def test_uncalibrated_fixed_width_does_not_shrink_the_text(tmp_path: Path) -> No
     assert output.review is None
     assert output.data[VersionData.BLOCK_SCALE] == 1
     assert output.data[VersionData.SCAN_FRAME]['height'] == BODY.height
+
+
+# Odd extents become half-pixels at the common resolution.
+ODD_BODY = Rect(left=BODY.left, top=BODY.top, width=BODY.width - 1, height=BODY.height + 1)
+EDGE_MM = 12.0
+
+
+@pytest.mark.parametrize('alignment', [HorizontalAlign.INNER, HorizontalAlign.OUTER, HorizontalAlign.CENTER])
+def test_mirrored_fractional_placement(tmp_path: Path, alignment: HorizontalAlign) -> None:
+    """Anchor the raster to the same physical margin on either side of a spread.
+
+    :param tmp_path: Processor output folder.
+    :type tmp_path: Path
+    :param alignment: Horizontal edge or centre of the printable area.
+    :type alignment: HorizontalAlign
+    """
+    params: dict[str, object] = {
+        NormalizeParam.BOOK_DPI: BOOK_DPI,
+        NormalizeParam.PAGE_WIDTH: SHEET[0],
+        NormalizeParam.PAGE_HEIGHT: SHEET[1],
+        NormalizeParam.MARGIN_INNER: EDGE_MM,
+        NormalizeParam.MARGIN_OUTER: EDGE_MM,
+        NormalizeParam.MARGIN_BOTTOM: EDGE_MM,
+        NormalizeParam.KEEP_TYPE: True,
+        'align_horizontal': alignment,
+        'align_vertical': VerticalAlign.BOTTOM,
+    }
+    facts = {VersionData.DPI.value: BASE_DPI, VersionData.CONTENT_FRAME.value: ODD_BODY.to_data()}
+    frames = {}
+    edge = round(MarginScale.from_dpi(BOOK_DPI).pixels(EDGE_MM))
+    for side in (PageSide.LEFT, PageSide.RIGHT):
+        output = run_on(Normalize(), SCAN, tmp_path, params, facts=facts, side=side)
+        frames[side] = Rect.from_data(output.data[VersionData.SCAN_FRAME])
+    left, right = frames[PageSide.LEFT], frames[PageSide.RIGHT]
+    assert left.left + left.width + right.left == SHEET[0]
+    assert SHEET[1] - left.top - left.height == edge
+    if alignment is HorizontalAlign.INNER:
+        assert right.left == edge
+    if alignment is HorizontalAlign.OUTER:
+        assert left.left == edge

@@ -135,3 +135,38 @@ class MarginScale:
         :rtype: float
         """
         return pixels / self.pixels_per_mm
+
+
+@frozen(kw_only=True)
+class AxisPlacement:
+    """One dimension of a block measured from the chosen sheet edge."""
+
+    extent: float
+    gap: float
+    reverse: bool
+
+    def offset(self, size: float) -> float:
+        """Convert the anchored gap to an origin on the full sheet.
+
+        :param size: Sheet extent.
+        :type size: float
+        :returns: Position from the left or top.
+        :rtype: float
+        """
+        return size - self.extent - self.gap if self.reverse else self.gap
+
+    def raster(self, size: int, scale: float) -> tuple[int, int]:
+        """Quantise the gap and extent before reflecting the interval.
+
+        :param size: Number of pixels on the sheet axis.
+        :type size: int
+        :param scale: Preview scale.
+        :type scale: float
+        :returns: Integer origin and length.
+        :rtype: tuple[int, int]
+        """
+        # Rounding an origin and a fractional extent independently costs a
+        # pixel on the far edge. Reflection on the integer lattice is exact.
+        extent = min(size, max(1, round(self.extent * scale)))
+        gap = min(size - extent, max(0, round(self.gap * scale)))
+        return (size - extent - gap if self.reverse else gap), extent

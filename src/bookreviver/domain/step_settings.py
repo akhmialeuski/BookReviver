@@ -18,6 +18,25 @@ class VerticalAlign(LabeledStrEnum):
     BOTTOM = 'bottom', 'By the bottom margin'
     SCAN = 'scan', 'Match the position on the scan'
 
+    @classmethod
+    def from_gaps(cls, *, above: float, below: float) -> VerticalAlign:
+        """Project the scan's distribution of free space onto the nearest standard anchor.
+
+        :param above: Space above the block after subtracting the top margin.
+        :type above: float
+        :param below: Space below the block after subtracting the bottom margin.
+        :type below: float
+        :returns: Vertical alignment minimising the displacement of the block.
+        :rtype: VerticalAlign
+        """
+        if not (above or below):
+            return cls.TOP
+        # Compare distances from the original top gap to the three possible
+        # offsets directly, avoiding division by the total available height.
+        total = above + below
+        offsets = {cls.TOP: 0.0, cls.CENTER: total / 2, cls.BOTTOM: total}
+        return min(offsets, key=lambda anchor: abs(offsets[anchor] - above))
+
 
 class HorizontalAlign(LabeledStrEnum):
     """Where a block of text stands between the side margins of a page."""
