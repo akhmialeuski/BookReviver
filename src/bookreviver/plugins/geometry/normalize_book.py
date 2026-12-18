@@ -31,7 +31,7 @@ from attrs import frozen
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
-from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData, VersionState
 
@@ -331,9 +331,10 @@ class BookSize:
         """
         side = block.scale.pixels(margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER])
         vertical = block.scale.pixels(margins[NormalizeParam.MARGIN_TOP] + margins[NormalizeParam.MARGIN_BOTTOM])
+        # Pad the canvas only. Enlarging the measured block here would change type scale.
         return {
-            NormalizeParam.PAGE_WIDTH: math.ceil(block.width + side),
-            NormalizeParam.PAGE_HEIGHT: math.ceil(block.height + vertical),
+            NormalizeParam.PAGE_WIDTH: max(MIN_PAGE_PX, math.ceil(block.width + side)),
+            NormalizeParam.PAGE_HEIGHT: max(MIN_PAGE_PX, math.ceil(block.height + vertical)),
         }
 
     def _block(self, target: TypeTarget) -> BookBlock:

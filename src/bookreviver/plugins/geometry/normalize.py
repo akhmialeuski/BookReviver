@@ -37,10 +37,11 @@ import numpy as np
 from attrs import frozen
 from pydantic import Field, model_validator
 
+from bookreviver.domain import margins
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Rect, Transform, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MarginsBy, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.margins import MarginsBy, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -83,7 +84,6 @@ PERCENT: float = 100.0
 HALF: float = 2.0
 # The bounds of the sizes in pixels, wide enough for a scan of a large page at a high resolution
 MAX_PAGE_PX: int = 20_000
-MIN_PAGE_PX: int = 64
 MAX_MARGIN_MM: float = 50.0
 MAX_LINE_HEIGHT_PX: float = 1_000.0
 NO_ROOM: str = 'The margins leave no room for text on the page: they take {margins} of {page} pixels.'
@@ -171,21 +171,21 @@ class NormalizeParams(Params):
         'bottom margins. Measure the book fills it in',
     )
     margin_top: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_TOP],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_TOP],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Top margin, mm',
         description='Margin at the top, in millimetres of the paper',
     )
     margin_bottom: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_BOTTOM],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_BOTTOM],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Bottom margin, mm',
         description='Margin at the bottom, in millimetres of the paper',
     )
     margin_inner: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_INNER],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_INNER],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Inner margin, mm',
@@ -193,7 +193,7 @@ class NormalizeParams(Params):
         'and right',
     )
     margin_outer: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_OUTER],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_OUTER],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Outer margin, mm',
@@ -233,8 +233,8 @@ class NormalizeParams(Params):
         :raises ValueError: If a size of the page is below the smallest one.
         """
         for page in (self.page_height, self.page_width):
-            if 0 < page < MIN_PAGE_PX:
-                raise ValueError(TOO_SMALL.format(page=page, smallest=MIN_PAGE_PX))
+            if 0 < page < margins.MIN_PAGE_PX:
+                raise ValueError(TOO_SMALL.format(page=page, smallest=margins.MIN_PAGE_PX))
         return self
 
 
@@ -322,8 +322,8 @@ class PagePlan:
             'right': right_name.value,
             'bottom': NormalizeParam.MARGIN_BOTTOM.value,
         }
-        width = params.page_width or math.ceil(left + block[0] + right)
-        height = params.page_height or math.ceil(top + block[1] + bottom)
+        width = params.page_width or max(margins.MIN_PAGE_PX, math.ceil(left + block[0] + right))
+        height = params.page_height or max(margins.MIN_PAGE_PX, math.ceil(top + block[1] + bottom))
         for taken, page in ((left + right, width), (top + bottom, height)):
             if taken >= page:
                 raise ConflictError(NO_ROOM.format(margins=math.ceil(taken), page=page))
@@ -597,7 +597,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='7',
+        version='8',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
