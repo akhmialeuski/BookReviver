@@ -1,7 +1,7 @@
 """Faint reverse print, weak foreground and protected content on a controlled scan."""
 
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
@@ -12,7 +12,9 @@ from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.step_settings import OutputMode
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.binarize import Binarize
+from bookreviver.plugins.cleanup.output_raster import OutputRaster
 from bookreviver.plugins.cleanup.showthrough import reconstruct
+from bookreviver.plugins.cleanup.text_guard import recover_print
 from bookreviver.plugins.kit.cv_image import BLACK, WHITE
 from bookreviver.plugins.kit.heron import Block
 from tests.harness.images.runner import run_on
@@ -130,3 +132,49 @@ def test_no_ocr_when_all_components_have_markers() -> None:
     assert evidence is not None
     assert evidence.rescued_components == evidence.excluded_components == 0
     assert result is ink
+
+
+PREDICT = 'bookreviver.plugins.cleanup.binarize.predict'
+PARTIAL_TEXT = LayoutRegion(kind='text', rect=Rect(left=100, top=60, width=40, height=40))
+UNRELATED = (155, 40, 161, 160)
+
+
+def test_recovery_preserves_the_stroke_beyond_a_tight_layout_box(tmp_path: Path) -> None:
+    """Restore connected strokes only and run the neural classifier once.
+
+    :param tmp_path: Isolated source and output directory.
+    :type tmp_path: Path
+    """
+    image = Image.new('L', SHEET, WHITE)
+    image.paste(BLACK, FRONT)
+    image.paste(BACK_TONE, BACK)
+    image.paste(BACK_TONE, UNRELATED)
+    path = tmp_path / 'faded.png'
+    image.save(path)
+    params = {'method': 'neural', 'smooth': False, SHOW_THROUGH: True}
+    facts = {VersionData.BLOCKS.value: [PARTIAL_TEXT.to_data()]}
+    with patch(PREDICT, return_value=np.asarray(image) != WHITE) as predict:
+        result = run_on(Binarize(), path, tmp_path, params, facts=facts)
+    assert result.image is not None
+    assert result.review is ReviewReason.LOW_CONFIDENCE
+    with Image.open(result.image) as output:
+        binary = output.convert('L')
+        assert binary.crop(BACK).getextrema() == (BLACK, BLACK)
+        assert binary.crop(UNRELATED).getextrema() == (WHITE, WHITE)
+    predict.assert_called_once()
+
+
+def test_recovered_ink_cannot_cross_artwork() -> None:
+    """An illustration must not bridge the missing print to a second component."""
+    baseline = np.zeros(SHEET, dtype=np.bool_)
+    baseline[BACK[1] : BACK[3], BACK[0] : BACK[2]] = True
+    picture = np.zeros_like(baseline)
+    barrier = SHEET[0] // 2
+    picture[barrier] = True
+    ink = np.zeros_like(baseline)
+    raster = Mock(spec=OutputRaster, ratio=1.0, dx=0.0, dy=0.0)
+    recovered = recover_print(ink, [PARTIAL_TEXT.to_data()], raster, picture, lambda: baseline)
+    assert recovered == [0]
+    assert np.array_equal(ink[:barrier], baseline[:barrier])
+    assert not ink[barrier:].any()
+    assert baseline[barrier].any()

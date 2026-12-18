@@ -456,7 +456,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='27',
+        version='28',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -544,7 +544,7 @@ class Binarize(ModelProcessor):
         :returns: Ink with missing text blocks restored where possible.
         :rtype: NDArray[np.bool_]
         """
-        ink = self._threshold(tones, step_input, enlargement, picture)
+        ink, candidate = self._threshold(tones, step_input, enlargement, picture)
         params = tones.params
         separated = params.stain_strength and tones.page.ndim == COLOR_PLANES
         removed = tones.reconstruction is not None and tones.reconstruction.excluded_components
@@ -553,23 +553,36 @@ class Binarize(ModelProcessor):
         blocks = step_input.input_data.get(VersionData.BLOCKS)
         if not isinstance(blocks, list) or not blocks:
             return ink
-        reference = ScanTones(
-            tones.raster, params.model_copy(update={'stain_strength': KEEP_STAINS, 'suppress_showthrough': False})
-        )
-        reference.page = tones.page
-        reference.artwork = tones.artwork
+
+        def baseline() -> NDArray[np.bool_]:
+            """Supply the unsuppressed ink only if a block is missing.
+
+            :returns: Full sheet in output coordinates.
+            :rtype: NDArray[np.bool_]
+            """
+            # Reconstruction is subtractive. Without prior colour separation the
+            # candidate already is the exact baseline, even for a tiled SBB run.
+            if not separated:
+                return tones.restore_canvas(candidate)
+            reference = ScanTones(
+                tones.raster, params.model_copy(update={'stain_strength': KEEP_STAINS, 'suppress_showthrough': False})
+            )
+            reference.page = tones.page
+            reference.artwork = tones.artwork
+            return self._threshold(reference, step_input, enlargement, picture)[0]
+
         tones.recovered = recover_print(
             ink=ink,
             blocks=blocks,
             raster=tones.raster,
             picture=picture,
-            reference=lambda: self._threshold(reference, step_input, enlargement, picture),
+            reference=baseline,
         )
         return ink
 
     def _threshold(
         self, tones: ScanTones, step_input: StepInput, enlargement: float, picture: NDArray[np.bool_] | None = None
-    ) -> NDArray[np.bool_]:
+    ) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
         """Keep colour as SBB evidence unless the user selected calibrated ink separation.
 
         :param tones: Input layers.
@@ -580,8 +593,8 @@ class Binarize(ModelProcessor):
         :type enlargement: float
         :param picture: Final illustration mask in output pixels.
         :type picture: NDArray[np.bool_] | None
-        :returns: Foreground mask.
-        :rtype: NDArray[np.bool_]
+        :returns: Full sheet and the original candidate in scan coordinates.
+        :rtype: tuple[NDArray[np.bool_], NDArray[np.bool_]]
         """
         params = tones.params
         gray = tones.ink_plane()
@@ -621,6 +634,7 @@ class Binarize(ModelProcessor):
             )
             if tones.check is not None and not tones.check.accepted:
                 ink = mask.unsmoothed
+        candidate = ink
         if params.suppress_showthrough:
             ink, tones.reconstruction = reconstruct(
                 gray=gray[area],
@@ -630,7 +644,7 @@ class Binarize(ModelProcessor):
                 if params.protect_faint_symbols
                 else None,
             )
-        return tones.restore_canvas(ink)
+        return tones.restore_canvas(ink), candidate
 
     @staticmethod
     def _method_data(

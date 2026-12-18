@@ -1,9 +1,11 @@
-"""Compare stain removal against the same threshold on the unseparated scan."""
+"""Recover connected print lost during stain or show-through suppression."""
 
 from typing import TYPE_CHECKING
 
+import cv2
 import numpy as np
 
+from bookreviver.plugins.cleanup.stroke_topology import INK_CONNECTIVITY
 from bookreviver.plugins.kit.print_areas import print_areas
 
 if TYPE_CHECKING:
@@ -22,7 +24,7 @@ def recover_print(
     picture: NDArray[np.bool_] | None,
     reference: Callable[[], NDArray[np.bool_]],
 ) -> list[int]:
-    """Restore an empty print block only when disabling stain removal recovers ink.
+    """Restore an empty print block only when disabling suppression recovers ink.
 
     :param ink: Candidate ink mask, updated in place.
     :type ink: NDArray[np.bool_]
@@ -52,10 +54,30 @@ def recover_print(
     # Global thresholds and local windows must see the same neighbours as
     # the first pass. Cropping out a block would change both statistics.
     baseline = reference()
-    recovered: list[int] = []
-    for index, area in empty.items():
-        visible = baseline[area] if picture is None else baseline[area] & ~picture[area]
-        if visible.any():
-            ink[area] |= visible
-            recovered.append(index)
+    if picture is not None:
+        baseline = np.logical_and(baseline, ~picture)
+    recovered = [index for index, area in empty.items() if baseline[area].any()]
+    if recovered:
+        _restore_components(ink=ink, baseline=baseline, areas=[empty[index] for index in recovered])
     return recovered
+
+
+def _restore_components(ink: NDArray[np.bool_], baseline: NDArray[np.bool_], areas: list[Area]) -> None:
+    """Recover complete components intersecting the missing print.
+
+    :param ink: Foreground mask updated in place.
+    :type ink: NDArray[np.bool_]
+    :param baseline: Foreground before suppression, excluding artwork.
+    :type baseline: NDArray[np.bool_]
+    :param areas: Missing print rectangles in raster coordinates.
+    :type areas: list[Area]
+    """
+    # Geodesic reconstruction from the missing blocks preserves a stroke
+    # crossing a tight detector box. Artwork is a barrier, so ink cannot
+    # travel through a picture to an unrelated mark on the other side.
+    count, components = cv2.connectedComponents(baseline.astype(np.uint8), connectivity=INK_CONNECTIVITY)
+    labels = np.asarray(components, dtype=np.int32)
+    restore = np.zeros(count, dtype=np.bool_)
+    for area in areas:
+        restore[labels[area][baseline[area]]] = True
+    ink |= restore[labels]
