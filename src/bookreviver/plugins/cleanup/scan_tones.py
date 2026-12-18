@@ -14,7 +14,7 @@ from bookreviver.plugins.kit.pictures import fitted_light, level_light
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from bookreviver.plugins.cleanup.binarize import CommonParams
+    from bookreviver.plugins.cleanup.binarize_params import CommonParams
     from bookreviver.plugins.cleanup.output_raster import OutputRaster, PictureGrid
     from bookreviver.plugins.cleanup.showthrough import Reconstruction
     from bookreviver.plugins.cleanup.smoothing_check import SmoothingCheck

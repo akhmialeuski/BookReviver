@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from bookreviver.plugins.cleanup.binarize import CommonParams
+    from bookreviver.plugins.cleanup.binarize_params import CommonParams
     from bookreviver.plugins.kit.cv_image import Floats, Samples
 
 # What the thickness slider spans, each way, and how far the level the blurred ink is cut at moves across it

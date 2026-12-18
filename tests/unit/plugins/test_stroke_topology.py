@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from bookreviver.plugins.cleanup.binarize import SauvolaParams
+from bookreviver.plugins.cleanup.binarize_params import SauvolaParams
 from bookreviver.plugins.cleanup.stroke_topology import INK_CONNECTIVITY, PAPER_CONNECTIVITY, preserve_strokes
 from bookreviver.plugins.cleanup.thresholds import InkMask
 
