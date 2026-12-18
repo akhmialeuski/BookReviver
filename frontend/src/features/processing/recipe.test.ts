@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { row } from '@/features/pages/fixtures';
-import {
-  deskew,
-  deskewMethods,
-  processor,
-  recipe,
-  step,
-} from '@/features/processing/fixtures';
+import { deskew, deskewMethods, processor, recipe, step } from '@/features/processing/fixtures';
 import {
   addStep,
   bodyOf,

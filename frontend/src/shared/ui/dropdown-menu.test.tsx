@@ -45,16 +45,14 @@ describe('DropdownMenu', () => {
   async function renderTwoMenus(): Promise<void> {
     await act(async () => {
       root.render(
-        <>
-          {['a', 'b'].map((name) => (
-            <DropdownMenu key={name}>
-              <DropdownMenuTrigger data-testid={`trigger-${name}`}>{name}</DropdownMenuTrigger>
-              <DropdownMenuContent data-testid={`list-${name}`}>
-                <DropdownMenuItem>Pick</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ))}
-        </>,
+        ['a', 'b'].map((name) => (
+          <DropdownMenu key={name}>
+            <DropdownMenuTrigger data-testid={`trigger-${name}`}>{name}</DropdownMenuTrigger>
+            <DropdownMenuContent data-testid={`list-${name}`}>
+              <DropdownMenuItem>Pick</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )),
       );
     });
   }

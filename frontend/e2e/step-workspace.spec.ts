@@ -13,6 +13,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { countRunJobs, readStageRows, runPages } from './support/page-work';
 
 /**
@@ -25,6 +26,8 @@ import { countRunJobs, readStageRows, runPages } from './support/page-work';
  * of date without a run, which the button of the footer makes.
  */
 
+// Plates preserve their physical scale and omit the text measurement step.
+const PLATE_STEPS = TEXT_GEOMETRY.filter((step) => step.processor !== 'geometry.text_size');
 const PAGES = 3;
 const PLATE_POSITION = 1;
 const TEXT_POSITION = 2;
@@ -139,7 +142,7 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(page).toHaveURL(/page=/);
     // The second Deskew was added to the recipe of text, so the recipe of the plate has the steps it had at first
-    await expect(barSteps).toHaveCount(stepCount);
+    await expect(barSteps).toHaveCount(PLATE_STEPS.length);
     await expect(page.getByTestId('step-panel-title')).toHaveText('Deskew');
     await snap(page, 'step-open-on-the-plate');
   });
@@ -154,7 +157,7 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await expect(panel).toHaveCount(1);
     await expect(page.getByTestId('step-panel-title')).toHaveText('Deskew');
     await expect(page.getByTestId('panel-page')).toBeVisible();
-    await expect(barSteps).toHaveCount(stepCount);
+    await expect(barSteps).toHaveCount(PLATE_STEPS.length);
   });
 
   await test.step('a page of text is changed to a Colour picture from the toolbar, which counts it in the recipe of pictures and runs nothing', async () => {
@@ -178,7 +181,7 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await expect(recipes).toContainText('Text · 1 page');
     await expect(recipes).toContainText('Colour picture · 2 pages');
     // The page now stands in the recipe of pictures, which has the steps the plate has
-    await expect(barSteps).toHaveCount(stepCount);
+    await expect(barSteps).toHaveCount(PLATE_STEPS.length);
     await expect(page.getByTestId('strip-page').nth(TEXT_POSITION)).toContainText('Out of date');
     await expect(page.getByTestId('run-summary')).toContainText('1 page out of date');
     const rowsAfter = await readStageRows(page);

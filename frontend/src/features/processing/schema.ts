@@ -267,7 +267,6 @@ export function errorsOfChosenMethod(
     .map(({ path }) => path);
   return errors.filter(
     (error) =>
-      error.name !== 'oneOf' &&
-      !others.some((path) => error.schemaPath?.startsWith(path) === true),
+      error.name !== 'oneOf' && !others.some((path) => error.schemaPath?.startsWith(path) === true),
   );
 }

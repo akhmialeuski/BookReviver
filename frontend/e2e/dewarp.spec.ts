@@ -13,6 +13,7 @@ import {
   writeBentSheetsFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, pairOf } from './support/layer';
 import { pageIds, readEffective, runPages } from './support/page-work';
 
@@ -123,7 +124,7 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(page.getByTestId('bar-step')).toHaveCount(5);
+    await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
     await expect(page.getByTestId('bar-step').nth(2)).toContainText('Dewarp');
     await snap(page, 'dewarp-bent-page');
   });
@@ -141,7 +142,12 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     expect(Number(version.data.lines)).toBeGreaterThan(5);
     expect(version.data.mesh).toBeDefined();
     expect(version.edit_hash).toBe('');
-    await expect(page.getByTestId('this-page-review')).toHaveCount(0);
+    // The synthetic curves have no letters. Check the dewarp result separately
+    // from the later Text size warning on the complete Geometry chain.
+    expect(version.data.review).toBeUndefined();
+    await expect(page.getByTestId('this-page-review')).toContainText(
+      'The step was not sure of this result.',
+    );
     await snap(page, 'dewarp-flattened-page');
   });
 
@@ -206,7 +212,7 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
 
   await test.step('a run on all pages keeps the curves of the user on the page', async () => {
     await runAll(page);
-    // The sheet, the angle, the curves, the frame and the block on the page
+    // The sheet, the angle, the curves, the frame, the type and the block on the page
     await expect(barSteps).toHaveCount(5, { timeout: RUN_TIMEOUT_MS });
     await expect(curvesStep).toHaveAttribute('data-state', 'by-hand');
     await expect(layer).toHaveAttribute('data-node-1-2', `${node.x},${node.y}`);
