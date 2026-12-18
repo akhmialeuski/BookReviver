@@ -59,7 +59,7 @@ from bookreviver.plugins.kit.cv_image import (
     settle_review,
     source_size_data,
 )
-from bookreviver.plugins.kit.heron import detect, projection_bands
+from bookreviver.plugins.kit.heron import BODY_KINDS, detect, projection_bands
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -297,7 +297,7 @@ class FrameSearch:
         # Test containment in the union of vertical projections. Splitting a
         # paragraph into adjoining detections cannot make a side stain eligible.
         # A genuine gap remains open for unclassified print.
-        body = [region for region in regions if region.kind in {'text', 'list_item'}]
+        body = [region for region in regions if region.kind in BODY_KINDS]
         for band in projection_bands(body, columns=False, join_touching=True):
             end = max(item.rect.top + item.rect.height for item in band)
             beside |= (top >= band[0].rect.top) & (bottom <= end)

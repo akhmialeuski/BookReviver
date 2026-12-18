@@ -6,9 +6,11 @@ from unittest.mock import Mock, patch
 import pytest
 from tesserocr import PT, PyResultIterator
 
+from bookreviver.domain.geometry import Rect
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.text_size import TextSize
+from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
@@ -76,3 +78,39 @@ def test_no_iterator_cannot_override_dpi(tmp_path: Path) -> None:
         output = run_on(TextSize(), SCAN, tmp_path, PARAMS)
     assert output.review is ReviewReason.LOW_CONFIDENCE
     assert not output.data[VersionData.MATCH_TYPE]
+
+
+DETECT = 'bookreviver.plugins.geometry.text_size.detect'
+PARAGRAPH = Rect(left=20, top=20, width=320, height=500)
+SMALL_BOX = (32, 450, 40, 460)
+NESTED_NOTE = Rect(left=20, top=420, width=300, height=80)
+
+
+@pytest.mark.parametrize('kind', ['footnote', 'caption', 'section_header', 'picture'])
+@pytest.mark.parametrize('body_first', [False, True])
+def test_nested_region_cannot_outvote_body_type(tmp_path: Path, kind: str, *, body_first: bool) -> None:
+    """Reject ambiguous letter centres even when an enclosing text rectangle also contains them.
+
+    :param tmp_path: Working folder for the measured scan.
+    :type tmp_path: Path
+    :param kind: Non-body class inside the paragraph.
+    :type kind: str
+    :param body_first: Order of the model detections.
+    :type body_first: bool
+    """
+    body = Block('text', PARAGRAPH, None)
+    note = Block(kind, NESTED_NOTE, None)
+    regions = [body, note] if body_first else [note, body]
+    small = _letter()
+    small.BoundingBox.return_value = SMALL_BOX
+    params = {**PARAMS, 'body_only': True}
+    with patch(ENGINE), patch(DETECT, return_value=regions), patch(ITERATE, return_value=[_letter(), small, small]):
+        result = run_on(TextSize(), SCAN, tmp_path, params)
+    assert result.data[VersionData.REFERENCE_HEIGHT] == BODY_BOX[3] - BODY_BOX[1]
+    assert result.data[VersionData.REFERENCE_COUNT] == 1
+    assert result.data[VersionData.REFERENCE_LINES] == 1
+    assert result.data[VersionData.MATCH_TYPE] is True
+    with patch(ENGINE), patch(DETECT, return_value=regions), patch(ITERATE, return_value=[small]):
+        ambiguous = run_on(TextSize(), SCAN, tmp_path, params)
+    assert ambiguous.review is ReviewReason.LOW_CONFIDENCE
+    assert not ambiguous.data[VersionData.MATCH_TYPE]

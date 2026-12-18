@@ -62,3 +62,16 @@ def test_identity_needs_no_padding() -> None:
     result, scale = full_scan_grid(grid, 201, 101)
     assert scale == 1
     np.testing.assert_array_equal(result, grid)
+
+
+def test_nested_note_is_excluded_before_warp_verification() -> None:
+    """The same non-body overlap must be ineligible for type measurement and line verification."""
+    size = (300, 400)
+    paragraph = Block('text', Rect(left=0, top=0, width=size[0], height=size[1]), None)
+    note = Block('footnote', Rect(left=0, top=260, width=size[0], height=100), None)
+    expected = np.ones(size[::-1], dtype=np.float32)
+    _, top, _, bottom = note.rect.pixel_bounds(*size)
+    expected[top:bottom] = 0
+    for blocks in ([paragraph, note], [note, paragraph]):
+        columns = BodyColumns.from_blocks(blocks, size)
+        np.testing.assert_array_equal(columns.labels, expected)

@@ -11,7 +11,7 @@ from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.dewarp_methods import MIN_CURVES, matched_lines
 from bookreviver.plugins.geometry.text_lines import BAND_WIDTH_PX, MIN_BANDS, LineSample, TextLineSearch
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES
-from bookreviver.plugins.kit.heron import detect, projection_bands
+from bookreviver.plugins.kit.heron import BODY_KINDS, detect, projection_bands
 from bookreviver.plugins.kit.illumination import flatten_light
 
 if TYPE_CHECKING:
@@ -198,13 +198,19 @@ class BodyColumns:
         :rtype: Self
         """
         width, height = size
-        body = [b for b in blocks if b.kind in {'text', 'list_item'}]
+        body = [b for b in blocks if b.kind in BODY_KINDS]
         columns = projection_bands(body, columns=True)
         labels = np.zeros((height, width), dtype=np.float32)
         for index, column in enumerate(columns, start=1):
             for block in column:
                 left, top, right, bottom = block.rect.pixel_bounds(width, height)
                 labels[top:bottom, left:right] = index
+        # Match Text size's body-minus-exclusions policy. Subtract after
+        # painting all columns so the detector order cannot restore a note.
+        for block in blocks:
+            if block.kind not in BODY_KINDS:
+                left, top, right, bottom = block.rect.pixel_bounds(width, height)
+                labels[top:bottom, left:right] = 0
         return cls(labels, len(columns))
 
     def measure(

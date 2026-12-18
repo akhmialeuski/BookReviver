@@ -16,7 +16,7 @@ from bookreviver.domain.text_scale import NO_MEASUREMENT
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
-from bookreviver.plugins.kit.heron import detect
+from bookreviver.plugins.kit.heron import BODY_KINDS, detect
 from bookreviver.plugins.kit.tess import (
     ANY_CONFIDENCE,
     FULL_CONFIDENCE,
@@ -31,7 +31,7 @@ from bookreviver.ports.processing import StepOutput, StepResult
 if TYPE_CHECKING:
     from tesserocr import PyTessBaseAPI
 
-    from bookreviver.domain.geometry import Rect
+    from bookreviver.plugins.kit.heron import Block
     from bookreviver.ports.processing import StepInput
 
 
@@ -138,15 +138,40 @@ class TypeParams(LanguageParams):
     )
 
 
-def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None, scale: float) -> GlyphEvidence:
+def _body_symbol(regions: list[Block], x: float, y: float) -> bool:
+    """Accept only centres classified unambiguously as body type.
+
+    :param regions: Heron detections in scan coordinates.
+    :type regions: list[Block]
+    :param x: Symbol centre column.
+    :type x: float
+    :param y: Symbol centre row.
+    :type y: float
+    :returns: Whether the centre belongs to body regions alone.
+    :rtype: bool
+    """
+    # A nested footnote can survive non-maximum suppression inside a larger
+    # paragraph. Subtract the union of non-body regions from the body union
+    # so neither the order nor the number of overlapping boxes gives a vote.
+    found = False
+    for region in regions:
+        box = region.rect
+        if box.left <= x < box.left + box.width and box.top <= y < box.top + box.height:
+            if region.kind not in BODY_KINDS:
+                return False
+            found = True
+    return found
+
+
+def _heights(engine: PyTessBaseAPI, params: TypeParams, regions: list[Block] | None, scale: float) -> GlyphEvidence:
     """Filter recognized symbol boxes by their centres in scan coordinates.
 
     :param engine: Page OCR engine, restricted to the selected frame.
     :type engine: PyTessBaseAPI
     :param params: Reference characters and recognition limits.
     :type params: TypeParams
-    :param body: Eligible text regions or None for Tesseract segmentation.
-    :type body: list[Rect] | None
+    :param regions: Layout regions or None for Tesseract segmentation.
+    :type regions: list[Block] | None
     :param scale: Preview scale.
     :type scale: float
     :returns: Full-resolution heights grouped by character and line.
@@ -164,13 +189,13 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None,
             continue
         if symbol.Confidence(SYMBOL_LEVEL) < params.minimum_confidence:
             continue
-        if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
+        if regions is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
         left, top, right, bottom = symbol.BoundingBox(SYMBOL_LEVEL)
         # Centre membership counts a glyph once even when neighbouring detections overlap.
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
-        if body is None or any(r.left <= x < r.left + r.width and r.top <= y < r.top + r.height for r in body):
+        if regions is None or _body_symbol(regions, x, y):
             heights.add(letter, symbol.BoundingBox(LINE_LEVEL), (bottom - top) / scale)
     return heights
 
@@ -181,7 +206,7 @@ class TextSize(ModelProcessor):
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='6',
+        version='7',
         title='Text size',
         summary='Measure matching body characters for Margins',
         stage=Stage.GEOMETRY,
@@ -218,10 +243,8 @@ class TextSize(ModelProcessor):
                 engine.SetImage(page)
                 if frame:
                     engine.SetRectangle(left, top, right - left, bottom - top)
-                body = None
-                if params.body_only:
-                    body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
-                groups = _heights(engine, params, body, step_input.scale)
+                regions = detect(page, self.settings) if params.body_only else None
+                groups = _heights(engine, params, regions, step_input.scale)
         data[VersionData.REFERENCE_GLYPHS] = {
             key: {'count': len(values), 'height': median(values)} for key, values in groups.characters.items()
         }
