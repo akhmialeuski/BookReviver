@@ -491,3 +491,39 @@ async def test_kept_plate_pitch_cannot_resize_text(fx_cv_kit: ProcessingKit) -> 
         sizes.append(size_of(text))
     explicit, automatic = sizes
     assert explicit == automatic
+
+
+async def test_reference_on_one_recipe_sizes_all_kinds_without_measure_job(
+    fx_cv_kit: ProcessingKit, fx_open_book: BookOpener
+) -> None:
+    """Use the first text page even when the template is selected in the plate recipe.
+
+    :param fx_open_book: Open the isolated book.
+    :type fx_open_book: BookOpener
+    :param fx_cv_kit: Isolated book with real OpenCV processing.
+    :type fx_cv_kit: ProcessingKit
+    """
+    actor, book_id = await fx_cv_kit.seed_book()
+    for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
+        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
+    for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+        for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+            params = {}
+            if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
+                params[NormalizeParam.REFERENCE_PAGE.value] = CHANGED + 1
+            draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
+            await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
+        job = await fx_cv_kit.service().start_run(fx_open_book(actor, book_id), stage, StageRun(stage=stage))
+        await fx_cv_kit.work_queue()
+        assert not stored_job(fx_cv_kit, job.id).error
+    pages = await book_of(book_id, databases=fx_cv_kit.databases)
+    text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
+    assert size_of(text) == size_of(plate)
+    template = Rect.from_data(text.data[VersionData.FRAME])
+    frame = Rect.from_data(plate.data[VersionData.CONTENT_FRAME])
+    assert frame.width == pytest.approx(template.width, abs=1)
+    assert frame.height == pytest.approx(template.height, abs=1)
+    assert plate.data[VersionData.BLOCK_SCALE] < text.data[VersionData.BLOCK_SCALE]
+    await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[LARGEST].id,)))
+    rerun = await margins_of(fx_cv_kit, book_id, pages[LARGEST])
+    assert size_of(rerun) == size_of(text)

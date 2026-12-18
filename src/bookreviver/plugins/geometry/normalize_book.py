@@ -231,7 +231,7 @@ class BookSize:
     def __init__(self, measures: Sequence[BlockMeasure], *, reference: BlockMeasure | None = None) -> None:
         """Take the line height of the book and bring every box to it.
 
-        :param reference: Optional reference block for the explicit measurement job.
+        :param reference: Optional reference block for automatic sizing or explicit measurement.
         :type reference: BlockMeasure | None
         :param measures: The measured extents, empty when keeping an existing sheet.
         :type measures: Sequence[BlockMeasure]
@@ -568,29 +568,24 @@ class BookBlocks:
                 )
         return blocks
 
-    def read(self, stage: Stage, steps: Sequence[MetadataMap]) -> BookSize:
-        """Resolve the template and the measured blocks in the same read transaction.
+    def _reference(
+        self, params: MetadataMap, versions: Sequence[PageVersion], *, fresh: Collection[PageId] = ()
+    ) -> BlockMeasure | None:
+        """Resolve one template in the same transaction as the other measurements.
 
-        :param stage: Stage to read.
-        :type stage: Stage
-        :param steps: Participating recipe settings.
-        :type steps: Sequence[MetadataMap]
-        :returns: Measurements for the entire book and the optional reference.
-        :rtype: BookSize
-        :raises ConflictError: If the measurements or requested reference are unavailable or ambiguous.
+        :param params: Settings shared across recipes.
+        :type params: MetadataMap
+        :param versions: New measurements and retained versions for the remaining pages.
+        :type versions: Sequence[PageVersion]
+        :param fresh: Pages with first-pass type settings.
+        :type fresh: Collection[PageId]
+        :returns: The chosen block, or None for automatic estimation.
+        :rtype: BlockMeasure | None
+        :raises ConflictError: If a selected page is unavailable or has no printable content.
         """
-        versions = self._versions(stage=stage, leaving_out=())
-        measures = self.measures(versions=versions)
-        if not measures:
-            raise ConflictError(NOTHING_TO_MEASURE)
-        field = NormalizeParam.REFERENCE_PAGE
-        positions = {int(step[field]) for step in steps if step.get(field)}
-        if not positions:
-            return BookSize(measures=measures)
-        if len(positions) > 1:
-            message = f'Conflicting reference page positions across page kinds: {sorted(positions)}.'
-            raise ConflictError(message)
-        position = positions.pop()
+        position = int(params.get(NormalizeParam.REFERENCE_PAGE, 0))
+        if not position:
+            return None
         # Use the same order as the page strip. Missing, skipped and blank pages
         # still occupy positions and must never shift the selection to a neighbour.
         pages = self._content.pages.all()
@@ -599,11 +594,28 @@ class BookBlocks:
             raise ConflictError(message)
         page = pages[position - FIRST_PAGE_POSITION]
         version = next((item for item in versions if item.page_id == page.id), None)
-        reference = BlockMeasure.of(version=version) if version is not None else None
+        reference = BlockMeasure.of(version=version, fresh=page.id in fresh) if version is not None else None
         if reference is None:
             message = f'Reference page {position} has no measured content block. Check Geometry or select another page.'
             raise ConflictError(message)
-        return BookSize(measures=measures, reference=reference)
+        return reference
+
+    def read(self, stage: Stage, shared: MetadataMap) -> BookSize:
+        """Collect current dimensions for the explicit measurement job.
+
+        :param stage: Stage to read.
+        :type stage: Stage
+        :param shared: Settings common to all recipes.
+        :type shared: MetadataMap
+        :returns: All measured blocks with an optional template.
+        :rtype: BookSize
+        :raises ConflictError: When no usable page exists.
+        """
+        versions = self._versions(stage=stage, leaving_out=())
+        measures = self.measures(versions=versions)
+        if not measures:
+            raise ConflictError(NOTHING_TO_MEASURE)
+        return BookSize(measures=measures, reference=self._reference(shared, versions))
 
     def by_the_book(self, stage: Stage, params: MetadataMap, fresh: Mapping[PageId, PageVersion]) -> MetadataMap:
         """Work out the fields of the normalize step that are 0, from the boxes of the pages the step has placed.
@@ -627,8 +639,14 @@ class BookBlocks:
         held = Counter(setting for version in others if (setting := PageSetting.of(version)) is not None)
         if held and fresh:
             return BookSize(()).by_the_book(params, held.most_common(1)[0][0])
-        measures = self.measures(versions=[*others, *fresh.values()], fresh=fresh)
-        return BookSize(measures).by_the_book(params) if measures else {}
+        versions = [*others, *fresh.values()]
+        measures = self.measures(versions=versions, fresh=fresh)
+        # A fixed sheet needs only the book type and DPI. Its former template may
+        # have been removed since Measure the book recorded both dimensions.
+        reference = None
+        if not (params.get(NormalizeParam.PAGE_WIDTH) and params.get(NormalizeParam.PAGE_HEIGHT)):
+            reference = self._reference(params, versions, fresh=fresh)
+        return BookSize(measures, reference=reference).by_the_book(params) if measures else {}
 
     def _versions(self, stage: Stage, leaving_out: Collection[PageId]) -> list[PageVersion]:
         """Find the ready version the normalize step made on the way to the current version of every page but some.
@@ -681,6 +699,13 @@ class NormalizeBook(BookStep):
             raise ConflictError(message)
         if choices:
             shared[field] = choices.pop()
+        field = NormalizeParam.REFERENCE_PAGE
+        positions = {int(step[field]) for step in steps if step.get(field)}
+        if len(positions) > 1:
+            message = f'Conflicting reference page positions across page kinds: {sorted(positions)}.'
+            raise ConflictError(message)
+        if positions:
+            shared[field] = positions.pop()
         return shared
 
     @override
@@ -731,8 +756,8 @@ class NormalizeBook(BookStep):
         :rtype: Sequence[MetadataMap]
         :raises ConflictError: If the step has placed no page of the book yet.
         """
-        sizes = BookBlocks(content=content, key=self.key).read(stage=stage, steps=steps)
         shared = self.common_inputs(steps=steps)
+        sizes = BookBlocks(content=content, key=self.key).read(stage=stage, shared=shared)
         own = [sizes.measured(current={**params, **shared}) for params in steps]
         page: dict[str, int] = {
             name: max(int(fields[name]) for fields in own)

@@ -41,7 +41,7 @@ class NormalizeParam(LabeledStrEnum):
     LINE_HEIGHT = 'line_height', 'Distance between the lines of text, in pixels'
     MAX_SCALE_CHANGE = 'max_scale_change', 'Largest change of the size of the text, in percent'
     PAGE_WIDTH = 'page_width', 'Width of the page, in pixels'
-    REFERENCE_PAGE = 'reference_page', 'Position of the reference block for Measure the book'
+    REFERENCE_PAGE = 'reference_page', 'Position of the reference block for book sizing'
     HEIGHT_COVERAGE = 'height_coverage', 'Share of text blocks to fit without vertical reduction'
     PAGE_HEIGHT = 'page_height', 'Height of the page, in pixels'
     MARGIN_TOP = 'margin_top', 'Margin at the top, in millimetres'

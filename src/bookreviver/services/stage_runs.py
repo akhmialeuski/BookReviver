@@ -467,7 +467,13 @@ class RecipeRun(StageWork):
             measured = await self.book.read(
                 lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, params, fresh),
             )
-            self.books[recipe.id] = {**measured, **shared}
+            # Only declared book fields (e.g. DPI) override the rendering recipe.
+            # Measurement inputs such as coverage and template position affect the
+            # computed dimensions. Copying them into unrelated recipes would make
+            # their saved version disagree with the inputs checked by StageFreshness.
+            outputs = self.engine.processors.get(processor).spec.book_fields
+            inherited = {name: shared[name] for name in outputs if name in shared}
+            self.books[recipe.id] = {**measured, **inherited}
 
     @override
     async def refresh(self, page: Page, stage: Stage) -> None:
