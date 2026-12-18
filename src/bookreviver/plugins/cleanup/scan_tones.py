@@ -14,6 +14,7 @@ from bookreviver.plugins.kit.pictures import fitted_light, level_light
 if TYPE_CHECKING:
     from bookreviver.plugins.cleanup.binarize import CommonParams
     from bookreviver.plugins.cleanup.output_raster import OutputRaster, PictureGrid
+    from bookreviver.plugins.cleanup.showthrough import Reconstruction
     from bookreviver.plugins.cleanup.smoothing_check import SmoothingCheck
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.plugins.kit.pictures import Planes
@@ -40,6 +41,7 @@ class ScanTones:
         self.picture_grid: PictureGrid | None = None
         self.artwork: Samples | None = None
         self.recovered: list[int] = []
+        self.reconstruction: Reconstruction | None = None
         self.check: SmoothingCheck | None = None
 
     @cached_property

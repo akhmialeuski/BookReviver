@@ -91,6 +91,7 @@ COMMON_FIELDS: set[str] = {
     MODE,
     STAIN_STRENGTH,
     'guard_text',
+    'suppress_showthrough',
     'illumination_span',
     'edge_ink',
     STAIN_RGB,

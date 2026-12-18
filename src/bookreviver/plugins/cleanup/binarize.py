@@ -48,6 +48,7 @@ from bookreviver.plugins.cleanup.density import (
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
 from bookreviver.plugins.cleanup.sbb import predict
 from bookreviver.plugins.cleanup.scan_tones import ScanTones
+from bookreviver.plugins.cleanup.showthrough import reconstruct
 from bookreviver.plugins.cleanup.smoothing_check import check_smoothing
 from bookreviver.plugins.cleanup.text_guard import recover_print
 from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT, InkMask
@@ -116,7 +117,8 @@ class CommonParams(LanguageParams):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
-    :ivar guard_text: Restore empty layout blocks after stain removal.
+    :ivar suppress_showthrough: Suppress disconnected faint ink after thresholding.
+    :ivar guard_text: Restore empty layout blocks after stain or show-through removal.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
     :ivar bound_stains: Bound the stain concentrations by the supplied references.
@@ -147,10 +149,16 @@ class CommonParams(LanguageParams):
         description='For tight crops, choose a window radius wider than the edge stroke. '
         'Leave off for dark gutter shadows. Requires a positive shadow correction window.',
     )
+    suppress_showthrough: bool = Field(
+        default=False,
+        title='Suppress faint show-through',
+        description='For black and white or mixed output, keep strokes connected to dark ink. '
+        'Faint isolated punctuation and faded print may disappear. Check the preview.',
+    )
     guard_text: bool = Field(
         default=True,
-        title='Protect text during stain removal',
-        description='If a Layout text block loses all ink, retry it without stain removal and mark recovered blocks '
+        title='Protect text during stain and show-through removal',
+        description='If a Layout text block loses all ink, retry it without suppression and mark recovered blocks '
         'for review. This may restore stains inside the affected text.',
     )
     stain_strength: float = Field(
@@ -439,7 +447,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='25',
+        version='26',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -487,19 +495,34 @@ class Binarize(ModelProcessor):
         data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
         write_png(result, target, facts=data)
-        if tones.check is not None:
-            data[VersionData.SMOOTHING_CHECK] = asdict(tones.check)
-        if tones.recovered:
-            data[VersionData.RECOVERED_BLOCKS] = tones.recovered
+        data.update(self._evidence(tones=tones))
         review = settle_review(data, ReviewReason.LOW_CONFIDENCE if tones.recovered else None, facts)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
         )
 
+    @staticmethod
+    def _evidence(tones: ScanTones) -> dict[str, object]:
+        """Record decisions about the ink layer without storing recognized text.
+
+        :param tones: Diagnostics from the selected text layer.
+        :type tones: ScanTones
+        :returns: Optional per-page evidence.
+        :rtype: dict[str, object]
+        """
+        data: dict[str, object] = {}
+        if tones.check is not None:
+            data[VersionData.SMOOTHING_CHECK] = asdict(tones.check)
+        if tones.reconstruction is not None:
+            data[VersionData.INK_RECONSTRUCTION] = asdict(tones.reconstruction)
+        if tones.recovered:
+            data[VersionData.RECOVERED_BLOCKS] = tones.recovered
+        return data
+
     def _ink(
         self, tones: ScanTones, step_input: StepInput, enlargement: float, picture: NDArray[np.bool_] | None = None
     ) -> NDArray[np.bool_]:
-        """Check for lost text only when a colour separation can change the ink layer.
+        """Check for lost text after colour separation or removal of disconnected faint components.
 
         :param tones: Input layers.
         :type tones: ScanTones
@@ -514,12 +537,16 @@ class Binarize(ModelProcessor):
         """
         ink = self._threshold(tones, step_input, enlargement, picture)
         params = tones.params
-        if not params.guard_text or not params.stain_strength or tones.page.ndim != COLOR_PLANES:
+        separated = params.stain_strength and tones.page.ndim == COLOR_PLANES
+        removed = tones.reconstruction is not None and tones.reconstruction.excluded_components
+        if not params.guard_text or not (separated or removed):
             return ink
         blocks = step_input.input_data.get(VersionData.BLOCKS)
         if not isinstance(blocks, list) or not blocks:
             return ink
-        reference = ScanTones(tones.raster, params.model_copy(update={'stain_strength': KEEP_STAINS}))
+        reference = ScanTones(
+            tones.raster, params.model_copy(update={'stain_strength': KEEP_STAINS, 'suppress_showthrough': False})
+        )
         reference.page = tones.page
         reference.artwork = tones.artwork
         tones.recovered = recover_print(
@@ -583,6 +610,11 @@ class Binarize(ModelProcessor):
             )
             if tones.check is not None and not tones.check.accepted:
                 ink = mask.unsmoothed
+        if params.suppress_showthrough:
+            selection = tones.raster.text_pixels(step_input=step_input, picture=picture)
+            ink, tones.reconstruction = reconstruct(
+                gray=gray[area], ink=ink, selection=None if selection is None else selection[area]
+            )
         if ink.shape == gray.shape:
             return ink
         result = np.zeros(gray.shape, dtype=np.bool_)
@@ -700,6 +732,7 @@ class Binarize(ModelProcessor):
         text = InkMask.paint(ink=self._ink(text_scan, step_input, enlargement, picture))
         scan.recovered = text_scan.recovered
         scan.check = text_scan.check
+        scan.reconstruction = text_scan.reconstruction
         if not picture.any():
             return text, zones, pictures
         tones = scan.page if scan.params.original_pictures else scan.balanced
