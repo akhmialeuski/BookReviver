@@ -467,6 +467,7 @@ export function processing(overrides: Partial<Processing> = {}): Processing {
     open: () => undefined,
     dirty: false,
     valid: true,
+    invalidSteps: new Set(),
     orderMode: 'usual',
     setOrderMode: () => undefined,
     orderIssues: new Map(),

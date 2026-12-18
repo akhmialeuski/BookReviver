@@ -11,7 +11,6 @@ import type { OrderIssue } from '@/features/processing/order';
 import type { StepDraft } from '@/features/processing/recipe';
 import { StepSorter } from '@/features/processing/StepSorter';
 import { StepTypeMenu } from '@/features/processing/StepTypeMenu';
-import { fitsSchema, formSchemaOf } from '@/features/processing/schema';
 import type { Processing } from '@/features/processing/useProcessing';
 import { cn } from '@/shared/lib/utils';
 import { MESSAGES } from '@/shared/messages';
@@ -72,8 +71,7 @@ function StepCard({
     id: step.id,
   });
   const title = processor?.title ?? step.processorKey;
-  const outOfLimits =
-    processor !== undefined && !fitsSchema(formSchemaOf(processor.parameters), step.params);
+  const outOfLimits = processing.invalidSteps.has(step.id);
   const kind = issues.some((issue) => issue.kind === 'required') ? 'required' : 'usual';
 
   return (

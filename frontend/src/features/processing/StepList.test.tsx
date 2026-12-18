@@ -7,6 +7,8 @@ import type { OrderIssue } from '@/features/processing/order';
 import { draftOf } from '@/features/processing/recipe';
 import { StepList } from '@/features/processing/StepList';
 import { OrderNotice } from '@/features/processing/StepSorter';
+import * as schema from '@/features/processing/schema';
+import { type Processing, useInvalidSteps } from '@/features/processing/useProcessing';
 
 /**
  * The list of steps of a recipe, which the panel of a stage without a step bar and the window of the gear both draw: each
@@ -31,6 +33,13 @@ const STEPS = draftOf(
   }),
 );
 
+const CATALOGUE = [deskew(), whole()];
+
+function CheckedSteps({ state }: { state: Processing }) {
+  const invalidSteps = useInvalidSteps(state.steps, state.catalogue);
+  return <StepList processing={{ ...state, invalidSteps }} />;
+}
+
 describe('StepList', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -52,10 +61,10 @@ describe('StepList', () => {
     act(() =>
       root.render(
         <QueryClientProvider client={new QueryClient()}>
-          <StepList
-            processing={processing({
+          <CheckedSteps
+            state={processing({
               steps,
-              catalogue: [deskew(), whole()],
+              catalogue: CATALOGUE,
               openId,
               ...handlers,
               ...overrides,
@@ -180,7 +189,7 @@ describe('StepList', () => {
             <StepList
               processing={processing({
                 steps,
-                catalogue: [deskew(), whole()],
+                catalogue: CATALOGUE,
                 ...handlers,
               })}
               progress={progress}
@@ -220,6 +229,21 @@ describe('StepList', () => {
       expect(container.querySelector('[data-testid="step-run"]')).toBeNull();
       expect(container.querySelector('[data-testid^="step-run-"]')).toBeNull();
     });
+  });
+
+  it('reuses validation across renders and rechecks a changed draft', () => {
+    const validate = vi.spyOn(schema, 'fitsSchema');
+    try {
+      render();
+      expect(validate).toHaveBeenCalledTimes(1);
+      render();
+      expect(validate).toHaveBeenCalledTimes(1);
+      render(STEPS.map((entry) => ({ ...entry, params: { max_angle: 99 } })));
+      expect(validate).toHaveBeenCalledTimes(2);
+      expect(steps()[0]?.className).toContain('border-destructive');
+    } finally {
+      validate.mockRestore();
+    }
   });
 
   it('marks a step whose values are outside their limits', () => {

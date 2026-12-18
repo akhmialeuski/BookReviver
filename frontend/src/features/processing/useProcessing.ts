@@ -52,6 +52,8 @@ export interface Processing {
   dirty: boolean;
   /** Whether every value of the draft fits the schema of its processor. */
   valid: boolean;
+  /** Steps with rejected settings, shared by the save bar and every rendering of a step card. */
+  invalidSteps: ReadonlySet<string>;
   /** The order the draft is saved in: the usual one refuses a step where it cannot work, the free one only warns. */
   orderMode: OrderMode;
   setOrderMode: (mode: OrderMode) => void;
@@ -121,6 +123,30 @@ export function shownRecipe(
   return chosen ?? ofKind ?? owner ?? recipes[0];
 }
 
+/** Compile schemas per catalogue and validate only when the draft or catalogue changes. */
+export function useInvalidSteps(
+  steps: readonly StepDraft[],
+  catalogue: readonly ProcessorSchema[],
+): ReadonlySet<string> {
+  const schemas = useMemo(
+    () =>
+      new Map(catalogue.map((processor) => [processor.key, formSchemaOf(processor.parameters)])),
+    [catalogue],
+  );
+  // Sorting, canvas updates and page navigation re-render the cards. Reusing the
+  // schema object also lets AJV retain its compiled validator across edits.
+  return useMemo(() => {
+    const rejected = new Set<string>();
+    for (const step of steps) {
+      const schema = schemas.get(step.processorKey);
+      if (schema !== undefined && !fitsSchema(schema, step.params)) {
+        rejected.add(step.id);
+      }
+    }
+    return rejected;
+  }, [schemas, steps]);
+}
+
 /**
  * Read the processing state of a stage.
  *
@@ -163,15 +189,7 @@ export function useProcessing(
   // steps keep their places, so the reader sees the new numbers in the form they were looking at
   const openId = openChoice?.owner === recipe?.id ? openChoice?.id : steps[0]?.id;
 
-  const schemas = useMemo(
-    () =>
-      new Map(catalogue.map((processor) => [processor.key, formSchemaOf(processor.parameters)])),
-    [catalogue],
-  );
-  const valid = steps.every((step) => {
-    const schema = schemas.get(step.processorKey);
-    return schema === undefined || fitsSchema(schema, step.params);
-  });
+  const invalidSteps = useInvalidSteps(steps, catalogue);
   const dirty = recipe !== undefined && !sameAsSaved(recipe, steps);
   // A recipe that was saved in the free order, with a step where it cannot work, is opened in the free order, since the
   // usual one would refuse the next save of it
@@ -206,7 +224,8 @@ export function useProcessing(
     openId,
     open: (id) => setOpenChoice({ owner: recipe?.id, id }),
     dirty,
-    valid,
+    valid: invalidSteps.size === 0,
+    invalidSteps,
     orderMode,
     setOrderMode: (mode) => setModeChoice({ owner: recipe?.id, mode }),
     orderIssues: issuesOf,
