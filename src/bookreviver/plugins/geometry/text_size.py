@@ -12,6 +12,7 @@ from tesserocr import PT, RIL, iterate_level
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
+from bookreviver.domain.text_scale import NO_MEASUREMENT
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
@@ -27,7 +28,6 @@ if TYPE_CHECKING:
 
 
 MINIMUM_EVIDENCE = 1
-NO_MEASUREMENT = 0.0
 type LineBox = tuple[int, int, int, int]
 
 

@@ -45,7 +45,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
-from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
+from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, NO_MEASUREMENT, TypeTarget
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges_of
 from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
@@ -457,16 +457,20 @@ class Placing:
         self.bounds = (0, 0, width, height) if content is None else content.bounds(width, height)
         left, top, right, bottom = self.bounds
         self._block = image[top:bottom, left:right]
+        reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
         known = step_input.input_data.get(VersionData.LINE_HEIGHT_PX)
-        if content is not None and content.from_input and isinstance(known, int | float):
-            self._measured: float | None = float(known)
+        # A rejected sample (e.g. only footnotes) cannot establish the body pitch.
+        # Exclude it from both the book median and this placement, keeping DPI conversion.
+        if reference == NO_MEASUREMENT:
+            self._measured: float | None = None
+        elif content is not None and content.from_input and isinstance(known, int | float):
+            self._measured = float(known)
         else:
             pitch = line_pitch(self._block)
             self._measured = None if pitch is None else pitch / self._scale
         dpi = step_input.input_data.get(VersionData.DPI)
         self._dpi = physical_dpi(dpi) or 0.0
         self._corrected = bool(self._dpi) and step_input.input_data.get(VersionData.DPI_CORRECTED) is True
-        reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
         self._match = bool(step_input.input_data.get(VersionData.MATCH_TYPE))
         self._letters = (
             float(reference)
@@ -648,7 +652,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='10',
+        version='11',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,

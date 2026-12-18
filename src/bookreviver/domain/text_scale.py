@@ -7,6 +7,9 @@ from attrs import frozen
 
 from bookreviver.domain.stages import ReviewReason
 
+# An explicit failed reference differs from the absence of a Text size step.
+NO_MEASUREMENT = 0.0
+
 # The change of size, in percent of the target line height, that a page may be brought through, as the step starts with
 DEFAULT_MAX_SCALE_CHANGE: float = 25.0
 PERCENT: float = 100.0

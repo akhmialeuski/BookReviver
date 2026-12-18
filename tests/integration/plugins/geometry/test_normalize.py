@@ -220,6 +220,35 @@ class TestNormalize:
         expect(output.transform.kind is TransformKind.PLACE)
         assert_expectations()
 
+    @pytest.mark.parametrize('recorded', [False, True])
+    def test_rejected_reference_excludes_footnote_pitch(
+        self, fx_normalize: Processor, tmp_path: Path, *, recorded: bool
+    ) -> None:
+        """Preserve physical DPI scaling after Text size rejects the available type.
+
+        :param fx_normalize: Processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Isolated image directory.
+        :type tmp_path: Path
+        :param recorded: Whether the crop supplied a pitch.
+        :type recorded: bool
+        """
+        reduction = min(SCALES)
+        block = text_block(reduction)
+        facts: dict[str, float] = {VersionData.REFERENCE_HEIGHT: 0.0}
+        if recorded:
+            facts[VersionData.LINE_HEIGHT_PX] = TARGET_LINE_PX * reduction
+        output = normalized(
+            fx_normalize,
+            block,
+            tmp_path,
+            params={LINE_HEIGHT: TARGET_LINE_PX / reduction, NormalizeParam.BOOK_DPI: TEST_DPI / reduction},
+            facts=facts,
+        )
+        assert output.review is ReviewReason.LOW_CONFIDENCE
+        assert output.data[VersionData.BLOCK_SCALE] == pytest.approx(1 / reduction)
+        assert VersionData.LINE_HEIGHT_PX not in output.data
+
     def test_the_line_height_the_crop_recorded_is_used_without_measuring_again(
         self, fx_normalize: Processor, tmp_path: Path
     ) -> None:
