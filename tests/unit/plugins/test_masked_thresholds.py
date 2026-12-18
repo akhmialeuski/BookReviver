@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from bookreviver.domain.step_settings import BinarizationMethod
-from bookreviver.plugins.cleanup.thresholds import ALGORITHMS, MaskedWindow
+from bookreviver.plugins.cleanup.thresholds import ALGORITHMS, MIN_WINDOW_PX, MaskedWindow
+from bookreviver.plugins.kit.cv_image import WHITE
 
 LOCAL = (BinarizationMethod.SAUVOLA, BinarizationMethod.WOLF, BinarizationMethod.NICK, BinarizationMethod.BRADLEY)
 
@@ -50,3 +51,16 @@ def test_irregular_plate_cannot_modify_nearby_ink(method: BinarizationMethod) ->
     scan[mask != 0] = 255
     after = MaskedWindow(scan, mask, 31).classify(method, 0.2)
     np.testing.assert_array_equal(before, after)
+
+
+FLAT_SHAPE = (MIN_WINDOW_PX, MIN_WINDOW_PX)
+UNUSED_SENSITIVITY = 0.0
+
+
+def test_constant_background_and_unsupported_method() -> None:
+    """Zero variance cannot define Wolf's normalisation and global methods require another classifier."""
+    gray = np.full(FLAT_SHAPE, WHITE, dtype=np.uint8)
+    local = MaskedWindow(gray=gray, artwork=np.zeros_like(gray), window=MIN_WINDOW_PX)
+    assert not local.classify(method=BinarizationMethod.WOLF, k=UNUSED_SENSITIVITY).any()
+    with pytest.raises(ValueError, match=BinarizationMethod.OTSU.value):
+        local.classify(method=BinarizationMethod.OTSU, k=UNUSED_SENSITIVITY)
