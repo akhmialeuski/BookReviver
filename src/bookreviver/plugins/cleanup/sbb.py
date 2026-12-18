@@ -22,9 +22,35 @@ if TYPE_CHECKING:
 REVISION = '8dfebface695a255df030f5c6f54f8dce4b04e59'
 URL = f'https://huggingface.co/nathansut1/sbb-binarization-onnx/resolve/{REVISION}/model_convtranspose.onnx'
 DIGEST = '2d9a88b8210bf1fa211c96f5686635b05aa7a873fdc9d1b8007df2a17ba046d8'
+MODEL_NAME: str = 'sbb.onnx'
+NOT_CONFIGURED: str = 'SBB requires a configured model directory.'
 # The original SBB implementation excludes 10% on each internal patch edge to avoid seams.
 MARGIN_SHARE = 0.1
 INK_CLASS = 1
+
+
+def install_binarization_model(settings: ProcessorSettings | None) -> None:
+    """Download the pinned graph, so the binarization later runs with no connection.
+
+    :param settings: Local model folder settings.
+    :type settings: ProcessorSettings | None
+    :raises ConflictError: When no model folder was configured, or the graph cannot be downloaded or verified.
+    """
+    install_model(_directory(settings) / MODEL_NAME, URL, DIGEST)
+
+
+def _directory(settings: ProcessorSettings | None) -> Path:
+    """Find the models directory of the settings.
+
+    :param settings: Local model folder settings.
+    :type settings: ProcessorSettings | None
+    :returns: The models directory.
+    :rtype: Path
+    :raises ConflictError: When no model folder was configured.
+    """
+    if settings is None:
+        raise ConflictError(NOT_CONFIGURED)
+    return settings.models_dir
 
 
 @lru_cache
@@ -36,7 +62,7 @@ def _session(directory: Path) -> onnxruntime.InferenceSession:
     :returns: CPU inference session.
     :rtype: onnxruntime.InferenceSession
     """
-    target = directory / 'sbb.onnx'
+    target = directory / MODEL_NAME
     install_model(target, URL, DIGEST)
     return onnxruntime.InferenceSession(str(target), providers=['CPUExecutionProvider'])
 
@@ -54,10 +80,7 @@ def predict(image: Samples, settings: ProcessorSettings | None, threshold: float
     :rtype: NDArray[np.bool_]
     :raises ConflictError: When no model folder was configured.
     """
-    if settings is None:
-        message = 'SBB requires a configured model directory.'
-        raise ConflictError(message)
-    model = _session(settings.models_dir)
+    model = _session(_directory(settings))
     size = model.get_inputs()[0].shape[1]
     margin = int(size * MARGIN_SHARE)
     stride = size - 2 * margin

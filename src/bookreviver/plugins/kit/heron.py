@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 REVISION = '40bde044036bb181c130ddf6c51792187268748f'
 URL = f'https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve/{REVISION}/model.onnx'
 DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
+MODEL_NAME: str = 'heron.onnx'
+NOT_CONFIGURED: str = 'Heron needs a configured model directory.'
 CONFIDENCE = 0.6
 LABELS = (
     'caption',
@@ -55,9 +57,33 @@ def _session(directory: Path) -> onnxruntime.InferenceSession:
     :returns: CPU inference session.
     :rtype: onnxruntime.InferenceSession
     """
-    target = directory / 'heron.onnx'
+    target = directory / MODEL_NAME
     install_model(target, URL, DIGEST)
     return onnxruntime.InferenceSession(str(target), providers=['CPUExecutionProvider'])
+
+
+def install_layout_model(settings: ProcessorSettings | None) -> None:
+    """Download the pinned graph, so the detection of blocks later runs with no connection.
+
+    :param settings: Local model folder settings.
+    :type settings: ProcessorSettings | None
+    :raises ConflictError: When models have not been configured, or the graph cannot be downloaded or verified.
+    """
+    install_model(_directory(settings) / MODEL_NAME, URL, DIGEST)
+
+
+def _directory(settings: ProcessorSettings | None) -> Path:
+    """Find the models directory of the settings.
+
+    :param settings: Local model folder settings.
+    :type settings: ProcessorSettings | None
+    :returns: The models directory.
+    :rtype: Path
+    :raises ConflictError: When models have not been configured.
+    """
+    if settings is None:
+        raise ConflictError(NOT_CONFIGURED)
+    return settings.models_dir
 
 
 @frozen
@@ -163,10 +189,7 @@ def detect(
     :rtype: list[Block]
     :raises ConflictError: When models have not been configured.
     """
-    if settings is None:
-        message = 'Heron needs a configured model directory.'
-        raise ConflictError(message)
-    session = _session(settings.models_dir)
+    session = _session(_directory(settings))
     height, width = session.get_inputs()[0].shape[-2:]
     rgb = page.convert('RGB').resize((width, height), Image.Resampling.BILINEAR)
     labels, boxes, scores = session.run(

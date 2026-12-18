@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image
 from pydantic import Field
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Rect, Regions
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
@@ -14,7 +15,7 @@ from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, source_size_data
-from bookreviver.plugins.kit.heron import CONFIDENCE, Block, detect, picture_zones, reading_order
+from bookreviver.plugins.kit.heron import CONFIDENCE, Block, detect, install_layout_model, picture_zones, reading_order
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -75,7 +76,7 @@ def _manual(region: LayoutRegion, page: Image.Image, scale: float) -> Block:
     return Block(region.kind, Rect(left=x, top=y, width=right - x, height=bottom - y), None)
 
 
-class Layout(ModelProcessor):
+class Layout(ModelProcessor, ModelUser):
     """Store the reading order separately from the ordered protection polygons."""
 
     params_model = LayoutParams
@@ -89,6 +90,14 @@ class Layout(ModelProcessor):
         parameters=LayoutParams.model_json_schema(),
         editor=EditorKind.REGIONS,
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the Heron model of the blocks.
+
+        :raises ConflictError: If the processor was given no settings, or the model cannot be downloaded or verified.
+        """
+        install_layout_model(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:

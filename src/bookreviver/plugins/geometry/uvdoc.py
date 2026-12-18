@@ -132,12 +132,27 @@ class UvDocModel:
         """
         with self._lock:
             if self._session is None:
-                self._directory.mkdir(parents=True, exist_ok=True)
-                for file in MODEL_FILES:
-                    if not (self._directory / file.name).is_file():
-                        self._download(file)
+                self._install()
                 self._session = onnxruntime.InferenceSession(str(self.graph), providers=list(PROVIDERS))
             return self._session
+
+    def install(self) -> None:
+        """Download the files of the model that are missing, so a later step loads it with no connection.
+
+        :raises ConflictError: If a file cannot be downloaded or has the wrong digest.
+        """
+        with self._lock:
+            self._install()
+
+    def _install(self) -> None:
+        """Download the files that are missing while the lock is held.
+
+        :raises ConflictError: If a file cannot be downloaded or has the wrong digest.
+        """
+        self._directory.mkdir(parents=True, exist_ok=True)
+        for file in MODEL_FILES:
+            if not (self._directory / file.name).is_file():
+                self._download(file)
 
     def _download(self, file: ModelFile) -> None:
         """Download a file of the model next to the others, keeping it only if its digest is the expected one.

@@ -3,20 +3,29 @@
 from pathlib import Path
 
 import pytest
+from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.app.settings import ProcessingSettings
+from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize
 from bookreviver.plugins.geometry.text_size import TextSize
-from bookreviver.ports.processing import ProcessorSettings
+from bookreviver.plugins.kit.heron import MODEL_NAME
+from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 
 MODELS = ProcessingSettings().models_dir.resolve()
 MODEL = MODELS / 'tessdata/rus.traineddata'
+MODEL_MISSING = 'Russian tessdata is not installed'
+# A tag the scanner never wrote, which the step records in place of the one the page has
+CORRECTED_DPI = 400.0
+PAPER_WHITE = 255
+BLANK_SIZE = (300, 400)
 
 
 def test_uncalibrated_scans_cannot_move_a_known_physical_reference() -> None:
@@ -27,7 +36,7 @@ def test_uncalibrated_scans_cannot_move_a_known_physical_reference() -> None:
     assert BookSize([known, wrong, unknown]).by_the_book({}) == BookSize([known]).by_the_book({})
 
 
-@pytest.mark.skipif(not MODEL.exists(), reason='Russian tessdata is not installed')
+@pytest.mark.skipif(not MODEL.exists(), reason=MODEL_MISSING)
 @pytest.mark.parametrize('tag', [0, 72])
 def test_same_character_recovers_the_book_scale_with_bad_tags(tag: int, tmp_path: Path) -> None:
     """Verify a doubled scan with a missing or incorrect tag produces the same page as its source.
@@ -66,7 +75,7 @@ def test_same_character_recovers_the_book_scale_with_bad_tags(tag: int, tmp_path
     assert rasters[0] == rasters[1]
 
 
-@pytest.mark.skipif(not MODEL.exists() or not (MODELS / 'heron.onnx').exists(), reason='Heron and Russian OCR required')
+@pytest.mark.skipif(not MODEL.exists() or not (MODELS / MODEL_NAME).exists(), reason='Heron and Russian OCR required')
 def test_body_reference_excludes_the_footnote(tmp_path: Path) -> None:
     """Use only paragraphs and list items on the full uncropped reference scan."""
     processor = TextSize()
@@ -98,3 +107,34 @@ def test_rejected_scan_tags_cannot_change_the_margin_scale(tmp_path: Path) -> No
         assert not placed.data.get(VersionData.DPI)
         assert placed.data[VersionData.SCAN_DPI] == tag
     assert frames[0] == frames[1] == frames[2]
+
+
+def test_a_step_without_an_image_is_refused(tmp_path: Path) -> None:
+    """Verify the step refuses an input that has no image before it looks for a model.
+
+    :param tmp_path: Test files.
+    :type tmp_path: Path
+    """
+    processor = TextSize()
+    with pytest.raises(ConflictError, match=processor.spec.key):
+        processor.run(StepInput(image=None, params=processor.validate_params({}), workdir=tmp_path))
+
+
+@pytest.mark.skipif(not MODEL.exists(), reason=MODEL_MISSING)
+def test_a_page_without_the_letter_is_sent_to_review_with_the_corrected_dpi(tmp_path: Path) -> None:
+    """Verify a blank page with no content frame measures nothing, asks for review and keeps the corrected tag.
+
+    :param tmp_path: Test files.
+    :type tmp_path: Path
+    """
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS))
+    path = tmp_path / 'blank.png'
+    Image.new('L', BLANK_SIZE, PAPER_WHITE).save(path)
+    measured = run_on(processor, path, tmp_path, {'source_dpi': CORRECTED_DPI, 'trust_letter': True})
+    expect(measured.data[VersionData.DPI] == CORRECTED_DPI)
+    expect(measured.data[VersionData.REFERENCE_COUNT] == 0)
+    expect(not measured.data[VersionData.REFERENCE_HEIGHT])
+    expect(measured.data[VersionData.MATCH_TYPE] is False)
+    expect(measured.review == ReviewReason.LOW_CONFIDENCE)
+    assert_expectations()
