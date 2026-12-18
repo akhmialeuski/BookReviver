@@ -239,22 +239,27 @@ def _restore_sheet(
     # illumination, even when it lies inside the common text frame.
     scan = scan_area(facts, image.shape, step_input.scale)
     excluded = _excluded(protected, frame, step_input.scale)
-    layer, tone, sample = restore(image[scan], protected[scan], params, step_input.scale, excluded=excluded[scan])
+    clearing = params.clear_margins and frame is not None
+    # Apply the same domain to both extrema of the closing and to normalised
+    # texture convolution. Otherwise a discarded gutter can erase an edge stroke
+    # before the margin is painted. Retained headers need illumination correction
+    # but must stay out of the book colour sample.
+    domain_mask = excluded if clearing else protected
+    if clearing and params.keep_margin_text:
+        areas = print_areas(blocks=facts.get(VersionData.BLOCKS), shape=image.shape, scale=step_input.scale)
+        if areas:
+            domain_mask = excluded.copy()
+            for area in areas.values():
+                domain_mask[area] = protected[area]
+    layer, tone, sample = restore(image[scan], domain_mask[scan], params, step_input.scale, excluded=excluded[scan])
     page = layer
     if VersionData.SCAN_FRAME in facts:
         page = image.copy()
         if frame:
             page[_inside(frame.scaled(step_input.scale), image.shape)] = tone
         page[scan] = layer
-    if params.clear_margins and frame:
-        # The paper sample already excludes the margins. Reuse its mask
-        # after estimation so marginal text keeps the corrected lighting
-        # without changing the common frame or contributing to book colour.
-        if params.keep_margin_text:
-            areas = print_areas(blocks=facts.get(VersionData.BLOCKS), shape=image.shape, scale=step_input.scale)
-            for area in areas.values():
-                excluded[area] = False
-        np.copyto(page, tone, where=excluded[..., None].astype(np.bool_))
+    if clearing:
+        np.copyto(page, tone, where=domain_mask[..., None].astype(np.bool_))
     cv2.copyTo(image, protected, page)
     return page, sample
 
@@ -266,7 +271,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key='background.paper',
-        version='7',
+        version='8',
         book_fields=('book_colour',),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
