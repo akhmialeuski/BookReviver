@@ -28,7 +28,9 @@ PICTURE: tuple[slice, slice] = (slice(40, 80), slice(40, 80))
 FRAME: Rect = Rect(left=20, top=20, width=160, height=120)
 SAMPLE_COLOUR: str = '#e0d0c0'
 SAMPLE_BGR: tuple[int, int, int] = (0xC0, 0xD0, 0xE0)
-BLOCKS: list[dict[str, object]] = [{'kind': 'text'}]
+BLOCKS: list[dict[str, object]] = [
+    {'kind': 'text', 'score': 1.0, 'rect': Rect(left=40, top=40, width=100, height=60).to_data()}
+]
 
 
 @pytest.fixture
