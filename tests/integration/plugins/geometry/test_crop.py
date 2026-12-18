@@ -3,6 +3,7 @@
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -18,9 +19,10 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import Binarization, CropMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch
+from bookreviver.plugins.kit.heron import Block
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
-from tests.harness.images.samples import LINE_PITCH_PX, PAPER, save, text_page
+from tests.harness.images.samples import INK, LINE_PITCH_PX, PAPER, WORD_HEIGHT_PX, save, text_page
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.images.synthetic import SHEET_SIZE_PX, draw_sheet
 
@@ -640,7 +642,7 @@ class TestCrop:
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.crop', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.RECT)
-        expect(spec.version == '2')
+        expect(spec.version == '3')
         assert_expectations()
 
     def test_parameters_stored_before_the_methods_existed_keep_the_blocks_of_ink(self, fx_crop: Processor) -> None:
@@ -663,15 +665,44 @@ class TestCrop:
         """
         assert fx_crop.validate_params({MARGIN: margin}) == fx_crop.validate_params({})
 
-    def test_the_method_layout_is_declared_and_not_offered(self, fx_crop: Processor) -> None:
-        """Verify the method that reads the regions of the Layout stage is refused while no such stage exists.
 
-        :param fx_crop: The processor under test.
-        :type fx_crop: Processor
-        """
-        assert CropMethod.LAYOUT in set(CropMethod)
-        with pytest.raises(InvalidParametersError, match=KEY_PATTERN):
-            fx_crop.validate_params({METHOD: CropMethod.LAYOUT})
+BODY_BOX = Rect(left=150, top=100, width=500, height=700)
+SIDE_STAIN = Rect(left=45, top=400, width=18, height=18)
+LAYOUT_SCAN = (800, 900)
+LAYOUT_DETECT = 'bookreviver.plugins.geometry.crop.detect'
+HEADER = (350, 30, 420, 48)
+FOOTNOTE = (160, 835, 550, 848)
+
+
+def test_layout_checks_side_ink_without_clipping_the_print(fx_crop: Processor, tmp_path: Path) -> None:
+    """Check the actual morphology and the layout decision independently of model installation.
+
+    :param fx_crop: Processor under test.
+    :type fx_crop: Processor
+    :param tmp_path: Directory for the generated scan.
+    :type tmp_path: Path
+    """
+    page = Image.new('L', LAYOUT_SCAN, PAPER)
+    pen = ImageDraw.Draw(page)
+    for top in range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX):
+        pen.rectangle((BODY_BOX.left, top, BODY_BOX.left + BODY_BOX.width, top + WORD_HEIGHT_PX), fill=INK)
+    for bounds in (HEADER, FOOTNOTE, SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN)):
+        pen.rectangle(bounds, fill=INK)
+    scan = save(image=page, path=tmp_path / PAGE_NAME)
+    params = {METHOD: CropMethod.LAYOUT}
+    body = Block(kind='text', rect=BODY_BOX, score=None)
+    note = Block(kind='caption', rect=SIDE_STAIN, score=None)
+    cases: tuple[list[Block], ...] = ([body], [body, note], [])
+    with patch(LAYOUT_DETECT, side_effect=cases) as detector:
+        results = [Rect.from_data(run_on(fx_crop, scan, tmp_path, params).data[VersionData.FRAME]) for _ in cases]
+        run_on(fx_crop, scan, tmp_path, params, edit=BODY_BOX)
+        assert detector.call_count == len(results)
+    cleaned, protected, uncertain = results
+    assert SIDE_STAIN.left + SIDE_STAIN.width < cleaned.left <= BODY_BOX.left
+    assert cleaned.top <= HEADER[1]
+    assert cleaned.top + cleaned.height >= FOOTNOTE[-1]
+    assert protected == uncertain
+    assert protected.left <= SIDE_STAIN.left
 
 
 class TestCropLineHeight:

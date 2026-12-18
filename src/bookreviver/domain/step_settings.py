@@ -58,15 +58,10 @@ class DeskewMethod(LabeledStrEnum):
 
 
 class CropMethod(LabeledStrEnum):
-    """How ``geometry.crop`` finds the frame of the content of a page.
-
-    ``LAYOUT`` is declared so that recipes and clients can name it, but no processor offers it yet: it takes the frame
-    from the regions of the Layout stage, which does not exist, so there are no regions for it to read. The day that
-    stage records them, ``geometry.crop`` offers the method and nothing declared here changes.
-    """
+    """How Select content locates the printed area on the current scan."""
 
     INK_BLOCKS = 'ink-blocks', 'By the blocks of ink'
-    LAYOUT = 'layout', 'By the regions of the Layout stage'
+    LAYOUT = 'layout', 'By the blocks of ink and Docling Heron'
 
 
 class DewarpMethod(LabeledStrEnum):

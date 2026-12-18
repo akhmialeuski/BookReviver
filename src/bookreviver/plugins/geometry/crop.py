@@ -27,11 +27,12 @@ and records it as the line height of the page for ``geometry.normalize`` and for
 """
 
 import math
-from typing import TYPE_CHECKING, Literal, override
+from typing import TYPE_CHECKING, override
 
 import cv2
 import numpy as np
 from attrs import frozen
+from PIL import Image
 from pydantic import Field, model_validator
 
 from bookreviver.domain.errors import ConflictError
@@ -58,6 +59,7 @@ from bookreviver.plugins.kit.cv_image import (
     settle_review,
     source_size_data,
 )
+from bookreviver.plugins.kit.heron import detect
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -65,6 +67,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.plugins.kit.cv_image import Indices, Samples
+    from bookreviver.plugins.kit.heron import Block
     from bookreviver.ports.processing import StepInput
 
 # The parameter of the versions of this step before it stopped cutting, which a stored recipe may still hold
@@ -129,15 +132,15 @@ class CropParams(Params):
     A recipe saved while the step still cut the page may hold its ``margin_percent``, which is left out, since the step
     cuts nothing and the margins of the page are set by ``geometry.normalize``.
 
-    :ivar method: The blocks of ink, the one method offered.
+    :ivar method: Whether to check isolated margin ink against the detected page layout.
     :ivar binarization: How the page is made black and white to find its ink.
     :ivar noise_min_area: Ink smaller than this many pixels of the shrunk page is dust and is cleaned away.
     """
 
-    method: Literal[CropMethod.INK_BLOCKS] = Field(
+    method: CropMethod = Field(
         default=CropMethod.INK_BLOCKS,
         title=METHOD_TITLE,
-        description='The frame is the union of the dense blocks of ink',
+        description='Use Docling Heron on this scan to exclude isolated side stains alongside paragraphs.',
     )
     binarization: Binarization = Field(
         default=Binarization.OTSU,
@@ -206,15 +209,17 @@ class FrameSearch:
         self._split = OtsuSplit.of(self._gray)
         self._ink = self._binarize()
 
-    def find(self) -> Frame | None:
+    def find(self, regions: tuple[Block, ...] = ()) -> Frame | None:
         """Search the frame.
 
+        :param regions: Optional layout detections on the same image before downsampling.
+        :type regions: tuple[Block, ...]
         :returns: The frame in the pixels of the page, or None when the page has no ink that parts from its paper.
         :rtype: Frame | None
         """
         if self._split.contrast < MIN_TONE_CONTRAST:
             return None
-        blocks = self._blocks()
+        blocks = self._blocks(regions=regions)
         if blocks is None:
             return None
         boxes, confidence = blocks
@@ -228,9 +233,11 @@ class FrameSearch:
         )
         return Frame(rect=rect, confidence=confidence)
 
-    def _blocks(self) -> tuple[Indices, float] | None:
+    def _blocks(self, regions: tuple[Block, ...]) -> tuple[Indices, float] | None:
         """Smear the ink into blocks and keep the ones that hold enough of it and are full enough.
 
+        :param regions: Layout detections used to check isolated side marks.
+        :type regions: tuple[Block, ...]
         :returns: The statistics of the kept blocks, one row each as OpenCV gives them, and the share of the ink of the
                   page that the kept blocks hold; None when no block is kept.
         :rtype: tuple[Indices, float] | None
@@ -252,8 +259,37 @@ class FrameSearch:
         strays = self._strays(np.asarray(stats, dtype=np.int_)) & kept
         if (kept & ~strays).any():  # A stray block is dropped only while the text lies elsewhere
             kept &= ~strays
-        total = float((ink > 0).sum())
-        return np.asarray(stats[kept], dtype=np.int_), float(ink_per_block[kept].sum()) / total
+        if regions:
+            supported = self._supported(stats=np.asarray(stats, dtype=np.int_), regions=regions)
+            if (kept & supported).any():
+                kept &= supported
+
+        return np.asarray(stats[kept], dtype=np.int_), float(ink_per_block[kept].sum()) / np.count_nonzero(ink)
+
+    def _supported(self, stats: Indices, regions: tuple[Block, ...]) -> NDArray[np.bool_]:
+        """Test lateral isolation by intersecting projected ink and layout intervals on the original scan.
+
+        :param stats: Connected components in the reduced image.
+        :type stats: Indices
+        :param regions: Classified regions in input pixels.
+        :type regions: tuple[Block, ...]
+        :returns: Components eligible for the content frame.
+        :rtype: NDArray[np.bool_]
+        """
+        # Keep whole ink components, since a detector rectangle may stop inside the last glyph.
+        # Only reject side marks alongside body text. Unclassified headers and footers remain eligible.
+        left = stats[:, cv2.CC_STAT_LEFT] * self._to_page[0]
+        right = left + stats[:, cv2.CC_STAT_WIDTH] * self._to_page[0]
+        top = stats[:, cv2.CC_STAT_TOP] * self._to_page[1]
+        bottom = top + stats[:, cv2.CC_STAT_HEIGHT] * self._to_page[1]
+        beside = np.zeros(len(stats), dtype=bool)
+        supported = np.zeros_like(beside)
+        for region in regions:
+            box = region.rect
+            if region.kind in {'text', 'list_item'}:
+                beside |= (top >= box.top) & (bottom <= box.top + box.height)
+            supported |= (right > box.left) & (left < box.left + box.width)
+        return ~beside | supported
 
     def _strays(self, stats: Indices) -> NDArray[np.bool_]:
         """Tell which blocks are the shadow, the border or the stain of the edge of the sheet and not text.
@@ -361,7 +397,7 @@ class Crop(ModelProcessor):
     params_model = CropParams
     spec = ProcessorSpec(
         key='geometry.crop',
-        version='2',
+        version='3',
         title='Select content',
         summary='Finds the borders of the content and leaves the page as it is',
         stage=Stage.GEOMETRY,
@@ -409,7 +445,7 @@ class Crop(ModelProcessor):
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
         cut_edges = cut_edges_of(step_input.input_data)
-        frame = self._frame(step_input, FrameSearch(image, params, cut_edges))
+        frame = self._frame(step_input=step_input, image=image, params=params, cut_edges=cut_edges)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
         if frame is None:
             data |= {VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
@@ -435,21 +471,32 @@ class Crop(ModelProcessor):
         review = settle_review(data, own, step_input.input_data)
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=color_mode, data=data, review=review)])
 
-    @staticmethod
-    def _frame(step_input: StepInput, search: FrameSearch) -> Frame | None:
+    def _frame(
+        self, step_input: StepInput, image: Samples, params: CropParams, cut_edges: frozenset[SheetEdge]
+    ) -> Frame | None:
         """Take the frame the user gave, or else search it.
 
         :param step_input: The rect edit of the page if there is one, and the scale of the image.
         :type step_input: StepInput
-        :param search: The search of the frame on the page.
-        :type search: FrameSearch
+        :param image: Input samples.
+        :type image: Samples
+        :param params: Validated search parameters.
+        :type params: CropParams
+        :param cut_edges: Sides already cut by the scanner.
+        :type cut_edges: frozenset[SheetEdge]
+        :param regions: Optional layout detections on the same image before downsampling.
+        :type regions: tuple[Block, ...]
         :returns: The frame in the pixels of the image, or None when the page holds no content.
         :rtype: Frame | None
         """
         edit = step_input.edit
         if edit is not None and isinstance(edit.geometry, Rect):
             return Frame(rect=edit.geometry.scaled(step_input.scale), confidence=MANUAL_CONFIDENCE)
-        return search.find()
+        regions: tuple[Block, ...] = ()
+        if params.method is CropMethod.LAYOUT:
+            rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) if image.ndim == COLOR_PLANES else image
+            regions = tuple(detect(page=Image.fromarray(rgb), settings=self.settings))
+        return FrameSearch(image=image, params=params, cut_edges=cut_edges).find(regions=regions)
 
     @staticmethod
     def _reaches_cut_edge(rect: Rect, image: Samples, cut_edges: frozenset[SheetEdge]) -> bool:
