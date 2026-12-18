@@ -55,6 +55,7 @@ PERCENT: float = 100.0
 # Tukey's fence: an extent farther above the upper quartile than this many interquartile ranges is an outlier
 OUTLIER_FENCE: float = 1.5
 QUARTILES: int = 4
+FIRST_PAGE_POSITION = 1
 # The fewest extents statistics.quantiles accepts
 FEWEST_FOR_QUARTILES: int = 2
 # The fields of the normalize step that are 0 until the book gives them a value
@@ -227,13 +228,16 @@ class BookSize:
         NormalizeParam.MARGIN_OUTER: 8.0,
     }
 
-    def __init__(self, measures: Sequence[BlockMeasure]) -> None:
+    def __init__(self, measures: Sequence[BlockMeasure], *, reference: BlockMeasure | None = None) -> None:
         """Take the line height of the book and bring every box to it.
 
+        :param reference: Optional reference block for the explicit measurement job.
+        :type reference: BlockMeasure | None
         :param measures: The measured extents, empty when keeping an existing sheet.
         :type measures: Sequence[BlockMeasure]
         """
         self._measures = measures
+        self._extent_sources = measures if reference is None else (reference,)
         dpis = [dpi for measure in measures if (dpi := measure.calibrated_dpi)]
         self._dpi = statistics.median(dpis) if dpis else 0.0
 
@@ -313,6 +317,8 @@ class BookSize:
         :rtype: MetadataMap
         """
         target = self._target(current=current)
+        # A reference constrains the two extents jointly. Estimating DPI or type from it
+        # alone would also copy an unusual font or scanner tag to every page.
         block = self._block(target=target, coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)))
         along = {NormalizeParam.MARGIN_TOP: block.height, NormalizeParam.MARGIN_BOTTOM: block.height}
         # The margins are shares of the block, in the millimetres of the paper, to a tenth of a millimetre
@@ -473,7 +479,7 @@ class BookSize:
         """
         boxes: list[tuple[float, float]] = []
         text: list[tuple[float, float]] = []
-        for measure in self._measures:
+        for measure in self._extent_sources:
             # A page of another recipe is placed by the limit of its own step, so it is counted at that size
             own = target if measure.limit is None else evolve(target, limit=measure.limit)
             # Each fresh page carries the unfilled parameters of its own step. A stored
@@ -562,15 +568,42 @@ class BookBlocks:
                 )
         return blocks
 
-    def read(self, stage: Stage) -> list[BlockMeasure]:
-        """Measure the current inputs of the normalize step.
+    def read(self, stage: Stage, steps: Sequence[MetadataMap]) -> BookSize:
+        """Resolve the template and the measured blocks in the same read transaction.
 
         :param stage: Stage to read.
         :type stage: Stage
-        :returns: The source extents used to measure the book.
-        :rtype: list[BlockMeasure]
+        :param steps: Participating recipe settings.
+        :type steps: Sequence[MetadataMap]
+        :returns: Measurements for the entire book and the optional reference.
+        :rtype: BookSize
+        :raises ConflictError: If the measurements or requested reference are unavailable or ambiguous.
         """
-        return self.measures(self._versions(stage, ()))
+        versions = self._versions(stage=stage, leaving_out=())
+        measures = self.measures(versions=versions)
+        if not measures:
+            raise ConflictError(NOTHING_TO_MEASURE)
+        field = NormalizeParam.REFERENCE_PAGE
+        positions = {int(step[field]) for step in steps if step.get(field)}
+        if not positions:
+            return BookSize(measures=measures)
+        if len(positions) > 1:
+            message = f'Conflicting reference page positions across page kinds: {sorted(positions)}.'
+            raise ConflictError(message)
+        position = positions.pop()
+        # Use the same order as the page strip. Missing, skipped and blank pages
+        # still occupy positions and must never shift the selection to a neighbour.
+        pages = self._content.pages.all()
+        if not FIRST_PAGE_POSITION <= position <= len(pages):
+            message = f'Reference page {position} is outside this book of {len(pages)} pages.'
+            raise ConflictError(message)
+        page = pages[position - FIRST_PAGE_POSITION]
+        version = next((item for item in versions if item.page_id == page.id), None)
+        reference = BlockMeasure.of(version=version) if version is not None else None
+        if reference is None:
+            message = f'Reference page {position} has no measured content block. Check Geometry or select another page.'
+            raise ConflictError(message)
+        return BookSize(measures=measures, reference=reference)
 
     def by_the_book(self, stage: Stage, params: MetadataMap, fresh: Mapping[PageId, PageVersion]) -> MetadataMap:
         """Work out the fields of the normalize step that are 0, from the boxes of the pages the step has placed.
@@ -698,10 +731,7 @@ class NormalizeBook(BookStep):
         :rtype: Sequence[MetadataMap]
         :raises ConflictError: If the step has placed no page of the book yet.
         """
-        measures = BookBlocks(content, self.key).read(stage)
-        if not measures:
-            raise ConflictError(NOTHING_TO_MEASURE)
-        sizes = BookSize(measures)
+        sizes = BookBlocks(content=content, key=self.key).read(stage=stage, steps=steps)
         shared = self.common_inputs(steps=steps)
         own = [sizes.measured(current={**params, **shared}) for params in steps]
         page: dict[str, int] = {

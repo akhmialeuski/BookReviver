@@ -40,6 +40,9 @@ pytestmark = pytest.mark.anyio
 CROP_KEY: str = 'geometry.crop'
 NORMALIZE_KEY: str = 'geometry.normalize'
 VERSION_ID_DIGITS: int = 16
+REFERENCE_POSITION = 2
+MISSING_POSITION = 4
+LARGE_TEXT_BLOCK = (450, 750, 30)
 FIRST_KEY: str = 'a0'
 BUSY_MESSAGE: str = 'book is busy'
 # The line height a user types into the form while the book is measured
@@ -244,6 +247,52 @@ async def set_normalize_params(
 
 class TestMeasureBook:
     """Tests for the ``measure-book`` job."""
+
+    async def test_reference_block_uses_book_scale_for_every_recipe(self, fx_cv_kit: ProcessingKit) -> None:
+        """The chosen page supplies both dimensions while the median pitch still comes from the book.
+
+        :param fx_cv_kit: Isolated processing kit.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        # Insert the reference last to distinguish book order from creation order.
+        for key, box in (('a0', LARGE_TEXT_BLOCK), ('a2', LARGE_TEXT_BLOCK), ('a1', BLOCKS[0])):
+            await placed_page(fx_cv_kit, book_id, recipe, key, block_data(*box))
+        field = NormalizeParam.REFERENCE_PAGE
+        await set_normalize_params(fx_cv_kit, actor, book_id, {field: REFERENCE_POSITION})
+        job = await measure(fx_cv_kit, actor, book_id)
+        assert job.state is JobState.SUCCEEDED
+        for kind in RecipeKind:
+            settings = await normalize_params(fx_cv_kit, actor, book_id, kind)
+            assert settings[NormalizeParam.LINE_HEIGHT] == MEDIAN_LINE_HEIGHT_PX
+            assert {name: settings[name] for name in EXPECTED_PAGE} == EXPECTED_PAGE
+        await set_normalize_params(fx_cv_kit, actor, book_id, {field: 0})
+        assert (await measure(fx_cv_kit, actor, book_id)).state is JobState.SUCCEEDED
+        automatic = await normalize_params(fx_cv_kit, actor, book_id)
+        width = automatic[NormalizeParam.PAGE_WIDTH]
+        assert isinstance(width, int)
+        assert width > EXPECTED_PAGE[NormalizeParam.PAGE_WIDTH]
+
+    @pytest.mark.parametrize('position', [REFERENCE_POSITION, MISSING_POSITION])
+    async def test_unavailable_reference_preserves_the_recipe(self, fx_cv_kit: ProcessingKit, position: int) -> None:
+        """A blank or absent reference must not select the next measured page.
+
+        :param fx_cv_kit: Isolated processing kit.
+        :type fx_cv_kit: ProcessingKit
+        :param position: Requested one-based book position.
+        :type position: int
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        for key, data in (('a0', block_data(*BLOCKS[0])), ('a1', {}), ('a2', block_data(*LARGE_TEXT_BLOCK))):
+            await placed_page(fx_cv_kit, book_id, recipe, key, data)
+        await set_normalize_params(fx_cv_kit, actor, book_id, {NormalizeParam.REFERENCE_PAGE: position})
+        before = await normalize_params(fx_cv_kit, actor, book_id)
+        job = await measure(fx_cv_kit, actor, book_id)
+        assert job.state is JobState.FAILED
+        assert f'Reference page {position}' in job.error
+        assert await normalize_params(fx_cv_kit, actor, book_id) == before
 
     async def test_the_line_height_and_the_page_of_the_pages_are_written_into_the_normalize_step(
         self, fx_cv_kit: ProcessingKit
@@ -701,3 +750,47 @@ async def test_physical_reference_precedes_measurement(fx_cv_kit: ProcessingKit)
         assert text[field] == plate[field]
     assert text[NormalizeParam.BOOK_DPI] == REFERENCE_PRINT_DPI
     assert text[NormalizeParam.LINE_HEIGHT] == pitch * REFERENCE_PRINT_DPI / REFERENCE_SCAN_DPI
+
+
+async def test_template_is_measured_in_book_pixels(fx_cv_kit: ProcessingKit) -> None:
+    """The sheet derived from the reference has the same physical size at a different scan DPI.
+
+    :param fx_cv_kit: Isolated processing kit.
+    :type fx_cv_kit: ProcessingKit
+    """
+    actor, book_id = await fx_cv_kit.seed_book()
+    recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+    ratio = REFERENCE_PRINT_DPI / REFERENCE_SCAN_DPI
+    width, height, pitch = BLOCKS[0]
+    reference = block_data(
+        width=width * ratio, height=height * ratio, line_height=pitch * ratio, dpi=REFERENCE_PRINT_DPI
+    )
+    ordinary = block_data(*LARGE_TEXT_BLOCK, dpi=REFERENCE_SCAN_DPI)
+    for key, data in (('a0', ordinary), ('a1', reference), ('a2', ordinary)):
+        await placed_page(fx_cv_kit, book_id, recipe, key, data)
+    await set_normalize_params(fx_cv_kit, actor, book_id, {NormalizeParam.REFERENCE_PAGE: REFERENCE_POSITION})
+    assert (await measure(fx_cv_kit, actor, book_id)).state is JobState.SUCCEEDED
+    settings = await normalize_params(fx_cv_kit, actor, book_id)
+    assert settings[NormalizeParam.BOOK_DPI] == REFERENCE_SCAN_DPI
+    assert settings[NormalizeParam.LINE_HEIGHT] == MEDIAN_LINE_HEIGHT_PX
+    for axis in (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT):
+        assert settings[axis] == pytest.approx(EXPECTED_PAGE[axis], abs=SIZE_TOLERANCE_PX)
+
+
+async def test_conflicting_templates_are_rejected_before_write(fx_cv_kit: ProcessingKit) -> None:
+    """Two recipes cannot select different templates for one physical book.
+
+    :param fx_cv_kit: Isolated processing kit.
+    :type fx_cv_kit: ProcessingKit
+    """
+    actor, book_id = await fx_cv_kit.seed_book()
+    recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+    for index, box in enumerate(BLOCKS):
+        await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', block_data(*box))
+    for position, kind in enumerate((RecipeKind.TEXT, RecipeKind.COLOR_PICTURE), start=1):
+        await set_normalize_params(fx_cv_kit, actor, book_id, {NormalizeParam.REFERENCE_PAGE: position}, kind)
+    before = [await normalize_params(fx_cv_kit, actor, book_id, kind) for kind in RecipeKind]
+    job = await measure(fx_cv_kit, actor, book_id)
+    assert job.state is JobState.FAILED
+    assert 'Conflicting reference page' in job.error
+    assert [await normalize_params(fx_cv_kit, actor, book_id, kind) for kind in RecipeKind] == before

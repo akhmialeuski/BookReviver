@@ -103,6 +103,7 @@ class NormalizeParams(Params):
     :ivar max_scale_change: How far the line height of a page may be from the target, in percent of the target, before
                             the page is left unscaled and marked for review.
     :ivar page_width: Width of the page in pixels, 0 for the width by the book.
+    :ivar reference_page: One-based position of a template for Measure the book, zero for automatic sizing.
     :ivar height_coverage: Percentage of inlier text blocks to fit at their width-adjusted height.
     :ivar page_height: Height of the page in pixels, 0 for the height by the book.
     :ivar margin_top: Margin at the top of the page in millimetres.
@@ -163,6 +164,14 @@ class NormalizeParams(Params):
         title='Page width',
         description='Width of the page, in pixels; 0 uses the book text width and the side margins. '
         'Measure the book fills it in',
+    )
+    reference_page: int = Field(
+        default=0,
+        ge=0,
+        title='Reference page for Measure the book',
+        description='Zero selects the automatic block. To use one full text page, enter its position from 1 '
+        'including excluded pages, then run Measure the book. This affects all recipes. '
+        'The book still supplies the DPI and type size.',
     )
     height_coverage: float = Field(
         default=PERCENT,
