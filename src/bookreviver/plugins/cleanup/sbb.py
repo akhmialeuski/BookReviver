@@ -21,7 +21,6 @@ if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import ProcessorSettings
 
-MODEL_NAME = 'sbb.onnx'
 REVISION = '8dfebface695a255df030f5c6f54f8dce4b04e59'
 URL = f'https://huggingface.co/nathansut1/sbb-binarization-onnx/resolve/{REVISION}/model_convtranspose.onnx'
 DIGEST = '2d9a88b8210bf1fa211c96f5686635b05aa7a873fdc9d1b8007df2a17ba046d8'
