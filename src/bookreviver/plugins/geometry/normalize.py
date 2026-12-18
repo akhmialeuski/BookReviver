@@ -219,7 +219,7 @@ class NormalizeParams(Params):
     align_vertical: VerticalAlign = Field(
         default=VerticalAlign.TOP,
         title='Vertical alignment',
-        description='Where a box lower than the room between the margins stands',
+        description='Choose a fixed edge or infer top, middle or bottom from the space around the original text.',
     )
     align_horizontal: HorizontalAlign = Field(
         default=HorizontalAlign.CENTER,
@@ -342,14 +342,16 @@ class PagePlan:
         self.size = (width, height)
         self.area = Rect(left=left, top=top, width=width - (left + right), height=height - (top + bottom))
 
-    def place(self, width: float, height: float) -> Rect:
+    def place(self, width: float, height: float, source_gaps: tuple[float, float]) -> Rect:
         """Put a box on the page by the alignment of the parameters.
 
         :param width: Width of the box in pixels of the full page.
         :type width: float
         :param height: Height of the box in pixels of the full page.
         :type height: float
-        :returns: The place of the box on the page, which reaches past the work area when the box is larger than it.
+        :param source_gaps: Space above and below the source block in output pixels.
+        :type source_gaps: tuple[float, float]
+        :returns: The aligned content rectangle inside the work area.
         :rtype: Rect
         """
         area = self.area
@@ -364,11 +366,32 @@ class PagePlan:
         match self._params.align_vertical:
             case VerticalAlign.TOP:
                 top = area.top
+            case VerticalAlign.SCAN:
+                top = area.top + self._scan_offset(gaps=source_gaps, free=free_y)
             case VerticalAlign.BOTTOM:
                 top = area.top + free_y
             case _:
                 top = area.top + free_y / HALF
         return Rect(left=left, top=top, width=width, height=height)
+
+    def _scan_offset(self, gaps: tuple[float, float], free: float) -> float:
+        """Match the original distribution of free space to the closest standard alignment.
+
+        :param gaps: Scaled scan gaps above and below the selected content.
+        :type gaps: tuple[float, float]
+        :param free: Vertical space available after fitting the block.
+        :type free: float
+        :returns: Offset from the top of the work area in book pixels.
+        :rtype: float
+        """
+        # Remove the paper margins before comparing the proportions. Nearest-point projection
+        # onto the three allowed anchors minimizes squared error without a pixel threshold.
+        above = max(0.0, gaps[0] - self.margins[1])
+        below = max(0.0, gaps[1] - self.margins[3])
+        if not (above or below):
+            return 0.0
+        desired = free * above / (above + below)
+        return min((0.0, free / HALF, free), key=lambda offset: abs(offset - desired))
 
 
 def _letter_height(block: Samples, scale: float, pitch: float | None) -> float:
@@ -507,7 +530,13 @@ class Placing:
         if ratio < 1 and not math.isclose(ratio, 1):
             self.factor *= ratio
             self.review = self.review or ReviewReason.TEXT_SIZE
-        return self._plan.place(block[0] * ratio, block[1] * ratio)
+        _, top, _, bottom = self.bounds
+        conversion = self.factor / self._scale
+        return self._plan.place(
+            width=block[0] * ratio,
+            height=block[1] * ratio,
+            source_gaps=(top * conversion, (self._image.shape[0] - bottom) * conversion),
+        )
 
     def paint(self, color_mode: ColorMode) -> Samples:
         """Scale the box to its place and paint it on a page of the colour of the fill.

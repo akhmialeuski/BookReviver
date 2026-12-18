@@ -1752,6 +1752,7 @@ export const MESSAGES = {
       side: (side: string) => `Margin of the page: ${side}`,
       alignment: {
         vertical: 'Vertical alignment',
+        scan: 'Auto',
         horizontal: 'Horizontal alignment',
         top: 'Top',
         center: 'Centre',

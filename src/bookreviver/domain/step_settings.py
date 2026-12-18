@@ -16,6 +16,7 @@ class VerticalAlign(LabeledStrEnum):
     TOP = 'top', 'By the top margin'
     CENTER = 'center', 'In the middle'
     BOTTOM = 'bottom', 'By the bottom margin'
+    SCAN = 'scan', 'Match the position on the scan'
 
 
 class HorizontalAlign(LabeledStrEnum):
