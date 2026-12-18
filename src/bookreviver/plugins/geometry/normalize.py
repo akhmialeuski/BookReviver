@@ -104,6 +104,7 @@ class NormalizeParams(Params):
                             the page is left unscaled and marked for review.
     :ivar page_width: Width of the page in pixels, 0 for the width by the book.
     :ivar reference_page: One-based position of a template for book sizing, zero for automatic sizing.
+    :ivar minimum_area: Optimise both automatic dimensions jointly.
     :ivar height_coverage: Percentage of inlier text blocks to fit at their width-adjusted height.
     :ivar page_height: Height of the page in pixels, 0 for the height by the book.
     :ivar margin_top: Margin at the top of the page in millimetres.
@@ -173,14 +174,21 @@ class NormalizeParams(Params):
         'including excluded pages. Applies to automatic dimensions on a full run and to Measure the book. '
         'The book still supplies the DPI and type size.',
     )
+    minimum_area: bool = Field(
+        default=False,
+        title='Minimise text block area',
+        description='With both dimensions automatic, find the smallest block that fits the requested share '
+        'of text pages at their intended scale. Counts all eligible pages without outlier filtering. '
+        'A reference page takes priority. Oversized pages shrink uniformly to fit.',
+    )
     height_coverage: float = Field(
         default=PERCENT,
         ge=PERCENT / HALF,
         le=PERCENT,
         allow_inf_nan=False,
-        title='Text block height coverage (%)',
-        description='For automatic height, choose the share of typical text pages that fit without further shrinking. '
-        'Taller pages shrink proportionally and go to review. 100 uses the tallest inlier.',
+        title='Text block coverage (%)',
+        description='Minimum area fits the same pages on both axes. Otherwise only height is considered. '
+        'Larger pages shrink proportionally and go to review.',
     )
     page_height: int = Field(
         default=0,
@@ -652,7 +660,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='12',
+        version='13',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,

@@ -38,6 +38,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
+from bookreviver.plugins.geometry.block_fit import smallest_block
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -319,7 +320,11 @@ class BookSize:
         target = self._target(current=current)
         # A reference constrains the two extents jointly. Estimating DPI or type from it
         # alone would also copy an unusual font or scanner tag to every page.
-        block = self._block(target=target, coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)))
+        block = self._block(
+            target=target,
+            coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)),
+            minimum_area=bool(current.get(NormalizeParam.MINIMUM_AREA)),
+        )
         along = {NormalizeParam.MARGIN_TOP: block.height, NormalizeParam.MARGIN_BOTTOM: block.height}
         # The margins are shares of the block, in the millimetres of the paper, to a tenth of a millimetre
         margins: dict[str, float] = {
@@ -376,6 +381,8 @@ class BookSize:
                     target=auto,
                     current=current,
                     coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)),
+                    minimum_area=bool(current.get(NormalizeParam.MINIMUM_AREA))
+                    and not current.get(NormalizeParam.PAGE_HEIGHT),
                     fit_width=self._available_width(current=current, margins=margins, dpi=target.dpi),
                 ),
                 margins,
@@ -457,7 +464,9 @@ class BookSize:
     def _block(
         self,
         target: TypeTarget,
+        *,
         coverage: float = PERCENT,
+        minimum_area: bool = False,
         fit_width: float | None = None,
         current: MetadataMap | None = None,
     ) -> BookBlock:
@@ -468,7 +477,9 @@ class BookSize:
 
         :param current: Recipe for legacy measurements, omitted when remeasuring all targets.
         :type current: MetadataMap | None
-        :param coverage: Text height coverage in percent.
+        :param minimum_area: Cover the same text pages in both dimensions when width is automatic.
+        :type minimum_area: bool
+        :param coverage: Required percentage of text pages.
         :type coverage: float
         :param fit_width: Available width of a fixed sheet.
         :type fit_width: float | None
@@ -497,7 +508,9 @@ class BookSize:
             boxes.append(box)
             if review is None and not measure.keep_type and (measure.letters or measure.line_height):
                 text.append(box)
-        if text:
+        if text and minimum_area and fit_width is None:
+            width, height = smallest_block(text, coverage)
+        elif text:
             width = fit_width or self._text_extent(extents=[wide for wide, _ in text])
             # Similar triangles give the height after the horizontal constraint in Placing._fit.
             # Never enlarge short lines. Apply the height fence to the printable heights only.
@@ -699,6 +712,8 @@ class NormalizeBook(BookStep):
             raise ConflictError(message)
         if choices:
             shared[field] = choices.pop()
+        if any(step.get(NormalizeParam.MINIMUM_AREA) for step in steps):
+            shared[NormalizeParam.MINIMUM_AREA] = True
         field = NormalizeParam.REFERENCE_PAGE
         positions = {int(step[field]) for step in steps if step.get(field)}
         if len(positions) > 1:

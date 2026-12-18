@@ -493,10 +493,17 @@ async def test_kept_plate_pitch_cannot_resize_text(fx_cv_kit: ProcessingKit) -> 
     assert explicit == automatic
 
 
-async def test_reference_on_one_recipe_sizes_all_kinds_without_measure_job(
-    fx_cv_kit: ProcessingKit, fx_open_book: BookOpener
+HALF_THE_PAGES = 50.0
+
+
+@pytest.mark.parametrize('joint', [False, True])
+async def test_choice_on_one_recipe_sizes_all_kinds_without_measure_job(
+    fx_cv_kit: ProcessingKit, fx_open_book: BookOpener, *, joint: bool
 ) -> None:
-    """Use the first text page even when the template is selected in the plate recipe.
+    """The plate recipe selects the first page as a template or requests an automatic fit for one of two pages.
+
+    :param joint: Select by minimum area instead of position.
+    :type joint: bool
 
     :param fx_open_book: Open the isolated book.
     :type fx_open_book: BookOpener
@@ -508,9 +515,13 @@ async def test_reference_on_one_recipe_sizes_all_kinds_without_measure_job(
         await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
     for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
         for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
-            params = {}
+            params: dict[str, object] = {}
             if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
-                params[NormalizeParam.REFERENCE_PAGE.value] = CHANGED + 1
+                if joint:
+                    params[NormalizeParam.MINIMUM_AREA] = True
+                    params[NormalizeParam.HEIGHT_COVERAGE] = HALF_THE_PAGES
+                else:
+                    params[NormalizeParam.REFERENCE_PAGE] = CHANGED + 1
             draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
             await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
         job = await fx_cv_kit.service().start_run(fx_open_book(actor, book_id), stage, StageRun(stage=stage))
