@@ -329,7 +329,7 @@ class OtsuParams(CommonParams):
     text_threshold: bool = Field(
         default=True,
         title='Measure Otsu threshold on text',
-        description='Exclude margins and protected pictures from the histogram. The full page is still rendered.',
+        description='Exclude margins and pictures from the histogram. Ignore pictures for lighting and smoothing.',
     )
     method: Literal[BinarizationMethod.OTSU] = _method(BinarizationMethod.OTSU)
 
@@ -446,6 +446,21 @@ BinarizeChoice = Annotated[
 ]
 
 
+def _isolate_pictures(params: CommonParams) -> bool:
+    """Apply the chosen sampling domain throughout text processing.
+
+    :param params: Selected classifier and its settings.
+    :type params: CommonParams
+    :returns: Whether protected pixels are missing observations in the text layer.
+    :rtype: bool
+    """
+    if isinstance(params, OtsuParams):
+        # Histogram masking alone cannot undo contamination during resampling
+        # or colour separation before Otsu maximises between-class variance.
+        return params.text_threshold
+    return isinstance(params, IsolatedWindow) and params.isolate_pictures
+
+
 class BinarizeParams(RootModel[BinarizeChoice]):
     """The method of the binarization and its parameters, Sauvola when none is named."""
 
@@ -456,7 +471,7 @@ class Binarize(ModelProcessor):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='28',
+        version='29',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -610,7 +625,7 @@ class Binarize(ModelProcessor):
             if selected is not None:
                 selection = selected[area]
         if isinstance(params, OtsuParams):
-            tones.threshold, ink = mask.otsu(selection if params.text_threshold else None)
+            tones.threshold, ink = mask.otsu(selection if params.text_threshold else None, artwork=tones.artwork)
         elif isinstance(params, NeuralParams):
             source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
             ink = mask.finish(
@@ -748,13 +763,14 @@ class Binarize(ModelProcessor):
         picture = grid.paint(scan.gray.shape, pictures).astype(np.bool_)
         zones = [grid.inverse(zone).to_data() for zone in found]
         text_scan = scan
-        if isinstance(scan.params, IsolatedWindow) and scan.params.isolate_pictures and picture.any():
+        if _isolate_pictures(scan.params) and picture.any():
             # Detection may already have used the unmasked light field. Keep
             # that cache for artwork and estimate the text layer independently.
             text_scan = ScanTones(scan.raster, scan.params)
             text_scan.artwork = np.asarray(picture[scan.area], dtype=np.uint8)
             text_scan.page = scan.raster.isolated_page(artwork=text_scan.artwork)
         text = InkMask.paint(ink=self._ink(text_scan, step_input, enlargement, picture))
+        scan.threshold = text_scan.threshold
         scan.recovered = text_scan.recovered
         scan.check = text_scan.check
         scan.reconstruction = text_scan.reconstruction

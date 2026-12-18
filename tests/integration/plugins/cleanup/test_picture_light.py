@@ -61,12 +61,24 @@ def test_sparse_paper_support() -> None:
     np.testing.assert_allclose(fitted_light(scan, protected=excluded), scan, atol=SAMPLE_TOLERANCE)
 
 
+@pytest.mark.parametrize(
+    'classifier',
+    [
+        {'method': 'sauvola', 'window': WINDOW, 'isolate_pictures': True},
+        {'method': 'otsu', 'text_threshold': True},
+        {'method': 'otsu', 'text_threshold': True, 'illumination_span': WINDOW},
+    ],
+)
 @pytest.mark.parametrize('two_stains', [False, True])
-def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_stains: bool) -> None:
+def test_colour_separation_preserves_neighbouring_ink(
+    tmp_path: Path, classifier: dict[str, object], *, two_stains: bool
+) -> None:
     """The physical pigment on a plate must not change a neighbouring faded letter.
 
     :param tmp_path: Folder for original and processed pages.
     :type tmp_path: Path
+    :param classifier: Text threshold and light correction settings.
+    :type classifier: dict[str, object]
     :param two_stains: Number of stain references used by the density model.
     :type two_stains: bool
     """
@@ -74,15 +86,14 @@ def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_sta
     plate = Block('picture', Rect(left=0, top=0, width=EDGE, height=HEIGHT), None)
     facts = {VersionData.BLOCKS.value: [], VersionData.PICTURE_REGIONS.value: Regions(zones=(plate.zone(),)).to_data()}
     params = {
-        'method': 'sauvola',
-        'isolate_pictures': True,
+        **classifier,
         'mode': 'mixed',
-        'window': WINDOW,
         'original_pictures': True,
         'stain_strength': FITTED_STAIN,
         'two_stains': two_stains,
     }
     texts = []
+    thresholds = []
     for colour in (DARK_PLATE, LIGHT_PLATE):
         scan = Image.new('RGB', (WIDTH, HEIGHT), PAPER)
         scan.paste(colour, (0, 0, EDGE, HEIGHT))
@@ -91,12 +102,16 @@ def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_sta
         scan.save(source)
         output = run_on(Binarize(), source, tmp_path, params, facts=facts)
         assert output.image is not None
+        if classifier['method'] == 'otsu':
+            thresholds.append(output.data[VersionData.THRESHOLD])
         with Image.open(output.image) as page:
             np.testing.assert_array_equal(np.asarray(page)[:, :EDGE], np.asarray(scan)[:, :EDGE])
             np.testing.assert_array_equal(np.asarray(page.crop(DOT)), BLACK)
             np.testing.assert_array_equal(np.asarray(page.crop(STROKE)), BLACK)
             texts.append(np.asarray(page)[:, EDGE:])
     np.testing.assert_array_equal(texts[0], texts[1])
+    if thresholds:
+        assert thresholds[0] == thresholds[1]
 
 
 CALIBRATED_PAPER = '#F3E5C2'

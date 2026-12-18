@@ -100,9 +100,11 @@ class InkMask:
         binarization.to_binary(binary, options)
         return self.finish(binary == BLACK)
 
-    def otsu(self, selection: Samples | None) -> tuple[float, NDArray[np.bool_]]:
+    def otsu(self, selection: Samples | None, *, artwork: Samples | None = None) -> tuple[float, NDArray[np.bool_]]:
         """Calculate a single threshold from the selected histogram and apply it across the page.
 
+        :param artwork: Picture mask excluded from stroke smoothing and thickness adjustment.
+        :type artwork: Samples | None
         :param selection: Nonzero pixels vote in the histogram, or None for the whole scan.
         :type selection: Samples | None
         :returns: The actual threshold and the edge-treated text.
@@ -118,7 +120,11 @@ class InkMask:
             threshold, _ = cv2.thresholdWithMask(self._gray, np.empty_like(self._gray), selection, BLACK, WHITE, flags)
             # The frame limits measurement only. Keep marginalia outside it.
             ink = self._gray <= threshold
-        return float(threshold), self.finish(np.asarray(ink, dtype=np.bool_))
+        if artwork is not None:
+            # The numerator of normalised Gaussian convolution must have the
+            # same support as its denominator. Marginal text remains eligible.
+            ink[artwork != 0] = False
+        return float(threshold), self.finish(np.asarray(ink, dtype=np.bool_), artwork)
 
     def finish(self, ink: NDArray[np.bool_], artwork: Samples | None = None) -> NDArray[np.bool_]:
         """Apply the same requested edge treatment to all classifiers.
