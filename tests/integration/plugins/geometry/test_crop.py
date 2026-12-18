@@ -642,7 +642,7 @@ class TestCrop:
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.crop', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.RECT)
-        expect(spec.version == '3')
+        expect(spec.version == '4')
         assert_expectations()
 
     def test_parameters_stored_before_the_methods_existed_keep_the_blocks_of_ink(self, fx_crop: Processor) -> None:
@@ -694,10 +694,11 @@ def test_layout_checks_side_ink_without_clipping_the_print(fx_crop: Processor, t
     note = Block(kind='caption', rect=SIDE_STAIN, score=None)
     cases: tuple[list[Block], ...] = ([body], [body, note], [])
     with patch(LAYOUT_DETECT, side_effect=cases) as detector:
-        results = [Rect.from_data(run_on(fx_crop, scan, tmp_path, params).data[VersionData.FRAME]) for _ in cases]
+        results = [run_on(fx_crop, scan, tmp_path, params) for _ in cases]
         run_on(fx_crop, scan, tmp_path, params, edit=BODY_BOX)
         assert detector.call_count == len(results)
-    cleaned, protected, uncertain = results
+    assert [result.review for result in results] == [ReviewReason.LOW_CONFIDENCE, None, None]
+    cleaned, protected, uncertain = (Rect.from_data(result.data[VersionData.FRAME]) for result in results)
     assert SIDE_STAIN.left + SIDE_STAIN.width < cleaned.left <= BODY_BOX.left
     assert cleaned.top <= HEADER[1]
     assert cleaned.top + cleaned.height >= FOOTNOTE[-1]

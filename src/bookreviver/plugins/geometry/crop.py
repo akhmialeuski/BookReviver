@@ -175,11 +175,13 @@ class Frame:
     """The frame of the content of a page.
 
     :ivar rect: The frame in the pixels of the image it was searched on.
+    :ivar excluded: Whether layout discarded ink which could be a handwritten note.
     :ivar confidence: How sure the search is of the frame, from 0 to 1.
     """
 
     rect: Rect
     confidence: float
+    excluded: bool = False
 
 
 class FrameSearch:
@@ -222,7 +224,7 @@ class FrameSearch:
         blocks = self._blocks(regions=regions)
         if blocks is None:
             return None
-        boxes, confidence = blocks
+        boxes, confidence, excluded = blocks
         left, top = boxes[:, cv2.CC_STAT_LEFT].min(), boxes[:, cv2.CC_STAT_TOP].min()
         right = (boxes[:, cv2.CC_STAT_LEFT] + boxes[:, cv2.CC_STAT_WIDTH]).max()
         bottom = (boxes[:, cv2.CC_STAT_TOP] + boxes[:, cv2.CC_STAT_HEIGHT]).max()
@@ -231,16 +233,16 @@ class FrameSearch:
         rect = Rect(
             left=float(first[0]), top=float(first[1]), width=float(last[0] - first[0]), height=float(last[1] - first[1])
         )
-        return Frame(rect=rect, confidence=confidence)
+        return Frame(rect=rect, confidence=confidence, excluded=excluded)
 
-    def _blocks(self, regions: tuple[Block, ...]) -> tuple[Indices, float] | None:
+    def _blocks(self, regions: tuple[Block, ...]) -> tuple[Indices, float, bool] | None:
         """Smear the ink into blocks and keep the ones that hold enough of it and are full enough.
 
         :param regions: Layout detections used to check isolated side marks.
         :type regions: tuple[Block, ...]
         :returns: The statistics of the kept blocks, one row each as OpenCV gives them, and the share of the ink of the
-                  page that the kept blocks hold; None when no block is kept.
-        :rtype: tuple[Indices, float] | None
+                  page that the kept blocks hold, and whether layout excluded a mark. None when no block is kept.
+        :rtype: tuple[Indices, float, bool] | None
         """
         ink = self._cleaned()
         height, width = ink.shape
@@ -251,20 +253,29 @@ class FrameSearch:
         count, found, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=8)
         labels = np.asarray(found, dtype=np.intp)
         ink_per_block = np.bincount(labels.ravel(), weights=(ink > 0).ravel(), minlength=count)
-        areas = stats[:, cv2.CC_STAT_AREA]
-        kept = (ink_per_block >= MIN_BLOCK_INK_SHARE * width * height) & (ink_per_block >= MIN_BLOCK_FILL * areas)
+        kept = (ink_per_block >= MIN_BLOCK_INK_SHARE * width * height) & (
+            ink_per_block >= MIN_BLOCK_FILL * stats[:, cv2.CC_STAT_AREA]
+        )
         kept[0] = False  # Label 0 is the background
         if not kept.any():
             return None
         strays = self._strays(np.asarray(stats, dtype=np.int_)) & kept
         if (kept & ~strays).any():  # A stray block is dropped only while the text lies elsewhere
             kept &= ~strays
+        excluded = False
         if regions:
             supported = self._supported(stats=np.asarray(stats, dtype=np.int_), regions=regions)
             if (kept & supported).any():
+                # An unlabeled component might be handwritten marginalia. Ask for review
+                # on every exclusion, irrespective of its area or confidence score.
+                excluded = bool((kept & ~supported).any())
                 kept &= supported
 
-        return np.asarray(stats[kept], dtype=np.int_), float(ink_per_block[kept].sum()) / np.count_nonzero(ink)
+        return (
+            np.asarray(stats[kept], dtype=np.int_),
+            float(ink_per_block[kept].sum()) / np.count_nonzero(ink),
+            excluded,
+        )
 
     def _supported(self, stats: Indices, regions: tuple[Block, ...]) -> NDArray[np.bool_]:
         """Test lateral isolation by intersecting projected ink and layout intervals on the original scan.
@@ -397,7 +408,7 @@ class Crop(ModelProcessor):
     params_model = CropParams
     spec = ProcessorSpec(
         key='geometry.crop',
-        version='3',
+        version='4',
         title='Select content',
         summary='Finds the borders of the content and leaves the page as it is',
         stage=Stage.GEOMETRY,
@@ -467,7 +478,9 @@ class Crop(ModelProcessor):
         ]
         if (pitch := line_pitch(block)) is not None:
             data[VersionData.LINE_HEIGHT_PX] = pitch / step_input.scale
-        own = ReviewReason.CUT_BY_EDGE if self._reaches_cut_edge(frame.rect, image, cut_edges) else None
+        own = ReviewReason.LOW_CONFIDENCE if frame.excluded else None
+        if self._reaches_cut_edge(frame.rect, image, cut_edges):
+            own = ReviewReason.CUT_BY_EDGE
         review = settle_review(data, own, step_input.input_data)
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=color_mode, data=data, review=review)])
 
@@ -484,8 +497,6 @@ class Crop(ModelProcessor):
         :type params: CropParams
         :param cut_edges: Sides already cut by the scanner.
         :type cut_edges: frozenset[SheetEdge]
-        :param regions: Optional layout detections on the same image before downsampling.
-        :type regions: tuple[Block, ...]
         :returns: The frame in the pixels of the image, or None when the page holds no content.
         :rtype: Frame | None
         """
