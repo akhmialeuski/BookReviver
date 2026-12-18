@@ -59,7 +59,7 @@ from bookreviver.plugins.kit.cv_image import (
     settle_review,
     source_size_data,
 )
-from bookreviver.plugins.kit.heron import detect
+from bookreviver.plugins.kit.heron import detect, projection_bands
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -294,11 +294,16 @@ class FrameSearch:
         top = stats[:, cv2.CC_STAT_TOP] * self._to_page[1]
         bottom = top + stats[:, cv2.CC_STAT_HEIGHT] * self._to_page[1]
         beside = np.zeros(len(stats), dtype=bool)
+        # Test containment in the union of vertical projections. Splitting a
+        # paragraph into adjoining detections cannot make a side stain eligible.
+        # A genuine gap remains open for unclassified print.
+        body = [region for region in regions if region.kind in {'text', 'list_item'}]
+        for band in projection_bands(body, columns=False, join_touching=True):
+            end = max(item.rect.top + item.rect.height for item in band)
+            beside |= (top >= band[0].rect.top) & (bottom <= end)
         supported = np.zeros_like(beside)
         for region in regions:
             box = region.rect
-            if region.kind in {'text', 'list_item'}:
-                beside |= (top >= box.top) & (bottom <= box.top + box.height)
             # Positive intersection of half-open rectangles requires overlap on
             # both axes. A wide header must not protect a gutter stain below it.
             horizontal = (right > box.left) & (left < box.left + box.width)
@@ -412,7 +417,7 @@ class Crop(ModelProcessor):
     params_model = CropParams
     spec = ProcessorSpec(
         key='geometry.crop',
-        version='5',
+        version='6',
         title='Select content',
         summary='Finds the borders of the content and leaves the page as it is',
         stage=Stage.GEOMETRY,

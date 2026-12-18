@@ -642,7 +642,7 @@ class TestCrop:
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.crop', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.RECT)
-        expect(spec.version == '5')
+        expect(spec.version == '6')
         assert_expectations()
 
     def test_parameters_stored_before_the_methods_existed_keep_the_blocks_of_ink(self, fx_crop: Processor) -> None:
@@ -672,6 +672,40 @@ LAYOUT_SCAN = (800, 900)
 LAYOUT_DETECT = 'bookreviver.plugins.geometry.crop.detect'
 HEADER = (350, 30, 420, 48)
 FOOTNOTE = (160, 835, 550, 848)
+
+
+@pytest.mark.parametrize('separation', [-SIDE_STAIN.height / 2, 0.0, SIDE_STAIN.height])
+def test_layout_side_mark_at_paragraph_boundary(fx_crop: Processor, tmp_path: Path, separation: float) -> None:
+    """Distinguish continuous body coverage from an actual gap between detected paragraphs.
+
+    :param fx_crop: Content frame processor.
+    :type fx_crop: Processor
+    :param tmp_path: Directory for the generated scan.
+    :type tmp_path: Path
+    :param separation: Positive for a gap, negative for overlap.
+    :type separation: float
+    """
+    page = Image.new('L', LAYOUT_SCAN, PAPER)
+    pen = ImageDraw.Draw(page)
+    for y in range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX):
+        pen.rectangle((BODY_BOX.left, y, BODY_BOX.left + BODY_BOX.width, y + WORD_HEIGHT_PX), fill=INK)
+    pen.rectangle(SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN), fill=INK)
+    scan = save(image=page, path=tmp_path / PAGE_NAME)
+    middle = SIDE_STAIN.top + SIDE_STAIN.height / 2
+    start = middle + separation / 2
+    upper = Rect(
+        left=BODY_BOX.left, top=BODY_BOX.top, width=BODY_BOX.width, height=middle - separation / 2 - BODY_BOX.top
+    )
+    lower = Rect(left=BODY_BOX.left, top=start, width=BODY_BOX.width, height=BODY_BOX.top + BODY_BOX.height - start)
+    regions = [Block('list_item', lower, None), Block('text', upper, None)]
+    with patch(LAYOUT_DETECT, return_value=regions):
+        result = run_on(fx_crop, scan, tmp_path, {METHOD: CropMethod.LAYOUT})
+    frame = Rect.from_data(result.data[VersionData.FRAME])
+    if separation > 0:
+        assert frame.left <= SIDE_STAIN.left
+    else:
+        assert SIDE_STAIN.left + SIDE_STAIN.width < frame.left <= BODY_BOX.left
+        assert result.review == ReviewReason.LOW_CONFIDENCE
 
 
 def test_layout_checks_side_ink_without_clipping_the_print(fx_crop: Processor, tmp_path: Path) -> None:
