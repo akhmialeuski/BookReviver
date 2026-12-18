@@ -325,7 +325,7 @@ class Dewarp(ModelProcessor):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='13',
+        version='14',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,

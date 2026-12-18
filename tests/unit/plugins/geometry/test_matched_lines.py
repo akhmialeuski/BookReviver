@@ -110,3 +110,31 @@ def test_long_column_cannot_hide_distortion_of_short_column() -> None:
     source = ColumnLines([left, right])
     assert source.score(ColumnLines([first, right]), field) == 0
     assert source.score(ColumnLines([first, warped]), field) is ReviewReason.HIGH_RESIDUAL
+
+
+@pytest.mark.parametrize('ranking', [False, True])
+@pytest.mark.parametrize('gutter_on_left', [False, True])
+def test_losing_only_the_bent_end_cannot_win(*, ranking: bool, gutter_on_left: bool) -> None:
+    """A truncated baseline must improve on columns shared with the original.
+
+    :param ranking: Compare several methods or check one candidate.
+    :type ranking: bool
+    :param gutter_on_left: Place the missing part at the left binding.
+    :type gutter_on_left: bool
+    """
+    rows = [_line(y) for y in (20, 70)]
+    x = rows[0].x
+    # Keep a strict majority of the row, with curvature only in the lost end.
+    straight_end = x.size * 2 // 3
+    distance = x[::-1] if gutter_on_left else x
+    bend = np.maximum(distance - straight_end, 0) ** 2
+    visible = bend == 0
+    original = ColumnLines([[LineSample(x=x, y=row.y + bend) for row in rows]])
+    shortened = ColumnLines([[LineSample(x=x[visible], y=row.y[visible]) for row in rows]])
+    offsets = np.zeros((2, x.size, 2))
+    heights = np.array([0.0, 100.0])
+    identity = FlatteningField(heights, offsets)
+    assert original.score(shortened, identity, require_improvement=not ranking) is ReviewReason.HIGH_RESIDUAL
+    offsets[:, :, 1] = bend
+    correction = FlatteningField(heights, offsets)
+    assert original.score(ColumnLines([rows]), correction, require_improvement=not ranking) == 0
