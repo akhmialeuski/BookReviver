@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 ANY_CONFIDENCE = 0.0
 FULL_CONFIDENCE = 100.0
 
+TESSDATA = 'tessdata'
 REVISION = '87416418657359cb625c412a48b6e1d6d41c29bd'
 DIGESTS = {
     'rus': 'e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225',
@@ -37,7 +38,7 @@ class LanguageParams(Params):
 
 
 @lru_cache
-def _model(directory: Path, language: str) -> Path:
+def install_language(directory: Path, language: str) -> Path:
     """Verify a pinned model once per process, installing it atomically if necessary.
 
     :param directory: Model folder.
@@ -68,5 +69,5 @@ def tesseract(settings: ProcessorSettings | None, language: str) -> PyTessBaseAP
     if settings is None:
         message = 'Tesseract requires a configured model directory.'
         raise ConflictError(message)
-    directory = _model(settings.models_dir / 'tessdata', language)
+    directory = install_language(directory=settings.models_dir / TESSDATA, language=language)
     return PyTessBaseAPI(path=str(directory), lang=language)

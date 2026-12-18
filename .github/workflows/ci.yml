@@ -68,6 +68,14 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked --all-extras --all-groups
+      # Model-dependent checks are collected only when their pinned files already exist.
+      # Verify on every run, including cache hits, before pytest starts its workers.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: data/models
+          key: processing-models-${{ hashFiles('src/bookreviver/plugins/kit/heron.py', 'src/bookreviver/plugins/kit/tess.py', 'src/bookreviver/plugins/cleanup/sbb.py', 'src/bookreviver/plugins/geometry/uvdoc.py', 'tests/harness/images/prepare_models.py') }}
+      - name: Verify processing models for integration tests
+        run: uv run python -m tests.harness.images.prepare_models
       - name: Tests, CRAP per function and changed-line coverage
         env:
           # The base of the pull request, or main itself for a push, where no line has changed

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 # Model card, config.json and preprocessor_config.json at this revision specify the class
 # order, confidence threshold and bilinear resize. The exported graph accepts unscaled RGB bytes.
+MODEL_NAME = 'heron.onnx'
 REVISION = '40bde044036bb181c130ddf6c51792187268748f'
 URL = f'https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve/{REVISION}/model.onnx'
 DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
@@ -57,7 +58,7 @@ def _session(directory: Path) -> onnxruntime.InferenceSession:
     :returns: CPU inference session.
     :rtype: onnxruntime.InferenceSession
     """
-    target = directory / 'heron.onnx'
+    target = directory / MODEL_NAME
     install_model(target, URL, DIGEST)
     return onnxruntime.InferenceSession(str(target), providers=['CPUExecutionProvider'])
 
