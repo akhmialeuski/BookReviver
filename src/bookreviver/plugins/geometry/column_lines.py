@@ -62,7 +62,10 @@ def _shared_errors(source: list[LineSample], matched: list[LineSample], field: F
 
 @frozen
 class ColumnLines:
-    """Rows in page coordinates, grouped to prevent matches across a column boundary."""
+    """Rows in page coordinates, grouped to prevent matches across a column boundary.
+
+    :ivar columns: The rows found in each column, left to right.
+    """
 
     columns: list[list[LineSample]]
 
@@ -83,11 +86,13 @@ class ColumnLines:
         """
         if image.shape[1] // count < MIN_BANDS * BAND_WIDTH_PX:
             return cls([])
+
         if span:
             # Flatten multiplicative shading for line detection alone. The model
             # and the final interpolation must still see the unmodified scan.
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == COLOR_PLANES else image
             image = flatten_light(np.asarray(gray, dtype=np.uint8), span)
+
         if count == 1:
             return cls([TextLineSearch(image).find(separate_diagonals=separate_diagonals)])
         columns = []
@@ -96,6 +101,7 @@ class ColumnLines:
             rows = TextLineSearch(part).find(separate_diagonals=separate_diagonals)
             columns.append([LineSample(x=row.x + left, y=row.y) for row in rows])
             left += part.shape[1]
+
         return cls(columns)
 
     @property
@@ -143,9 +149,11 @@ class ColumnLines:
         """
         if not self.rows:
             return ReviewReason.FEW_LINES
+
         matched = self.match(result, field)
         if not matched:
             return ReviewReason.LOW_CONFIDENCE
+
         if len(self.columns) > 1:
             # A long column can dominate the page median. Require a Pareto
             # improvement so it cannot conceal a regression on the other side.
@@ -153,17 +161,17 @@ class ColumnLines:
             for column in self.columns:
                 stop = start + len(column)
                 if row_error(matched[start:stop]) * field.scan_scale > row_error(column):
-                    return ReviewReason.HIGH_RESIDUAL
+                    return ReviewReason.NOT_APPLIED
                 start = stop
         # Normalise away the uniform reduction for fitting all source edges.
         # A smaller font alone must not win the geometric comparison.
         score = row_error(matched) * field.scan_scale
         if score >= row_error(self.rows):
-            return ReviewReason.HIGH_RESIDUAL if require_improvement else score
+            return ReviewReason.NOT_APPLIED if require_improvement else score
         # A global gain counts only when it survives comparison of the same
         # parts of each baseline, both in automatic ranking and direct checks.
         before, after = _shared_errors(self.rows, matched, field)
-        return score if after < before else ReviewReason.HIGH_RESIDUAL
+        return score if after < before else ReviewReason.NOT_APPLIED
 
 
 @frozen

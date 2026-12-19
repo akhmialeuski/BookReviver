@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.jobs import StageRun
-    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Recipe
     from bookreviver.domain.versions import PageVersion
@@ -142,6 +141,7 @@ class PagesRun:
         if not pages:
             return
         recipes, through_step_id = self.recipes, self.job.run.through_step_id
+
         # Pool by processor: text and plates can use different recipes for the same physical sheet.
         # Keep blank measurements too, so a previous box on a now empty page cannot pin the size.
         made: dict[str, dict[PageId, PageVersion]] = {}
@@ -149,21 +149,15 @@ class PagesRun:
         for page, version in zip(pages, versions, strict=True):
             if version is not None:
                 made.setdefault(version.processor.key, {})[page.id] = version
+
         # A fully specified recipe skips the measuring pass, but its physical
         # resolution still determines the unit in which other pages are sized.
         participating = {recipe.id: recipe for recipe in recipes.values()}
-        inputs: dict[str, list[MetadataMap]] = {}
-        for recipe in participating.values():
-            steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
-            position = self.executor.engine.book_steps.position(steps)
-            if position is not None:
-                step = steps[position]
-                inputs.setdefault(step.processor_key, []).append(step.params)
+        inputs = self.executor.book_inputs(list(participating.values()), through_step_id)
         for recipe in {recipes[page.id].id: recipes[page.id] for page in pages}.values():
             await self.executor.settle_book(recipe, made, inputs=inputs, through_step_id=through_step_id)
-        self.executor.engine.book_steps.share_extents(
-            list(participating.values()), self.executor.books, through_step_id
-        )
+
+        self.executor.share_extents(list(participating.values()), through_step_id)
 
     async def page(self, page: Page) -> RunOutcome:
         """Run the recipe on one page, so that whatever goes wrong on it fails the page and not the job.

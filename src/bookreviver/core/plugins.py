@@ -47,8 +47,6 @@ class BookStep(ABC):
 
     # Numeric dimensions whose automatic values must accommodate every recipe of this processor.
     shared_extents: ClassVar[tuple[str, ...]] = ()
-    # Optional layers join explicit book measurement only after their recipes exist.
-    optional_measurement: ClassVar[bool] = False
 
     def common_inputs(self, _steps: Sequence[MetadataMap], /) -> MetadataMap:
         """Resolve constraints required before measuring dependent quantities.

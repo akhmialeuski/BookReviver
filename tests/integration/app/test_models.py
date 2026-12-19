@@ -34,6 +34,8 @@ if TYPE_CHECKING:
     from bookreviver.core.plugins import ModelUser
 
 MODEL_BYTES: bytes = b'a model of a test'
+# The bytes of a model of an older pin, which the pinned digest no longer matches
+OLD_MODEL_BYTES: bytes = b'a model of an older pin'
 LANGUAGE: OcrLanguage = OcrLanguage.RUS
 TRAINED_DATA: str = f'{LANGUAGE}.traineddata'
 UNREACHABLE: str = 'no route'
@@ -148,6 +150,27 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
     assert trained.read_bytes() == MODEL_BYTES
 
 
+@pytest.mark.usefixtures('fx_pinned_test_models')
+def test_a_model_of_another_pin_is_downloaded_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify a file whose digest is not the pinned one, as an older pin or a damaged file leaves, is replaced.
+
+    :param tmp_path: Temporary directory of the test, which is the models directory.
+    :type tmp_path: Path
+    :param monkeypatch: Fixture that replaces the downloads.
+    :type monkeypatch: pytest.MonkeyPatch
+    """
+    trained = tmp_path / tess.TESSDATA / TRAINED_DATA
+    trained.parent.mkdir()
+    stale = [trained, *(tmp_path / name for name in (heron.MODEL_NAME, sbb.MODEL_NAME))]
+    for path in stale:
+        path.write_bytes(OLD_MODEL_BYTES)
+
+    monkeypatch.setattr(httpx, 'stream', fake_stream)
+    models.main([str(tmp_path)])
+
+    assert [path.read_bytes() for path in stale] == [MODEL_BYTES] * len(stale)
+
+
 def test_a_model_with_another_digest_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify a downloaded file whose digest is not the pinned one is refused and never published.
 
@@ -157,7 +180,7 @@ def test_a_model_with_another_digest_is_refused(tmp_path: Path, monkeypatch: pyt
     :type monkeypatch: pytest.MonkeyPatch
     """
     monkeypatch.setattr(httpx, 'stream', fake_stream)
-    with pytest.raises(ConflictError, match='Unexpected checksum'):
+    with pytest.raises(ConflictError, match=f'Unexpected checksum.*{TRAINED_DATA}'):
         tess.install_languages(ProcessorSettings(models_dir=tmp_path))
     assert not (tmp_path / tess.TESSDATA / TRAINED_DATA).exists()
 

@@ -18,7 +18,7 @@ const sdk = vi.hoisted(() => ({ measure: vi.fn(), jobs: vi.fn() }));
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
-  measureBookApiV1BooksBookIdStagesGeometryMeasurePost: sdk.measure,
+  measureBookApiV1BooksBookIdStagesStageMeasurePost: sdk.measure,
   listBookJobsApiV1BooksBookIdJobsGet: sdk.jobs,
 }));
 
@@ -78,7 +78,9 @@ describe('MeasureBook', () => {
     });
 
     expect(sdk.measure).toHaveBeenCalledTimes(1);
-    expect(sdk.measure.mock.calls[0]?.[0]).toMatchObject({ path: { book_id: 'book' } });
+    expect(sdk.measure.mock.calls[0]?.[0]).toMatchObject({
+      path: { book_id: 'book', stage: 'geometry' },
+    });
   });
 
   it('waits for the recipe to be saved, since the job writes the saved recipe', () => {

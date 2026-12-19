@@ -43,20 +43,21 @@ def install_model(target: Path, url: str, digest: str) -> None:
 def _install(target: Path, url: str, digest: str) -> None:
     """Publish only complete, verified models.
 
+    The name of a file carries no revision, so a file with another digest is the model of an older pin or a damaged
+    one, and either is downloaded again and replaced.
+
     :param target: Local trained data.
     :type target: Path
     :param url: Pinned upstream artifact.
     :type url: str
     :param digest: Expected SHA-256 digest.
     :type digest: str
-    :raises ConflictError: If the artifact differs from the pinned model.
+    :raises ConflictError: If the downloaded artifact differs from the pinned model.
     """
     if target.is_file():
         with target.open('rb') as model:
             if hashlib.file_digest(model, 'sha256').hexdigest() == digest:
                 return
-        message = f'Unexpected checksum for {target.name}.'
-        raise ConflictError(message)
 
     target.parent.mkdir(parents=True, exist_ok=True)
 
@@ -74,7 +75,7 @@ def _install(target: Path, url: str, digest: str) -> None:
                 output.write(chunk)
 
         if checksum.hexdigest() != digest:
-            message = f'Unexpected checksum for {target.name}.'
+            message = f'Unexpected checksum of the download of {target}, which was left as it was.'
             raise ConflictError(message)
 
         part.replace(target)
