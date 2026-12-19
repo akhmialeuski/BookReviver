@@ -130,4 +130,4 @@ def check_grid(source: Samples, result: Samples, field: FlatteningField, span: f
     if after is None or not before.matches(after, field):
         return GridCheck(ReviewReason.LOW_CONFIDENCE)
 
-    return GridCheck(None if after.error < before.error else ReviewReason.HIGH_RESIDUAL, (before, after))
+    return GridCheck(None if after.error < before.error else ReviewReason.NOT_APPLIED, (before, after))
