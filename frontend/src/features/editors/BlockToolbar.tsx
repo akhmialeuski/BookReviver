@@ -13,7 +13,7 @@ import { Button } from '@/shared/ui/button';
 
 const labels = MESSAGES.editors.regions;
 /** The kind of a block the reader adds, which they change in the toolbar once it stands on the page. */
-const NEW_BLOCK_KIND = 'text';
+export const NEW_BLOCK_KIND = 'text';
 const field = 'h-8 max-w-40 rounded-md border border-input bg-background px-2 text-sm';
 
 /** The list is the reading order itself. Reordering never sorts the frames by position again. */

@@ -89,6 +89,7 @@ export interface LayoutBlock {
   rect: RectShape;
 }
 
+/** Read the blocks of a page in reading order, or null when the value is no list or one of its blocks does not fit. */
 export function readBlocks(value: unknown): LayoutBlock[] | null {
   if (!Array.isArray(value)) return null;
   const result: LayoutBlock[] = [];
