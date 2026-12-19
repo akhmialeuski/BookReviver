@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from attrs import evolve
 from PIL import Image
 
 from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
@@ -31,13 +32,16 @@ BINARY = {'method': BinarizationMethod.SAUVOLA, 'mode': OutputMode.MIXED, 'smoot
 
 @pytest.mark.parametrize('scale', [FULL_SCALE, PREVIEW_SCALE])
 @pytest.mark.parametrize('keep', [True, False])
-def test_printed_margins(tmp_path: Path, scale: float, *, keep: bool) -> None:
+@pytest.mark.parametrize('kind', ['page_footer', 'page_number'])
+def test_printed_margins(tmp_path: Path, scale: float, kind: str, *, keep: bool) -> None:
     """Keep printed rules without admitting a same-size speck to the paper estimate.
 
     :param tmp_path: Files of the three processors.
     :type tmp_path: Path
     :param scale: Preview or full output.
     :type scale: float
+    :param kind: Footer or a hand-labelled page number.
+    :type kind: str
     :param keep: Retain explicitly classified print outside the content frame.
     :type keep: bool
     """
@@ -47,7 +51,7 @@ def test_printed_margins(tmp_path: Path, scale: float, *, keep: bool) -> None:
         scan.paste('black', mark.scaled(scale).pixel_bounds(*scan.size))
     scan.save(source)
     facts = {VersionData.CONTENT_FRAME.value: FRAME.to_data()}
-    edit = Regions(blocks=(HEADER, FOOTER))
+    edit = Regions(blocks=(HEADER, evolve(FOOTER, kind=kind)))
     layout = run_on(Layout(), source, tmp_path, facts=facts, edit=edit, scale=scale)
     params = {'clear_margins': True, 'keep_margin_text': keep}
     paper = run_on(Paper(), source, tmp_path, params, facts=layout.data, scale=scale)

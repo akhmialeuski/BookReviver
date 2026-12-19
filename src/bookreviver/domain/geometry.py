@@ -480,6 +480,8 @@ class LayoutRegion:
 
     kind: str = field(validator=validators.and_(validators.instance_of(str), validators.min_len(1)))
     rect: Rect
+    # Original automatic bounds let a moved correction replace the same detection on a rerun.
+    source: Rect | None = None
 
     def to_data(self) -> dict[str, object]:
         """Write this block without assigning a machine confidence to a hand edit.
@@ -504,6 +506,7 @@ class Regions:
     zones: tuple[Zone, ...] = ()
     # None requests detection. An explicitly empty tuple describes a page with no blocks.
     blocks: tuple[LayoutRegion, ...] | None = None
+    refresh_blocks: bool = field(default=False, validator=validators.instance_of(bool))
 
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.
@@ -516,9 +519,16 @@ class Regions:
         blocks = (
             None
             if self.blocks is None
-            else tuple(LayoutRegion(kind=b.kind, rect=b.rect.scaled(factor)) for b in self.blocks)
+            else tuple(
+                LayoutRegion(
+                    kind=b.kind, rect=b.rect.scaled(factor), source=b.source.scaled(factor) if b.source else None
+                )
+                for b in self.blocks
+            )
         )
-        return type(self)(zones=tuple(zone.scaled(factor) for zone in self.zones), blocks=blocks)
+        return type(self)(
+            zones=tuple(zone.scaled(factor) for zone in self.zones), blocks=blocks, refresh_blocks=self.refresh_blocks
+        )
 
     def to_data(self) -> dict[str, Any]:
         """Return the regions as JSON data.
@@ -530,6 +540,11 @@ class Regions:
         # Preserve the serialized representation and edit hashes of picture-only corrections.
         if self.blocks is not None:
             data['blocks'] = [block.to_data() for block in self.blocks]
+            if self.refresh_blocks:
+                data['refresh_blocks'] = True
+                for block, stored in zip(self.blocks, data['blocks'], strict=True):
+                    if block.source is not None:
+                        stored['source'] = block.source.to_data()
         return data
 
     @classmethod
@@ -543,8 +558,19 @@ class Regions:
         """
         blocks = None
         if 'blocks' in data:
-            blocks = tuple(LayoutRegion(kind=b['kind'], rect=Rect.from_data(b['rect'])) for b in data['blocks'])
-        return cls(zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]), blocks=blocks)
+            blocks = tuple(
+                LayoutRegion(
+                    kind=b['kind'],
+                    rect=Rect.from_data(b['rect']),
+                    source=Rect.from_data(b['source']) if 'source' in b else None,
+                )
+                for b in data['blocks']
+            )
+        return cls(
+            zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]),
+            blocks=blocks,
+            refresh_blocks=data.get('refresh_blocks', False),
+        )
 
 
 @frozen(kw_only=True)

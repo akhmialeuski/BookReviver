@@ -13,6 +13,7 @@ PRINT_KINDS = frozenset(
         'footnote',
         'page_header',
         'page_footer',
+        'page_number',
         'formula',
         'code',
     }

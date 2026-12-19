@@ -84,6 +84,7 @@ export interface ZoneShape {
 
 /** A classified frame in the ordered layout. Hand edits carry no model confidence. */
 export interface LayoutBlock {
+  source?: RectShape;
   kind: string;
   rect: RectShape;
 }
@@ -95,7 +96,11 @@ export function readBlocks(value: unknown): LayoutBlock[] | null {
     const block = recordOf(item);
     const rect = readRect(recordOf(block?.rect));
     if (typeof block?.kind !== 'string' || !block.kind || rect === null) return null;
-    result.push({ kind: block.kind, rect });
+    if (block.source !== undefined) {
+      const source = readRect(recordOf(block.source));
+      if (!source) return null;
+      result.push({ kind: block.kind, rect, source });
+    } else result.push({ kind: block.kind, rect });
   }
   return result;
 }
@@ -104,6 +109,7 @@ export function readBlocks(value: unknown): LayoutBlock[] | null {
 export interface RegionsShape {
   /** Omitted for automatic order. An empty array explicitly removes every block. */
   blocks?: LayoutBlock[];
+  refreshBlocks?: boolean;
   zones: ZoneShape[];
 }
 
@@ -322,7 +328,9 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
   if (!zones.every((zone) => zone !== null)) return null;
   if (geometry?.blocks === undefined) return { zones };
   const blocks = readBlocks(geometry.blocks);
-  return blocks === null ? null : { zones, blocks };
+  if (blocks === null) return null;
+  if (geometry.refresh_blocks === true) return { zones, blocks, refreshBlocks: true };
+  return { zones, blocks };
 }
 
 /** Write the zones the way the server reads them. */
@@ -330,7 +338,14 @@ export function writeRegions(regions: RegionsShape): Geometry {
   return {
     ...(regions.blocks === undefined
       ? {}
-      : { blocks: regions.blocks.map(({ kind, rect }) => ({ kind, rect: writeRect(rect) })) }),
+      : {
+          blocks: regions.blocks.map(({ kind, rect, source }) => ({
+            kind,
+            rect: writeRect(rect),
+            ...(regions.refreshBlocks && source ? { source: writeRect(source) } : {}),
+          })),
+        }),
+    ...(regions.refreshBlocks ? { refresh_blocks: true } : {}),
     zones: regions.zones.map((zone) => ({
       mode: zone.mode,
       points: zone.points.map((point) => ({ x: point.x, y: point.y })),
