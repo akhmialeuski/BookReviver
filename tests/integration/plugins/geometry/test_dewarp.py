@@ -22,7 +22,7 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.dewarp_methods import check_text_lines, oriented_grid
+from bookreviver.plugins.geometry.dewarp_methods import oriented_grid
 from bookreviver.plugins.geometry.uvdoc import INPUT_SIZE_PX, SAMPLE_MAX, model_input
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
@@ -555,13 +555,15 @@ class TestGutterEdges:
     """Check the two edges independently on a sheet with known geometry."""
 
     @staticmethod
-    def sheet(top: int, bottom: int, *, left: bool) -> Image.Image:
+    def sheet(top: int, bottom: int, *, left: bool, widths: tuple[float, float] = (0.2, 0.2)) -> Image.Image:
         """Draw a sheet with a tilted top and a different slope at the bottom.
 
         :param top: Local displacement of the upper edge.
         :type top: int
         :param bottom: Local displacement of the lower edge.
         :type bottom: int
+        :param widths: Fractions of the sheet affected at the top and bottom.
+        :type widths: tuple[float, float]
         :param left: Mirror the curl to the left.
         :type left: bool
         :returns: A sheet with a dark horizontal rule halfway down.
@@ -571,9 +573,9 @@ class TestGutterEdges:
         x = np.arange(width)
 
         place = (x - 50) / 900
-        curl = np.maximum(0, 1 - (place if left else 1 - place) / 0.2) ** 2
-        upper = 80 + 20 * place + top * curl
-        lower = 1120 - 12 * place + bottom * curl
+        distance = place if left else 1 - place
+        upper = 80 + 20 * place + top * np.maximum(0, 1 - distance / widths[0]) ** 2
+        lower = 1120 - 12 * place + bottom * np.maximum(0, 1 - distance / widths[1]) ** 2
 
         y = np.arange(height)[:, None]
         paper = (x >= 50) & (x < 950) & (y >= upper) & (y <= lower)
@@ -609,6 +611,63 @@ class TestGutterEdges:
         expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
         expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
         expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        assert_expectations()
+
+    @pytest.mark.parametrize('side', ['left', 'right'])
+    @pytest.mark.parametrize('offsets', [(45, -38), (-45, 38), (45, 38), (-45, -38)])
+    @pytest.mark.parametrize('widths', [(0.12, 0.36), (0.125, 0.365), (0.315, 0.145)])
+    def test_automatic_widths_follow_different_upper_and_lower_curls(
+        self, fx_dewarp: Processor, tmp_path: Path, side: str, offsets: tuple[int, int], widths: tuple[float, float]
+    ) -> None:
+        """Check both boundaries and a rule that was never used in the fit.
+
+        :param fx_dewarp: Processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param side: Curled side of the sheet.
+        :type side: str
+        :param offsets: Upper and lower edge displacements.
+        :type offsets: tuple[int, int]
+        :param widths: Fractions of the sheet occupied by each curl.
+        :type widths: tuple[float, float]
+        """
+        sheet = self.sheet(top=offsets[0], bottom=offsets[1], left=side == 'left', widths=widths)
+        source = save(image=sheet, path=tmp_path / PAGE_NAME)
+        params = {METHOD: DewarpMethod.PAGE_EDGES, 'auto_gutter': True}
+
+        result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+
+        page = read_gray(output=result)[:, 55:945]
+        expect(result.review is None)
+
+        # The paper spans 900 columns. Rasterization can move the measured knot by one column.
+        actual = np.asarray(result.data[VersionData.GUTTER_WIDTHS]) / 100
+        expect(np.allclose(actual, widths, rtol=0, atol=1 / 900 + np.finfo(float).eps))
+
+        expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= 1)
+        expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= 1)
+        expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= 2)
+        assert_expectations()
+
+    def test_level_edges_do_not_report_a_fictitious_width(self, fx_dewarp: Processor, tmp_path: Path) -> None:
+        """Check that an exactly horizontal edge has no inferred curl.
+
+        :param fx_dewarp: Processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        image = Image.new('L', PAGE_SIZE_PX, 0)
+        image.paste(255, (50, 80, 950, 1120))
+        source = save(image=image, path=tmp_path / PAGE_NAME)
+        params = {METHOD: DewarpMethod.PAGE_EDGES, 'auto_gutter': True}
+
+        result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+
+        expect(result.data[VersionData.GUTTER_WIDTHS] == [0, 0])
+        expect(result.data[VersionData.BEND] == 0)
+        expect(result.data[VersionData.SKIPPED])
         assert_expectations()
 
     @pytest.mark.parametrize('fault', ['none', 'reverse', 'cross'])
@@ -759,21 +818,6 @@ class TestDewarpUvDoc:
 
         grid[-1, -1] = (np.nan, np.nan)
         expect(not oriented_grid(grid))
-
-        assert_expectations()
-
-    def test_verification_requires_straighter_rows_and_preserved_line_count(self) -> None:
-        """Verify the optional text check in both directions, including equal error and a missing page."""
-        straight = np.asarray(text_page(*PAGE_SIZE_PX), dtype=np.uint8)
-        bent, _ = bend_columns(straight, GUTTER_BEND_PX)
-
-        blank = np.full_like(straight, np.max(straight))
-
-        expect(check_text_lines(bent, straight) is None)
-        expect(check_text_lines(straight, bent) is ReviewReason.HIGH_RESIDUAL)
-        expect(check_text_lines(straight, straight) is ReviewReason.HIGH_RESIDUAL)
-        expect(check_text_lines(straight, blank) is ReviewReason.LOW_CONFIDENCE)
-        expect(check_text_lines(blank, straight) is ReviewReason.FEW_LINES)
 
         assert_expectations()
 

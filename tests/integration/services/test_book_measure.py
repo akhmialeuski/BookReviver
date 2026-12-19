@@ -17,6 +17,7 @@ from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
+from bookreviver.plugins.background.paper_book import NO_PAPER_SEEN
 from bookreviver.services.book_measure import MEASURE_OUTDATED, NO_MEASURING_STEP
 from tests.harness.builders.domain import make_page_stage, make_page_version, open_for
 from tests.harness.builders.processing import stored_job
@@ -161,8 +162,8 @@ def block_data(width: float, height: float, line_height: float | None, dpi: floa
     return data
 
 
-async def measure(kit: ProcessingKit, actor: Actor, book_id: BookId) -> Job:
-    """Start the measure of the book for Geometry and let the board run it.
+async def measure(kit: ProcessingKit, actor: Actor, book_id: BookId, stage: Stage = Stage.GEOMETRY) -> Job:
+    """Start the measure of the book for a stage and let the board run it.
 
     :param kit: What the processing services of the test share.
     :type kit: ProcessingKit
@@ -170,10 +171,12 @@ async def measure(kit: ProcessingKit, actor: Actor, book_id: BookId) -> Job:
     :type actor: Actor
     :param book_id: Identifier of the book to measure.
     :type book_id: BookId
+    :param stage: Stage whose steps the measure writes into.
+    :type stage: Stage
     :returns: The job as it stands when the board is done.
     :rtype: Job
     """
-    job = await kit.service().start_measure(open_for(actor, book_id), Stage.GEOMETRY)
+    job = await kit.service().start_measure(open_for(actor, book_id), stage)
     await kit.work_queue()
     return stored_job(kit, job.id)
 
@@ -257,16 +260,24 @@ class TestMeasureBook:
         """
         actor, book_id = await fx_cv_kit.seed_book()
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        # Opening Background creates its recipes before there are any samples to measure.
+        paper = await fx_cv_kit.recipe_of(actor, book_id, Stage.BACKGROUND)
+
         for index, (width, height, line_height) in enumerate(BLOCKS):
             await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', block_data(width, height, line_height))
+
         before = await normalize_params(fx_cv_kit, actor, book_id)
         job = await measure(fx_cv_kit, actor, book_id)
         after = await normalize_params(fx_cv_kit, actor, book_id)
+
+        expect(await fx_cv_kit.recipe_of(actor, book_id, Stage.BACKGROUND) == paper)
         expect((job.kind, job.state) == (JobKind.MEASURE_BOOK, JobState.SUCCEEDED))
+
         # The reading of the boxes of every page is one task of the job
         expect((job.progress.done, job.progress.total) == (1, 1))
         expect(after[NormalizeParam.LINE_HEIGHT] == pytest.approx(MEDIAN_LINE_HEIGHT_PX))
         expect({name: after[name] for name in EXPECTED_PAGE} == EXPECTED_PAGE)
+
         # What the measure does not know is left as the user set it
         measured = {*EXPECTED_PAGE, NormalizeParam.LINE_HEIGHT}
         expect(
@@ -478,6 +489,28 @@ class TestMeasureBook:
         expect(job.state is JobState.FAILED)
         expect('nothing to measure' in job.error)
         expect(await normalize_params(fx_cv_kit, actor, book_id) == before)
+        assert_expectations()
+
+    async def test_a_measure_of_background_without_a_sample_of_the_paper_fails_and_leaves_geometry_as_it_was(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify the measure of Background asks its own steps alone, and fails while no page has a sample of the paper.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        paper = await fx_cv_kit.recipe_of(actor, book_id, Stage.BACKGROUND)
+        for index, (width, height, line_height) in enumerate(BLOCKS):
+            await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', block_data(width, height, line_height))
+        before = await normalize_params(fx_cv_kit, actor, book_id)
+
+        job = await measure(fx_cv_kit, actor, book_id, Stage.BACKGROUND)
+
+        expect((job.state, job.error) == (JobState.FAILED, NO_PAPER_SEEN))
+        expect(await normalize_params(fx_cv_kit, actor, book_id) == before)
+        expect(await fx_cv_kit.recipe_of(actor, book_id, Stage.BACKGROUND) == paper)
         assert_expectations()
 
     async def test_a_recipe_without_a_normalize_step_has_nowhere_to_write_the_measures(

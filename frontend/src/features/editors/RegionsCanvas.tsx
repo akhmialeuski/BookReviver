@@ -1,6 +1,10 @@
+import { useState } from 'react';
 import { Line, Rect } from 'react-konva';
+import { BlockToolbar } from '@/features/editors/BlockToolbar';
 import { EditorLayer } from '@/features/editors/EditorLayer';
 import { SQUARE_HANDLE } from '@/features/editors/handles';
+import { layoutOf } from '@/features/editors/RectFrame';
+import { HANDLE_ORDER, handlePoint, moveHandle, nudgeRect } from '@/features/editors/rect';
 import { boundsOf, moveCorner } from '@/features/editors/regions';
 import { useSceneFrame } from '@/features/editors/scene';
 import { useShapeEditing } from '@/features/editors/shapeEditing';
@@ -8,6 +12,7 @@ import type { CanvasProps } from '@/features/editors/types';
 import {
   type Point,
   pairOf,
+  type RectShape,
   type RegionsShape,
   ZoneMode,
   type ZoneShape,
@@ -24,6 +29,8 @@ import { MESSAGES } from '@/shared/messages';
 const labels = MESSAGES.editors.regions;
 
 const FOUND_COLOR = '#2563eb';
+const BLOCK_COLOR = '#64748b';
+const SELECTED_BLOCK_COLOR = '#0f766e';
 const FOUND_DASH = [8, 6];
 const ADD_COLOR = '#16a34a';
 const REMOVE_COLOR = '#dc2626';
@@ -47,6 +54,30 @@ export function RegionsCanvas({
   const editing = useShapeEditing(frame, shape, onChange, onCommit, onCommitLater);
 
   const { mapping } = frame;
+  const [focus, setFocus] = useState<{ page: string; place: number } | null>(null);
+  const page = context.current.page.id;
+  const select = (place: number | null) => setFocus(place === null ? null : { page, place });
+  const selected = focus?.page === page ? focus.place : null;
+
+  const blocks = context.readingOrder ? (shape.blocks ?? context.result?.blocks) : null;
+  const active = selected === null ? undefined : blocks?.[selected];
+
+  const replaceRect = (
+    current: RegionsShape,
+    change: (rect: RectShape) => RectShape,
+  ): RegionsShape => ({
+    ...current,
+    blocks: (current.blocks ?? blocks ?? []).map((block, i) =>
+      i === selected ? { ...block, rect: change(block.rect) } : block,
+    ),
+  });
+
+  const frames = blocks?.map(({ kind, rect }, place) => ({
+    kind,
+    place,
+    ...layoutOf(mapping, rect),
+  }));
+
   const flat = (points: readonly Point[]): number[] =>
     points.flatMap((point) => {
       const at = mapping.toScreen(point);
@@ -72,55 +103,114 @@ export function RegionsCanvas({
   }
 
   return (
-    <EditorLayer
-      scene={scene}
-      frame={frame}
-      label={labels.name}
-      value={{
-        min: 0,
-        max: shape.zones.length,
-        now: shape.zones.length,
-        text: labels.zones,
-      }}
-      data={data}
-    >
-      {foundEntries.map(({ id, zone }) => (
-        <Line
-          key={id}
-          points={flat(zone.points)}
-          closed
-          stroke={FOUND_COLOR}
-          strokeWidth={OUTLINE_WIDTH_PX}
-          dash={FOUND_DASH}
-          listening={false}
+    <>
+      <EditorLayer
+        scene={scene}
+        frame={frame}
+        label={blocks ? labels.readingOrder : labels.name}
+        onKeyDown={editing.onKeyDown((current, step) =>
+          active
+            ? replaceRect(current, (rect) => nudgeRect(rect, step.x, step.y, frame.size))
+            : null,
+        )}
+        overlay={frames?.map(({ kind, place, box }) => (
+          <button
+            type="button"
+            key={place + 1}
+            style={{ left: box.x, top: box.y }}
+            title={labels.blockNames[kind] ?? kind}
+            className="pointer-events-auto absolute -translate-x-full rounded-l bg-slate-800 px-1 text-xs tabular-nums text-white hover:bg-teal-700 aria-pressed:bg-teal-700"
+            aria-label={`${place + 1}. ${labels.blockNames[kind] ?? kind}`}
+            aria-pressed={selected === place}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => select(place === selected ? null : place)}
+          >
+            {place + 1}
+          </button>
+        ))}
+        value={{
+          min: 0,
+          max: shape.zones.length,
+          now: shape.zones.length,
+          text: labels.zones,
+        }}
+        data={data}
+      >
+        {frames?.map(({ place, box }) => (
+          <Rect
+            key={place + 1}
+            {...box}
+            stroke={selected === place ? SELECTED_BLOCK_COLOR : BLOCK_COLOR}
+            strokeWidth={selected === place ? OUTLINE_WIDTH_PX : 1}
+            listening={false}
+          />
+        ))}
+        {active &&
+          selected !== null &&
+          HANDLE_ORDER.map((handle) => (
+            <Rect
+              key={handle}
+              {...mapping.toScreen(handlePoint(active.rect, handle))}
+              {...SQUARE_HANDLE}
+              fill={SELECTED_BLOCK_COLOR}
+              onDragMove={editing.drag(
+                (current, to) =>
+                  replaceRect(current, (rect) => moveHandle(rect, handle, to, frame.size)),
+                (next) => {
+                  const block = next.blocks?.[selected];
+                  return block ? handlePoint(block.rect, handle) : undefined;
+                },
+              )}
+              onDragEnd={editing.release}
+            />
+          ))}
+        {foundEntries.map(({ id, zone }) => (
+          <Line
+            key={id}
+            points={flat(zone.points)}
+            closed
+            stroke={FOUND_COLOR}
+            strokeWidth={OUTLINE_WIDTH_PX}
+            dash={FOUND_DASH}
+            listening={false}
+          />
+        ))}
+        {entries.map(({ id, zone }) => (
+          <Line
+            key={id}
+            points={flat(zone.points)}
+            closed
+            stroke={colorOf(zone)}
+            fill={`${colorOf(zone)}${FILL_ALPHA}`}
+            strokeWidth={OUTLINE_WIDTH_PX}
+            listening={false}
+          />
+        ))}
+        {handles.map(({ key, zone, place, corner, at }) => (
+          <Rect
+            key={key}
+            x={at.x}
+            y={at.y}
+            {...SQUARE_HANDLE}
+            fill={colorOf(zone)}
+            name={labels.handle(place + 1, corner + 1)}
+            onDragMove={editing.drag(
+              (current, to) => moveCorner(current, place, corner, to, frame.size),
+              (next) => next.zones[place]?.points[corner],
+            )}
+            onDragEnd={editing.release}
+          />
+        ))}
+      </EditorLayer>
+      {blocks && (
+        <BlockToolbar
+          blocks={blocks}
+          selected={selected}
+          select={select}
+          size={frame.size}
+          save={(next) => onCommit({ ...shape, blocks: next })}
         />
-      ))}
-      {entries.map(({ id, zone }) => (
-        <Line
-          key={id}
-          points={flat(zone.points)}
-          closed
-          stroke={colorOf(zone)}
-          fill={`${colorOf(zone)}${FILL_ALPHA}`}
-          strokeWidth={OUTLINE_WIDTH_PX}
-          listening={false}
-        />
-      ))}
-      {handles.map(({ key, zone, place, corner, at }) => (
-        <Rect
-          key={key}
-          x={at.x}
-          y={at.y}
-          {...SQUARE_HANDLE}
-          fill={colorOf(zone)}
-          name={labels.handle(place + 1, corner + 1)}
-          onDragMove={editing.drag(
-            (current, to) => moveCorner(current, place, corner, to, frame.size),
-            (next) => next.zones[place]?.points[corner],
-          )}
-          onDragEnd={editing.release}
-        />
-      ))}
-    </EditorLayer>
+      )}
+    </>
   );
 }

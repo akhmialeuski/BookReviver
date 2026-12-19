@@ -16,6 +16,9 @@ from attrs import frozen
 
 from bookreviver.domain.labels import LabeledStrEnum
 
+# Every automatic dimension must also be a valid explicit input to the rendering pass.
+MIN_PAGE_PX: int = 64
+
 
 class MarginsBy(LabeledStrEnum):
     """How the side margins of a page are told apart."""

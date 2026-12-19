@@ -1,10 +1,14 @@
-"""The kinds of the blocks a model of the layout finds on a page."""
+"""The kinds of the blocks of a page, which a model of the layout finds or a person draws."""
 
 from bookreviver.domain.labels import LabeledStrEnum
 
 
 class BlockKind(LabeledStrEnum):
-    """What a block of a page holds, in the order of the classes of the Docling Heron model, which numbers them so."""
+    """What a block of a page holds.
+
+    The kinds up to the key and value region are the classes of the Docling Heron model, in the order it numbers them.
+    The rest only a person gives, when they draw the blocks of a page by hand.
+    """
 
     CAPTION = 'caption', 'Caption'
     FOOTNOTE = 'footnote', 'Footnote'
@@ -23,6 +27,9 @@ class BlockKind(LabeledStrEnum):
     CHECKBOX_UNSELECTED = 'checkbox_unselected', 'Empty box'
     FORM = 'form', 'Form'
     KEY_VALUE_REGION = 'key_value_region', 'Key and value'
+    PAGE_NUMBER = 'page_number', 'Page number'
+    RULE = 'rule', 'Rule'
+    ORNAMENT = 'ornament', 'Ornament'
 
     @classmethod
     def body(cls) -> frozenset[BlockKind]:
@@ -32,3 +39,12 @@ class BlockKind(LabeledStrEnum):
         :rtype: frozenset[BlockKind]
         """
         return frozenset({cls.TEXT, cls.LIST_ITEM})
+
+    @classmethod
+    def artwork(cls) -> frozenset[BlockKind]:
+        """Name the kinds whose pixels are drawn rather than printed as type, which no cleanup may change.
+
+        :returns: The pictures and the ornaments.
+        :rtype: frozenset[BlockKind]
+        """
+        return frozenset({cls.PICTURE, cls.ORNAMENT})

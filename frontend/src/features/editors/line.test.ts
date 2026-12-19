@@ -36,6 +36,7 @@ describe('cutLine', () => {
     sourceHeightPx: null,
     method: null,
     threshold: null,
+    blocks: null,
     zones: null,
     specks: null,
     contentBox: null,

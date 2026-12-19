@@ -1,5 +1,6 @@
 """Tests for the cleanup.despeckle processor, on lines of letters with dots drawn for the tests."""
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,8 +22,10 @@ from bookreviver.plugins.cleanup.despeckle import (
     SpeckFinder,
     is_mark,
 )
+from bookreviver.plugins.kit.models import NOT_CONFIGURED
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.cleanup_pages import INK, PAPER, marks_line, read_gray, run_step
+from tests.harness.images.runner import run_on
 from tests.harness.images.samples import save
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.models import MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
@@ -35,6 +38,8 @@ KEY_PATTERN: str = r'cleanup\.despeckle'
 STRENGTH: str = 'strength'
 SIDE_REACH: str = 'side_reach'
 PROTECT: str = 'protect_diacritics'
+PROTECT_SYMBOLS: str = 'protect_symbols'
+MAX_AREA_MM2: str = 'max_area_mm2'
 # A speck of dust in the margin, far from every letter, as rows then columns, and its side in pixels
 DUST_AT: tuple[int, int] = (60, 560)
 DUST_SIDE_PX: int = 3
@@ -261,7 +266,7 @@ def test_recognized_symbols_only_keep_ink_that_would_be_removed(tmp_path: Path) 
         workdir = tmp_path / str(protect)
         workdir.mkdir()
 
-        output = run_step(processor, path, workdir, {STRENGTH: MAX_STRENGTH, 'protect_symbols': protect})
+        output = run_step(processor, path, workdir, {STRENGTH: MAX_STRENGTH, PROTECT_SYMBOLS: protect})
         assert output.mask is not None
         removed.append(read_gray(output.mask) > 0)
 
@@ -288,7 +293,7 @@ def test_recognized_symbols_on_a_page_without_text(specks: int, tmp_path: Path) 
     processor = Despeckle()
     processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
 
-    output = run_step(processor, path, tmp_path, {STRENGTH: MAX_STRENGTH, 'protect_symbols': True})
+    output = run_step(processor, path, tmp_path, {STRENGTH: MAX_STRENGTH, PROTECT_SYMBOLS: True})
 
     assert output.image is not None
     assert output.mask is not None
@@ -317,7 +322,94 @@ def test_whole_component_survives_even_if_ocr_box_intersects_one_pixel() -> None
     expected = np.zeros_like(ink)
     expected[80:82, 120] = True
 
-    removed, count = SpeckFinder(ink, DespeckleParams(strength=3, protect_diacritics=False)).find(protected)
+    removed, count = SpeckFinder(ink, DespeckleParams(strength=3, protect_diacritics=False)).find(lambda: protected)
 
     assert count == 1
     np.testing.assert_array_equal(removed, expected)
+
+
+class TestPhysicalArea:
+    """Tests for the largest speck given in square millimetres, on full pages and previews."""
+
+    @pytest.mark.parametrize(('dpi', 'scale', 'factor'), [(254, 1.0, 1), (508, 1.0, 2), (508, 0.5, 1)])
+    def test_exact_physical_area(self, tmp_path: Path, dpi: int, scale: float, factor: int) -> None:
+        """Remove a 0.2 mm square of dust, keeping a matching dot and a larger particle.
+
+        :param tmp_path: Output directory.
+        :type tmp_path: Path
+        :param dpi: Pixels per inch of the input version.
+        :type dpi: int
+        :param scale: Preview factor.
+        :type scale: float
+        :param factor: Enlargement of the test raster.
+        :type factor: int
+        """
+        page = Image.new('L', (200, 400), 'white')
+        for x in range(20, 150, 20):
+            page.paste(0, (x, 100, x + 3, 120))
+            page.paste(0, (x, 94, x + 2, 96))
+        page.paste(0, (180, 180, 183, 182))
+
+        scan = page.copy()
+        # More dust than text by both count and ink area.
+        dust = range(10, 150, 10)
+        for x in dust:
+            for y in dust:
+                scan.paste(0, (x, 200 + y, x + 2, 202 + y))
+
+        size = (page.width * factor, page.height * factor)
+        source = tmp_path / 'scan.png'
+        scan.resize(size, Image.Resampling.NEAREST).save(source)
+
+        output = run_on(
+            Despeckle(),
+            source,
+            tmp_path,
+            {MAX_AREA_MM2: 0.04, STRENGTH: MAX_STRENGTH},
+            facts={VersionData.DPI: dpi},
+            scale=scale,
+        )
+        assert output.image is not None
+        assert output.data[VersionData.SPECKS] == len(dust) ** 2
+        with Image.open(output.image) as cleaned:
+            np.testing.assert_array_equal(cleaned.convert('L'), page.resize(size, Image.Resampling.NEAREST))
+
+    @pytest.mark.parametrize('dpi', [0, None, -1])
+    def test_physical_area_requires_resolution(self, tmp_path: Path, dpi: int | None) -> None:
+        """Reject missing calibration even for an empty page.
+
+        :param tmp_path: Processing directory.
+        :type tmp_path: Path
+        :param dpi: Invalid or absent calibration.
+        :type dpi: int | None
+        """
+        source = tmp_path / 'blank.png'
+        Image.new('L', (100, 100), 'white').save(source)
+
+        with pytest.raises(ConflictError, match='DPI'):
+            run_on(Despeckle(), source, tmp_path, {MAX_AREA_MM2: 0.01}, facts={VersionData.DPI: dpi})
+
+    def test_ocr_runs_only_for_remaining_candidates(self, tmp_path: Path) -> None:
+        """Avoid loading a model once proximity has already saved the only dot.
+
+        :param tmp_path: Processing directory.
+        :type tmp_path: Path
+        """
+        page = Image.new('L', (200, 400), 'white')
+        page.paste(0, (20, 100, 23, 120))
+        page.paste(0, (20, 94, 22, 96))
+        source = tmp_path / 'dot.png'
+        page.save(source)
+        params = {MAX_AREA_MM2: 0.04, PROTECT_SYMBOLS: True}
+
+        output = run_on(Despeckle(), source, tmp_path, params, facts={VersionData.DPI: 254})
+        assert output.data[VersionData.SPECKS] == 0
+        assert output.image is not None
+        with Image.open(output.image) as result:
+            np.testing.assert_array_equal(result.convert('L'), page)
+
+        # Recognition is still mandatory if a second isolated mark might be punctuation.
+        page.paste(0, (160, 30, 162, 32))
+        page.save(source)
+        with pytest.raises(ConflictError, match=re.escape(NOT_CONFIGURED)):
+            run_on(Despeckle(), source, tmp_path, params, facts={VersionData.DPI: 254})

@@ -37,10 +37,11 @@ import numpy as np
 from attrs import frozen
 from pydantic import Field, model_validator
 
+from bookreviver.domain import margins
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Rect, Transform, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MarginsBy, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.margins import MarginsBy, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -58,6 +59,7 @@ from bookreviver.plugins.kit.cv_image import (
     color_mode_of,
     content_frame_of,
     image_data,
+    ink_height,
     line_pitch,
     paper_colour,
     read_samples,
@@ -82,10 +84,8 @@ PERCENT: float = 100.0
 HALF: float = 2.0
 # The bounds of the sizes in pixels, wide enough for a scan of a large page at a high resolution
 MAX_PAGE_PX: int = 20_000
-MIN_PAGE_PX: int = 64
 MAX_MARGIN_MM: float = 50.0
 MAX_LINE_HEIGHT_PX: float = 1_000.0
-MEDIAN_QUANTILE: float = 0.5
 NO_ROOM: str = 'The margins leave no room for text on the page: they take {margins} of {page} pixels.'
 TOO_SMALL: str = 'A page of {page} pixels is too small: give at least {smallest} pixels, or 0 to size it by the book.'
 
@@ -171,21 +171,21 @@ class NormalizeParams(Params):
         'bottom margins. Measure the book fills it in',
     )
     margin_top: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_TOP],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_TOP],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Top margin, mm',
         description='Margin at the top, in millimetres of the paper',
     )
     margin_bottom: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_BOTTOM],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_BOTTOM],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Bottom margin, mm',
         description='Margin at the bottom, in millimetres of the paper',
     )
     margin_inner: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_INNER],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_INNER],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Inner margin, mm',
@@ -193,7 +193,7 @@ class NormalizeParams(Params):
         'and right',
     )
     margin_outer: float = Field(
-        default=DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_OUTER],
+        default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_OUTER],
         ge=0,
         le=MAX_MARGIN_MM,
         title='Outer margin, mm',
@@ -233,8 +233,8 @@ class NormalizeParams(Params):
         :raises ValueError: If a size of the page is below the smallest one.
         """
         for page in (self.page_height, self.page_width):
-            if 0 < page < MIN_PAGE_PX:
-                raise ValueError(TOO_SMALL.format(page=page, smallest=MIN_PAGE_PX))
+            if 0 < page < margins.MIN_PAGE_PX:
+                raise ValueError(TOO_SMALL.format(page=page, smallest=margins.MIN_PAGE_PX))
         return self
 
 
@@ -327,10 +327,8 @@ class PagePlan:
             'right': right_name.value,
             'bottom': NormalizeParam.MARGIN_BOTTOM.value,
         }
-
-        width = params.page_width or math.ceil(left + block[0] + right)
-        height = params.page_height or math.ceil(top + block[1] + bottom)
-
+        width = params.page_width or max(margins.MIN_PAGE_PX, math.ceil(left + block[0] + right))
+        height = params.page_height or max(margins.MIN_PAGE_PX, math.ceil(top + block[1] + bottom))
         for taken, page in ((left + right, width), (top + bottom, height)):
             if taken >= page:
                 raise ConflictError(NO_ROOM.format(margins=math.ceil(taken), page=page))
@@ -388,20 +386,13 @@ def _letter_height(block: Samples, scale: float, pitch: float | None) -> float:
     # Otsu adapts to the paper brightness. Eight-connectivity keeps diagonals together.
     _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
-    heights = stats[1:, cv2.CC_STAT_HEIGHT] / scale
-    areas = stats[1:, cv2.CC_STAT_AREA]
-
+    heights = np.asarray(stats[1:, cv2.CC_STAT_HEIGHT], dtype=np.float64) / scale
+    areas = np.asarray(stats[1:, cv2.CC_STAT_AREA], dtype=np.int32)
     # A component spanning multiple lines cannot represent a single body glyph. An isolated line has no pitch.
     if pitch:
         within = heights < pitch
         heights, areas = heights[within], areas[within]
-
-    if not heights.size:
-        return 0.0
-
-    # Each ink pixel votes for its component height. Sparse dust and accents cannot outvote the printed body
-    # merely by being numerous. NumPy's weighted empirical CDF returns an observed height, even on a short page.
-    return float(np.quantile(heights, MEDIAN_QUANTILE, weights=areas, method='inverted_cdf'))
+    return ink_height(heights, areas)
 
 
 class Placing:
@@ -498,6 +489,17 @@ class Placing:
         y = min(height - h, max(0, round(self.target.top * self._scale)))
         return x, y, w, h
 
+    def _scan_frame(self) -> Rect:
+        """Record just the source pixels painted on the sheet.
+
+        :returns: Exact raster extent in full-resolution coordinates.
+        :rtype: Rect
+        """
+        # Fractional design positions can differ from the painted edges by
+        # half a pixel. Use the same integer placement as paint().
+        x, y, width, height = self._box
+        return Rect(left=x, top=y, width=width, height=height).scaled(1 / self._scale)
+
     def _fit(self, block: tuple[float, float]) -> Rect:
         """Contain the whole selected rectangle without stretching a short page or clipping an oversized one.
 
@@ -574,6 +576,7 @@ class Placing:
         data = image_data(page, facts, color_mode) | source_size_data(self._image, self._scale)
 
         data |= {
+            VersionData.SCAN_FRAME: self._scan_frame().to_data(),
             VersionData.FRAME: self.target.to_data(),
             # FRAME tracks the placed block. Cleanup must see the entire reserved area, even on a short page.
             VersionData.CONTENT_FRAME: self._plan.area.to_data(),
@@ -621,7 +624,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='8',
+        version='10',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,

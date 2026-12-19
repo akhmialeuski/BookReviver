@@ -36,6 +36,7 @@ type Samples = NDArray[np.uint8]
 type Floats = NDArray[np.float64]
 type Indices = NDArray[np.int_]
 
+MEDIAN_QUANTILE: float = 0.5
 WHITE: int = 255
 BLACK: int = 0
 # The depth in bits a 16-bit sample is brought down from, as the ratio of the two ranges
@@ -121,7 +122,7 @@ def odd_size(size: float) -> int:
     return max(1, round(size) // 2 * 2 + 1)
 
 
-def sheet_of(brightness: Samples, threshold: float) -> Samples | None:
+def sheet_of(brightness: Samples, threshold: float, *, reconstruct: bool = False) -> Samples | None:
     """Take the sheet of paper of a scan as the largest bright region.
 
     The holes the lines of text leave in the paper are closed and the specks on the background are opened first.
@@ -130,6 +131,8 @@ def sheet_of(brightness: Samples, threshold: float) -> Samples | None:
     :type brightness: Samples
     :param threshold: Brightness above which a pixel is paper.
     :type threshold: float
+    :param reconstruct: Restore the selected component's boundary before opening.
+    :type reconstruct: bool
     :returns: The sheet as 1 where a pixel is of it and 0 elsewhere, or None when nothing is brighter than the
               threshold.
     :rtype: Samples | None
@@ -140,11 +143,22 @@ def sheet_of(brightness: Samples, threshold: float) -> Samples | None:
     speck = cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(SHEET_OPEN_SHARE * long_side),) * 2)
     closed = cv2.morphologyEx(paper, cv2.MORPH_CLOSE, close)
     opened = np.asarray(cv2.morphologyEx(closed, cv2.MORPH_OPEN, speck), dtype=np.uint8)
+
     count, labels, stats, _ = cv2.connectedComponentsWithStats(opened, connectivity=8)
     if count <= BACKGROUND_ONLY_LABELS:
         return None
     largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    return np.asarray(labels == largest, dtype=np.uint8)
+    selected = labels == largest
+
+    if reconstruct:
+        # Opening by reconstruction. A rectangular opening clips narrow curls at
+        # the corners. Recover the connected component under the pre-opening mask,
+        # with the same eight-neighbour connectivity used to select the paper.
+        row, column = divmod(int(np.argmax(selected)), selected.shape[1])
+        cv2.floodFill(closed, None, (column, row), 1, flags=8)
+        return np.asarray(closed == 1, dtype=np.uint8)
+
+    return np.asarray(selected, dtype=np.uint8)
 
 
 def read_samples(path: Path) -> Samples:
@@ -241,6 +255,46 @@ def image_data(image: Samples, facts: MetadataMap, color_mode: ColorMode) -> dic
     return data
 
 
+def scan_area(facts: MetadataMap, shape: tuple[int, ...], scale: float) -> tuple[slice, slice]:
+    """Locate the raster of the placed scan independently of the reserved text frame.
+
+    :param facts: Placement metadata.
+    :type facts: MetadataMap
+    :param shape: Raster dimensions in this run.
+    :type shape: tuple[int, ...]
+    :param scale: Ratio of this raster to the full sheet.
+    :type scale: float
+    :returns: Row and column slices in this raster.
+    :rtype: tuple[slice, slice]
+    """
+    stored = facts.get(VersionData.SCAN_FRAME)
+    if not isinstance(stored, dict):
+        return slice(None), slice(None)
+    framed = frame_slices(Rect.from_data(stored).scaled(scale))
+    rows, columns = (slice(*part.indices(length)[:2]) for part, length in zip(framed, shape[:2], strict=True))
+    if rows.start >= rows.stop or columns.start >= columns.stop:
+        message = 'The placed scan lies outside the current page.'
+        raise ConflictError(message)
+
+    return rows, columns
+
+
+def frame_slices(area: Rect) -> tuple[slice, slice]:
+    """Turn a frame in the pixels of a raster into the rows and the columns it covers.
+
+    Every step that cuts the same frame rounds its edges here, so the cells a frame covers are the same at any scale,
+    a fractional one of a preview included.
+
+    :param area: The frame, scaled to the raster.
+    :type area: Rect
+    :returns: The slices of the rows and the columns, which start at 0 at the least.
+    :rtype: tuple[slice, slice]
+    """
+    rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
+    columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
+    return rows, columns
+
+
 def content_frame_of(facts: MetadataMap, scale: float = 1.0) -> Rect | None:
     """Give the frame of the content of a page in the pixels of its image, from what the steps before recorded.
 
@@ -334,6 +388,23 @@ def paper_colour(image: Samples) -> Samples:
     return np.asarray(np.median(paper, axis=0), dtype=np.uint8)
 
 
+def ink_height(heights: Floats, areas: NDArray[np.int32]) -> float:
+    """Measure dominant component height using the ink-weighted empirical distribution.
+
+    :param heights: Candidate component heights.
+    :type heights: Floats
+    :param areas: Ink pixel count of each candidate.
+    :type areas: NDArray[np.int32]
+    :returns: Weighted median height or zero for an empty selection.
+    :rtype: float
+    """
+    if not heights.size:
+        return 0.0
+    # Each ink pixel votes for its component height. Sparse dust and accents cannot outvote the printed body
+    # merely by being numerous. NumPy's weighted empirical CDF returns an observed height, even on a short page.
+    return float(np.quantile(heights, MEDIAN_QUANTILE, weights=areas, method='inverted_cdf'))
+
+
 def line_pitch(image: Samples) -> float | None:
     """Measure the distance between the lines of text of a block, from the profile of its ink along the rows.
 
@@ -373,12 +444,20 @@ def _first_line_lag(correlation: Floats) -> int | None:
     below = np.flatnonzero(correlation < 0)
     if below.size == 0:
         return None
+
     inner = correlation[1:-1]
     peaks = np.flatnonzero((inner > correlation[:-2]) & (inner >= correlation[2:])) + 1
     peaks = peaks[peaks > below[0]]
     if peaks.size == 0:
         return None
-    first = int(peaks[correlation[peaks] >= PEAK_SHARE * correlation[peaks].max()][0])
+
+    # A single title or rule can have only negative local maxima. No such
+    # peak can pass the absolute correlation test, and a relative threshold
+    # would exceed the maximum itself when multiplied by a fraction.
+    strongest = correlation[peaks].max()
+    if strongest < MIN_PEAK_CORRELATION:
+        return None
+    first = int(peaks[correlation[peaks] >= PEAK_SHARE * strongest][0])
     return first if correlation[first] >= MIN_PEAK_CORRELATION else None
 
 

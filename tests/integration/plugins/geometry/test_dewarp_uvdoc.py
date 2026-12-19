@@ -15,18 +15,22 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
+from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.dewarp import Dewarp
+from bookreviver.plugins.geometry.mesh_warp import FlatteningField
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
-from tests.harness.images.samples import save
+from tests.harness.images.samples import save, text_page
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.images.synthetic import bend_columns
 from tests.harness.models import MODELS_DIR, UVDOC_GRAPH, UVDOC_MISSING
 
 if TYPE_CHECKING:
     from bookreviver.core.plugins import Processor
+    from bookreviver.domain.images import ColorMode
+    from bookreviver.plugins.kit.cv_image import Samples
 
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 # The depth of the bend the page is given, in pixels for each thousand of its width
@@ -36,6 +40,8 @@ PAGE_NAME: str = 'page.png'
 ENCODING: str = 'utf-8'
 # The parameters of the method, whose least bend is zero so that a page is remapped whatever the network found
 UVDOC_PARAMS: dict[str, object] = {'method': DewarpMethod.UVDOC, 'min_bend': 0}
+# The size of the flat page of text drawn for a test, in pixels
+FLAT_PAGE_PX: tuple[int, int] = (1000, 1200)
 
 pytestmark = pytest.mark.skipif(not UVDOC_GRAPH.is_file(), reason=UVDOC_MISSING)
 
@@ -121,14 +127,58 @@ class TestDewarpUvDoc:
         expect(output.mesh is None)
         assert_expectations()
 
-    def test_auto_uses_the_lowest_verified_row_error(self, fx_uvdoc: Processor, tmp_path: Path) -> None:
-        """Compare real candidate images and retain the winning field.
+    def test_a_flat_page_the_methods_cannot_straighten_is_left_as_it_was(
+        self, fx_uvdoc: Processor, tmp_path: Path
+    ) -> None:
+        """Verify the comparison keeps a flat page with the reason that the step left it, never that it is still bent.
 
-        :param fx_uvdoc: The processor under test.
+        :param fx_uvdoc: Processor with the pinned model.
         :type fx_uvdoc: Processor
-        :param tmp_path: Temporary directory of the test.
+        :param tmp_path: Directory for the output.
         :type tmp_path: Path
         """
+        path = save(text_page(*FLAT_PAGE_PX), tmp_path / PAGE_NAME)
+
+        output = run_on(fx_uvdoc, path, tmp_path, {'method': DewarpMethod.UVDOC, 'compare_methods': True})
+
+        expect(output.review is ReviewReason.NOT_APPLIED)
+        expect(output.data[VersionData.SKIPPED] is True)
+        expect(output.mesh is None)
+        assert_expectations()
+
+    def test_auto_uses_the_lowest_verified_row_error(
+        self, fx_uvdoc: Processor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify that each field is rendered only once, including the winning candidate.
+
+        :param fx_uvdoc: Configured geometry processor.
+        :type fx_uvdoc: Processor
+        :param tmp_path: Working directory.
+        :type tmp_path: Path
+        :param monkeypatch: Record calls to the actual interpolation implementation.
+        :type monkeypatch: pytest.MonkeyPatch
+        """
+        rendered: list[FlatteningField] = []
+        remap = FlatteningField.remap
+
+        def record(field: FlatteningField, image: Samples, color_mode: ColorMode) -> Samples:
+            """Note the field that renders the page, then render it as the step does.
+
+            :param field: The field the page is rendered with.
+            :type field: FlatteningField
+            :param image: The page.
+            :type image: Samples
+            :param color_mode: The colours of the page.
+            :type color_mode: ColorMode
+            :returns: The rendered page.
+            :rtype: Samples
+            """
+            rendered.append(field)
+            return remap(field, image, color_mode)
+
+        monkeypatch.setattr(FlatteningField, 'remap', record)
         output = run_on(fx_uvdoc, CLEAN_PAGE, tmp_path, {**UVDOC_PARAMS, 'compare_methods': True})
         scores = output.data[VersionData.DEWARP_RMS]
         assert output.data[VersionData.DEWARP_CHOICE] == min(scores, key=scores.__getitem__) == DewarpMethod.TEXT_LINES
+        assert rendered
+        assert len(rendered) == len({id(field) for field in rendered})

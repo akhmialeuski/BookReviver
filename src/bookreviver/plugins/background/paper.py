@@ -20,12 +20,15 @@ from bookreviver.plugins.kit.cv_image import (
     NO_IMAGE,
     WHITE,
     content_frame_of,
+    frame_slices,
     image_data,
     odd_size,
     read_samples,
+    scan_area,
     source_size_data,
     write_png,
 )
+from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import PictureZones
 from bookreviver.ports.processing import StepOutput, StepResult
 
@@ -92,13 +95,9 @@ def _excluded(protected: Samples, frame: Rect | None, scale: float) -> Samples:
     """
     if frame is None:
         return protected
-
-    area = frame.scaled(scale)
     excluded = np.ones_like(protected)
-    rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
-    columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
-    excluded[rows, columns] = protected[rows, columns]
-
+    inside = frame_slices(frame.scaled(scale))
+    excluded[inside] = protected[inside]
     return excluded
 
 
@@ -117,11 +116,7 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     :rtype: tuple[Samples,Samples,str]
     """
     span = odd_size(params.span * scale)
-    # A rectangular morphological closing bridges dark strokes without blurring their edges.
-    # Dividing by the closing removes multiplicative light falloff, including a gutter shadow.
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (span, span))
-    background = cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel)
-
+    background = paper_field(image, span)
     tone = np.full(COLOR_PLANES, WHITE, dtype=np.uint8)
     sample = ''
 
@@ -133,9 +128,12 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
         tone = np.frombuffer(bytes.fromhex(params.book_colour[1:]), dtype=np.uint8)[::-1]
     if params.surface is PaperSurface.SAMPLE:
         tone = np.frombuffer(bytes.fromhex(params.colour[1:]), dtype=np.uint8)[::-1]
+
     if params.surface is PaperSurface.TEXTURE:
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
-        background = cv2.blur(background, (span, span))
+        background = np.asarray(
+            cv2.blur(background, (min(span, 2 * image.shape[1] - 1), min(span, 2 * image.shape[0] - 1))), dtype=np.uint8
+        )
 
     result = np.empty_like(image)
     for channel, value in enumerate(tone):
@@ -146,6 +144,50 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     return result, tone, sample
 
 
+def _restore_sheet(
+    image: Samples, protected: Samples, params: PaperParams, step_input: StepInput, frame: Rect | None
+) -> tuple[Samples, str]:
+    """Restore the measured scan, fill unused text space and retain protected artwork.
+
+    :param image: Placed page.
+    :type image: Samples
+    :param protected: Final artwork mask.
+    :type protected: Samples
+    :param params: Target surface and margin policy.
+    :type params: PaperParams
+    :param step_input: Placement metadata and scale.
+    :type step_input: StepInput
+    :param frame: Common work area in full pixels.
+    :type frame: Rect | None
+    :returns: Restored sheet and measured colour.
+    :rtype: tuple[Samples, str]
+    """
+    facts = step_input.input_data
+    # Restrict both passes of morphological closing and the texture
+    # filter to observed pixels. A white margin is not an observation of
+    # illumination, even when it lies inside the common text frame.
+    scan = scan_area(facts, image.shape, step_input.scale)
+    excluded = _excluded(protected, frame, step_input.scale)
+    layer, tone, sample = restore(image[scan], excluded[scan], params, step_input.scale)
+
+    page = layer
+    if VersionData.SCAN_FRAME in facts:
+        page = image.copy()
+        if frame:
+            page[frame_slices(frame.scaled(step_input.scale))] = tone
+        page[scan] = layer
+
+    if params.clear_margins and frame:
+        rows, columns = frame_slices(frame.scaled(step_input.scale))
+        page[: rows.start] = tone
+        page[rows.stop :] = tone
+        page[:, : columns.start] = tone
+        page[:, columns.stop :] = tone
+
+    cv2.copyTo(image, protected, page)
+    return page, sample
+
+
 class Paper(ModelProcessor):
     """Preserve ordered artwork exclusions through the paper correction."""
 
@@ -153,7 +195,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key=PAPER_KEY,
-        version='2',
+        version='4',
         book_fields=(PaperParam.BOOK_COLOUR.value,),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
@@ -191,22 +233,16 @@ class Paper(ModelProcessor):
         protected = PictureZones.paint(image.shape, regions.scaled(step_input.scale))
 
         frame = content_frame_of(facts)
-        page, tone, sample = restore(image, _excluded(protected, frame, step_input.scale), params, step_input.scale)
-
-        if params.clear_margins and frame:
-            area = frame.scaled(step_input.scale)
-            page[: round(area.top)] = tone
-            page[round(area.top + area.height) :] = tone
-            page[:, : round(area.left)] = tone
-            page[:, round(area.left + area.width) :] = tone
-
-        cv2.copyTo(image, protected, page)
-
+        page, sample = _restore_sheet(image, protected, params, step_input, frame)
         data = image_data(page, facts, ColorMode.COLOR) | source_size_data(image, step_input.scale)
+
+        if VersionData.SCAN_FRAME in facts:
+            data[VersionData.SCAN_FRAME] = facts[VersionData.SCAN_FRAME]
         if sample:
             data[VersionData.PAPER_SAMPLE] = sample
         if frame:
             data[VersionData.CONTENT_FRAME] = frame.to_data()
+
         data[VersionData.ZONES] = found.to_data()[Regions.ZONES_KEY]
         data[VersionData.PICTURE_REGIONS] = regions.to_data()
         if VersionData.BLOCKS in facts:

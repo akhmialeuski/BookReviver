@@ -2,9 +2,11 @@ import type { RJSFSchema } from '@rjsf/utils';
 import type { PageVersionSchema } from '@/api';
 import { methodsOf } from '@/features/processing/schema';
 import {
+  type LayoutBlock,
   type MeshShape,
   type QuadShape,
   type RectShape,
+  readBlocks,
   readMesh,
   readQuad,
   readRect,
@@ -61,6 +63,8 @@ export interface PageResult {
   threshold: number | null;
   /** The picture zones the step found, in the pixels of the full image it read, or null when it did not look for any. */
   zones: ZoneShape[] | null;
+  /** The blocks of the page in reading order, in the pixels of the full image the step read, or null when it records none. */
+  blocks: LayoutBlock[] | null;
   /** How many specks the step removed. */
   specks: number | null;
   /** The box of the content the step placed on the page, in the pixels of the full image it read. */
@@ -134,6 +138,7 @@ export function readResult(version: Pick<PageVersionSchema, 'data'>): PageResult
     sourceHeightPx: numberOf(data.source_height_px),
     method: typeof data.method === 'string' ? data.method : null,
     threshold: numberOf(data.threshold),
+    blocks: readBlocks(data.layout_blocks),
     zones: Array.isArray(data.zones)
       ? data.zones.map(readZone).filter((zone) => zone !== null)
       : null,
@@ -171,8 +176,10 @@ export function readChainResult(
   if (last === undefined) {
     return null;
   }
+
   const nearest = <K extends keyof PageResult>(key: K): PageResult[K] =>
     results.findLast((result) => result[key] !== null)?.[key] ?? last[key];
+
   return {
     angle: nearest('angle'),
     confidence: last.confidence,
@@ -192,6 +199,7 @@ export function readChainResult(
     sourceHeightPx: last.sourceHeightPx,
     method: nearest('method'),
     threshold: nearest('threshold'),
+    blocks: nearest('blocks'),
     zones: nearest('zones'),
     specks: nearest('specks'),
     contentBox: nearest('contentBox'),

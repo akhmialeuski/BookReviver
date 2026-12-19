@@ -31,7 +31,7 @@ from attrs import frozen
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
-from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData, VersionState
 
@@ -163,7 +163,7 @@ class PageSetting:
 
         :param version: The version the step made.
         :type version: PageVersion
-        :returns: The setting, or None for a page that ran with a size or a line height of 0, which is no setting.
+        :returns: The setting, or None unless both page dimensions were set. Blank sheets can have no type measurements.
         :rtype: Self | None
         """
         line_height, width, height = (
@@ -178,7 +178,6 @@ class PageSetting:
             isinstance(line_height, int | float)
             and isinstance(width, int)
             and isinstance(height, int)
-            and (line_height > 0 or dpi > 0 or letters > 0)
             and width > 0
             and height > 0
         ):
@@ -214,7 +213,7 @@ class BookSize:
     def __init__(self, measures: Sequence[BlockMeasure]) -> None:
         """Take the line height of the book and bring every box to it.
 
-        :param measures: The content boxes of the pages, at least one.
+        :param measures: The measured extents, empty when keeping an existing sheet.
         :type measures: Sequence[BlockMeasure]
         """
         self._measures = measures
@@ -363,9 +362,10 @@ class BookSize:
         """
         side = block.scale.pixels(margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER])
         vertical = block.scale.pixels(margins[NormalizeParam.MARGIN_TOP] + margins[NormalizeParam.MARGIN_BOTTOM])
+        # Pad the canvas only. Enlarging the measured block here would change type scale.
         return {
-            NormalizeParam.PAGE_WIDTH: math.ceil(block.width + side),
-            NormalizeParam.PAGE_HEIGHT: math.ceil(block.height + vertical),
+            NormalizeParam.PAGE_WIDTH: max(MIN_PAGE_PX, math.ceil(block.width + side)),
+            NormalizeParam.PAGE_HEIGHT: max(MIN_PAGE_PX, math.ceil(block.height + vertical)),
         }
 
     def _block(self, target: TypeTarget) -> BookBlock:
@@ -411,21 +411,54 @@ class BookBlocks:
         self._content = content
         self._key = key
 
-    def read(self, stage: Stage, *, leaving_out: Collection[PageId] = ()) -> dict[PageId, BlockMeasure]:
-        """Find the measure of every page whose current version came through the normalize step.
+    @staticmethod
+    def measures(versions: Sequence[PageVersion]) -> list[BlockMeasure]:
+        """Measure printed blocks first, using whole scans only when every page lacks a block.
 
-        :param stage: The stage of the normalize step.
-        :type stage: Stage
-        :param leaving_out: Pages whose measure is not wanted, since a fresher one stands in its place.
-        :type leaving_out: Collection[PageId]
-        :returns: The measure of each page that has one, by page.
-        :rtype: dict[PageId, BlockMeasure]
+        :param versions: Current pages, including fresh replacements.
+        :type versions: Sequence[PageVersion]
+        :returns: Blocks for computing the common sheet at book resolution.
+        :rtype: list[BlockMeasure]
         """
-        measures: dict[PageId, BlockMeasure] = {}
-        for version in self._versions(stage, leaving_out):
-            if (measure := BlockMeasure.of(version)) is not None:
-                measures[version.page_id] = measure
-        return measures
+        blocks = [block for version in versions if (block := BlockMeasure.of(version)) is not None]
+        if blocks:
+            return blocks
+
+        # A blank has no glyph scale. Use its original extent because using the output
+        # would add another set of margins every time the book is measured.
+        for version in versions:
+            data = version.data
+            width = data.get(VersionData.SOURCE_WIDTH_PX)
+            height = data.get(VersionData.SOURCE_HEIGHT_PX)
+
+            if data.get(VersionData.SKIPPED) or not (isinstance(width, int) and isinstance(height, int)):
+                continue
+
+            dpi = data.get(VersionData.SCAN_DPI)
+            if width > 0 and height > 0:
+                blocks.append(
+                    BlockMeasure(
+                        width=width,
+                        height=height,
+                        line_height=None,
+                        keep_type=True,
+                        dpi=float(dpi)
+                        if isinstance(dpi, int | float) and dpi > 0 and not data.get(VersionData.MATCH_TYPE)
+                        else None,
+                    )
+                )
+
+        return blocks
+
+    def read(self, stage: Stage) -> list[BlockMeasure]:
+        """Measure the current inputs of the normalize step.
+
+        :param stage: Stage to read.
+        :type stage: Stage
+        :returns: The source extents used to measure the book.
+        :rtype: list[BlockMeasure]
+        """
+        return self.measures(self._versions(stage, ()))
 
     def by_the_book(self, stage: Stage, params: MetadataMap, fresh: Mapping[PageId, PageVersion]) -> MetadataMap:
         """Work out the fields of the normalize step that are 0, from the boxes of the pages the step has placed.
@@ -439,7 +472,7 @@ class BookBlocks:
         :type params: MetadataMap
         :param fresh: The new versions, including blank pages that must supersede their previous boxes.
         :type fresh: Mapping[PageId, PageVersion]
-        :returns: The fields to lay over the parameters, none when nothing is 0 or no page has a box.
+        :returns: The fields to lay over the parameters, none when nothing is 0 or no source dimensions are available.
         :rtype: MetadataMap
         """
         if not wants_the_book(params):
@@ -447,16 +480,11 @@ class BookBlocks:
 
         # Exclude all remeasured pages before discarding blanks. An old blank must not pin a whole-book run.
         others = self._versions(stage, fresh)
-        boxes = [block for made in fresh.values() if (block := BlockMeasure.of(made)) is not None]
         held = Counter(setting for version in others if (setting := PageSetting.of(version)) is not None)
 
         if held and fresh:
-            return BookSize(boxes).by_the_book(params, held.most_common(1)[0][0])
-
-        measures = [
-            *(measure for version in others if (measure := BlockMeasure.of(version)) is not None),
-            *boxes,
-        ]
+            return BookSize(()).by_the_book(params, held.most_common(1)[0][0])
+        measures = self.measures([*others, *fresh.values()])
         return BookSize(measures).by_the_book(params) if measures else {}
 
     def _versions(self, stage: Stage, leaving_out: Collection[PageId]) -> list[PageVersion]:
@@ -508,7 +536,7 @@ class NormalizeBook(BookStep):
         :type params: MetadataMap
         :param fresh: The versions of the step a run has just made, by page.
         :type fresh: Mapping[PageId, PageVersion]
-        :returns: The fields to lay over the parameters, none when nothing is 0 or no page has a box.
+        :returns: The fields to lay over the parameters, none when nothing is 0 or no source dimensions are available.
         :rtype: MetadataMap
         """
         return BookBlocks(content, self.key).by_the_book(stage, params, fresh)
@@ -531,7 +559,7 @@ class NormalizeBook(BookStep):
         :rtype: Sequence[MetadataMap]
         :raises ConflictError: If the step has placed no page of the book yet.
         """
-        measures = list(BookBlocks(content, self.key).read(stage).values())
+        measures = BookBlocks(content, self.key).read(stage)
         if not measures:
             raise ConflictError(NOTHING_TO_MEASURE)
         sizes = BookSize(measures)

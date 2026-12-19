@@ -90,3 +90,18 @@ class TestLeavesToBook:
         expect(steps.leaves_to_book(recipe, through_step_id=recipe.steps[1].step_id))
         expect(not steps.leaves_to_book(off))
         assert_expectations()
+
+
+class TestFirst:
+    """Tests for BookSteps.first."""
+
+    def test_the_first_step_that_reads_the_book_is_given_with_its_half(self) -> None:
+        """Verify the step after a plain one is found, and none once the run stops before it or the step is off."""
+        steps = finder()
+        recipe = evolve(make_recipe(), steps=(Step(processor_key=PLAIN_KEY), Step(processor_key=BOOK_SIZED_KEY)))
+        off = evolve(recipe, steps=(recipe.steps[0], evolve(recipe.steps[1], enabled=False)))
+
+        expect(steps.first(recipe) == (recipe.steps[1], BookSizedProcessor.book_step))
+        expect(steps.first(recipe, through_step_id=recipe.steps[0].step_id) is None)
+        expect(steps.first(off) is None)
+        assert_expectations()

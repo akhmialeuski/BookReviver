@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from delayed_assert import assert_expectations, expect
+from PIL import Image
 
 from bookreviver.domain.geometry import ContentBox, Rect, TransformKind
 from bookreviver.domain.jobs import Progress, StageRun
-from bookreviver.domain.margins import NOMINAL_BLOCK_MM, NormalizeParam
+from bookreviver.domain.margins import MIN_PAGE_PX, NOMINAL_BLOCK_MM, NormalizeParam
 from bookreviver.domain.page_steps import NewPageEdit
 from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
@@ -22,8 +23,8 @@ from bookreviver.domain.versions import VersionData
 from tests.harness.builders.geometry_books import BLOCKS, NORMALIZE, SHEET_SIZE_PX, SPLIT_NONE, seed_sheet_book, sheet
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import stored_job
-from tests.harness.builders.spreads import book_of, head_of, run_stage
-from tests.harness.images.samples import png_bytes
+from tests.harness.builders.spreads import book_of, head_of, run_stage, use_recipe
+from tests.harness.images.samples import PAPER, png_bytes
 
 if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
@@ -50,6 +51,8 @@ MANUAL_BOX: ContentBox = ContentBox(left=150, top=170, width=200, height=300)
 LARGE_BOX: ContentBox = ContentBox(left=40, top=60, width=820, height=1_080)
 # The frame of Select content that the user gave, which is smaller than the block of the page that is changed
 HAND_FRAME: Rect = Rect(left=130, top=160, width=140, height=420)
+# Two scans smaller than the smallest page, one taller and one wider, in pixels
+SMALL_SCANS: tuple[tuple[int, int], ...] = ((40, 41), (41, 40))
 
 
 async def margins_of(kit: ProcessingKit, book_id: BookId, page: Page) -> PageVersion:
@@ -81,6 +84,55 @@ def size_of(version: PageVersion) -> tuple[int, int]:
 class TestOnePageSizeForTheBook:
     """Tests for the page size that is by the book, which needs no measure of the book to be one for every page."""
 
+    async def test_blank_sheets_share_a_frame_without_type_or_resolution(
+        self, fx_cv_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify unprinted sheets use one format even when one page gains a manual box.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        :param fx_open_book: Opens the test book.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for index, size in enumerate((SHEET_SIZE_PX, (600, 800), (720, 960))):
+            image = png_bytes(Image.new('L', size, PAPER))
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
+
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            await use_recipe(fx_cv_kit, actor, book_id, stage, key)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        versions = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
+        reference = Rect.from_data(versions[0].data[VersionData.CONTENT_FRAME])
+
+        for version in versions:
+            frame = Rect.from_data(version.data[VersionData.CONTENT_FRAME])
+            expect(size_of(version) == size_of(versions[0]))
+            expect((frame.width, frame.height, frame.top) == (reference.width, reference.height, reference.top))
+            # The left page swaps the inner and outer margins.
+            expect(
+                frame.left == reference.left
+                or frame.left + frame.width == pytest.approx(size_of(version)[0] - reference.left)
+            )
+            expect(VersionData.CONTENT_BOX not in version.data)
+            expect(VersionData.DPI not in version.data)
+
+        page = pages[-1]
+        edit_key = await fx_cv_kit.edit_key(book_id, page, Stage.GEOMETRY, NORMALIZE)
+        await fx_cv_kit.edits().save(
+            fx_open_book(actor, book_id), edit_key, NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX), None
+        )
+
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
+        changed = await margins_of(fx_cv_kit, book_id, page)
+
+        expect(VersionData.CONTENT_BOX in changed.data)
+        expect(size_of(changed) == size_of(versions[0]))
+        expect(changed.data[VersionData.CONTENT_FRAME] == versions[0].data[VersionData.CONTENT_FRAME])
+        assert_expectations()
+
     async def test_a_run_on_all_pages_gives_every_page_one_size_without_a_measure(
         self, fx_cv_kit: ProcessingKit
     ) -> None:
@@ -111,8 +163,14 @@ class TestOnePageSizeForTheBook:
         expect(params[NormalizeParam.PAGE_WIDTH] == 0 and params[NormalizeParam.PAGE_HEIGHT] == 0)
         assert_expectations()
 
-    async def test_plate_and_text_share_the_first_automatic_measurement(self, fx_cv_kit: ProcessingKit) -> None:
-        """Verify the largest block in another recipe determines the sheet even on the first run.
+    @pytest.mark.parametrize('fixed_plate', [False, True])
+    async def test_plate_and_text_share_the_first_automatic_measurement(
+        self, fx_cv_kit: ProcessingKit, *, fixed_plate: bool
+    ) -> None:
+        """Verify a plate can determine the sheet by measurement or explicit format on the first run.
+
+        :param fixed_plate: Whether the plate has a complete format and skips the measuring pass.
+        :type fixed_plate: bool
 
         :param fx_cv_kit: The processing kit with the real OpenCV plugins.
         :type fx_cv_kit: ProcessingKit
@@ -127,6 +185,8 @@ class TestOnePageSizeForTheBook:
                 params = {}
                 if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
                     params[NormalizeParam.MARGIN_TOP.value] = MARGIN_TOP_BY_HAND
+                    if fixed_plate:
+                        params.update(page_width=SHEET_SIZE_PX[0], page_height=SHEET_SIZE_PX[1], line_height=30.0)
                 draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
                 await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
@@ -135,6 +195,8 @@ class TestOnePageSizeForTheBook:
         text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
 
         expect(size_of(text) == size_of(plate))
+        if fixed_plate:
+            expect(size_of(text) == SHEET_SIZE_PX)
         expect(size_of(text)[0] >= Rect.from_data(plate.data[VersionData.CONTENT_BOX]).width)
 
         assert_expectations()
@@ -206,6 +268,28 @@ class TestOnePageSizeForTheBook:
         expect(size_of(changed) == before)
         expect(size_of(changed) == size_of(await margins_of(fx_cv_kit, book_id, pages[LARGEST])))
         assert_expectations()
+
+    async def test_small_inputs_produce_a_valid_shared_sheet(self, fx_cv_kit: ProcessingKit) -> None:
+        """Leave tiny scans at native scale and pad to the smallest sheet the second pass accepts.
+
+        :param fx_cv_kit: Isolated image processing service.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for index, size in enumerate(SMALL_SCANS):
+            image = png_bytes(Image.new('L', size, PAPER))
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
+
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            await use_recipe(fx_cv_kit, actor, book_id, stage, key)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        for page, original in zip(pages, SMALL_SCANS, strict=True):
+            result = await margins_of(fx_cv_kit, book_id, page)
+            assert size_of(result) == (MIN_PAGE_PX, MIN_PAGE_PX)
+            scan = Rect.from_data(result.data[VersionData.SCAN_FRAME])
+            assert (scan.width, scan.height) == original
 
 
 class TestWhatTheUserSetsOnAPage:

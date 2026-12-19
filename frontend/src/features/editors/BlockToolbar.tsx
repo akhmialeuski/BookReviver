@@ -1,0 +1,135 @@
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { boundsOf, newZone } from '@/features/editors/regions';
+import { type LayoutBlock, type Size, ZoneMode } from '@/features/processing/shapes';
+import { MESSAGES } from '@/shared/messages';
+import { Button } from '@/shared/ui/button';
+
+/**
+ * The toolbar of the blocks of a page in reading order: the list to pick a block from, its kind, its place in the order,
+ * and the buttons that add a block and take one away.
+ *
+ * Every change saves the whole list of blocks, so the order the reader leaves is the order the page is read in.
+ */
+
+const labels = MESSAGES.editors.regions;
+/** The kind of a block the reader adds, which they change in the toolbar once it stands on the page. */
+export const NEW_BLOCK_KIND = 'text';
+const field = 'h-8 max-w-40 rounded-md border border-input bg-background px-2 text-sm';
+
+/** The list is the reading order itself. Reordering never sorts the frames by position again. */
+export function BlockToolbar({
+  blocks,
+  selected,
+  select,
+  size,
+  save,
+}: {
+  blocks: LayoutBlock[];
+  selected: number | null;
+  select: (place: number | null) => void;
+  size: Size;
+  save: (blocks: LayoutBlock[]) => void;
+}): React.JSX.Element {
+  const active = selected === null ? undefined : blocks[selected];
+
+  const move = (offset: number) => {
+    if (selected === null || !active) return;
+    const next = blocks.slice();
+    next.splice(selected, 1);
+    next.splice(selected + offset, 0, active);
+    select(selected + offset);
+    save(next);
+  };
+
+  const add = () => {
+    const [left, top, width, height] = boundsOf(newZone(ZoneMode.Add, size).points);
+    select(blocks.length);
+    save([...blocks, { kind: NEW_BLOCK_KIND, rect: { left, top, width, height } }]);
+  };
+
+  return (
+    <div
+      className="absolute top-2 left-1/2 flex max-w-full -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg border bg-background p-1 shadow-sm"
+      data-testid="layout-toolbar"
+    >
+      <select
+        className={field}
+        aria-label={labels.readingOrder}
+        value={active ? String(selected) : ''}
+        onChange={(e) => select(e.target.value === '' ? null : Number(e.target.value))}
+      >
+        <option value="">
+          {labels.overview} ({blocks.length})
+        </option>
+        {blocks.map(({ kind }, index) => (
+          <option key={String(index + 1)} value={index}>
+            {index + 1}. {labels.blockNames[kind] ?? kind}
+          </option>
+        ))}
+      </select>
+      {active && (
+        <>
+          <select
+            className={field}
+            aria-label={labels.blockType}
+            value={active.kind}
+            onChange={(e) =>
+              save(
+                blocks.map((block, i) =>
+                  i === selected ? { ...block, kind: e.target.value } : block,
+                ),
+              )
+            }
+          >
+            {Object.entries(labels.blockNames).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={labels.earlier}
+            title={labels.earlier}
+            disabled={selected === 0}
+            onClick={() => move(-1)}
+          >
+            <ArrowUpIcon />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={labels.later}
+            title={labels.later}
+            disabled={selected === blocks.length - 1}
+            onClick={() => move(1)}
+          >
+            <ArrowDownIcon />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={labels.remove}
+            title={labels.remove}
+            onClick={() => {
+              select(null);
+              save(blocks.filter((_, i) => i !== selected));
+            }}
+          >
+            <Trash2Icon />
+          </Button>
+        </>
+      )}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={labels.create}
+        title={labels.create}
+        onClick={add}
+      >
+        <PlusIcon />
+      </Button>
+    </div>
+  );
+}

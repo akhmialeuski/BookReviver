@@ -37,12 +37,12 @@ export function newZone(mode: ZoneMode, size: Size): ZoneShape {
 
 /** Add a zone after the others. */
 export function addZone(regions: RegionsShape, zone: ZoneShape): RegionsShape {
-  return { zones: [...regions.zones, zone] };
+  return { ...regions, zones: [...regions.zones, zone] };
 }
 
 /** Take a zone away. */
 export function removeZone(regions: RegionsShape, index: number): RegionsShape {
-  return { zones: regions.zones.filter((_, place) => place !== index) };
+  return { ...regions, zones: regions.zones.filter((_, place) => place !== index) };
 }
 
 /**
@@ -63,6 +63,7 @@ export function moveCorner(
 ): RegionsShape {
   const point = clampToScan(to, size);
   return {
+    ...regions,
     zones: regions.zones.map((entry, place) =>
       place === zone
         ? { ...entry, points: entry.points.map((old, at) => (at === corner ? point : old)) }

@@ -1,18 +1,20 @@
 """Docling Heron RT-DETRv2, with XY-cut for left-to-right pages."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import cv2
 import numpy as np
 from attrs import frozen
 from PIL import Image
 
-from bookreviver.domain.geometry import Point, Rect, Zone, ZoneMode
+from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Zone, ZoneMode
 from bookreviver.domain.layout import BlockKind
 from bookreviver.plugins.kit.models import install_model, models_dir, onnx_session
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from bookreviver.ports.processing import ProcessorSettings
 
 # Model card, config.json and preprocessor_config.json at this revision specify the class
@@ -22,8 +24,26 @@ URL = f'https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve
 DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
 MODEL_NAME: str = 'heron.onnx'
 CONFIDENCE = 0.6
-# The model numbers its classes in the order the kinds of a block are declared in
-CLASSES: tuple[BlockKind, ...] = tuple(BlockKind)
+# The kinds the model finds, in the order of the numbers it gives its classes
+CLASSES: tuple[BlockKind, ...] = (
+    BlockKind.CAPTION,
+    BlockKind.FOOTNOTE,
+    BlockKind.FORMULA,
+    BlockKind.LIST_ITEM,
+    BlockKind.PAGE_FOOTER,
+    BlockKind.PAGE_HEADER,
+    BlockKind.PICTURE,
+    BlockKind.SECTION_HEADER,
+    BlockKind.TABLE,
+    BlockKind.TEXT,
+    BlockKind.TITLE,
+    BlockKind.DOCUMENT_INDEX,
+    BlockKind.CODE,
+    BlockKind.CHECKBOX_SELECTED,
+    BlockKind.CHECKBOX_UNSELECTED,
+    BlockKind.FORM,
+    BlockKind.KEY_VALUE_REGION,
+)
 
 
 def install_layout_model(settings: ProcessorSettings | None) -> None:
@@ -45,9 +65,38 @@ class Block:
     :ivar score: How sure the model is of the kind, from 0 to 1.
     """
 
+    SCORE_KEY: ClassVar[str] = 'score'
+
     kind: BlockKind
     rect: Rect
-    score: float
+    score: float | None
+
+    def to_data(self, scale: float) -> dict[str, object]:
+        """Write the block as a version records it, under the keys of a block the user placed and its score.
+
+        :param scale: Ratio of the pixels of the version to the pixels of the image the model read.
+        :type scale: float
+        :returns: The kind, the score and the frame in the pixels of the version.
+        :rtype: dict[str, object]
+        """
+        return {
+            LayoutRegion.KIND_KEY: self.kind.value,
+            self.SCORE_KEY: self.score,
+            LayoutRegion.RECT_KEY: self.rect.scaled(scale).to_data(),
+        }
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Read a block a version recorded, which has no score when the user placed it.
+
+        :param data: The kind, the frame and the score if there is one.
+        :type data: Mapping[str, Any]
+        :returns: The block in the pixels of the version.
+        :rtype: Self
+        """
+        return cls(
+            BlockKind(data[LayoutRegion.KIND_KEY]), Rect.from_data(data[LayoutRegion.RECT_KEY]), data.get(cls.SCORE_KEY)
+        )
 
     def zone(self) -> Zone:
         """Convert exclusive detection bounds to inclusive mask pixels.
@@ -63,29 +112,68 @@ class Block:
         )
 
 
+def _bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]:
+    """Find maximal overlapping intervals on a single axis of the page.
+
+    :param blocks: Rectangles to project.
+    :type blocks: list[Block]
+    :param columns: Project on the horizontal axis to find columns, otherwise find rows.
+    :type columns: bool
+    :returns: Connected bands in spatial order.
+    :rtype: list[list[Block]]
+    """
+    bands: list[list[Block]] = []
+    end = 0.0
+    for block in sorted(blocks, key=lambda b: b.rect.left if columns else b.rect.top):
+        rect = block.rect
+        start, extent = (rect.left, rect.width) if columns else (rect.top, rect.height)
+        # Detection rectangles are half open. Touching edges admit a cut through neither interior.
+        if not bands or start >= end:
+            bands.append([])
+        bands[-1].append(block)
+        end = max(end, start + extent)
+    return bands
+
+
+def _sections(rows: list[list[Block]]) -> list[list[Block]]:
+    """Keep adjacent rows in the same section while they admit a shared vertical cut.
+
+    :param rows: Non-overlapping horizontal bands in page order.
+    :type rows: list[list[Block]]
+    :returns: Sections separated by spanning regions.
+    :rtype: list[list[Block]]
+    """
+    sections: list[list[Block]] = []
+    current = rows[0]
+    for row in rows[1:]:
+        combined = current + row
+        if len(_bands(combined, columns=True)) > 1:
+            current = combined
+        else:
+            sections.append(current)
+            current = row
+    return [*sections, current]
+
+
 def reading_order(blocks: list[Block]) -> list[Block]:
-    """Split on empty projections, first between columns then between rows.
+    """Apply recursive XY-cut, preserving columns between full-width headings and footnotes.
 
     :param blocks: Detected regions.
     :type blocks: list[Block]
-    :returns: Left-to-right column order, with spanning headings above their columns.
+    :returns: Left-to-right columns with each column read from top to bottom.
     :rtype: list[Block]
     """
     if len(blocks) <= 1:
         return blocks
-
-    # A vertical cut through a spanning title is impossible. A horizontal cut releases the
-    # title before projecting again, so independent columns are read from top to bottom.
-    for start, extent in (('left', 'width'), ('top', 'height')):
-        ordered = sorted(blocks, key=lambda b: getattr(b.rect, start))
-        end = 0.0
-        for index, block in enumerate(ordered):
-            pos = getattr(block.rect, start)
-            if index and pos >= end:
-                return reading_order(ordered[:index]) + reading_order(ordered[index:])
-            end = max(end, pos + getattr(block.rect, extent))
-
-    return sorted(blocks, key=lambda b: (b.rect.top, b.rect.left))
+    groups = _bands(blocks, columns=True)
+    if len(groups) == 1:
+        rows = _bands(blocks, columns=False)
+        if len(rows) == 1:
+            return sorted(blocks, key=lambda b: (b.rect.top, b.rect.left))
+        # A spanning footer closes the vertical gutter. Taking the first horizontal
+        # gap would interleave aligned paragraphs across the columns above it.
+        groups = _sections(rows)
+    return [block for group in groups for block in reading_order(group)]
 
 
 def detect(
@@ -131,7 +219,7 @@ def detect(
     # suppression keeps its strongest interpretation, even when labels disagree.
     indices = cv2.dnn.NMSBoxes(
         [(b.rect.left, b.rect.top, b.rect.width, b.rect.height) for b in candidates],
-        [b.score for b in candidates],
+        [b.score or 0.0 for b in candidates],
         0.0,
         overlap,
     )

@@ -10,6 +10,7 @@ the curves. ``CurveSet`` holds the fitted curves and makes both the full mesh th
 summary the editor shows.
 """
 
+import math
 from typing import TYPE_CHECKING
 
 import cv2
@@ -48,6 +49,9 @@ RESIDUAL_CONFIDENCE_FACTOR: float = 2.0
 PAPER_SHARE: float = 0.5
 # The fewest curves a page is flattened between
 MIN_CURVES: int = 2
+PERCENT: int = 100
+# Both ends meet at the centre at the largest admissible width.
+MAX_GUTTER_PERCENT: int = PERCENT // 2
 
 
 class CurveSet:
@@ -159,13 +163,17 @@ class TextLinesMethod:
         self._min_lines = min_lines
         self._max_residual = max_residual
 
-    def find(self) -> Flattening | Unfound:
+    def find(self, lines: Sequence[LineSample] | None = None) -> Flattening | Unfound:
         """Search the lines of text and fit a curve to each.
+
+        :param lines: Existing samples from scoring the same input page.
+        :type lines: Sequence[LineSample] | None
 
         :returns: The flattening, or the report that too few lines were found to tell how the page is bent.
         :rtype: Flattening | Unfound
         """
-        lines = TextLineSearch(self._image).find()
+        if lines is None:
+            lines = TextLineSearch(self._image).find()
         width = self._image.shape[1]
         if len(lines) < max(self._min_lines, MIN_CURVES):
             mesh = CurveSet(lines, width).summary() if len(lines) >= MIN_CURVES else None
@@ -173,45 +181,114 @@ class TextLinesMethod:
         return CurveSet(lines, width).flattening(self._max_residual)
 
 
-class GutterFit:
-    """Fit independent edge slopes and quadratic curls joined tangentially to the flat centre."""
+class GutterCurve:
+    """Least-squares edge with two independently signed curls and a straight centre.
 
-    def __init__(self, edges: Sequence[LineSample], percent: int) -> None:
-        """Fit both edges sampled in the same bands.
+    :ivar error: The root mean square distance of the edge from the fitted curve, in source pixels.
+    :ivar percent: The width of each curled end, in percent of the width of the paper.
+    """
 
-        :param edges: Top and bottom of the sheet.
-        :type edges: Sequence[LineSample]
-        :param percent: Width of each curved end as a percentage of the sheet.
-        :type percent: int
+    def __init__(self, edge: LineSample, percent: float | None) -> None:
+        """Fit a specified width or refine the best whole percentage on the sampled edge.
+
+        :param edge: Measured upper or lower boundary.
+        :type edge: LineSample
+        :param percent: Width of each end, or None to measure this edge independently.
+        :type percent: float | None
         """
-        x = edges[0].x
-        half_band = float(np.median(np.diff(x))) / 2
+        half_band = float(np.median(np.diff(edge.x))) / 2
+        self._left = edge.left - half_band
+        self._span = edge.right + half_band - self._left
 
-        self._left = edges[0].left - half_band
-        self._span = edges[0].right + half_band - self._left
-        self._reach = percent / 100
+        # A constant edge has an exact zero-error solution for every width. There is no
+        # measurable curl, so do not let rounding noise select an arbitrary knot.
+        if percent is None and np.ptp(edge.y) == 0:
+            self.percent = 0.0
+            self.error = 0.0
+            self._fit = np.array([edge.y[0], 0.0, 0.0, 0.0])
+            return
 
-        measured = np.column_stack([edge.y for edge in edges])
-        basis = self._basis(x)
+        self.error, self.percent, self._fit = (
+            self._candidate(edge, percent) if percent is not None else self._measure(edge, half_band)
+        )
 
-        # Linear least squares fits both measured edges without assuming that the curls have the same sign.
-        # Squared hinges vanish with zero first derivative at the joins, so the straight centre has no kink.
-        self._fit, _, self._rank, _ = np.linalg.lstsq(basis, measured, rcond=None)
+    def _measure(self, edge: LineSample, half_band: float) -> tuple[float, float, Floats]:
+        """Locate the bend on the coarse grid, then resolve it at sample centres and boundaries.
 
-        self._error = float(np.sqrt(np.mean((basis @ self._fit - measured) ** 2, axis=0)).max())
+        :param edge: Observed paper boundary.
+        :type edge: LineSample
+        :param half_band: Half a sampled column in source pixels.
+        :type half_band: float
+        :returns: RMS error, width in percent and fitted coefficients.
+        :rtype: tuple[float, float, Floats]
+        """
+        # At every fixed knot SVD least squares solves for the slope, intercept and both
+        # signed amplitudes. Keep the coarse solution unless a finer knot reduces RMS.
+        best = min(self._candidate(edge, width) for width in range(1, MAX_GUTTER_PERCENT + 1))
+        step = PERCENT * half_band / self._span
+        lower = max(1.0, best[1] - 1)
+        upper = min(MAX_GUTTER_PERCENT, best[1] + 1)
+        for index in range(math.ceil(lower / step), math.floor(upper / step) + 1):
+            candidate = self._candidate(edge, index * step)
+            if candidate[0] < best[0]:
+                best = candidate
+        return best
 
-    def _basis(self, x: Floats) -> Floats:
-        """Evaluate the straight and curved terms, extending the ends level beyond the paper.
+    def _candidate(self, edge: LineSample, width: float) -> tuple[float, float, Floats]:
+        """Score one fixed width, excluding fits with unidentifiable coefficients.
+
+        :param edge: Sampled sheet boundary.
+        :type edge: LineSample
+        :param width: Width in percent of the detected paper.
+        :type width: float
+        :returns: RMS error, width and fitted coefficients.
+        :rtype: tuple[float, float, Floats]
+        """
+        basis = self._basis(edge.x, width)
+        fit, _, rank, _ = np.linalg.lstsq(basis, edge.y, rcond=None)
+        error = float(np.sqrt(np.mean((basis @ fit - edge.y) ** 2))) if rank == basis.shape[1] else float('inf')
+        return error, width, fit
+
+    def _basis(self, x: Floats, width: float) -> Floats:
+        """Evaluate the spline basis, extending the ends level beyond the paper.
 
         :param x: Column positions.
         :type x: Floats
+        :param width: Width of each end in percent.
+        :type width: float
         :returns: Intercept, slope and the two independent bends.
         :rtype: Floats
         """
         place = np.clip((x - self._left) / self._span, 0, 1)
-        left = np.maximum(0, self._reach - place)
-        right = np.maximum(0, place - (1 - self._reach))
+        reach = width / PERCENT
+        # Squared hinges have zero value and slope at the join, avoiding a kink.
+        left = np.maximum(0, reach - place)
+        right = np.maximum(0, place - (1 - reach))
         return np.column_stack((np.ones_like(place), place, left**2, right**2))
+
+    def at(self, columns: Floats) -> Floats:
+        """Evaluate the selected edge at full resolution.
+
+        :param columns: Source columns.
+        :type columns: Floats
+        :returns: Heights along this edge.
+        :rtype: Floats
+        """
+        return np.asarray(self._basis(columns, self.percent) @ self._fit, dtype=np.float64)
+
+
+class GutterFit:
+    """Fit the top and bottom independently to allow different extents of curvature."""
+
+    def __init__(self, edges: Sequence[LineSample], percent: float | None) -> None:
+        """Fit both boundaries of the sheet.
+
+        :param edges: Top and bottom of the sheet.
+        :type edges: Sequence[LineSample]
+        :param percent: Explicit width in percent or None for automatic measurement.
+        :type percent: float | None
+        """
+        self._curves = [GutterCurve(edge, percent) for edge in edges]
 
     def flattening(self, width: int, max_residual: float) -> Flattening | Unfound:
         """Construct the vertical field directly, avoiding a second global polynomial fit.
@@ -223,17 +300,15 @@ class GutterFit:
         :returns: Flattening or a review request for an unreliable fit.
         :rtype: Flattening | Unfound
         """
-        profiles = self._basis(np.arange(width, dtype=np.float64)) @ self._fit
-        residual = self._error * RESIDUAL_WIDTH_PX / width
+        columns = np.arange(width, dtype=np.float64)
+        profiles = np.column_stack([curve.at(columns) for curve in self._curves])
+        residual = max(curve.error for curve in self._curves) * RESIDUAL_WIDTH_PX / width
 
-        if (
-            self._rank < len(self._fit)
-            or np.any(profiles[:, 1] - profiles[:, 0] < MIN_ROW_GAP_PX)
-            or residual > max_residual
-        ):
+        if np.any(profiles[:, 1] - profiles[:, 0] < MIN_ROW_GAP_PX) or residual > max_residual:
             return Unfound(lines=MIN_CURVES, reason=ReviewReason.HIGH_RESIDUAL)
 
-        targets = (self._basis(np.array([(width - 1) / 2])) @ self._fit)[0]
+        centre = np.array([(width - 1) / 2])
+        targets = np.array([curve.at(centre)[0] for curve in self._curves])
         offsets = np.zeros((MIN_CURVES, width, 2))
         offsets[:, :, 1] = (profiles - targets).T
 
@@ -244,6 +319,7 @@ class GutterFit:
             field=FlatteningField(targets=targets, offsets=offsets),
             mesh=Mesh(rows=rows),
             lines=MIN_CURVES,
+            gutter_widths=(self._curves[0].percent, self._curves[1].percent),
             residual=residual,
             confidence=max(0.0, 1 - residual / (RESIDUAL_CONFIDENCE_FACTOR * max_residual)),
         )
@@ -252,15 +328,16 @@ class GutterFit:
 class PageEdgesMethod:
     """Finds how a page is bent by the top and the bottom edge of its sheet, for pages with few lines of text."""
 
-    def __init__(self, image: Samples, *, max_residual: float, gutter_percent: int = 0) -> None:
+    def __init__(self, image: Samples, *, max_residual: float, gutter_percent: float | None = 0) -> None:
         """Shrink the page and keep the limit.
 
         :param image: The samples of the page.
         :type image: Samples
         :param max_residual: Residual above which the page is marked for review, in pixels per thousand of the width.
         :type max_residual: float
-        :param gutter_percent: Share of each end of a curve fitted on its own, zero for one curve across the page.
-        :type gutter_percent: int
+        :param gutter_percent: Share of each end of a curve fitted on its own, zero for one curve across the page, None
+                               for widths found from the page.
+        :type gutter_percent: float | None
         """
         self._gutter_percent = gutter_percent
 
@@ -290,12 +367,10 @@ class PageEdgesMethod:
         split = OtsuSplit.of(self._brightness)
         if split.contrast < MIN_TONE_CONTRAST:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
-
-        sheet = sheet_of(self._brightness, split.threshold)
+        sheet = sheet_of(self._brightness, split.threshold, reconstruct=self._gutter_percent != 0)
         if sheet is None:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
-
-        if self._gutter_percent:
+        if self._gutter_percent != 0:
             return self._local_fit(sheet=sheet)
 
         tops: list[tuple[float, float]] = []
@@ -351,37 +426,61 @@ class PageEdgesMethod:
         return LineSample(x=places[:, 0], y=places[:, 1])
 
 
-def check_text_lines(source: Samples, result: Samples) -> ReviewReason | None:
-    """Accept a text warp only when the typical row is closer to horizontal.
+def matched_lines(
+    before: Sequence[LineSample], after: Sequence[LineSample], field: FlatteningField
+) -> list[LineSample]:
+    """Match measured output lines to original samples using the actual remapping field.
 
-    :param source: Original page.
-    :type source: Samples
-    :param result: Candidate of the same size.
-    :type result: Samples
-    :returns: Reason to keep the original, or None for an improvement.
-    :rtype: ReviewReason | None
+    :param before: Original rows in reading order.
+    :type before: Sequence[LineSample]
+    :param after: Detected output rows in reading order.
+    :type after: Sequence[LineSample]
+    :param field: Mapping from corrected pixels to scan pixels.
+    :type field: FlatteningField
+    :returns: One verified output row per original, or an empty list if any correspondence is uncertain.
+    :rtype: list[LineSample]
     """
-    before = TextLineSearch(source).find()
-    if len(before) < MIN_CURVES:
-        return ReviewReason.FEW_LINES
-    after = TextLineSearch(result).find()
-    # A changed count may indicate clipping or merged rows. A lower error on fewer rows is inconclusive.
-    if len(after) != len(before):
-        return ReviewReason.LOW_CONFIDENCE
-    return None if row_error(after) < row_error(before) else ReviewReason.HIGH_RESIDUAL
+    if len(before) < MIN_CURVES or len(after) < len(before):
+        return []
 
+    mapped = [field.source_points(line.x, line.y) for line in after]
+    # A projected row that doubles back cannot be interpolated as a function of x.
+    candidates = [index for index, (x, _) in enumerate(mapped) if np.all(np.diff(x) > 0)]
+    if len(candidates) < len(before):
+        return []
 
-def row_error(rows: Sequence[LineSample]) -> float:
-    """Measure how far the rows of text of a page are from horizontal.
+    matches: list[int] = []
+    for number, line in enumerate(before):
+        # At each source column, half the distance to the closest other baseline
+        # bounds a disjoint neighbourhood. No fixed distance depends on font or DPI.
+        spacing = np.min(
+            [
+                np.abs(np.interp(line.x, other.x, other.y) - line.y)
+                for index, other in enumerate(before)
+                if index != number
+            ],
+            axis=0,
+        )
 
-    :param rows: The rows of text found on the page.
-    :type rows: Sequence[LineSample]
-    :returns: The median of the RMS distance of each row from its horizontal line, in pixels.
-    :rtype: float
-    """
-    # The least-squares horizontal line is the mean height, so its RMS error is the population
-    # standard deviation. Take the median to give each line one vote regardless of length.
-    return float(np.median([np.std(line.y) for line in rows]))
+        distances = np.stack(
+            [
+                np.abs(np.interp(line.x, mapped[i][0], mapped[i][1], left=np.inf, right=np.inf) - line.y)
+                for i in candidates
+            ]
+        )
+
+        # A sample votes only for its unique nearest projected line. A strict majority
+        # prevents newly resolved lines in a wide gap from displacing the original.
+        closest, runner_up = np.partition(distances, 1, axis=0)[:2]
+        valid = (closest < runner_up) & (2 * closest < spacing)
+        votes = np.bincount(np.argmin(distances, axis=0)[valid], minlength=len(candidates))
+        winner = candidates[int(np.argmax(votes))]
+
+        if 2 * np.max(votes) <= line.x.size or (matches and winner <= matches[-1]):
+            return []
+        matches.append(winner)
+
+    return [after[index] for index in matches]
 
 
 def oriented_grid(grid: Floats) -> bool:

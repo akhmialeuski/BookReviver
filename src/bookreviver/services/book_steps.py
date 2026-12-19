@@ -78,3 +78,22 @@ class BookSteps:
             (book_step := self.of(step)) is not None and book_step.leaves_to_book(step.params)
             for _, step in recipe.indexed_steps_through(through_step_id)
         )
+
+    def first(self, recipe: Recipe, *, through_step_id: StepId | None = None) -> tuple[Step, BookStep] | None:
+        """Give the first step of a recipe whose plugin reads the book, with the half of the plugin that reads it.
+
+        :param recipe: Recipe of the stage.
+        :type recipe: Recipe
+        :param through_step_id: The last step the run goes over, or None for every step that is on.
+        :type through_step_id: StepId | None
+        :returns: The step and its half, or None when no step the run goes over reads the book.
+        :rtype: tuple[Step, BookStep] | None
+        """
+        return next(
+            (
+                (step, book_step)
+                for _, step in recipe.indexed_steps_through(through_step_id)
+                if (book_step := self.of(step)) is not None
+            ),
+            None,
+        )

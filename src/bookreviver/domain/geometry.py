@@ -17,6 +17,7 @@ from attrs import field, frozen, validators
 
 from bookreviver.domain.errors import UnsupportedTransformError
 from bookreviver.domain.labels import LabeledStrEnum
+from bookreviver.domain.layout import BlockKind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -455,17 +456,55 @@ class Zone:
 
 
 @frozen(kw_only=True)
+class LayoutRegion:
+    """One manually classified frame in the reading order of a page.
+
+    :ivar kind: What the person says the frame holds.
+    :ivar rect: The frame, in the pixels of the image.
+    """
+
+    KIND_KEY: ClassVar[str] = 'kind'
+    RECT_KEY: ClassVar[str] = 'rect'
+
+    kind: BlockKind = field(converter=BlockKind)
+    rect: Rect
+
+    def to_data(self) -> dict[str, object]:
+        """Write this block without assigning a machine confidence to a hand edit.
+
+        :returns: The block kind and frame.
+        :rtype: dict[str, object]
+        """
+        return {self.KIND_KEY: self.kind.value, self.RECT_KEY: self.rect.to_data()}
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Build a block from the JSON data ``to_data`` wrote.
+
+        :param data: The kind and the frame.
+        :type data: Mapping[str, Any]
+        :returns: The block.
+        :rtype: Self
+        """
+        return cls(kind=data[cls.KIND_KEY], rect=Rect.from_data(data[cls.RECT_KEY]))
+
+
+@frozen(kw_only=True)
 class Regions:
     """The picture zones the user added to the ones a step found, or removed from them, in the order they drew them.
 
     :ivar zones: The zones, each applied after the one before it.
+    :ivar blocks: The blocks of the page in reading order as the user left them, an empty tuple for a page they left
+                  with none, or None for a page whose blocks the step finds.
     """
 
     ZONES_KEY: ClassVar[str] = 'zones'
+    BLOCKS_KEY: ClassVar[str] = 'blocks'
 
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
 
     zones: tuple[Zone, ...] = ()
+    blocks: tuple[LayoutRegion, ...] | None = None
 
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.
@@ -475,7 +514,12 @@ class Regions:
         :returns: The regions with every zone scaled.
         :rtype: Self
         """
-        return type(self)(zones=tuple(zone.scaled(factor) for zone in self.zones))
+        blocks = (
+            None
+            if self.blocks is None
+            else tuple(LayoutRegion(kind=b.kind, rect=b.rect.scaled(factor)) for b in self.blocks)
+        )
+        return type(self)(zones=tuple(zone.scaled(factor) for zone in self.zones), blocks=blocks)
 
     def to_data(self) -> dict[str, Any]:
         """Return the regions as JSON data.
@@ -483,7 +527,13 @@ class Regions:
         :returns: The zones as a list.
         :rtype: dict[str, Any]
         """
-        return {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
+        data: dict[str, Any] = {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
+
+        # Preserve the serialized representation and edit hashes of picture-only corrections.
+        if self.blocks is not None:
+            data[self.BLOCKS_KEY] = [block.to_data() for block in self.blocks]
+
+        return data
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> Self:
@@ -494,7 +544,11 @@ class Regions:
         :returns: The regions.
         :rtype: Self
         """
-        return cls(zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]))
+        blocks = None
+        if cls.BLOCKS_KEY in data:
+            blocks = tuple(LayoutRegion.from_data(block) for block in data[cls.BLOCKS_KEY])
+
+        return cls(zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]), blocks=blocks)
 
 
 @frozen(kw_only=True)
