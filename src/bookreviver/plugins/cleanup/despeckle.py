@@ -134,6 +134,7 @@ class SpeckFinder:
         limit = SPECK_AREA_SHARES[self._params.strength - MIN_STRENGTH] * self.line_height**2
         specks = self._areas <= limit
         specks[0] = False  # Label 0 is the background
+
         if self._params.protect_diacritics and specks.any():
             letters = ~specks
             letters[0] = False
@@ -146,9 +147,11 @@ class SpeckFinder:
             # Protect the entire component even if only one pixel touches a letter's neighbourhood.
             touching = specks[self._labels] & (near != 0)
             specks[self._labels[touching]] = False
+
         if protected is not None:
             # Keep complete connected components even when only part of a mark lies in the OCR box.
             specks[self._labels[protected]] = False
+
         return np.asarray(specks[self._labels], dtype=np.bool_), int(specks.sum())
 
 
@@ -233,11 +236,16 @@ class Despeckle(InkProcessor, ModelUser):
         params = DespeckleParams.model_validate(step_input.params)
         ink, _ = self.ink_of(image, step_input)
         protected = self._recognized(ink, params.language) if params.protect_symbols else None
+
         removed, count = SpeckFinder(ink, params).find(protected)
+
         cleaned = image.copy()
         cleaned[removed] = WHITE
+
         target = step_input.workdir / DESPECKLED_IMAGE_NAME
         write_png(cleaned, target, facts=step_input.input_data)
+
         mask = step_input.workdir / MASK_IMAGE_NAME
         write_png(np.multiply(removed, WHITE, dtype=np.uint8), mask)
+
         return self.finish(step_input, shown=target, samples=cleaned, data={VersionData.SPECKS: count}, mask=mask)

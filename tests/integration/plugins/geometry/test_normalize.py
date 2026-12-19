@@ -888,6 +888,7 @@ class TestNormalizeContentBox:
         :type tmp_path: Path
         """
         blank = Image.new('L', SHEET_SIZE_PX, PAPER)
+
         output = run_on(
             fx_normalize,
             save(blank, tmp_path / BLOCK_NAME),
@@ -895,7 +896,9 @@ class TestNormalizeContentBox:
             params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
             facts=SCAN,
         )
+
         expect(output.review is ReviewReason.NOT_APPLIED)
+
         placed = Rect.from_data(output.data[VersionData.FRAME])
         expect(placed.width == pytest.approx(PAGE_WIDTH_PX - MARGIN_INNER_PX - MARGIN_OUTER_PX))
         expect(placed.width / placed.height == pytest.approx(SHEET_SIZE_PX[0] / SHEET_SIZE_PX[1]))
@@ -1079,12 +1082,14 @@ class TestNormalizeUncutInput:
         block = text_block()
         sheet = sheet_with(block)
         frame = Rect(left=BLOCK_AT_PX[0], top=BLOCK_AT_PX[1], width=block.width, height=block.height)
+
         facts: MetadataMap = {
             **SCAN,
             VersionData.WIDTH_PX: sheet.width,
             VersionData.HEIGHT_PX: sheet.height,
             VersionData.CONTENT_FRAME: frame.to_data(),
         }
+
         output = run_on(
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
@@ -1098,9 +1103,12 @@ class TestNormalizeUncutInput:
             facts=facts,
             side=PageSide.RIGHT,
         )
+
         assert output.image is not None
+
         placed = Rect.from_data(output.data[VersionData.FRAME])
         left, top, right, bottom = ink_box(output.image)
+
         expect(
             Rect.from_data(output.data[VersionData.CONTENT_FRAME])
             == Rect(
@@ -1110,6 +1118,7 @@ class TestNormalizeUncutInput:
                 height=PAGE_HEIGHT_PX - MARGIN_TOP_PX - MARGIN_BOTTOM_PX,
             )
         )
+
         expect(abs(placed.left - left) <= SEARCH_TOLERANCE_PX)
         expect(abs(placed.top - top) <= SEARCH_TOLERANCE_PX)
         expect(abs(placed.left + placed.width - right) <= SEARCH_TOLERANCE_PX)
@@ -1182,12 +1191,15 @@ class TestBookFormat:
         :type pitch: int
         """
         block = stems(height=height, spacing=pitch, lines=5)
+
         result = place(processor=fx_normalize, path=tmp_path, block=block, dpi=dpi, params=FORMAT)
+
         assert result.image is not None
         with Image.open(result.image) as page:
             assert page.size == SHEET
             assert page.info['dpi'] == pytest.approx((BOOK_DPI, BOOK_DPI), abs=0.02)
             occupied = np.flatnonzero((np.asarray(page) < 128).any(axis=1))
+
         assert occupied[0] == WORK_AREA.top
         assert np.flatnonzero(np.diff(occupied) > 1)[0] + 1 == BODY_PX
         assert result.data[VersionData.DPI] == BOOK_DPI
@@ -1209,14 +1221,17 @@ class TestBookFormat:
             dpi=BOOK_DPI,
             params=FORMAT,
         )
+
         blank = run_on(
             processor=fx_normalize,
             image=save(image=Image.new('L', SHEET, PAPER), path=tmp_path / 'blank.png'),
             workdir=tmp_path,
             params=FORMAT,
         )
+
         assert short.data[VersionData.CONTENT_FRAME] == blank.data[VersionData.CONTENT_FRAME] == WORK_AREA.to_data()
         assert Rect.from_data(short.data[VersionData.FRAME]).height == BODY_PX
+
         assert blank.image is not None
         with Image.open(blank.image) as image:
             assert image.size == SHEET
@@ -1266,11 +1281,14 @@ class TestBookFormat:
         """
         count = 20
         block = stems(height=BODY_PX, spacing=40, lines=count)
+
         result = place(processor=fx_normalize, path=tmp_path, block=block, dpi=BOOK_DPI, params=FORMAT)
+
         assert result.review is ReviewReason.TEXT_SIZE
         assert result.image is not None
         with Image.open(result.image) as page:
             occupied = np.flatnonzero((np.asarray(page) < 128).any(axis=1))
+
         assert occupied[0] == WORK_AREA.top
         assert occupied[-1] == WORK_AREA.top + WORK_AREA.height - 1
         assert np.count_nonzero(np.diff(occupied) > 1) + 1 == count
@@ -1304,6 +1322,7 @@ class TestBookFormat:
         :type tmp_path: Path
         """
         frames = []
+
         for tag in (0, 72, 600):
             placed = run_on(
                 fx_normalize,
@@ -1317,7 +1336,9 @@ class TestBookFormat:
                     VersionData.CONTENT_FRAME: Rect(left=61, top=81, width=518, height=728).to_data(),
                 },
             )
+
             frames.append(placed.data[VersionData.CONTENT_FRAME])
             assert not placed.data.get(VersionData.DPI)
             assert placed.data[VersionData.SCAN_DPI] == tag
+
         assert frames[0] == frames[1] == frames[2]

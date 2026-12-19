@@ -138,10 +138,13 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
     trained = tmp_path / tess.TESSDATA_DIR / TRAINED_DATA
     trained.parent.mkdir()
     trained.write_bytes(MODEL_BYTES)
+
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         (tmp_path / name).write_bytes(MODEL_BYTES)
+
     monkeypatch.setattr(httpx, 'stream', refuse)
     models.main([str(tmp_path)])
+
     assert trained.read_bytes() == MODEL_BYTES
 
 

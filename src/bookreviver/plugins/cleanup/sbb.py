@@ -50,12 +50,15 @@ def predict(image: Samples, settings: ProcessorSettings | None, threshold: float
     size = model.get_inputs()[0].shape[1]
     margin = int(size * MARGIN_SHARE)
     stride = size - 2 * margin
+
     height, width = image.shape[:2]
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB if image.ndim == COLOR_PLANES else cv2.COLOR_GRAY2RGB)
+
     # Reflect the scan only beyond physical edges so that dark ink is never padded with a black frame.
     padded = cv2.copyMakeBorder(
         rgb, margin, margin + (-height) % stride, margin, margin + (-width) % stride, cv2.BORDER_REFLECT
     )
+
     ink = np.empty((height, width), dtype=np.bool_)
     for y in range(0, height, stride):
         for x in range(0, width, stride):
@@ -65,4 +68,5 @@ def predict(image: Samples, settings: ProcessorSettings | None, threshold: float
             target[:] = (
                 scores[0, margin : margin + target.shape[0], margin : margin + target.shape[1], INK_CLASS] > threshold
             )
+
     return ink

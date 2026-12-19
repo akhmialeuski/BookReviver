@@ -267,14 +267,18 @@ class Dewarp(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = DewarpParams.model_validate(step_input.params).root
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
+
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
+
         found: Flattening | Unfound
         local = isinstance(params, PageEdgesParams) and params.gutter_percent > 0
+
         if manual is not None:
             found = Flattening(
                 field=FlatteningField.from_mesh(manual, image.shape[1], local=local),
@@ -287,29 +291,39 @@ class Dewarp(ModelProcessor, ModelUser):
             local = data[VersionData.DEWARP_CHOICE] == DewarpMethod.PAGE_EDGES and params.gutter_percent > 0
         else:
             found = self._search(params, image)
+
         if isinstance(found, Unfound):
             data |= {VersionData.LINES: found.lines, VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
             self._record_mesh(data, found.mesh, step_input.scale)
             return self._unchanged(step_input, color_mode, data, found.reason)
+
         bend = found.field.bend(convergence=local)
         data |= {VersionData.BEND: bend, VersionData.LINES: found.lines}
         self._quality(data, found)
         self._record_mesh(data, found.mesh, step_input.scale)
+
         if manual is None and bend < params.min_bend:
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, ReviewReason.NOT_APPLIED)
+
         target = step_input.workdir / DEWARPED_IMAGE_NAME
         flat = found.field.remap(image, color_mode)
+
         verify = (
             manual is None and isinstance(params, UvDocParams) and params.verify_text and not params.compare_methods
         )
+
         if verify and (reason := check_text_lines(image, flat)):
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, reason)
+
         write_png(flat, target, facts=data)
+
         mesh_file = step_input.workdir / MESH_FILE_NAME
         found.field.write(image.shape[0], mesh_file)
+
         data[VersionData.SKIPPED] = False
+
         review = settle_review(data, found.review, step_input.input_data)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, data=data, review=review, mesh=mesh_file)]
@@ -346,27 +360,36 @@ class Dewarp(ModelProcessor, ModelUser):
         :rtype: Flattening | Unfound
         """
         rows = TextLineSearch(image).find()
+
         data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE
+
         if len(rows) < MIN_CURVES:
             return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES)
+
         # A tie preserves the original image
         best = row_error(rows)
         scores = {KEPT_SOURCE: best}
         data[VersionData.DEWARP_RMS] = scores
+
         winner: Flattening | Unfound = Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL)
+
         for choice in (TextLinesParams(), PageEdgesParams(gutter_percent=params.gutter_percent), params):
             fit = self._search(choice, image)
             local = isinstance(choice, PageEdgesParams) and choice.gutter_percent > 0
             if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
                 continue
+
             measured = TextLineSearch(fit.field.remap(image, mode)).find()
             if len(measured) != len(rows):
                 continue
+
             score = row_error(measured)
             scores[choice.method.value] = score
+
             if score < best:
                 winner, best = fit, score
                 data[VersionData.DEWARP_CHOICE] = choice.method.value
+
         return winner
 
     def _search(self, params: TextLinesParams | PageEdgesParams | UvDocParams, image: Samples) -> Flattening | Unfound:

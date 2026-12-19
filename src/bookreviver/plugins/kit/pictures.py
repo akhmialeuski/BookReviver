@@ -195,16 +195,20 @@ class PictureZones:
             cv2.MORPH_CLOSE,
             cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(PICTURE_JOIN_FACTOR * window),) * 2),
         )
+
         count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
         least = PICTURE_MIN_AREA_SHARE * self._small.shape[0] * self._small.shape[1]
+
         zones: list[Zone] = []
         for label in range(1, count):
             if stats[label, cv2.CC_STAT_AREA] < least:
                 continue
+
             left, top = int(stats[label, cv2.CC_STAT_LEFT]), int(stats[label, cv2.CC_STAT_TOP])
             right = left + int(stats[label, cv2.CC_STAT_WIDTH])
             bottom = top + int(stats[label, cv2.CC_STAT_HEIGHT])
             corners = ((left, top), (right, top), (right, bottom), (left, bottom))
+
             if contours:
                 # Suzuki border following on this label alone preserves concavities. CHAIN_APPROX_SIMPLE
                 # only removes collinear points, keeping the original raster boundary without a tolerance.
@@ -220,9 +224,11 @@ class PictureZones:
                     )
                     zones.append(Zone(mode=ZoneMode.ADD, points=points))
                     continue
+
             zones.append(
                 Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x / self._shrink, y=y / self._shrink) for x, y in corners))
             )
+
         return zones
 
     def mask(self, found: list[Zone], edit: Regions | None) -> Samples:

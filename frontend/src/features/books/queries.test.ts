@@ -148,15 +148,18 @@ describe('refreshQueries', () => {
       // Twenty tabs read the book again on each burst, and a read cancelled by the next burst after the server began
       // it is work the server does for nothing, so a slow server would only fall further behind
       const key = keyOf();
+
       const aborted = vi.fn();
       const first = deferred<string>();
       const queryFn = vi
+
         .fn()
         .mockImplementationOnce(({ signal }: { signal: AbortSignal }) => {
           signal.addEventListener('abort', aborted);
           return first.promise;
         })
         .mockResolvedValue('new');
+
       const observer = new QueryObserver<string>(client, { queryKey: key, queryFn });
       unsubscribe = observer.subscribe(() => undefined);
 

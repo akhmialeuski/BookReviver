@@ -35,12 +35,15 @@ def test_same_character_recovers_the_book_scale_with_bad_tags(tag: int, tmp_path
     """
     processor = TextSize()
     processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
     frame = Rect(left=61, top=81, width=518, height=728)
     rasters = []
+
     for factor, dpi in ((1, 300), (2, tag)):
         path = tmp_path / 'scan.png'
         with Image.open(SCANS_DIR / 'book_clean_page.jpg') as page:
             page.resize((page.width * factor, page.height * factor), Image.Resampling.NEAREST).save(path)
+
         measured = run_on(
             processor,
             path,
@@ -48,7 +51,9 @@ def test_same_character_recovers_the_book_scale_with_bad_tags(tag: int, tmp_path
             {'trust_letter': True},
             facts={VersionData.CONTENT_FRAME: frame.scaled(factor).to_data(), VersionData.DPI: dpi},
         )
+
         assert measured.data[VersionData.REFERENCE_COUNT] > 0
+
         result = run_on(
             Normalize(),
             path,
@@ -56,9 +61,12 @@ def test_same_character_recovers_the_book_scale_with_bad_tags(tag: int, tmp_path
             {'book_dpi': 300, 'letter_height': 9, 'page_width': 900, 'page_height': 1200},
             facts=measured.data,
         )
+
         assert result.image is not None
+
         with Image.open(result.image) as output:
             rasters.append(output.tobytes())
+
     assert rasters[0] == rasters[1]
 
 
@@ -72,9 +80,12 @@ def test_body_reference_excludes_the_footnote(tmp_path: Path) -> None:
     """
     processor = TextSize()
     processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
     source = SCANS_DIR / 'book_clean_page.jpg'
+
     all_text = run_on(processor, source, tmp_path)
     body = run_on(processor, source, tmp_path, {'body_only': True})
+
     assert 0 < body.data[VersionData.REFERENCE_COUNT] < all_text.data[VersionData.REFERENCE_COUNT]
     assert body.data[VersionData.REFERENCE_HEIGHT] == all_text.data[VersionData.REFERENCE_HEIGHT]
 
@@ -99,12 +110,16 @@ def test_a_page_without_the_letter_is_sent_to_review_with_the_corrected_dpi(tmp_
     """
     processor = TextSize()
     processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
     path = tmp_path / 'blank.png'
     Image.new('L', BLANK_SIZE, PAPER_WHITE).save(path)
+
     measured = run_on(processor, path, tmp_path, {'source_dpi': CORRECTED_DPI, 'trust_letter': True})
+
     expect(measured.data[VersionData.DPI] == CORRECTED_DPI)
     expect(measured.data[VersionData.REFERENCE_COUNT] == 0)
     expect(not measured.data[VersionData.REFERENCE_HEIGHT])
     expect(measured.data[VersionData.MATCH_TYPE] is False)
     expect(measured.review == ReviewReason.LOW_CONFIDENCE)
+
     assert_expectations()

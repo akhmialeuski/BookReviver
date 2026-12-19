@@ -77,9 +77,11 @@ def test_a_gray_page_gets_the_sample_paper_with_its_margins_cleared(fx_page: Pat
         {'surface': 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
         facts={VersionData.CONTENT_FRAME: FRAME.to_data(), VersionData.BLOCKS: BLOCKS},
     )
+
     assert output.image is not None
     with Image.open(output.image) as image:
         samples = np.asarray(image.convert('RGB'))[:, :, ::-1]
+
     expect(output.color_mode is ColorMode.COLOR)
     expect(bool(np.all(samples[: FRAME.top] == SAMPLE_BGR)))
     expect(bool(np.all(samples[:, round(FRAME.left + FRAME.width) :] == SAMPLE_BGR)))
@@ -100,9 +102,11 @@ def test_a_drawn_picture_zone_keeps_the_pixels_of_the_scan(fx_page: Path, tmp_pa
     corners = ((columns.start, rows.start), (columns.stop, rows.start), (columns.stop, rows.stop))
     zone = Zone(mode=ZoneMode.ADD, points=(*(Point(x=x, y=y) for x, y in corners), Point(x=columns.start, y=rows.stop)))
     output = run_on(Paper(), fx_page, tmp_path, {'surface': 'white'}, edit=Regions(zones=(zone,)))
+
     assert output.image is not None
     with Image.open(output.image) as image:
         samples = np.asarray(image.convert('L'))
+
     expect(int(samples[rows.start + 1, columns.start + 1]) == INK)
     expect(Regions.from_data(output.data[VersionData.PICTURE_REGIONS]).zones == (zone,))
     assert_expectations()
@@ -118,11 +122,14 @@ def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
     image[:, :50] //= 2
     image[10:40, 20:23] = 0
     image[15:55, 60:90] = [200, 20, 130]
+
     source = save(Image.fromarray(image), tmp_path / 'scan.png')
+
     picture = Zone(
         mode=ZoneMode.ADD, points=(Point(x=60, y=15), Point(x=89, y=15), Point(x=89, y=54), Point(x=60, y=54))
     )
     facts = {VersionData.PICTURE_REGIONS: Regions(zones=(picture,)).to_data()}
+
     expected = np.full_like(image, (240, 224, 200))
     expected[10:40, 20:23] = 0
     expected[15:55, 60:90] = image[15:55, 60:90]

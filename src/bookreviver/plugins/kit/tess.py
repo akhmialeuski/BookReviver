@@ -103,7 +103,7 @@ def recognized_symbols(engine: PyTessBaseAPI) -> Iterator[PyResultIterator]:
 
     :param engine: OCR engine with a page and optional selection already set.
     :type engine: PyTessBaseAPI
-    :yields: The current symbol, valid until the iterator advances.
+    :returns: Iterator yielding the current symbol, valid until the iterator advances.
     :rtype: Iterator[PyResultIterator]
     """
     if not engine.Recognize() or not (iterator := engine.GetIterator()):

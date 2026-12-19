@@ -73,6 +73,7 @@ def reading_order(blocks: list[Block]) -> list[Block]:
     """
     if len(blocks) <= 1:
         return blocks
+
     # A vertical cut through a spanning title is impossible. A horizontal cut releases the
     # title before projecting again, so independent columns are read from top to bottom.
     for start, extent in (('left', 'width'), ('top', 'height')):
@@ -83,6 +84,7 @@ def reading_order(blocks: list[Block]) -> list[Block]:
             if index and pos >= end:
                 return reading_order(ordered[:index]) + reading_order(ordered[index:])
             end = max(end, pos + getattr(block.rect, extent))
+
     return sorted(blocks, key=lambda b: (b.rect.top, b.rect.left))
 
 
@@ -106,6 +108,7 @@ def detect(
     session = onnx_session(models_dir(settings) / MODEL_NAME, URL, DIGEST)
     height, width = session.get_inputs()[0].shape[-2:]
     rgb = page.convert('RGB').resize((width, height), Image.Resampling.BILINEAR)
+
     labels, boxes, scores = session.run(
         None,
         {
@@ -113,6 +116,7 @@ def detect(
             'orig_target_sizes': np.array([page.size], dtype=np.int64),
         },
     )
+
     candidates = []
     for label, box, score in zip(np.asarray(labels)[0], np.asarray(boxes)[0], np.asarray(scores)[0], strict=True):
         if score < confidence:
@@ -122,6 +126,7 @@ def detect(
             candidates.append(
                 Block(CLASSES[label], Rect(left=x, top=y, width=right - x, height=bottom - y), float(score))
             )
+
     # The exported graph can give the same region several labels. Class-agnostic non-maximum
     # suppression keeps its strongest interpretation, even when labels disagree.
     indices = cv2.dnn.NMSBoxes(
@@ -130,6 +135,7 @@ def detect(
         0.0,
         overlap,
     )
+
     return [candidates[i] for i in indices]
 
 

@@ -92,11 +92,13 @@ def _excluded(protected: Samples, frame: Rect | None, scale: float) -> Samples:
     """
     if frame is None:
         return protected
+
     area = frame.scaled(scale)
     excluded = np.ones_like(protected)
     rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
     columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
     excluded[rows, columns] = protected[rows, columns]
+
     return excluded
 
 
@@ -119,11 +121,14 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     # Dividing by the closing removes multiplicative light falloff, including a gutter shadow.
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (span, span))
     background = cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel)
+
     tone = np.full(COLOR_PLANES, WHITE, dtype=np.uint8)
     sample = ''
+
     if params.surface in PaperSurface.measured() and not protected.all():
         tone = np.median(background[protected == 0], axis=0).astype(np.uint8)
         sample = '#' + tone[::-1].tobytes().hex()
+
     if params.surface is PaperSurface.BOOK and params.book_colour:
         tone = np.frombuffer(bytes.fromhex(params.book_colour[1:]), dtype=np.uint8)[::-1]
     if params.surface is PaperSurface.SAMPLE:
@@ -131,11 +136,13 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     if params.surface is PaperSurface.TEXTURE:
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
         background = cv2.blur(background, (span, span))
+
     result = np.empty_like(image)
     for channel, value in enumerate(tone):
         result[..., channel] = cv2.divide(
             image[..., channel], np.maximum(background[..., channel], 1), scale=float(value)
         )
+
     return result, tone, sample
 
 
@@ -168,10 +175,12 @@ class Paper(ModelProcessor):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = PaperParams.model_validate(step_input.params)
         image = read_samples(step_input.image)
         if image.ndim != COLOR_PLANES:
             image = np.asarray(cv2.cvtColor(image, cv2.COLOR_GRAY2BGR), dtype=np.uint8)
+
         facts = step_input.input_data
         stored = facts.get(VersionData.PICTURE_REGIONS)
         found = Regions.from_data(stored) if isinstance(stored, dict) else Regions()
@@ -180,15 +189,19 @@ class Paper(ModelProcessor):
         )
         regions = Regions(zones=found.zones + extra)
         protected = PictureZones.paint(image.shape, regions.scaled(step_input.scale))
+
         frame = content_frame_of(facts)
         page, tone, sample = restore(image, _excluded(protected, frame, step_input.scale), params, step_input.scale)
+
         if params.clear_margins and frame:
             area = frame.scaled(step_input.scale)
             page[: round(area.top)] = tone
             page[round(area.top + area.height) :] = tone
             page[:, : round(area.left)] = tone
             page[:, round(area.left + area.width) :] = tone
+
         cv2.copyTo(image, protected, page)
+
         data = image_data(page, facts, ColorMode.COLOR) | source_size_data(image, step_input.scale)
         if sample:
             data[VersionData.PAPER_SAMPLE] = sample
@@ -198,6 +211,8 @@ class Paper(ModelProcessor):
         data[VersionData.PICTURE_REGIONS] = regions.to_data()
         if VersionData.BLOCKS in facts:
             data[VersionData.BLOCKS] = facts[VersionData.BLOCKS]
+
         target = step_input.workdir / 'paper.png'
         write_png(page, target, facts=data)
+
         return StepResult(outputs=[StepOutput(image=target, color_mode=ColorMode.COLOR, data=data)])

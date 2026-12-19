@@ -125,10 +125,13 @@ class FlatteningField:
         """
         if local:
             return cls._local_mesh(mesh=mesh, width=width)
+
         columns = np.arange(width, dtype=np.float64)
         middle = (width - 1) / 2
+
         heights: list[float] = []
         curves: list[Floats] = []
+
         for row in mesh.rows:
             xs = np.array([node.x for node in row])
             ys = np.array([node.y for node in row])
@@ -138,18 +141,23 @@ class FlatteningField:
                 np.asarray(np.polyval(coefficients, np.clip(columns, xs.min(), xs.max()) / width), dtype=np.float64)
             )
             heights.append(float(np.polyval(coefficients, np.clip(middle, xs.min(), xs.max()) / width)))
+
         order = np.argsort(heights)
         targets = [heights[order[0]]]
         kept = [order[0]]
+
         for index in order[1:]:
             if heights[index] - targets[-1] >= MIN_ROW_GAP_PX:
                 targets.append(heights[index])
                 kept.append(index)
+
         if len(kept) < MIN_ROWS:
             raise ConflictError(ROWS_ON_ONE_LINE)
+
         offsets = np.zeros((len(kept), width, 2))
         for place, index in enumerate(kept):
             offsets[place, :, 1] = curves[index] - targets[place]
+
         return cls(np.array(targets), offsets)
 
     @classmethod
@@ -165,8 +173,10 @@ class FlatteningField:
         :raises ConflictError: If nodes reverse direction or curves touch or cross.
         """
         columns = np.arange(width, dtype=np.float64)
+
         profiles = []
         targets = []
+
         for row in mesh.rows:
             xs = np.array([node.x for node in row])
             ys = np.array([node.y for node in row])
@@ -175,11 +185,14 @@ class FlatteningField:
                 raise ConflictError(err_msg)
             profiles.append(np.interp(columns, xs, ys))
             targets.append(float(np.interp((width - 1) / 2, xs, ys)))
+
         if np.any(np.diff(profiles, axis=0) < MIN_ROW_GAP_PX) or np.any(np.diff(targets) < MIN_ROW_GAP_PX):
             err_msg = 'Gutter curves must stay in order across the page.'
             raise ConflictError(err_msg)
+
         offsets = np.zeros((len(targets), width, 2))
         offsets[:, :, 1] = np.asarray(profiles) - np.array(targets)[:, None]
+
         return cls(targets=np.array(targets), offsets=offsets)
 
     @classmethod
@@ -222,10 +235,13 @@ class FlatteningField:
         width = int(vertical.shape[1])
         places = np.arange(width) / width
         fitted = np.polyfit(places, vertical.T, 1)
+
         if convergence:
             fitted[0] = np.mean(fitted[0])
             fitted[1] = vertical.mean(axis=1) - fitted[0] * places.mean()
+
         straight = fitted[0][:, None] * places[None, :] + fitted[1][:, None]
+
         return float(np.median(np.abs(vertical - straight).max(axis=1))) / width * BEND_WIDTH_PX
 
     def remap(self, image: Samples, color_mode: ColorMode) -> Samples:
@@ -291,13 +307,17 @@ class FlatteningField:
         """
         first = np.clip(np.searchsorted(self._targets, rows) - 1, 0, len(self._targets) - 2)
         share = np.clip((rows - self._targets[first]) / (self._targets[first + 1] - self._targets[first]), 0, 1)
+
         if self._vertical_only:
             vertical = self._offsets[:, :, 1]
             shift = vertical[first] * (1 - share[:, None]) + vertical[first + 1] * share[:, None]
             x = np.broadcast_to(np.arange(vertical.shape[1], dtype=np.float32), shift.shape)
             return x, np.asarray(rows[:, None] + shift, dtype=np.float32)
+
         offsets = self._offsets[first] * (1 - share)[:, None, None] + self._offsets[first + 1] * share[:, None, None]
         columns = np.arange(self._offsets.shape[1], dtype=np.float64)
+
         map_x = np.asarray(columns[None, :] + offsets[:, :, 0], dtype=np.float32)
         map_y = np.asarray(rows[:, None] + offsets[:, :, 1], dtype=np.float32)
+
         return map_x, map_y

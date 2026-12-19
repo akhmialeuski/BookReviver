@@ -401,12 +401,15 @@ class InkMask:
         """
         method = BinarizationMethod(self._params.model_dump(mode=DUMP_MODE)[METHOD_KEY])
         options = self._params.model_dump(mode=DUMP_MODE, include=set(self.NEIGHBOURHOOD_KEYS))
+
         if WINDOW_PARAM in options:
             options[WINDOW_PARAM] = max(MIN_WINDOW_PX, round(options[WINDOW_PARAM] * self._window_factor))
+
         binarization = doxapy.Binarization(ALGORITHMS[method])
         binarization.initialize(self._gray)
         binary = np.empty_like(self._gray)
         binarization.to_binary(binary, options)
+
         return self.finish(binary == BLACK)
 
     def finish(self, ink: NDArray[np.bool_]) -> NDArray[np.bool_]:
@@ -504,14 +507,18 @@ class Binarize(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = BinarizeParams.model_validate(step_input.params).root
         scan = read_samples(step_input.image)
         facts = step_input.input_data
+
         enlargement = self._enlargement(params, step_input)
         tones = ScanTones(page=self._enlarged(scan, enlargement), params=params)
         gray = tones.gray
+
         zones: list[dict[str, object]] = []
         pictures = Regions()
+
         if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
             result = level_light(gray) if params.mode is OutputMode.GRAY else tones.balanced
         else:
@@ -521,23 +528,29 @@ class Binarize(ModelProcessor, ModelUser):
                 result, zones, pictures = self._mixed(tones, ink, step_input, enlargement)
             else:
                 result = self._paint(ink)
+
         color_mode = self._color_mode(result)
+
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, gray, zones)
+
         if pictures.zones:
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
+
         transform = Transform()
         if enlargement > NO_ENLARGEMENT:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * enlargement
             transform = Transform(
                 kind=TransformKind.SCALE, matrix=(enlargement, 0.0, 0.0, 0.0, enlargement, 0.0, 0.0, 0.0, 1.0)
             )
+
         write_png(result, target, facts=data)
+
         review = settle_review(data, None, facts)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
@@ -671,16 +684,21 @@ class Binarize(ModelProcessor, ModelUser):
         ratio = step_input.scale * enlargement
         edit = step_input.edit
         drawn = edit.geometry.scaled(ratio) if edit is not None and isinstance(edit.geometry, Regions) else None
+
         found = self._illustrations(scan)
         pictures = Regions(zones=tuple(found) + (() if drawn is None else drawn.zones))
         picture = PictureZones.paint(ink.shape, pictures).astype(np.bool_)
+
         zones = [zone.scaled(1 / ratio).to_data() for zone in found]
         text = Binarize._paint(ink)
+
         if not picture.any():
             return text, zones, pictures
+
         tones = scan.page if scan.params.original_pictures else scan.balanced
         if tones.ndim == COLOR_PLANES:
             picture, text = picture[..., np.newaxis], text[..., np.newaxis]
+
         return np.asarray(np.where(picture, tones, text), dtype=np.uint8), zones, pictures
 
     @staticmethod

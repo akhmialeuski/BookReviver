@@ -296,40 +296,49 @@ class PagePlan:
         :raises ConflictError: If the margins take the whole of a size of the page that the parameters give.
         """
         self._params = params
+
         # The gutter is on the left of a right page, and the left margin of a book without spreads is the inner one
         self._inner_left = params.margins_by is MarginsBy.LEFT_RIGHT or side is not PageSide.LEFT
         left_mm = params.margin_inner if self._inner_left else params.margin_outer
         right_mm = params.margin_outer if self._inner_left else params.margin_inner
+
         if dpi is not None:
             scale = MarginScale.from_dpi(dpi)
         elif params.page_width:
             scale = MarginScale.from_page(params.page_width, left_mm + right_mm)
         else:
             scale = MarginScale.from_block(block[0])
+
         self.pixels_per_mm = scale.pixels_per_mm
         left, top, right, bottom = (
             scale.pixels(mm) for mm in (left_mm, params.margin_top, right_mm, params.margin_bottom)
         )
         self.margins = (left, top, right, bottom)
+
         left_name, right_name = (
             (NormalizeParam.MARGIN_INNER, NormalizeParam.MARGIN_OUTER)
             if self._inner_left
             else (NormalizeParam.MARGIN_OUTER, NormalizeParam.MARGIN_INNER)
         )
+
         self.margin_names = {
             'left': left_name.value,
             'top': NormalizeParam.MARGIN_TOP.value,
             'right': right_name.value,
             'bottom': NormalizeParam.MARGIN_BOTTOM.value,
         }
+
         width = params.page_width or math.ceil(left + block[0] + right)
         height = params.page_height or math.ceil(top + block[1] + bottom)
+
         for taken, page in ((left + right, width), (top + bottom, height)):
             if taken >= page:
                 raise ConflictError(NO_ROOM.format(margins=math.ceil(taken), page=page))
+
         if max(width, height) > MAX_PAGE_PX:
             err_msg = f'Page size exceeds {MAX_PAGE_PX} pixels. Check the input and target DPI.'
             raise ConflictError(err_msg)
+
         self.size = (width, height)
         self.area = Rect(left=left, top=top, width=width - (left + right), height=height - (top + bottom))
 
@@ -375,17 +384,21 @@ def _letter_height(block: Samples, scale: float, pitch: float | None) -> float:
     :rtype: float
     """
     gray = cv2.cvtColor(block, cv2.COLOR_BGR2GRAY) if block.ndim == COLOR_PLANES else block
+
     # Otsu adapts to the paper brightness. Eight-connectivity keeps diagonals together.
     _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
     heights = stats[1:, cv2.CC_STAT_HEIGHT] / scale
     areas = stats[1:, cv2.CC_STAT_AREA]
+
     # A component spanning multiple lines cannot represent a single body glyph. An isolated line has no pitch.
     if pitch:
         within = heights < pitch
         heights, areas = heights[within], areas[within]
+
     if not heights.size:
         return 0.0
+
     # Each ink pixel votes for its component height. Sparse dust and accents cannot outvote the printed body
     # merely by being numerous. NumPy's weighted empirical CDF returns an observed height, even on a short page.
     return float(np.quantile(heights, MEDIAN_QUANTILE, weights=areas, method='inverted_cdf'))
@@ -416,18 +429,22 @@ class Placing:
         self._content = content
         self._image = image
         self._scale = step_input.scale
+
         height, width = image.shape[:2]
         self.bounds = (0, 0, width, height) if content is None else content.bounds(width, height)
         left, top, right, bottom = self.bounds
         self._block = image[top:bottom, left:right]
+
         known = step_input.input_data.get(VersionData.LINE_HEIGHT_PX)
         if content is not None and content.from_input and isinstance(known, int | float):
             self._measured: float | None = float(known)
         else:
             pitch = line_pitch(self._block)
             self._measured = None if pitch is None else pitch / self._scale
+
         dpi = step_input.input_data.get(VersionData.DPI)
         self._dpi = float(dpi) if isinstance(dpi, int | float) and dpi > 0 else 0.0
+
         reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
         self._match = bool(step_input.input_data.get(VersionData.MATCH_TYPE))
         self._letters = (
@@ -439,6 +456,7 @@ class Placing:
                 else 0.0
             )
         )
+
         target = TypeTarget(
             dpi=params.book_dpi, letters=params.letter_height, pitch=params.line_height, limit=params.max_scale_change
         )
@@ -449,17 +467,22 @@ class Placing:
             keep=params.keep_type or content is None,
             match=self._match,
         )
+
         if content is None:
             self.review = ReviewReason.NOT_APPLIED
+
         block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
+
         # A tag explicitly superseded by the reference glyph cannot set the physical margins.
         # Without a calibrated page, all pages use the same sheet-based margin scale.
         self._output_dpi = self._resolution(params)
         resolution = self._output_dpi or None
         self._plan = PagePlan(params, step_input.side, block, resolution)
         self.target = self._fit(block=block)
+
         # A block shrunk to fit the work area is painted at the factor of the shrink, which its resolution follows
         self._output_dpi = self._resolution(params)
+
         # The place of the box and the size of the page in the pixels of this run
         self._box = self._pixel_box()
 
@@ -514,6 +537,7 @@ class Placing:
         image = self._block
         height, width = image.shape[:2]
         left, top, new_width, new_height = self._box
+
         if (new_width, new_height) != (width, height):
             shrinking = new_width * new_height < width * height
             image = np.asarray(
@@ -524,10 +548,12 @@ class Placing:
             )
             if color_mode is ColorMode.BILEVEL:
                 image = to_bilevel(image)
+
         page_width, page_height = (max(1, round(side * self._scale)) for side in self._plan.size)
         page = np.empty((page_height, page_width, *image.shape[2:]), dtype=np.uint8)
         page[:] = WHITE if self._params.fill is PaperFill.WHITE else paper_colour(image)
         page[top : top + new_height, left : left + new_width] = image
+
         return page
 
     def transform(self) -> Transform:
@@ -558,6 +584,7 @@ class Placing:
         """
         content = self._content
         data = image_data(page, facts, color_mode) | source_size_data(self._image, self._scale)
+
         data |= {
             VersionData.FRAME: self.target.to_data(),
             # FRAME tracks the placed block. Cleanup must see the entire reserved area, even on a short page.
@@ -568,6 +595,7 @@ class Placing:
             VersionData.CONFIDENCE: 0.0 if content is None else content.confidence,
             VersionData.SKIPPED: False,
         }
+
         if content is not None:
             left, top, right, bottom = self.bounds
             found = Rect(left=left, top=top, width=right - left, height=bottom - top).scaled(1 / self._scale)
@@ -586,12 +614,15 @@ class Placing:
                     height=found.height + (margin_top + margin_bottom) / self.factor,
                 ).to_data(),
             }
+
         if self._measured is not None:
             data[VersionData.LINE_HEIGHT_PX] = self._measured * self.factor
+
         if self._output_dpi:
             data[VersionData.DPI] = self._output_dpi
         else:
             data.pop(VersionData.DPI, None)
+
         return data
 
 
@@ -660,11 +691,15 @@ class Normalize(ModelProcessor):
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
+
         params = NormalizeParams.model_validate(step_input.params)
+
         placing = Placing(step_input, params, image, self._content(step_input, image))
         page = placing.paint(color_mode)
         data = placing.data(page, color_mode, step_input.input_data)
+
         write_png(page, step_input.workdir / NORMALIZED_IMAGE_NAME, facts=data)
+
         return StepResult(
             outputs=[
                 StepOutput(

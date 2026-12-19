@@ -539,16 +539,21 @@ class TestBinarize:
         """
         scan = lit_unevenly(text_ink())
         image = save(Image.fromarray(scan), tmp_path / PAGE_NAME)
+
         height, width = scan.shape
         facts: MetadataMap = {VersionData.DPI: SCAN_DPI, VersionData.WIDTH_PX: width, VersionData.HEIGHT_PX: height}
+
         output = run_step(fx_binarize, image, tmp_path, {OUTPUT_DPI_PARAM: OUTPUT_DPI}, facts=facts)
+
         assert output.image is not None
         expect(read_gray(output.image).shape == (2 * height, 2 * width))
         expect(output.transform.kind is TransformKind.SCALE)
         expect(output.transform.to_output(Point(x=10, y=20)) == Point(x=20, y=40))
         expect(output.data[VersionData.DPI] == OUTPUT_DPI)
+
         with Image.open(output.image) as page:
             expect(page.info['dpi'] == pytest.approx((OUTPUT_DPI, OUTPUT_DPI), abs=0.02))
+
         expect((output.data[VersionData.SOURCE_WIDTH_PX], output.data[VersionData.SOURCE_HEIGHT_PX]) == (width, height))
         assert_expectations()
 

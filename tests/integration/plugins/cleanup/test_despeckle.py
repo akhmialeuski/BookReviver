@@ -251,15 +251,20 @@ def test_recognized_symbols_only_keep_ink_that_would_be_removed(tmp_path: Path) 
     """
     page = read_gray(SCANS_DIR / 'book_clean_page.jpg')
     path = save(Image.fromarray(np.where(page < INK_THRESHOLD, INK, PAPER).astype(np.uint8)), tmp_path / PAGE_NAME)
+
     removed = []
+
     for protect in (False, True):
         processor = Despeckle()
         processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
         workdir = tmp_path / str(protect)
         workdir.mkdir()
+
         output = run_step(processor, path, workdir, {STRENGTH: MAX_STRENGTH, 'protect_symbols': protect})
         assert output.mask is not None
         removed.append(read_gray(output.mask) > 0)
+
     unprotected, protected = removed
     assert not np.any(protected & ~unprotected)
 
@@ -305,8 +310,10 @@ def test_whole_component_survives_even_if_ocr_box_intersects_one_pixel() -> None
     ink[60:85, 40:46] = True
     ink[80:82, 60] = True
     ink[80:82, 120] = True
+
     protected = np.zeros_like(ink)
     protected[80, 60] = True
+
     expected = np.zeros_like(ink)
     expected[80:82, 120] = True
 

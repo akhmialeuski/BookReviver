@@ -93,28 +93,37 @@ class Layout(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = LayoutParams.model_validate(step_input.params)
         data = dict(step_input.input_data)
         scale = 1 / step_input.scale
+
         with Image.open(step_input.image) as page:
             samples = np.asarray(page)
             mode = color_mode_of(samples, data)
             data.update(source_size_data(samples, step_input.scale))
+
             detections = reading_order(detect(page, self.settings, params.confidence, params.overlap))
             blocks = [{'kind': b.kind, 'score': b.score, 'rect': b.rect.scaled(scale).to_data()} for b in detections]
+
             found: list[Zone] = []
+
             if params.protect_blocks:
                 for block in detections:
                     if block.kind is BlockKind.PICTURE:
                         found.extend(
                             zone.scaled(scale) for zone in picture_zones(page, block, trace=params.trace_pictures)
                         )
+
         previous = data.get(VersionData.PICTURE_REGIONS)
         if isinstance(previous, dict):
             found.extend(Regions.from_data(previous).zones)
+
         edit = step_input.edit
         corrections = edit.geometry.zones if edit and isinstance(edit.geometry, Regions) else ()
+
         data[VersionData.BLOCKS] = blocks
         data[VersionData.ZONES] = [zone.to_data() for zone in found]
         data[VersionData.PICTURE_REGIONS] = Regions(zones=tuple(found) + corrections).to_data()
+
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data)])

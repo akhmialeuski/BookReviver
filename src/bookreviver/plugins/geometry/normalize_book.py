@@ -109,11 +109,14 @@ class BlockMeasure:
         box = version.data.get(VersionData.CONTENT_BOX)
         if version.data.get(VersionData.SKIPPED) is True or not isinstance(box, dict):
             return None
+
         rect = Rect.from_data(box)
         recorded = version.data.get(VersionData.LINE_HEIGHT_PX)
         factor = version.data.get(VersionData.BLOCK_SCALE)
         recorded_dpi = version.data.get(VersionData.DPI)
+
         line_height = dpi = None
+
         # The step records the distance and the resolution after it scaled the box, so they are brought back to the
         # pixels of the page itself
         if isinstance(factor, int | float) and factor > 0:
@@ -121,9 +124,11 @@ class BlockMeasure:
                 line_height = float(recorded) / float(factor)
             if isinstance(recorded_dpi, int | float) and recorded_dpi > 0:
                 dpi = float(recorded_dpi) / float(factor)
+
         # Older versions only recorded the scaled resolution. With a book DPI the two scales are independent.
         if isinstance(source := version.data.get(VersionData.SCAN_DPI), int | float):
             dpi = float(source) if source > 0 else None
+
         return cls(
             width=rect.width,
             height=rect.height,
@@ -165,8 +170,10 @@ class PageSetting:
             version.params.get(name)
             for name in (NormalizeParam.LINE_HEIGHT, NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
         )
+
         dpi = float(version.params.get(NormalizeParam.BOOK_DPI, 0))
         letters = float(version.params.get(NormalizeParam.LETTER_HEIGHT, 0))
+
         if not (
             isinstance(line_height, int | float)
             and isinstance(width, int)
@@ -176,6 +183,7 @@ class PageSetting:
             and height > 0
         ):
             return None
+
         return cls(line_height=float(line_height), width=width, height=height, dpi=dpi, letters=letters)
 
 
@@ -224,15 +232,20 @@ class BookSize:
         :rtype: TypeTarget
         """
         dpi = float(current.get(NormalizeParam.BOOK_DPI, 0)) or (held.dpi if held else self._dpi)
+
         pitches: list[float] = []
         heights: list[float] = []
         uncalibrated: list[float] = []
+
         for block in self._measures:
             if block.keep_type:
                 continue
+
             ratio = dpi / block.dpi if dpi and block.dpi else 1.0
+
             if block.line_height:
                 pitches.append(block.line_height * ratio)
+
             if block.letters:
                 # Unknown resolutions have no physical unit. Only use their pixel heights if
                 # the book contains no calibrated reference at all.
@@ -240,10 +253,13 @@ class BookSize:
                     heights.append(block.letters * ratio)
                 else:
                     uncalibrated.append(block.letters)
+
         if not heights:
             heights = uncalibrated
+
         pitch = held.line_height if held else statistics.median(pitches) if pitches else 0.0
         letters = held.letters if held else statistics.median(heights) if heights else 0.0
+
         return TypeTarget(
             dpi=dpi,
             pitch=round(pitch, 1),
@@ -278,18 +294,22 @@ class BookSize:
         """
         target = self._target(current=current)
         block = self._block(target=target)
+
         along = {NormalizeParam.MARGIN_TOP: block.height, NormalizeParam.MARGIN_BOTTOM: block.height}
+
         # The margins are shares of the block, in the millimetres of the paper, to a tenth of a millimetre
         margins: dict[str, float] = {
             name: round(block.scale.millimetres(along.get(name, block.width) * share / PERCENT), 1)
             for name, share in self.MARGIN_SHARES.items()
         }
+
         # The margins the user set stay, and the page is the largest block with them
         if current.get(NormalizeParam.MARGINS_SOURCE) == MarginsSource.MANUAL:
             margins = {name: float(current[name]) for name in margins}
             written: dict[str, float] = {}
         else:
             written = margins
+
         return {**self._page(block, margins), **written, **self._settings(target=target)}
 
     def by_the_book(self, current: MetadataMap, held: PageSetting | None = None) -> MetadataMap:
@@ -308,20 +328,25 @@ class BookSize:
         :rtype: MetadataMap
         """
         auto = self._target(current=current, held=held)
+
         pitch = float(current.get(NormalizeParam.LINE_HEIGHT, 0))
         letters = float(current.get(NormalizeParam.LETTER_HEIGHT, 0))
+
         target = TypeTarget(
             dpi=auto.dpi, pitch=pitch or auto.pitch, letters=letters or (0 if pitch else auto.letters), limit=auto.limit
         )
+
         margins: dict[str, float] = {
             name: float(current.get(name, default)) for name, default in DEFAULT_MARGINS_MM.items()
         }
+
         # A partial run must not silently change the page format of only the pages it touches.
         page: dict[str, int] = (
             self._page(self._block(target=target), margins)
             if held is None
             else {NormalizeParam.PAGE_WIDTH: held.width, NormalizeParam.PAGE_HEIGHT: held.height}
         )
+
         sizes: dict[str, object] = {**page, **self._settings(target=target)}
         return {name: value for name, value in sizes.items() if not current.get(name)}
 
@@ -352,6 +377,7 @@ class BookSize:
         :rtype: BookBlock
         """
         width = height = 0.0
+
         for measure in self._measures:
             factor, _ = target.factor(
                 source=measure.dpi or 0,
@@ -362,6 +388,7 @@ class BookSize:
             )
             width = max(width, measure.width * factor)
             height = max(height, measure.height * factor)
+
         scale = MarginScale.from_dpi(target.dpi) if target.dpi else MarginScale.from_block(width)
         return BookBlock(width=width, height=height, scale=scale)
 
@@ -417,12 +444,15 @@ class BookBlocks:
         """
         if not wants_the_book(params):
             return {}
+
         # Exclude all remeasured pages before discarding blanks. An old blank must not pin a whole-book run.
         others = self._versions(stage, fresh)
         boxes = [block for made in fresh.values() if (block := BlockMeasure.of(made)) is not None]
         held = Counter(setting for version in others if (setting := PageSetting.of(version)) is not None)
+
         if held and fresh:
             return BookSize(boxes).by_the_book(params, held.most_common(1)[0][0])
+
         measures = [
             *(measure for version in others if (measure := BlockMeasure.of(version)) is not None),
             *boxes,

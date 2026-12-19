@@ -57,10 +57,13 @@ def _install(target: Path, url: str, digest: str) -> None:
                 return
         message = f'Unexpected checksum for {target.name}.'
         raise ConflictError(message)
+
     target.parent.mkdir(parents=True, exist_ok=True)
+
     with TemporaryDirectory(dir=target.parent) as temporary:
         part = Path(temporary) / target.name
         checksum = hashlib.sha256()
+
         with (
             httpx.stream('GET', url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_S) as response,
             part.open('wb') as output,
@@ -69,9 +72,11 @@ def _install(target: Path, url: str, digest: str) -> None:
             for chunk in response.iter_bytes():
                 checksum.update(chunk)
                 output.write(chunk)
+
         if checksum.hexdigest() != digest:
             message = f'Unexpected checksum for {target.name}.'
             raise ConflictError(message)
+
         part.replace(target)
 
 

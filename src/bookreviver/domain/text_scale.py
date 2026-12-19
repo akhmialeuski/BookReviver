@@ -79,13 +79,16 @@ class TypeTarget:
         """
         base = self.resolution(source=source)
         measured, wanted = (letters, self.letters) if self.letters else (pitch, self.pitch)
+
         if keep or not wanted:
             return base, None
         if measured <= 0:
             return base, ReviewReason.LOW_CONFIDENCE
         if match and self.letters:
             return wanted / measured, None
+
         correction = scale_factor(measured=measured * base, wanted=wanted, max_change=self.limit)
         if correction is None:
             return base, ReviewReason.TEXT_SIZE
+
         return wanted / measured, None

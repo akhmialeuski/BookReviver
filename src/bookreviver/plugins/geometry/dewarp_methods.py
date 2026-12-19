@@ -186,14 +186,18 @@ class GutterFit:
         """
         x = edges[0].x
         half_band = float(np.median(np.diff(x))) / 2
+
         self._left = edges[0].left - half_band
         self._span = edges[0].right + half_band - self._left
         self._reach = percent / 100
+
         measured = np.column_stack([edge.y for edge in edges])
         basis = self._basis(x)
+
         # Linear least squares fits both measured edges without assuming that the curls have the same sign.
         # Squared hinges vanish with zero first derivative at the joins, so the straight centre has no kink.
         self._fit, _, self._rank, _ = np.linalg.lstsq(basis, measured, rcond=None)
+
         self._error = float(np.sqrt(np.mean((basis @ self._fit - measured) ** 2, axis=0)).max())
 
     def _basis(self, x: Floats) -> Floats:
@@ -221,17 +225,21 @@ class GutterFit:
         """
         profiles = self._basis(np.arange(width, dtype=np.float64)) @ self._fit
         residual = self._error * RESIDUAL_WIDTH_PX / width
+
         if (
             self._rank < len(self._fit)
             or np.any(profiles[:, 1] - profiles[:, 0] < MIN_ROW_GAP_PX)
             or residual > max_residual
         ):
             return Unfound(lines=MIN_CURVES, reason=ReviewReason.HIGH_RESIDUAL)
+
         targets = (self._basis(np.array([(width - 1) / 2])) @ self._fit)[0]
         offsets = np.zeros((MIN_CURVES, width, 2))
         offsets[:, :, 1] = (profiles - targets).T
+
         nodes = np.round(np.linspace(0, width - 1, FULL_COLUMNS)).astype(int)
         rows = tuple(tuple(Point(x=float(x), y=float(profile[x])) for x in nodes) for profile in profiles.T)
+
         return Flattening(
             field=FlatteningField(targets=targets, offsets=offsets),
             mesh=Mesh(rows=rows),
@@ -255,13 +263,16 @@ class PageEdgesMethod:
         :type gutter_percent: int
         """
         self._gutter_percent = gutter_percent
+
         height, width = image.shape[:2]
         shrink = min(1.0, SEARCH_WIDTH_PX / width)
         size = (max(1, round(width * shrink)), max(1, round(height * shrink)))
         small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
         self._brightness = np.asarray(small.max(axis=2) if small.ndim == COLOR_PLANES else small, dtype=np.uint8)
+
         # The ratios that turn a place of the shrunk page into a place of the page
         self._to_page = np.array([width / size[0], height / size[1]])
+
         self._width = width
         self._max_residual = max_residual
 
@@ -279,13 +290,17 @@ class PageEdgesMethod:
         split = OtsuSplit.of(self._brightness)
         if split.contrast < MIN_TONE_CONTRAST:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
+
         sheet = sheet_of(self._brightness, split.threshold)
         if sheet is None:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
+
         if self._gutter_percent:
             return self._local_fit(sheet=sheet)
+
         tops: list[tuple[float, float]] = []
         bottoms: list[tuple[float, float]] = []
+
         for start in range(0, sheet.shape[1] - BAND_WIDTH_PX + 1, BAND_WIDTH_PX):
             rows = np.flatnonzero(sheet[:, start : start + BAND_WIDTH_PX].mean(axis=1) >= PAPER_SHARE)
             if len(rows):
@@ -293,8 +308,10 @@ class PageEdgesMethod:
                 # An edge lies between the last row of the background and the first of the sheet
                 tops.append((column, rows[0] - 0.5))
                 bottoms.append((column, rows[-1] + 0.5))
+
         if len(tops) < MIN_BANDS:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
+
         edges = [self._edge(points) for points in (tops, bottoms)]
         return CurveSet(edges, self._width).flattening(self._max_residual)
 
@@ -309,11 +326,14 @@ class PageEdgesMethod:
         columns = np.flatnonzero(sheet.any(axis=0))
         if len(columns) < MIN_BANDS * BAND_WIDTH_PX:
             return Unfound(lines=0, reason=ReviewReason.NOT_APPLIED)
+
         # Map the pixel centres horizontally and the boundaries between pixels vertically.
         x = (columns + 0.5) * self._to_page[0] - 0.5
         top = sheet.argmax(axis=0)[columns]
         bottom = sheet.shape[0] - sheet[::-1].argmax(axis=0)[columns]
+
         edges = [LineSample(x=x, y=rows * self._to_page[1] - 0.5) for rows in (top, bottom)]
+
         return GutterFit(edges=edges, percent=self._gutter_percent).flattening(
             width=self._width, max_residual=self._max_residual
         )

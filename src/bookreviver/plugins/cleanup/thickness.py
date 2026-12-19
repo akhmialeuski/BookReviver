@@ -96,11 +96,14 @@ class Thickness(InkProcessor):
         params = ThicknessParams.model_validate(step_input.params)
         if params.amount == 0:
             return self.finish(step_input, shown=step_input.image, samples=image, data={VersionData.SKIPPED: True})
+
         ink, protected = self.ink_of(image, step_input)
+
         # A preview reads a smaller picture, so the reach is scaled to it, and is at least a pixel to show the change
         reach = max(1, round(abs(params.amount) * step_input.scale))
         size = 2 * reach + 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+
         changed = image.copy()
         if params.amount > 0:
             grown = cv2.dilate(ink.astype(np.uint8), kernel) > 0
@@ -110,6 +113,7 @@ class Thickness(InkProcessor):
             changed[grown] = BLACK
         else:
             changed[ink & (cv2.erode(ink.astype(np.uint8), kernel) == 0)] = WHITE
+
         target = step_input.workdir / THICKENED_IMAGE_NAME
         write_png(changed, target, facts=step_input.input_data)
         return self.finish(step_input, shown=target, samples=image, data={VersionData.SKIPPED: False})

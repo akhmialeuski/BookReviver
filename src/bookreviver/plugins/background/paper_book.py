@@ -87,8 +87,10 @@ class PaperBook(BookStep):
         """
         if not self.leaves_to_book(params):
             return {}
+
         versions = content.pages.made_by(stage, self.key, leaving_out=fresh)
         current = [v for v in versions if v.state is VersionState.READY]
+
         fixed = [
             v.params[PaperParam.BOOK_COLOUR]
             for v in current
@@ -99,6 +101,7 @@ class PaperBook(BookStep):
             for v in (*current, *fresh.values())
             if v.data.get(VersionData.PAPER_SAMPLE)
         ]
+
         return {PaperParam.BOOK_COLOUR: book_colour(fixed or samples)} if fixed or samples else {}
 
     @override

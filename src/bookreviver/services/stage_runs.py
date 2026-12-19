@@ -455,16 +455,20 @@ class RecipeRun(StageWork):
         """
         steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
         fields = self.engine.book_fields(steps)
+
         if fields is not None:
             processor = steps[fields.position].processor_key
             fresh = measurements.get(processor, {})
+
             self.books[recipe.id] = await self.book.read(
                 lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, fields.params, fresh),
             )
+
             # All recipes are settled before the first final render. The coordinate-wise maximum
             # is the smallest common sheet containing every measured block with its own margins.
             group = self._groups.setdefault(processor, [])
             group.append(recipe.id)
+
             for name in fields.book_step.shared_extents:
                 automatic = [key for key in group if name in self.books[key]]
                 if automatic:

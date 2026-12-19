@@ -22,16 +22,22 @@ async def test_background_uses_one_colour_for_a_batch_and_a_single_page(fx_cv_ki
     :type fx_cv_kit: ProcessingKit
     """
     actor, book_id = await fx_cv_kit.seed_book()
+
     for index, colour in enumerate(('#b09070', '#d0b090', '#f0d0b0')):
         image = Image.new('RGB', (320, 480), colour)
         await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=png_bytes(image))
+
     for stage, key in ((Stage.PAGE_SPLIT, 'split.none'), (Stage.BACKGROUND, 'background.paper')):
         await use_recipe(fx_cv_kit, actor, book_id, stage, key)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
     pages = await book_of(book_id, databases=fx_cv_kit.databases)
+
     for page in pages:
         version = await head_of(fx_cv_kit, book_id, page, Stage.BACKGROUND)
         assert version.params['book_colour'] == '#d0b090'
+
     await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.BACKGROUND, page_ids=(pages[0].id,)))
     repeated = await head_of(fx_cv_kit, book_id, pages[0], Stage.BACKGROUND)
+
     assert repeated.params['book_colour'] == '#d0b090'
