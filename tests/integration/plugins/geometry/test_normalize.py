@@ -281,6 +281,35 @@ class TestNormalize:
         expect(output.transform.kind is TransformKind.PLACE)
         assert_expectations()
 
+    @pytest.mark.parametrize('recorded', [False, True])
+    def test_rejected_reference_excludes_footnote_pitch(
+        self, fx_normalize: Processor, tmp_path: Path, *, recorded: bool
+    ) -> None:
+        """Preserve physical DPI scaling after Text size rejects the available type.
+
+        :param fx_normalize: Processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Isolated image directory.
+        :type tmp_path: Path
+        :param recorded: Whether the crop supplied a pitch.
+        :type recorded: bool
+        """
+        reduction = min(SCALES)
+        block = text_block(reduction)
+        facts: dict[str, float] = {VersionData.REFERENCE_HEIGHT: 0.0}
+        if recorded:
+            facts[VersionData.LINE_HEIGHT_PX] = TARGET_LINE_PX * reduction
+        output = normalized(
+            fx_normalize,
+            block,
+            tmp_path,
+            params={LINE_HEIGHT: TARGET_LINE_PX / reduction, NormalizeParam.BOOK_DPI: TEST_DPI / reduction},
+            facts=facts,
+        )
+        assert output.review is ReviewReason.LOW_CONFIDENCE
+        assert output.data[VersionData.BLOCK_SCALE] == pytest.approx(1 / reduction)
+        assert VersionData.LINE_HEIGHT_PX not in output.data
+
     def test_the_line_height_the_crop_recorded_is_used_without_measuring_again(
         self, fx_normalize: Processor, tmp_path: Path
     ) -> None:
@@ -467,6 +496,7 @@ class TestNormalize:
                 MARGIN_TOP_PX + (PAGE_HEIGHT_PX - MARGIN_TOP_PX - MARGIN_BOTTOM_PX - SHORT_BLOCK_PX[1]) / 2,
             ),
             (VerticalAlign.BOTTOM, PAGE_HEIGHT_PX - MARGIN_BOTTOM_PX - SHORT_BLOCK_PX[1]),
+            (VerticalAlign.SCAN, MARGIN_TOP_PX),
         ],
         ids=[member.value for member in VerticalAlign],
     )
@@ -1065,6 +1095,40 @@ class TestNormalizeUncutInput:
         expect(found.left == pytest.approx(frame.left, abs=1))
         expect(found.width == pytest.approx(frame.width, abs=1))
         assert_expectations()
+
+    @pytest.mark.parametrize('anchor', [VerticalAlign.TOP, VerticalAlign.CENTER, VerticalAlign.BOTTOM])
+    def test_auto_placement_follows_the_scan(
+        self, fx_normalize: Processor, tmp_path: Path, anchor: VerticalAlign
+    ) -> None:
+        """Compare automatic placement with the explicit anchor on a differently sized scan.
+
+        :param fx_normalize: Margins processor.
+        :type fx_normalize: Processor
+        :param tmp_path: Test images.
+        :type tmp_path: Path
+        :param anchor: Position of the source paragraph.
+        :type anchor: VerticalAlign
+        """
+        sheet = Image.new('L', SHEET_SIZE_PX, PAPER)
+        block = solid_block(*SHORT_BLOCK_PX)
+        free = sheet.height - block.height
+        top = {VerticalAlign.TOP: 0, VerticalAlign.CENTER: free // 2, VerticalAlign.BOTTOM: free}[anchor]
+        sheet.paste(block, (BLOCK_AT_PX[0], top))
+        frame = Rect(left=BLOCK_AT_PX[0], top=top, width=block.width, height=block.height)
+        source = save(image=sheet, path=tmp_path / BLOCK_NAME)
+        results = [
+            run_on(
+                fx_normalize,
+                source,
+                tmp_path,
+                params={**PAGE, ALIGN_Y: alignment},
+                facts={**SCAN, VersionData.CONTENT_FRAME: frame.to_data()},
+            ).data
+            for alignment in (VerticalAlign.SCAN, anchor)
+        ]
+        actual, fixed = results
+        assert actual[VersionData.FRAME] == fixed[VersionData.FRAME]
+        assert actual[VersionData.CONTENT_FRAME] == fixed[VersionData.CONTENT_FRAME]
 
     def test_the_placed_block_and_the_reserved_frame_are_recorded_separately(
         self, fx_normalize: Processor, tmp_path: Path

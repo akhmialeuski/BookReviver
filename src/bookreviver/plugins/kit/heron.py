@@ -113,13 +113,15 @@ class Block:
         )
 
 
-def projection_bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]:
+def projection_bands(blocks: list[Block], *, columns: bool, join_touching: bool = False) -> list[list[Block]]:
     """Find maximal overlapping intervals on a single axis of the page.
 
     :param blocks: Rectangles to project.
     :type blocks: list[Block]
     :param columns: Project on the horizontal axis to find columns, otherwise find rows.
     :type columns: bool
+    :param join_touching: Merge adjacent intervals when measuring continuous coverage.
+    :type join_touching: bool
     :returns: Connected bands in spatial order.
     :rtype: list[list[Block]]
     """
@@ -129,7 +131,9 @@ def projection_bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]
         rect = block.rect
         start, extent = (rect.left, rect.width) if columns else (rect.top, rect.height)
         # Detection rectangles are half open. Touching edges admit a cut through neither interior.
-        if not bands or start >= end:
+        # Such a cut separates columns for reading order but leaves no gap
+        # in their union when testing coverage along an axis.
+        if not bands or start > end or (not join_touching and start == end):
             bands.append([])
         bands[-1].append(block)
         end = max(end, start + extent)

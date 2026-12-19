@@ -35,6 +35,31 @@ def row_error(rows: list[LineSample]) -> float:
     return float(np.median([np.std(line.y) for line in rows]))
 
 
+def _shared_errors(source: list[LineSample], matched: list[LineSample], field: FlatteningField) -> tuple[float, float]:
+    """Compare horizontal residuals at identical scan abscissae.
+
+    :param source: Original rows in reading order.
+    :type source: list[LineSample]
+    :param matched: Corresponding detected rows on the corrected raster.
+    :type matched: list[LineSample]
+    :param field: Inverse mapping from the corrected raster to the scan.
+    :type field: FlatteningField
+    :returns: Original and corrected median row RMS on common support, in scan pixels.
+    :rtype: tuple[float, float]
+    """
+    before, after = [], []
+    for line, candidate in zip(source, matched, strict=True):
+        # The ordered match guarantees strictly increasing projected x and
+        # majority coverage. Interpolate only inside that interval: extending
+        # a short straight row through a missing gutter would invent evidence.
+        projected, _ = field.source_points(candidate.x, candidate.y)
+        shared = (line.x >= projected[0]) & (line.x <= projected[-1])
+        y = np.interp(line.x[shared], projected, candidate.y)
+        before.append(np.std(line.y[shared]))
+        after.append(np.std(y))
+    return float(np.median(before)), float(np.median(after)) * field.scan_scale
+
+
 @frozen
 class ColumnLines:
     """Rows in page coordinates, grouped to prevent matches across a column boundary.
@@ -141,7 +166,12 @@ class ColumnLines:
         # Normalise away the uniform reduction for fitting all source edges.
         # A smaller font alone must not win the geometric comparison.
         score = row_error(matched) * field.scan_scale
-        return score if not require_improvement or score < row_error(self.rows) else ReviewReason.NOT_APPLIED
+        if score >= row_error(self.rows):
+            return ReviewReason.NOT_APPLIED if require_improvement else score
+        # A global gain counts only when it survives comparison of the same
+        # parts of each baseline, both in automatic ranking and direct checks.
+        before, after = _shared_errors(self.rows, matched, field)
+        return score if after < before else ReviewReason.NOT_APPLIED
 
 
 @frozen
@@ -179,11 +209,20 @@ class BodyColumns:
         width, height = size
         body = [b for b in blocks if b.kind in BlockKind.body()]
         columns = projection_bands(body, columns=True)
+
         labels = np.zeros((height, width), dtype=np.float32)
         for index, column in enumerate(columns, start=1):
             for block in column:
                 left, top, right, bottom = block.rect.pixel_bounds(width, height)
                 labels[top:bottom, left:right] = index
+
+        # Match Text size's body-minus-exclusions policy. Subtract after
+        # painting all columns so the detector order cannot restore a note.
+        for block in blocks:
+            if block.kind not in BlockKind.body():
+                left, top, right, bottom = block.rect.pixel_bounds(width, height)
+                labels[top:bottom, left:right] = 0
+
         return cls(labels, len(columns))
 
     def measure(

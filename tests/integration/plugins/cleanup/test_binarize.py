@@ -106,6 +106,9 @@ WINDOW_FIELDS: dict[str, set[str]] = {
 COMMON_FIELDS: set[str] = {
     MODE,
     STAIN_STRENGTH,
+    'guard_text',
+    'suppress_showthrough',
+    'protect_faint_symbols',
     ILLUMINATION_SPAN,
     EDGE_INK,
     STAIN_RGB,
@@ -120,6 +123,9 @@ COMMON_FIELDS: set[str] = {
     'use_layout_pictures',
     'thickness',
     SMOOTH,
+    'preserve_strokes',
+    'verify_smoothing',
+    'language',
     OUTPUT_DPI_PARAM,
     METHOD,
 }

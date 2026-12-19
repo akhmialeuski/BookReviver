@@ -11,6 +11,7 @@ import {
   writeScansFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, pairOf } from './support/layer';
 import { runPages } from './support/page-work';
 
@@ -67,8 +68,8 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
     // A run on all pages takes the book through Margins twice, once to size the pages by the book, so the summary can
     // read up to date while the job still places the pages
     await waitForIdleJobs(page, openBookId(page));
-    // The sheet, the angle, the curves, the frame and the block on the page
-    await expect(page.getByTestId('bar-step')).toHaveCount(5);
+    // The sheet, the angle, the curves, the frame, the type and the block on the page
+    await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
     await expect(page.getByTestId('canvas-auto')).toHaveCount(0);
   });
 

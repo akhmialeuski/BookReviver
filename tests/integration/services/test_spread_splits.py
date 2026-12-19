@@ -114,6 +114,8 @@ async def run_geometry_with_a_value_of_the_odd_pages(
     :type page: Page
     """
     await kit.seed_base_version(book_id, page, image=png_bytes(spread(PAGE_WIDTH_PX, HEIGHT_PX)))
+    # Exercise parity through the actual Deskew step independently of optional OCR models.
+    await use_recipe(kit=kit, actor=actor, book_id=book_id, stage=Stage.GEOMETRY, processor_key=Deskew.spec.key)
     recipe = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
     step = next(step for step in recipe.steps if step.processor_key == Deskew.spec.key)
     field = ValueField(

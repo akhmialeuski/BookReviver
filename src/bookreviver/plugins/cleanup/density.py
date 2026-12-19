@@ -26,6 +26,7 @@ _STRIP_ROWS: Final[int] = 256
 # Paper that is already white, beside which a swatch needs no correction
 WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
 # The strength that removes the whole fitted stain, at which the density left is that of the ink alone
+KEEP_STAINS: Final[float] = 0.0
 FITTED_STAIN: Final[float] = 1.0
 # The least count of the paper a scan is divided by, which keeps the division finite where the estimate is black
 LEAST_PAPER_COUNT: Final[int] = 1

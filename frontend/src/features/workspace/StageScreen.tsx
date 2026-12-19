@@ -9,7 +9,12 @@ import { useManifest } from '@/features/pages/manifest';
 import { pruneSelection } from '@/features/pages/selection';
 import { barStepsOf, defaultStepOf, hasStepBar } from '@/features/processing/barSteps';
 import { ContentTypeMenu } from '@/features/processing/ContentTypeMenu';
-import { comparePairOf, placementOf, sameImage } from '@/features/processing/compare';
+import {
+  comparePairOf,
+  placementOf,
+  sameImage,
+  sourceOfResult,
+} from '@/features/processing/compare';
 import { useAllScans } from '@/features/processing/queries';
 import { RecipePicker } from '@/features/processing/RecipePicker';
 import { reasonWithStep } from '@/features/processing/reasons';
@@ -44,7 +49,7 @@ import {
 } from '@/features/processing/strip';
 import { useProcessing } from '@/features/processing/useProcessing';
 import { useStepWorkspace } from '@/features/processing/useStepWorkspace';
-import { stageBefore } from '@/features/stages/stages';
+import { stageBefore, stageNumber } from '@/features/stages/stages';
 import { PageCanvas, type PageCanvasHandle } from '@/features/viewer/PageCanvas';
 import { FitMode, type StagePage } from '@/features/viewer/stage';
 import { usePageNavigation } from '@/features/viewer/usePageNavigation';
@@ -52,6 +57,7 @@ import { CanvasToolbar } from '@/features/workspace/CanvasToolbar';
 import { GridOverlay } from '@/features/workspace/GridOverlay';
 import { useGrid, useGridKey } from '@/features/workspace/grid';
 import { ProcessingPanel } from '@/features/workspace/ProcessingPanel';
+import { SheetGuides } from '@/features/workspace/SheetGuides';
 import { StageGrid } from '@/features/workspace/StageGrid';
 import { StageStrip } from '@/features/workspace/StageStrip';
 import { StageWorkspace } from '@/features/workspace/StageWorkspace';
@@ -299,9 +305,8 @@ export function StageScreen({
     serverFigure: workspace.page?.state ?? null,
   });
 
-  // The grid over the page of every step of Geometry and of the result of the stage, one choice for the book that is off
-  // until the reader makes it; it is not the grid of pages, which is a way to lay out the strip
-  const hasLevelGrid = stage === 'geometry';
+  const downstream = stageNumber(stage) > stageNumber('geometry');
+  const hasLevelGrid = stage === 'geometry' || downstream;
   const [levelGridOn, toggleLevelGrid] = useGrid(bookId);
   useGridKey(toggleLevelGrid, hasLevelGrid && !grid);
 
@@ -363,6 +368,20 @@ export function StageScreen({
   const stepLabels = MESSAGES.workspace.steps.canvas;
   const stageName = MESSAGES.stages.names[stage];
   const stageBeforeThis = stageBefore(stage);
+  // Match the version to the image on the canvas, including editors that show step output.
+  const row = currentItem?.row;
+  const shownPicture =
+    editing !== null
+      ? editing.picture
+      : openStep === null
+        ? (pair.after ?? pair.before)
+        : pair.before;
+  const guideVersion =
+    downstream && levelGridOn && compareMode === CompareMode.Off
+      ? [row?.picture, row?.step?.version, row?.version].find((version) =>
+          sameImage(sourceOfResult(version), shownPicture),
+        )
+      : null;
   const canvasArea =
     count === 0 ? (
       <p className="p-4 text-sm text-muted-foreground">{MESSAGES.workspace.canvas.empty}</p>
@@ -402,7 +421,12 @@ export function StageScreen({
             }
             pageIds={shown.map((item) => item.page.id)}
             handle={canvas}
-            overlay={editing === null ? undefined : (scene) => editing.renderCanvas(scene)}
+            overlay={(scene) => (
+              <>
+                {editing?.renderCanvas(scene)}
+                {guideVersion && <SheetGuides scene={scene} version={guideVersion} />}
+              </>
+            )}
             roomShare={editing === null ? 0 : EDITOR_ROOM_SHARE}
             reach={editing?.reach ?? null}
             placement={placement}

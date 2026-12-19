@@ -12,6 +12,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { changeHeaders } from './support/page-work';
 import { openStepsWindow, processorsInWindow, stepsWindow, windowStepOf } from './support/steps';
 
@@ -25,13 +26,11 @@ import { openStepsWindow, processorsInWindow, stepsWindow, windowStepOf } from '
 
 const PAGES = 2;
 const SCENARIO_TIMEOUT_MS = 240_000;
-const PERSPECTIVE = 'geometry.perspective';
 const DESKEW = 'geometry.deskew';
 const DEWARP = 'geometry.dewarp';
-const CROP = 'geometry.crop';
 const NORMALIZE = 'geometry.normalize';
-const BUILT_IN = [PERSPECTIVE, DESKEW, DEWARP, CROP, NORMALIZE];
-const REPLACED = [PERSPECTIVE, DEWARP, DEWARP, CROP, NORMALIZE];
+const BUILT_IN = TEXT_GEOMETRY.map((step) => step.processor);
+const REPLACED = BUILT_IN.map((key) => (key === DESKEW ? DEWARP : key));
 const SLANT = 3;
 const labels = MESSAGES.processing.steps.type;
 

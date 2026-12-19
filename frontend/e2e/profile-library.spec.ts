@@ -8,6 +8,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { ownAccountTest as test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 
 /**
  * The library of profiles in the side panel of a book: it lists the profiles of the book, applies one to the book,
@@ -20,7 +21,7 @@ const SCENARIO_TIMEOUT_MS = 300_000;
 const PROFILE_NAME = 'Photographed book';
 const COPY_NAME = `${PROFILE_NAME} (copy)`;
 const FILE_NAME = 'photographed-book.bookreviver-profile.json';
-const BUILT_IN_STEPS = 5;
+const BUILT_IN_STEPS = TEXT_GEOMETRY.length;
 
 // Tall enough for the pictures of the key states to show the panel with its cards
 test.use({ viewport: { width: 1280, height: 1000 } });

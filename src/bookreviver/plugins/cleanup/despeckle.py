@@ -27,7 +27,6 @@ from typing import TYPE_CHECKING, Final, override
 
 import cv2
 import numpy as np
-from PIL import Image
 from pydantic import Field
 
 from bookreviver.core.plugins import ModelUser
@@ -37,6 +36,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
+from bookreviver.plugins.cleanup.symbols import symbol_mask
 from bookreviver.plugins.kit.cv_image import WHITE, ink_height, scan_area, write_png
 from bookreviver.plugins.kit.tess import (
     ANY_CONFIDENCE,
@@ -44,8 +44,6 @@ from bookreviver.plugins.kit.tess import (
     SYMBOL_LEVEL,
     LanguageParams,
     install_languages,
-    recognized_symbols,
-    tesseract,
 )
 
 if TYPE_CHECKING:
@@ -350,15 +348,10 @@ class Despeckle(InkProcessor, ModelUser):
         :returns: Mask of protected OCR symbols.
         :rtype: NDArray[np.bool_]
         """
-        protected = np.zeros_like(ink)
         extra = frozenset(unicodedata.normalize(CANONICAL_COMPOSITION, params.protected_characters))
-        with tesseract(self.settings, params.language) as engine:
-            engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
-            for item in recognized_symbols(engine=engine):
-                if protects_symbol(item, params, extra):
-                    left, top, right, bottom = item.BoundingBox(SYMBOL_LEVEL)
-                    protected[top:bottom, left:right] = True
-        return protected
+        return symbol_mask(
+            ink, self.settings, params.language, accept=partial(protects_symbol, params=params, extra=extra)
+        )
 
     @override
     def process(self, step_input: StepInput, image: Samples) -> StepResult:

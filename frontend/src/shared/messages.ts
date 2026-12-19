@@ -711,6 +711,9 @@ export const MESSAGES = {
         title: 'the shape',
         hint: 'The whole shape set by hand goes to the pages you choose. A page that set its own shape keeps it.',
       },
+      reset: 'Reset to defaults',
+      resetHint:
+        'Put every setting of this step back to those of a new step, its method included. Values for parts of the book stay. Nothing changes until the recipe is saved.',
     },
   },
   order: {
@@ -1749,6 +1752,7 @@ export const MESSAGES = {
       side: (side: string) => `Margin of the page: ${side}`,
       alignment: {
         vertical: 'Vertical alignment',
+        scan: 'Auto',
         horizontal: 'Horizontal alignment',
         top: 'Top',
         center: 'Centre',

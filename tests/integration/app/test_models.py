@@ -107,7 +107,7 @@ def test_every_processor_downloads_its_models_into_the_directory(
     """
     monkeypatch.setattr(httpx, 'stream', fake_stream)
     models.main([str(tmp_path)])
-    expect((tmp_path / tess.TESSDATA_DIR / TRAINED_DATA).read_bytes() == MODEL_BYTES)
+    expect((tmp_path / tess.TESSDATA / TRAINED_DATA).read_bytes() == MODEL_BYTES)
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         expect((tmp_path / name).read_bytes() == MODEL_BYTES)
     assert_expectations()
@@ -137,7 +137,7 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
     :param monkeypatch: Fixture that replaces the downloads.
     :type monkeypatch: pytest.MonkeyPatch
     """
-    trained = tmp_path / tess.TESSDATA_DIR / TRAINED_DATA
+    trained = tmp_path / tess.TESSDATA / TRAINED_DATA
     trained.parent.mkdir()
     trained.write_bytes(MODEL_BYTES)
 
@@ -159,7 +159,7 @@ def test_a_model_of_another_pin_is_downloaded_again(tmp_path: Path, monkeypatch:
     :param monkeypatch: Fixture that replaces the downloads.
     :type monkeypatch: pytest.MonkeyPatch
     """
-    trained = tmp_path / tess.TESSDATA_DIR / TRAINED_DATA
+    trained = tmp_path / tess.TESSDATA / TRAINED_DATA
     trained.parent.mkdir()
     stale = [trained, *(tmp_path / name for name in (heron.MODEL_NAME, sbb.MODEL_NAME))]
     for path in stale:
@@ -182,7 +182,7 @@ def test_a_model_with_another_digest_is_refused(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(httpx, 'stream', fake_stream)
     with pytest.raises(ConflictError, match=f'Unexpected checksum.*{TRAINED_DATA}'):
         tess.install_languages(ProcessorSettings(models_dir=tmp_path))
-    assert not (tmp_path / tess.TESSDATA_DIR / TRAINED_DATA).exists()
+    assert not (tmp_path / tess.TESSDATA / TRAINED_DATA).exists()
 
 
 @pytest.mark.parametrize(

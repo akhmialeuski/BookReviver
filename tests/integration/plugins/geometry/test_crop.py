@@ -3,6 +3,7 @@
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -12,15 +13,17 @@ from PIL import Image, ImageDraw
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import EditorKind, Rect, TransformKind
 from bookreviver.domain.images import ColorMode
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.sides import SheetEdge
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import Binarization, CropMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch
+from bookreviver.plugins.kit.heron import Block
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
-from tests.harness.images.samples import LINE_PITCH_PX, PAPER, save, text_page
+from tests.harness.images.samples import INK, LINE_PITCH_PX, PAPER, WORD_HEIGHT_PX, save, text_page
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.images.synthetic import SHEET_SIZE_PX, draw_sheet
 
@@ -640,7 +643,7 @@ class TestCrop:
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.crop', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.RECT)
-        expect(spec.version == '2')
+        expect(spec.version == '6')
         assert_expectations()
 
     def test_parameters_stored_before_the_methods_existed_keep_the_blocks_of_ink(self, fx_crop: Processor) -> None:
@@ -663,15 +666,102 @@ class TestCrop:
         """
         assert fx_crop.validate_params({MARGIN: margin}) == fx_crop.validate_params({})
 
-    def test_the_method_layout_is_declared_and_not_offered(self, fx_crop: Processor) -> None:
-        """Verify the method that reads the regions of the Layout stage is refused while no such stage exists.
 
-        :param fx_crop: The processor under test.
-        :type fx_crop: Processor
-        """
-        assert CropMethod.LAYOUT in set(CropMethod)
-        with pytest.raises(InvalidParametersError, match=KEY_PATTERN):
-            fx_crop.validate_params({METHOD: CropMethod.LAYOUT})
+BODY_BOX = Rect(left=150, top=100, width=500, height=700)
+SIDE_STAIN = Rect(left=45, top=400, width=18, height=18)
+LAYOUT_SCAN = (800, 900)
+LAYOUT_DETECT = 'bookreviver.plugins.geometry.crop.detect'
+HEADER = (350, 30, 420, 48)
+FOOTNOTE = (160, 835, 550, 848)
+
+
+@pytest.mark.parametrize('separation', [-SIDE_STAIN.height / 2, 0.0, SIDE_STAIN.height])
+def test_layout_side_mark_at_paragraph_boundary(fx_crop: Processor, tmp_path: Path, separation: float) -> None:
+    """Distinguish continuous body coverage from an actual gap between detected paragraphs.
+
+    :param fx_crop: Content frame processor.
+    :type fx_crop: Processor
+    :param tmp_path: Directory for the generated scan.
+    :type tmp_path: Path
+    :param separation: Positive for a gap, negative for overlap.
+    :type separation: float
+    """
+    page = Image.new('L', LAYOUT_SCAN, PAPER)
+    pen = ImageDraw.Draw(page)
+    for y in range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX):
+        pen.rectangle((BODY_BOX.left, y, BODY_BOX.left + BODY_BOX.width, y + WORD_HEIGHT_PX), fill=INK)
+    pen.rectangle(SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN), fill=INK)
+
+    scan = save(image=page, path=tmp_path / PAGE_NAME)
+
+    middle = SIDE_STAIN.top + SIDE_STAIN.height / 2
+    start = middle + separation / 2
+    upper = Rect(
+        left=BODY_BOX.left, top=BODY_BOX.top, width=BODY_BOX.width, height=middle - separation / 2 - BODY_BOX.top
+    )
+    lower = Rect(left=BODY_BOX.left, top=start, width=BODY_BOX.width, height=BODY_BOX.top + BODY_BOX.height - start)
+    regions = [Block(BlockKind.LIST_ITEM, lower, None), Block(BlockKind.TEXT, upper, None)]
+
+    with patch(LAYOUT_DETECT, return_value=regions):
+        result = run_on(fx_crop, scan, tmp_path, {METHOD: CropMethod.LAYOUT})
+
+    frame = Rect.from_data(result.data[VersionData.FRAME])
+    if separation > 0:
+        assert frame.left <= SIDE_STAIN.left
+    else:
+        assert SIDE_STAIN.left + SIDE_STAIN.width < frame.left <= BODY_BOX.left
+        assert result.review == ReviewReason.LOW_CONFIDENCE
+
+
+def test_layout_checks_side_ink_without_clipping_the_print(fx_crop: Processor, tmp_path: Path) -> None:
+    """Check the actual morphology and the layout decision independently of model installation.
+
+    :param fx_crop: Processor under test.
+    :type fx_crop: Processor
+    :param tmp_path: Directory for the generated scan.
+    :type tmp_path: Path
+    """
+    page = Image.new('L', LAYOUT_SCAN, PAPER)
+    pen = ImageDraw.Draw(page)
+    for top in range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX):
+        pen.rectangle((BODY_BOX.left, top, BODY_BOX.left + BODY_BOX.width, top + WORD_HEIGHT_PX), fill=INK)
+    for bounds in (HEADER, FOOTNOTE, SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN)):
+        pen.rectangle(bounds, fill=INK)
+
+    scan = save(image=page, path=tmp_path / PAGE_NAME)
+
+    params = {METHOD: CropMethod.LAYOUT}
+    body = Block(kind=BlockKind.TEXT, rect=BODY_BOX, score=None)
+    note = Block(kind=BlockKind.CAPTION, rect=SIDE_STAIN, score=None)
+    # A header or illustration aligned with a stain horizontally cannot vouch
+    # for a component half a page below it.
+    remote = Block(
+        kind=BlockKind.PICTURE,
+        rect=Rect(left=SIDE_STAIN.left, top=HEADER[1], width=SIDE_STAIN.width, height=SIDE_STAIN.height),
+        score=None,
+    )
+
+    cases: tuple[list[Block], ...] = ([body], [body, note], [], [body, remote])
+
+    with patch(LAYOUT_DETECT, side_effect=cases) as detector:
+        results = [run_on(fx_crop, scan, tmp_path, params) for _ in cases]
+        run_on(fx_crop, scan, tmp_path, params, edit=BODY_BOX)
+        assert detector.call_count == len(results)
+
+    assert [result.review for result in results] == [
+        ReviewReason.LOW_CONFIDENCE,
+        None,
+        None,
+        ReviewReason.LOW_CONFIDENCE,
+    ]
+
+    cleaned, protected, uncertain, disjoint = (Rect.from_data(result.data[VersionData.FRAME]) for result in results)
+    assert disjoint == cleaned
+    assert SIDE_STAIN.left + SIDE_STAIN.width < cleaned.left <= BODY_BOX.left
+    assert cleaned.top <= HEADER[1]
+    assert cleaned.top + cleaned.height >= FOOTNOTE[-1]
+    assert protected == uncertain
+    assert protected.left <= SIDE_STAIN.left
 
 
 class TestCropLineHeight:

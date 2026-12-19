@@ -23,6 +23,7 @@ CROP_KEY: str = 'geometry.crop'
 DESPECKLE_KEY: str = 'cleanup.despeckle'
 BINARIZE_KEY: str = 'cleanup.binarize'
 THICKNESS_KEY: str = 'cleanup.thickness'
+TEXT_SIZE_KEY: str = 'geometry.text_size'
 
 
 def spec_of(processors: EntryPointCatalog, key: str) -> ProcessorSpec:
@@ -121,3 +122,16 @@ class TestOrderRules:
             active = [key for key in template.processor_keys if key not in template.off]
             assert active[-1] == MARGINS_KEY
             assert active.count(MARGINS_KEY) == 1
+
+    def test_pages_of_text_measure_the_type_right_before_margins(self) -> None:
+        """Verify Margins of a page of text and of a blank page reads the type that Text size measured last.
+
+        A picture has no body type to measure, so its recipe has no Text size.
+        """
+        templates = load_default_recipes(ProcessingSettings().recipes_file).for_stage(Stage.GEOMETRY)
+        measured = {
+            kind: template.processor_keys[-2:] == (TEXT_SIZE_KEY, MARGINS_KEY)
+            for kind, template in templates.items()
+            if TEXT_SIZE_KEY in template.processor_keys
+        }
+        assert measured == {RecipeKind.TEXT: True, RecipeKind.BLANK: True}

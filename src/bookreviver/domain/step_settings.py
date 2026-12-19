@@ -16,6 +16,26 @@ class VerticalAlign(LabeledStrEnum):
     TOP = 'top', 'By the top margin'
     CENTER = 'center', 'In the middle'
     BOTTOM = 'bottom', 'By the bottom margin'
+    SCAN = 'scan', 'Match the position on the scan'
+
+    @classmethod
+    def from_gaps(cls, *, above: float, below: float) -> VerticalAlign:
+        """Project the scan's distribution of free space onto the nearest standard anchor.
+
+        :param above: Space above the block after subtracting the top margin.
+        :type above: float
+        :param below: Space below the block after subtracting the bottom margin.
+        :type below: float
+        :returns: Vertical alignment minimising the displacement of the block.
+        :rtype: VerticalAlign
+        """
+        if not (above or below):
+            return cls.TOP
+        # Compare distances from the original top gap to the three possible
+        # offsets directly, avoiding division by the total available height.
+        total = above + below
+        offsets = {cls.TOP: 0.0, cls.CENTER: total / 2, cls.BOTTOM: total}
+        return min(offsets, key=lambda anchor: abs(offsets[anchor] - above))
 
 
 class HorizontalAlign(LabeledStrEnum):
@@ -84,15 +104,10 @@ class DeskewMethod(LabeledStrEnum):
 
 
 class CropMethod(LabeledStrEnum):
-    """How ``geometry.crop`` finds the frame of the content of a page.
-
-    ``LAYOUT`` is declared so that recipes and clients can name it, but no processor offers it yet: it takes the frame
-    from the regions of the Layout stage, which does not exist, so there are no regions for it to read. The day that
-    stage records them, ``geometry.crop`` offers the method and nothing declared here changes.
-    """
+    """How Select content locates the printed area on the current scan."""
 
     INK_BLOCKS = 'ink-blocks', 'By the blocks of ink'
-    LAYOUT = 'layout', 'By the regions of the Layout stage'
+    LAYOUT = 'layout', 'By the blocks of ink and Docling Heron'
 
 
 class DewarpMethod(LabeledStrEnum):

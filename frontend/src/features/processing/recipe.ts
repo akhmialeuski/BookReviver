@@ -106,6 +106,26 @@ export function setStepParams(
   );
 }
 
+/** Give the settings a new step of a processor starts with, the defaults of its parameter schema. */
+export function defaultParamsOf(processor: ProcessorSchema): Record<string, unknown> {
+  return defaultsOf(formSchemaOf(processor.parameters));
+}
+
+/**
+ * Put the settings of a step back to those of a new step of its processor, the first method included.
+ *
+ * The margins are taken as the defaults give them, and not marked as set by hand as a change of one in the form is.
+ */
+export function resetStep(
+  steps: readonly StepDraft[],
+  id: string,
+  processor: ProcessorSchema,
+): StepDraft[] {
+  return steps.map((step) =>
+    step.id === id ? { ...step, params: defaultParamsOf(processor) } : step,
+  );
+}
+
 /**
  * Add a step of a processor, with the defaults of its parameter schema.
  *
@@ -123,7 +143,7 @@ export function addStep(
     id: `${ID_PREFIX}${next}`,
     stepId: null,
     processorKey: processor.key,
-    params: defaultsOf(formSchemaOf(processor.parameters)),
+    params: defaultParamsOf(processor),
     enabled: true,
   };
   return [...steps.slice(0, index), added, ...steps.slice(index)];

@@ -1,6 +1,7 @@
 """Tests for the printed lines of each column of a page, measured before and after a dewarping."""
 
 import numpy as np
+import pytest
 
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.column_lines import ColumnLines
@@ -62,3 +63,34 @@ class TestColumnLinesScore:
 
         assert source.score(ColumnLines([first, right]), field) == 0
         assert source.score(ColumnLines([first, warped]), field) is ReviewReason.NOT_APPLIED
+
+    @pytest.mark.parametrize('ranking', [False, True])
+    @pytest.mark.parametrize('gutter_on_left', [False, True])
+    def test_losing_only_the_bent_end_cannot_win(self, *, ranking: bool, gutter_on_left: bool) -> None:
+        """A truncated baseline must improve on columns shared with the original.
+
+        :param ranking: Compare several methods or check one candidate.
+        :type ranking: bool
+        :param gutter_on_left: Place the missing part at the left binding.
+        :type gutter_on_left: bool
+        """
+        rows = [horizontal_line(y) for y in (20, 70)]
+        x = rows[0].x
+
+        # Keep a strict majority of the row, with curvature only in the lost end.
+        straight_end = x.size * 2 // 3
+        distance = x[::-1] if gutter_on_left else x
+        bend = np.maximum(distance - straight_end, 0) ** 2
+        visible = bend == 0
+
+        original = ColumnLines([[LineSample(x=x, y=row.y + bend) for row in rows]])
+        shortened = ColumnLines([[LineSample(x=x[visible], y=row.y[visible]) for row in rows]])
+
+        offsets = np.zeros((2, x.size, 2))
+        heights = np.array([0.0, 100.0])
+        identity = FlatteningField(heights, offsets)
+        assert original.score(shortened, identity, require_improvement=not ranking) is ReviewReason.NOT_APPLIED
+
+        offsets[:, :, 1] = bend
+        correction = FlatteningField(heights, offsets)
+        assert original.score(ColumnLines([rows]), correction, require_improvement=not ranking) == 0

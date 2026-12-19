@@ -30,6 +30,7 @@ from bookreviver.plugins.kit.cv_image import (
 )
 from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import PictureZones
+from bookreviver.plugins.kit.print_areas import print_areas
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -84,6 +85,12 @@ class PaperParams(Params):
         default=False,
         title='Clear margins',
         description='Replace the space outside the text frame with the chosen paper. Picture zones stay protected.',
+    )
+    keep_margin_text: bool = Field(
+        default=True,
+        title='Keep printed blocks in cleared margins',
+        description='Retain Layout text including headers, footnotes and page numbers outside the main frame. '
+        'Turn off to remove everything except protected artwork from the margins.',
     )
 
 
@@ -233,21 +240,27 @@ def _restore_sheet(
     # illumination, even when it lies inside the common text frame.
     scan = scan_area(facts, image.shape, step_input.scale)
     excluded = _excluded(protected, frame, step_input.scale)
-    layer, tone, sample = restore(image[scan], protected[scan], params, step_input.scale, excluded=excluded[scan])
+    clearing = params.clear_margins and frame is not None
+    # Apply the same domain to both extrema of the closing and to normalised
+    # texture convolution. Otherwise a discarded gutter can erase an edge stroke
+    # before the margin is painted. Retained headers need illumination correction
+    # but must stay out of the book colour sample.
+    domain_mask = excluded if clearing else protected
+    if clearing and params.keep_margin_text:
+        areas = print_areas(blocks=facts.get(VersionData.BLOCKS), shape=image.shape, scale=step_input.scale)
+        if areas:
+            domain_mask = excluded.copy()
+            for area in areas.values():
+                domain_mask[area] = protected[area]
+    layer, tone, sample = restore(image[scan], domain_mask[scan], params, step_input.scale, excluded=excluded[scan])
     page = layer
     if VersionData.SCAN_FRAME in facts:
         page = image.copy()
         if frame:
             page[frame_slices(frame.scaled(step_input.scale), image.shape)] = tone
         page[scan] = layer
-
-    if params.clear_margins and frame:
-        rows, columns = frame_slices(frame.scaled(step_input.scale), image.shape)
-        page[: rows.start] = tone
-        page[rows.stop :] = tone
-        page[:, : columns.start] = tone
-        page[:, columns.stop :] = tone
-
+    if clearing:
+        np.copyto(page, tone, where=domain_mask[..., None].astype(np.bool_))
     cv2.copyTo(image, protected, page)
     return page, sample
 
@@ -259,7 +272,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key=PAPER_KEY,
-        version='6',
+        version='8',
         book_fields=(PaperParam.BOOK_COLOUR.value,),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,

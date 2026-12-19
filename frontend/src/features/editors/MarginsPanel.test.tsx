@@ -48,6 +48,12 @@ describe('MarginsPanel', () => {
     expect(radio('align-horizontal', 'outer')?.checked).toBe(true);
   });
 
+  it('offers automatic placement from the original scan', () => {
+    const set = render({ align_vertical: 'top' });
+    act(() => radio('align-vertical', 'scan')?.click());
+    expect(set).toHaveBeenCalledWith('align_vertical', 'scan');
+  });
+
   it('starts from the top and the middle, as the step does', () => {
     render({});
 

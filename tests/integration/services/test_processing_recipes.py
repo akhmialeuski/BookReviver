@@ -17,6 +17,7 @@ from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.step_settings import BinarizationMethod, HorizontalAlign, OutputMode, PaperFill, VerticalAlign
 from bookreviver.ports.persistence import BookDatabase
 from tests.harness.adapters.database import keeps_nothing
 from tests.harness.builders.domain import make_page_stage, open_for
@@ -45,6 +46,7 @@ pytestmark = pytest.mark.anyio
 FAKE_KEY: str = FakeProcessor.spec.key
 DESKEW_KEY: str = 'geometry.deskew'
 DEWARP_KEY: str = 'geometry.dewarp'
+NORMALIZE_KEY: str = 'geometry.normalize'
 # Tasks that ask for the recipes of one stage at the same time
 TASKS: int = 2
 GEOMETRY_STEPS: tuple[str, ...] = (
@@ -52,7 +54,8 @@ GEOMETRY_STEPS: tuple[str, ...] = (
     DESKEW_KEY,
     DEWARP_KEY,
     'geometry.crop',
-    'geometry.normalize',
+    'geometry.text_size',
+    NORMALIZE_KEY,
 )
 # The Cleanup steps of the recipe of pictures in the order they run, which the recipe of text pages has the despeckling and
 # the thickness between
@@ -161,7 +164,7 @@ class TestRecipes:
     async def test_default_geometry_recipe_finds_the_sheet_levels_flattens_cuts_the_frame_and_normalizes(
         self, fx_cv_kit: ProcessingKit
     ) -> None:
-        """Verify a new book is straightened in five steps, the sheet first and the page of the book last.
+        """Verify a new book is straightened in six steps, the sheet first and the page of the book last.
 
         The recipe of text pages turns the page by the projection of its ink and flattens it by the curves of its lines
         of text.
@@ -202,6 +205,22 @@ class TestRecipes:
             RecipeKind.BLANK: (PROJECTION, TEXT_LINES),
         }
 
+    async def test_new_books_use_scan_paper_and_keep_plate_scale(self, fx_cv_kit: ProcessingKit) -> None:
+        """New recipes preserve the paper at placement and only align body text to the gutter.
+
+        :param fx_cv_kit: The processing kit with real plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipes = await recipes_of(fx_cv_kit, actor, book_id, Stage.GEOMETRY)
+        for kind, recipe in recipes.items():
+            placement = next(step.params for step in recipe.steps if step.processor_key == NORMALIZE_KEY)
+            assert placement['fill'] == PaperFill.PAPER
+            assert bool(placement.get('keep_type')) == (kind in {RecipeKind.COLOR_PICTURE, RecipeKind.BW_PICTURE})
+            if kind is RecipeKind.TEXT:
+                assert placement['align_horizontal'] == HorizontalAlign.INNER
+                assert placement['align_vertical'] == VerticalAlign.SCAN
+
     async def test_default_cleanup_recipes_keep_pictures_in_tones_and_make_text_black_and_white(
         self, fx_cv_kit: ProcessingKit
     ) -> None:
@@ -219,7 +238,7 @@ class TestRecipes:
         expect([step.processor_key for step in text.steps] == list(TEXT_CLEANUP_STEPS))
         expect(
             [(step.params.get(MODE_PARAMETER), step.params.get(METHOD_PARAMETER)) for step in text.steps[:1]]
-            == [('bw', 'sauvola')]
+            == [(OutputMode.MIXED, BinarizationMethod.SAUVOLA)]
         )
         expect(text.steps[1].params[STRENGTH_PARAMETER] == TEXT_STRENGTH)
         expect([step.processor_key for step in picture.steps] == [CLEANUP_STEPS[0], CLEANUP_STEPS[2]])

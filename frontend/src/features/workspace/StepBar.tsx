@@ -109,7 +109,9 @@ export function StepBar({
       {leading}
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
         {recipePicker}
-        <ol className="flex items-center gap-1">
+        {/* Keep the intrinsic list width in the scrollable row. Shrinking the list alone
+            lets the catalogue overlap the last buttons when a recipe grows. */}
+        <ol className="flex shrink-0 items-center gap-1">
           {steps.map((step) => (
             <Step
               key={step.stepId}

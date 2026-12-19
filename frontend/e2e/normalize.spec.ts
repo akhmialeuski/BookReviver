@@ -13,6 +13,7 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
+import { toggleStepInWindow } from './support/steps';
 
 /**
  * Making the pages of a book alike: the book is measured and the Geometry stage puts the content box of every page on a page of
@@ -106,6 +107,10 @@ test('the book is measured and its pages come out of one size with the lines at 
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
+    // These sheets contain synthetic bars without characters. Select pitch-based sizing explicitly.
+    await toggleStepInWindow(page, 'geometry.text_size');
+    await page.getByTestId('recipe-save').click();
+    await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
     await runAll(page);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
   });

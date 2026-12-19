@@ -41,12 +41,12 @@ from bookreviver.domain import margins
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Rect, Transform, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import MarginsBy, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.margins import AxisPlacement, MarginsBy, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
-from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
+from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, NO_MEASUREMENT, TypeTarget
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges_of
 from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
@@ -103,6 +103,9 @@ class NormalizeParams(Params):
     :ivar max_scale_change: How far the line height of a page may be from the target, in percent of the target, before
                             the page is left unscaled and marked for review.
     :ivar page_width: Width of the page in pixels, 0 for the width by the book.
+    :ivar reference_page: One-based position of a template for book sizing, zero for automatic sizing.
+    :ivar minimum_area: Optimise both automatic dimensions jointly.
+    :ivar height_coverage: Percentage of inlier text blocks to fit at their width-adjusted height.
     :ivar page_height: Height of the page in pixels, 0 for the height by the book.
     :ivar margin_top: Margin at the top of the page in millimetres.
     :ivar margin_bottom: Margin at the bottom of the page in millimetres.
@@ -160,15 +163,39 @@ class NormalizeParams(Params):
         ge=0,
         le=MAX_PAGE_PX,
         title='Page width',
-        description='Width of the page, in pixels; 0 takes the largest content box of the book and the side margins. '
+        description='Width of the page, in pixels; 0 uses the book text width and the side margins. '
         'Measure the book fills it in',
+    )
+    reference_page: int = Field(
+        default=0,
+        ge=0,
+        title='Reference page for book sizing',
+        description='Zero selects the automatic block. To use one full text page, enter its position from 1 '
+        'including excluded pages. Applies to automatic dimensions on a full run and to Measure the book. '
+        'The book still supplies the DPI and type size.',
+    )
+    minimum_area: bool = Field(
+        default=False,
+        title='Minimise text block area',
+        description='With both dimensions automatic, find the smallest block that fits the requested share '
+        'of text pages at their intended scale. Counts all eligible pages without outlier filtering. '
+        'A reference page takes priority. Oversized pages shrink uniformly to fit.',
+    )
+    height_coverage: float = Field(
+        default=PERCENT,
+        ge=PERCENT / HALF,
+        le=PERCENT,
+        allow_inf_nan=False,
+        title='Text block coverage (%)',
+        description='Minimum area fits the same pages on both axes. Otherwise only height is considered. '
+        'Larger pages shrink proportionally and go to review.',
     )
     page_height: int = Field(
         default=0,
         ge=0,
         le=MAX_PAGE_PX,
         title='Page height',
-        description='Height of the page, in pixels; 0 takes the largest content box of the book and the top and '
+        description='Height of the page, in pixels; 0 uses text block height coverage and the top and '
         'bottom margins. Measure the book fills it in',
     )
     margin_top: float = Field(
@@ -209,7 +236,7 @@ class NormalizeParams(Params):
     align_vertical: VerticalAlign = Field(
         default=VerticalAlign.TOP,
         title='Vertical alignment',
-        description='Where a box lower than the room between the margins stands',
+        description='Choose a fixed edge or infer top, middle or bottom from the space around the original text.',
     )
     align_horizontal: HorizontalAlign = Field(
         default=HorizontalAlign.CENTER,
@@ -339,15 +366,19 @@ class PagePlan:
         self.size = (width, height)
         self.area = Rect(left=left, top=top, width=width - (left + right), height=height - (top + bottom))
 
-    def place(self, width: float, height: float) -> Rect:
+    def place(
+        self, width: float, height: float, source_gaps: tuple[float, float]
+    ) -> tuple[AxisPlacement, AxisPlacement]:
         """Put a box on the page by the alignment of the parameters.
 
         :param width: Width of the box in pixels of the full page.
         :type width: float
         :param height: Height of the box in pixels of the full page.
         :type height: float
-        :returns: The place of the box on the page, which reaches past the work area when the box is larger than it.
-        :rtype: Rect
+        :param source_gaps: Space above and below the source block in output pixels.
+        :type source_gaps: tuple[float, float]
+        :returns: Horizontal and vertical placements with their reference edges.
+        :rtype: tuple[AxisPlacement, AxisPlacement]
         """
         area = self.area
         free_x, free_y = area.width - width, area.height - height
@@ -357,15 +388,23 @@ class PagePlan:
             HorizontalAlign.LEFT: True,
             HorizontalAlign.RIGHT: False,
         }.get(self._params.align_horizontal)
-        left = area.left + free_x / HALF if at_left is None else area.left + (0.0 if at_left else free_x)
-        match self._params.align_vertical:
-            case VerticalAlign.TOP:
-                top = area.top
-            case VerticalAlign.BOTTOM:
-                top = area.top + free_y
-            case _:
-                top = area.top + free_y / HALF
-        return Rect(left=left, top=top, width=width, height=height)
+        # Resolve a centred half-pixel tie from the gutter on both sides.
+        from_left = self._inner_left if at_left is None else at_left
+        gap = self.margins[0] if from_left else self.margins[2]
+        if at_left is None:
+            gap += free_x / HALF
+        horizontal = AxisPlacement(extent=width, gap=gap, reverse=not from_left)
+        vertical = self._params.align_vertical
+        if vertical is VerticalAlign.SCAN:
+            vertical = VerticalAlign.from_gaps(
+                above=max(0.0, source_gaps[0] - self.margins[1]),
+                below=max(0.0, source_gaps[1] - self.margins[3]),
+            )
+        bottom = vertical is VerticalAlign.BOTTOM
+        gap = self.margins[3] if bottom else self.margins[1]
+        if vertical is VerticalAlign.CENTER:
+            gap += free_y / HALF
+        return horizontal, AxisPlacement(extent=height, gap=gap, reverse=bottom)
 
 
 def _letter_height(block: Samples, scale: float, pitch: float | None) -> float:
@@ -424,18 +463,20 @@ class Placing:
         self.bounds = (0, 0, width, height) if content is None else content.bounds(width, height)
         left, top, right, bottom = self.bounds
         self._block = image[top:bottom, left:right]
-
+        reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
         known = step_input.input_data.get(VersionData.LINE_HEIGHT_PX)
-        if content is not None and content.from_input and isinstance(known, int | float):
-            self._measured: float | None = float(known)
+        # A rejected sample (e.g. only footnotes) cannot establish the body pitch.
+        # Exclude it from both the book median and this placement, keeping DPI conversion.
+        if reference == NO_MEASUREMENT:
+            self._measured: float | None = None
+        elif content is not None and content.from_input and isinstance(known, int | float):
+            self._measured = float(known)
         else:
             pitch = line_pitch(self._block)
             self._measured = None if pitch is None else pitch / self._scale
 
-        dpi = step_input.input_data.get(VersionData.DPI)
-        self._dpi = physical_dpi(dpi) or 0.0
+        self._dpi = physical_dpi(step_input.input_data.get(VersionData.DPI)) or 0.0
         self._corrected = bool(self._dpi) and step_input.input_data.get(VersionData.DPI_CORRECTED) is True
-        reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
         self._match = bool(step_input.input_data.get(VersionData.MATCH_TYPE))
         self._letters = (
             float(reference)
@@ -469,25 +510,25 @@ class Placing:
         # The margins are laid out at this resolution, and fitting the block below shrinks only the block, so the page
         # keeps it as its own: a resolution taken after the fit would turn the margins into more millimetres than given.
         self._output_dpi = params.book_dpi or self._source * self.factor
-        resolution = self._output_dpi or None
-        self._plan = PagePlan(params, step_input.side, block, resolution)
-        self.target = self._fit(block=block)
+        self._plan = PagePlan(params, step_input.side, block, self._output_dpi or None)
+        self.target, self._box = self._placement(block)
 
-        # The place of the box and the size of the page in the pixels of this run
-        self._box = self._pixel_box()
+    def _placement(self, block: tuple[float, float]) -> tuple[Rect, tuple[int, int, int, int]]:
+        """Convert the same anchored axes to a design rectangle and an integer raster.
 
-    def _pixel_box(self) -> tuple[int, int, int, int]:
-        """Bound the rounded placement so a half-pixel tie cannot clip a final row or column.
-
-        :returns: Offset and extent in the raster being painted.
-        :rtype: tuple[int, int, int, int]
+        :param block: Requested width and height at book resolution.
+        :type block: tuple[float, float]
+        :returns: Full-resolution box and its painted pixel coordinates.
+        :rtype: tuple[Rect, tuple[int, int, int, int]]
         """
-        width, height = (max(1, round(side * self._scale)) for side in self._plan.size)
-        w = min(width, max(1, round(self.target.width * self._scale)))
-        h = min(height, max(1, round(self.target.height * self._scale)))
-        x = min(width - w, max(0, round(self.target.left * self._scale)))
-        y = min(height - h, max(0, round(self.target.top * self._scale)))
-        return x, y, w, h
+        horizontal, vertical = self._fit(block=block)
+        width, height = self._plan.size
+        target = Rect(
+            left=horizontal.offset(width), top=vertical.offset(height), width=horizontal.extent, height=vertical.extent
+        )
+        x, w = horizontal.raster(max(1, round(width * self._scale)), self._scale)
+        y, h = vertical.raster(max(1, round(height * self._scale)), self._scale)
+        return target, (x, y, w, h)
 
     def _scan_frame(self) -> Rect:
         """Record just the source pixels painted on the sheet.
@@ -500,13 +541,13 @@ class Placing:
         x, y, width, height = self._box
         return Rect(left=x, top=y, width=width, height=height).scaled(1 / self._scale)
 
-    def _fit(self, block: tuple[float, float]) -> Rect:
+    def _fit(self, block: tuple[float, float]) -> tuple[AxisPlacement, AxisPlacement]:
         """Contain the whole selected rectangle without stretching a short page or clipping an oversized one.
 
         :param block: Desired block size at the output resolution.
         :type block: tuple[float, float]
-        :returns: Position of the actual ink block inside the common work area.
-        :rtype: Rect
+        :returns: Anchored axes of the actual ink block inside the common work area.
+        :rtype: tuple[AxisPlacement, AxisPlacement]
         """
         area = self._plan.area
         # The minimum ratio is the largest isotropic scale satisfying both frame constraints.
@@ -514,7 +555,13 @@ class Placing:
         if ratio < 1 and not math.isclose(ratio, 1):
             self.factor *= ratio
             self.review = self.review or ReviewReason.TEXT_SIZE
-        return self._plan.place(block[0] * ratio, block[1] * ratio)
+        _, top, _, bottom = self.bounds
+        conversion = self.factor / self._scale
+        return self._plan.place(
+            width=block[0] * ratio,
+            height=block[1] * ratio,
+            source_gaps=(top * conversion, (self._image.shape[0] - bottom) * conversion),
+        )
 
     def paint(self, color_mode: ColorMode) -> Samples:
         """Scale the box to its place and paint it on a page of the colour of the fill.
@@ -625,7 +672,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='13',
+        version='17',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
