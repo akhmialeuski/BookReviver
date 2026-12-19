@@ -129,17 +129,16 @@ class Layout(ModelProcessor, ModelUser):
             samples = np.asarray(page)
             mode = color_mode_of(samples, data)
             data.update(source_size_data(samples, step_input.scale))
+
             if manual.blocks is None:
                 detections = reading_order(detect(page, self.settings, params.confidence, params.overlap))
-                data[VersionData.BLOCKS] = [
-                    {'kind': b.kind, 'score': b.score, 'rect': b.rect.scaled(scale).to_data()} for b in detections
-                ]
+                data[VersionData.BLOCKS] = [block.to_data(scale) for block in detections]
             else:
                 # A user-specified order is authoritative. Preserve fractional coordinates across previews.
                 detections = [_manual(b, page, step_input.scale) for b in manual.blocks]
                 data[VersionData.BLOCKS] = [b.to_data() for b in manual.blocks]
-            found: list[Zone] = []
 
+            found: list[Zone] = []
             if params.protect_blocks:
                 for block in detections:
                     if block.kind in BlockKind.artwork():
@@ -150,6 +149,8 @@ class Layout(ModelProcessor, ModelUser):
         previous = data.get(VersionData.PICTURE_REGIONS)
         if isinstance(previous, dict):
             found.extend(Regions.from_data(previous).zones)
+
         data[VersionData.ZONES] = [zone.to_data() for zone in found]
         data[VersionData.PICTURE_REGIONS] = Regions(zones=tuple(found) + manual.zones).to_data()
+
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data)])

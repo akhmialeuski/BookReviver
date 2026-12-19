@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.heron import Block
@@ -34,7 +34,7 @@ def test_real_page_contains_a_footnote(tmp_path: Path) -> None:
 
     output = run_on(processor, CLEAN_PAGE, tmp_path)
 
-    assert output.data[VersionData.BLOCKS][-1]['kind'] == BlockKind.FOOTNOTE
+    assert Block.from_data(output.data[VersionData.BLOCKS][-1]).kind is BlockKind.FOOTNOTE
 
 
 @pytest.mark.skipif(not HERON_MODEL.is_file(), reason=HERON_MISSING)
@@ -82,15 +82,16 @@ def test_manual_reading_order_survives_a_preview_and_protects_only_artwork(tmp_p
     """
     source = tmp_path / 'preview.png'
     Image.new('RGB', (100, 100), 'white').save(source)
-    blocks = [
-        {'kind': BlockKind.TEXT, 'rect': Rect(left=80, top=50, width=70, height=90).to_data()},
-        {'kind': BlockKind.PICTURE, 'rect': Rect(left=10, top=20, width=30, height=40).to_data()},
-    ]
-    manual = Regions.from_data({'zones': [], 'blocks': blocks})
+    manual = Regions(
+        blocks=(
+            LayoutRegion(kind=BlockKind.TEXT, rect=Rect(left=80, top=50, width=70, height=90)),
+            LayoutRegion(kind=BlockKind.PICTURE, rect=Rect(left=10, top=20, width=30, height=40)),
+        )
+    )
 
     result = run_on(Layout(), source, tmp_path, edit=manual, scale=0.5)
 
-    assert result.data[VersionData.BLOCKS] == blocks
+    assert result.data[VersionData.BLOCKS] == manual.to_data()[Regions.BLOCKS_KEY]
     assert manual.scaled(0.5).scaled(2).to_data() == manual.to_data()
     [zone] = Regions.from_data(result.data[VersionData.PICTURE_REGIONS]).zones
     assert zone.points[0].to_data() == {'x': 10, 'y': 20}
