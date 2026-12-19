@@ -26,11 +26,16 @@ DIGESTS: dict[OcrLanguage, str] = {
     OcrLanguage.UKR: 'd59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b',
 }
 TESSDATA_DIR: str = 'tessdata'
+# The ending of the name of the file of a language, after the code of the language
+TRAINED_DATA_SUFFIX: str = '.traineddata'
 SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
 
 
 class LanguageParams(Params):
-    """Select a trained language model. A page is never uploaded."""
+    """Select a trained language model. A page is never uploaded.
+
+    :ivar language: The language of the text, which names the model Tesseract reads it with.
+    """
 
     language: Annotated[OcrLanguage, labelled(OcrLanguage)] = Field(
         default=OcrLanguage.RUS, title='Language', description='Local Tesseract model. Downloaded once on first use.'
@@ -49,7 +54,7 @@ def _model(directory: Path, language: OcrLanguage) -> Path:
     :rtype: Path
     :raises ConflictError: If downloading or verification fails.
     """
-    target = directory / f'{language}.traineddata'
+    target = directory / f'{language}{TRAINED_DATA_SUFFIX}'
     url = f'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{REVISION}/{target.name}'
     install_model(target, url, DIGESTS[language])
     return directory

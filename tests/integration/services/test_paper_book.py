@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @pytest.mark.anyio
 async def test_background_uses_one_colour_for_a_batch_and_a_single_page(fx_cv_kit: ProcessingKit) -> None:
-    """Measure three different scans as a book and repeat only the darkest leaf."""
+    """Measure three different scans as a book and repeat only the darkest leaf.
+
+    :param fx_cv_kit: The services over the real processors.
+    :type fx_cv_kit: ProcessingKit
+    """
     actor, book_id = await fx_cv_kit.seed_book()
     for index, colour in enumerate(('#b09070', '#d0b090', '#f0d0b0')):
         image = Image.new('RGB', (320, 480), colour)

@@ -10,7 +10,13 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 
 from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, NormalizeParam
-from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, NormalizeBook, wants_the_book
+from bookreviver.plugins.geometry.normalize_book import (
+    BlockMeasure,
+    BookSize,
+    NormalizeBook,
+    PageSetting,
+    wants_the_book,
+)
 
 if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
@@ -30,6 +36,10 @@ DEFAULT_SIDE_MM: float = 25.0
 SIZE_TOLERANCE_PX: float = 3.0
 CASE_ARG: str = 'case'
 NORMALIZE_KEY: str = 'geometry.normalize'
+# The resolution, the height of the body letter and the sheet of a book whose pages were scanned at two resolutions
+BOOK_DPI: int = 300
+BODY_LETTER_PX: int = 20
+SHEET_PX: tuple[int, int] = (600, 800)
 
 
 class CapCase(NamedTuple):
@@ -189,3 +199,37 @@ class TestNormalizeBook:
         :type size: tuple[int, int] | None
         """
         assert NormalizeBook(NORMALIZE_KEY).page_size(params) == size
+
+
+class TestBookSizeByTheType:
+    """Tests for the resolution and the letter height the measure of the book settles on."""
+
+    def test_measure_normalises_before_median_and_partial_run_holds_the_sheet(self) -> None:
+        """Measure two resolutions, exclude special type, and keep the established sheet during a partial run."""
+        measures = [
+            BlockMeasure(width=300, height=500, line_height=36, dpi=300, letters=20),
+            BlockMeasure(width=600, height=1000, line_height=96, dpi=600, letters=40),
+            BlockMeasure(width=100, height=120, line_height=16, dpi=300, letters=9, keep_type=True),
+        ]
+
+        params = BookSize(measures=measures).by_the_book(current={})
+
+        assert params[NormalizeParam.BOOK_DPI] == BOOK_DPI
+        assert params[NormalizeParam.LETTER_HEIGHT] == BODY_LETTER_PX
+        assert params[NormalizeParam.LINE_HEIGHT] == 42
+        held = PageSetting(line_height=42, width=600, height=800, dpi=300, letters=20)
+        single = BookSize(measures=[BlockMeasure(width=1500, height=2000, line_height=96, dpi=600, letters=40)])
+
+        repeated = single.by_the_book(current={}, held=held)
+
+        assert repeated[NormalizeParam.PAGE_WIDTH] == SHEET_PX[0]
+        assert repeated[NormalizeParam.PAGE_HEIGHT] == SHEET_PX[1]
+        assert repeated[NormalizeParam.BOOK_DPI] == BOOK_DPI
+
+    def test_uncalibrated_scans_cannot_move_a_known_physical_reference(self) -> None:
+        """Verify only calibrated pages establish the type and DPI when one is available."""
+        known = BlockMeasure(width=300, height=400, letters=20, dpi=300, line_height=None)
+        wrong = BlockMeasure(width=600, height=800, letters=40, dpi=72, match=True, line_height=None)
+        unknown = BlockMeasure(width=600, height=800, letters=40, dpi=None, match=True, line_height=None)
+
+        assert BookSize([known, wrong, unknown]).by_the_book({}) == BookSize([known]).by_the_book({})
