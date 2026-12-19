@@ -61,6 +61,7 @@ export function RegionsCanvas({
 
   const blocks = context.readingOrder ? (shape.blocks ?? context.result?.blocks) : null;
   const active = selected === null ? undefined : blocks?.[selected];
+
   const replaceRect = (
     current: RegionsShape,
     change: (rect: RectShape) => RectShape,
@@ -70,6 +71,7 @@ export function RegionsCanvas({
       i === selected ? { ...block, rect: change(block.rect) } : block,
     ),
   });
+
   const frames = blocks?.map(({ kind, rect }, place) => ({
     kind,
     place,

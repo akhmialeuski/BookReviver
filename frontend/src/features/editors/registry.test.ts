@@ -64,6 +64,7 @@ describe('editorOf', () => {
         source_height_px: 1500,
       },
     });
+
     const context = {
       current,
       items: [current],
@@ -176,6 +177,7 @@ describe('editorOf', () => {
         source_height_px: 200,
       },
     });
+
     const context = {
       current,
       items: [current],
@@ -247,6 +249,7 @@ describe('editorOf', () => {
     const result = readResult({
       data: { mesh: { rows }, source_width_px: 100, source_height_px: 200 },
     });
+
     const context = {
       current,
       items: [current],

@@ -154,6 +154,7 @@ export function useEditorSession({
   const versions = useVersions(bookId, current?.page.id, stage);
   const listed = versions.data;
   const live = useMemo(() => stepChain(listed ?? [], head), [listed, head]);
+
   // The versions and the row of the page arrive apart. After a run the row can name a current version that the list does
   // not hold yet, and the chain is then cut short, so what the step found would be lost for a moment and the editor would
   // start from another shape. The chain of before is kept for that moment, and while a run on the page has taken its
@@ -167,18 +168,22 @@ export function useEditorSession({
     entry === undefined || recipe === undefined
       ? null
       : stepVersion(chain, recipe.steps, entry.index);
+
   // A leaf the program drew passes every step as it was, so the step found nothing on it
   const skipped = foundMade?.data.skipped_by_condition === true;
   const made = skipped ? null : (foundMade ?? (editable.length === 1 ? head : null));
   const focused = focusStepId !== undefined;
+
   // The settings the open page has for the step, which the editor of the content box reads and sets besides its shape
   const sets = kind === 'content-box';
   const pageSettings = usePageSettings(bookId, current?.page.id, stage, sets);
   const setting = useSetValue(bookId);
   const pageSettingsOfStep = settingsOf(pageSettings.data, step?.step_id ?? null);
+
   // Until the row of the page arrives it is not known whether the step has made a result on it, so nothing is shown or
   // previewed for the page: a frame drawn from the fallback would be replaced by the one the step found
   const rowKnown = current?.row !== undefined;
+
   // A page the step has not made a result on is looked at by a preview of the step, which finds what a run would find, so
   // the editor shows it as found without a run
   const wantsFound =
@@ -190,6 +195,7 @@ export function useEditorSession({
     current !== undefined &&
     entry !== undefined &&
     recipe !== undefined;
+
   const previewRequest: PreviewRequest | null =
     wantsFound && recipe !== undefined && entry !== undefined && current !== undefined
       ? {
@@ -213,21 +219,25 @@ export function useEditorSession({
     }),
     enabled: foundVersion?.input_id != null,
   });
+
   // What the preview found is drawn on the picture the step read in the preview, so it waits for that picture
   const foundPicture = foundVersion === null ? null : sourceOfPreview(foundInput.data);
   const foundResult = foundVersion !== null && foundPicture !== null ? foundVersion : null;
+
   const result =
     made !== null ? readResult(made) : foundResult === null ? null : readResult(foundResult);
   const picture =
     editor === undefined || current === undefined || processor === undefined
       ? null
       : (foundPicture ?? pictureOf(editor.picture, scan, before, made));
+
   // A step open in the workspace shows its shape before it has run, so an editor that starts from the step's result
   // starts from the whole picture instead, and the picture is asked for its size
   const pictureSize = usePictureSize(
     picture,
     focused && editor?.needsResult === true && result === null,
   );
+
   const context: PageContext | undefined =
     current === undefined || processor === undefined
       ? undefined
@@ -240,6 +250,7 @@ export function useEditorSession({
           readingOrder: processor.reading_order,
           pictureSize,
         };
+
   const owner = editor === undefined || context === undefined ? undefined : editor.owner(context);
   const available =
     processor !== undefined &&
