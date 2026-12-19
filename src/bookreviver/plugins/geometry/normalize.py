@@ -475,27 +475,15 @@ class Placing:
 
         # A tag explicitly superseded by the reference glyph cannot set the physical margins.
         # Without a calibrated page, all pages use the same sheet-based margin scale.
-        self._output_dpi = self._resolution(params)
+        # The margins are laid out at this resolution, and fitting the block below shrinks only the block, so the page
+        # keeps it as its own: a resolution taken after the fit would turn the margins into more millimetres than given.
+        self._output_dpi = params.book_dpi or (0.0 if self._match else self._dpi * self.factor)
         resolution = self._output_dpi or None
         self._plan = PagePlan(params, step_input.side, block, resolution)
         self.target = self._fit(block=block)
 
-        # A block shrunk to fit the work area is painted at the factor of the shrink, which its resolution follows
-        self._output_dpi = self._resolution(params)
-
         # The place of the box and the size of the page in the pixels of this run
         self._box = self._pixel_box()
-
-    def _resolution(self, params: NormalizeParams) -> float:
-        """Work out the resolution of the placed block at the factor it is painted at now.
-
-        :param params: Parameters of the step.
-        :type params: NormalizeParams
-        :returns: The resolution of the book, or that of the page brought to the factor, or 0 for a block whose type
-                  was matched to the reference glyph, which sets no physical size.
-        :rtype: float
-        """
-        return params.book_dpi or (0.0 if self._match else self._dpi * self.factor)
 
     def _pixel_box(self) -> tuple[int, int, int, int]:
         """Bound the rounded placement so a half-pixel tie cannot clip a final row or column.
@@ -633,7 +621,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='7',
+        version='8',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
