@@ -108,5 +108,6 @@ def test_long_column_cannot_hide_distortion_of_short_column() -> None:
     right = [LineSample(x=row.x + 10, y=row.y) for row in second]
     warped = [LineSample(x=row.x, y=row.y + np.sin(row.x)) for row in right]
     source = ColumnLines([left, right])
+
     assert source.score(ColumnLines([first, right]), field) == 0
-    assert source.score(ColumnLines([first, warped]), field) is ReviewReason.HIGH_RESIDUAL
+    assert source.score(ColumnLines([first, warped]), field) is ReviewReason.NOT_APPLIED

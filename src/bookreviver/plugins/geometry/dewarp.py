@@ -474,15 +474,17 @@ class Dewarp(ModelProcessor, ModelUser):
         data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE
         if len(rows) < MIN_CURVES:
             return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES), None
+
         # Standard deviation is the RMS distance from the least-squares horizontal line.
         # The median gives each row one vote. A tie preserves the original image.
         best = row_error(rows)
         scores = {KEPT_SOURCE: best}
         data[VersionData.DEWARP_RMS] = scores
         winner: tuple[Flattening | Unfound, Samples | None] = (
-            Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL),
+            Unfound(lines=len(rows), reason=ReviewReason.NOT_APPLIED),
             None,
         )
+
         edges = PageEdgesParams(gutter_percent=params.gutter_percent, auto_gutter=params.auto_gutter)
         # The cubic text fit extrapolates each line across the whole sheet. Two
         # unrelated columns would give crossing control curves at the same height.
@@ -493,6 +495,7 @@ class Dewarp(ModelProcessor, ModelUser):
             local = isinstance(choice, PageEdgesParams) and (choice.auto_gutter or choice.gutter_percent > 0)
             if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
                 continue
+
             raster = fit.field.remap(image, mode)
             candidate = ColumnLines.measure(raster, params.verification_columns, span)
             score = original.score(candidate, fit.field, require_improvement=False)
@@ -503,7 +506,9 @@ class Dewarp(ModelProcessor, ModelUser):
                     # the winner again would repeat the full cubic remap.
                     winner, best = (fit, raster), score
                     data[VersionData.DEWARP_CHOICE] = choice.method.value
+
             del raster
+
         return winner
 
     def _search(

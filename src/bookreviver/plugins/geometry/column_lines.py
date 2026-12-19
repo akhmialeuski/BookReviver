@@ -114,9 +114,11 @@ class ColumnLines:
         """
         if not self.rows:
             return ReviewReason.FEW_LINES
+
         matched = self.match(result, field)
         if not matched:
             return ReviewReason.LOW_CONFIDENCE
+
         if len(self.columns) > 1:
             # A long column can dominate the page median. Require a Pareto
             # improvement so it cannot conceal a regression on the other side.
@@ -124,7 +126,8 @@ class ColumnLines:
             for column in self.columns:
                 stop = start + len(column)
                 if row_error(matched[start:stop]) > row_error(column):
-                    return ReviewReason.HIGH_RESIDUAL
+                    return ReviewReason.NOT_APPLIED
                 start = stop
+
         score = row_error(matched)
-        return score if not require_improvement or score < row_error(self.rows) else ReviewReason.HIGH_RESIDUAL
+        return score if not require_improvement or score < row_error(self.rows) else ReviewReason.NOT_APPLIED

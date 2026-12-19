@@ -15,13 +15,14 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
+from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.dewarp import Dewarp
 from bookreviver.plugins.geometry.mesh_warp import FlatteningField
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
-from tests.harness.images.samples import save
+from tests.harness.images.samples import save, text_page
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.images.synthetic import bend_columns
 from tests.harness.models import MODELS_DIR, UVDOC_GRAPH, UVDOC_MISSING
@@ -39,6 +40,8 @@ PAGE_NAME: str = 'page.png'
 ENCODING: str = 'utf-8'
 # The parameters of the method, whose least bend is zero so that a page is remapped whatever the network found
 UVDOC_PARAMS: dict[str, object] = {'method': DewarpMethod.UVDOC, 'min_bend': 0}
+# The size of the flat page of text drawn for a test, in pixels
+FLAT_PAGE_PX: tuple[int, int] = (1000, 1200)
 
 pytestmark = pytest.mark.skipif(not UVDOC_GRAPH.is_file(), reason=UVDOC_MISSING)
 
@@ -120,6 +123,25 @@ class TestDewarpUvDoc:
         output = run_on(fx_uvdoc, scan, tmp_path, {**UVDOC_PARAMS, 'verify_text': True})
         expect(output.image == scan)
         expect(output.review is not None)
+        expect(output.data[VersionData.SKIPPED] is True)
+        expect(output.mesh is None)
+        assert_expectations()
+
+    def test_a_flat_page_the_methods_cannot_straighten_is_left_as_it_was(
+        self, fx_uvdoc: Processor, tmp_path: Path
+    ) -> None:
+        """Verify the comparison keeps a flat page with the reason that the step left it, never that it is still bent.
+
+        :param fx_uvdoc: Processor with the pinned model.
+        :type fx_uvdoc: Processor
+        :param tmp_path: Directory for the output.
+        :type tmp_path: Path
+        """
+        path = save(text_page(*FLAT_PAGE_PX), tmp_path / PAGE_NAME)
+
+        output = run_on(fx_uvdoc, path, tmp_path, {'method': DewarpMethod.UVDOC, 'compare_methods': True})
+
+        expect(output.review is ReviewReason.NOT_APPLIED)
         expect(output.data[VersionData.SKIPPED] is True)
         expect(output.mesh is None)
         assert_expectations()

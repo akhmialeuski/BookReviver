@@ -21,12 +21,14 @@ def test_verification_requires_straighter_rows_and_corresponding_rows() -> None:
     correction = FlatteningField(heights, offsets)
     reverse = FlatteningField(heights, -offsets)
     identity = FlatteningField(heights, np.zeros_like(offsets))
+
     original = ColumnLines.measure(bent, 1, 0)
     flat = ColumnLines.measure(straight, 1, 0)
     missing = ColumnLines.measure(blank, 1, 0)
+
     expect(isinstance(original.score(flat, correction), float))
-    expect(flat.score(original, reverse) is ReviewReason.HIGH_RESIDUAL)
-    expect(flat.score(flat, identity) is ReviewReason.HIGH_RESIDUAL)
+    expect(flat.score(original, reverse) is ReviewReason.NOT_APPLIED)
+    expect(flat.score(flat, identity) is ReviewReason.NOT_APPLIED)
     expect(flat.score(missing, correction) is ReviewReason.LOW_CONFIDENCE)
     expect(missing.score(flat, correction) is ReviewReason.FEW_LINES)
     assert_expectations()
