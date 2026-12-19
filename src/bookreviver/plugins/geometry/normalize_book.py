@@ -62,17 +62,18 @@ def wants_the_book(params: MetadataMap) -> bool:
     """Tell whether a field of the normalize step is 0, which the book fills in when the step runs.
 
     The parameters may be read as a recipe stores them: a field they lack takes the default of the processor, which is
-    0 for every field the book fills in, as it is for a missing one.
+    0 for every field the book fills in, as it is for a missing one. The page size and one height of the type settle
+    the book. A resolution of 0 after the measure means that no page had one, which the type target takes as no
+    conversion, so it leaves nothing to the book: a book of photographs would otherwise be measured on every run.
 
     :param params: The parameters of the step.
     :type params: MetadataMap
-    :returns: Whether the page size or the line height is left to the book.
+    :returns: Whether the page size or the height of the type is left to the book.
     :rtype: bool
     """
     dimensions = params.get(NormalizeParam.PAGE_WIDTH) and params.get(NormalizeParam.PAGE_HEIGHT)
-    if params.get(NormalizeParam.LETTER_HEIGHT):
-        return not (dimensions and params.get(NormalizeParam.BOOK_DPI))
-    return not (dimensions and params.get(NormalizeParam.LINE_HEIGHT))
+    type_target = params.get(NormalizeParam.LETTER_HEIGHT) or params.get(NormalizeParam.LINE_HEIGHT)
+    return not (dimensions and type_target)
 
 
 @frozen(kw_only=True)

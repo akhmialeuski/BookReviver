@@ -198,6 +198,26 @@ class TestBookFormat:
         assert occupied[-1] == WORK_AREA.top + WORK_AREA.height - 1
         assert np.count_nonzero(np.diff(occupied) > 1) + 1 == count
 
+    def test_a_block_shrunk_to_fit_records_the_resolution_it_is_painted_at(
+        self, fx_normalize: Processor, tmp_path: Path
+    ) -> None:
+        """Fit an oversized block of a book with no resolution of its own and read the resolution of the page.
+
+        :param fx_normalize: Processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        block = stems(height=BODY_PX, spacing=40, lines=20)
+        params = {name: value for name, value in FORMAT.items() if name != 'book_dpi'}
+
+        result = place(processor=fx_normalize, path=tmp_path, block=block, dpi=BOOK_DPI, params=params)
+
+        scale = result.data[VersionData.BLOCK_SCALE]
+        assert isinstance(scale, float)
+        assert scale < 1
+        assert result.data[VersionData.DPI] == pytest.approx(BOOK_DPI * scale)
+
     def test_measure_normalises_before_median_and_partial_run_holds_the_sheet(self) -> None:
         """Measure two resolutions, exclude special type, and keep the established sheet during a partial run."""
         measures = [

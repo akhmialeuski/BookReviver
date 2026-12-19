@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 
 from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, NormalizeParam
-from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, NormalizeBook
+from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, NormalizeBook, wants_the_book
 
 if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
@@ -21,6 +21,8 @@ TARGET_LINE_PX: float = 30.0
 # A page whose line height is within the limit of the target, and so is scaled to it: 27 is a tenth below 30
 WITHIN_LINE_PX: float = 27.0
 WITHIN_BLOCK_PX: tuple[float, float] = (330.0, 660.0)
+# The height of a small letter of the book, which the measure records beside the line height
+LETTER_PX: float = 14.0
 # The share of the box that the margins the measure writes add, which are 8, 10, 10 and 8 percent of the box
 MEASURED_SHARE: float = 1.18
 # The margins of a step that was not measured, which are 25 mm across the page and 25 mm down it
@@ -153,6 +155,18 @@ class TestNormalizeBook:
         :type left: bool
         """
         assert NormalizeBook(NORMALIZE_KEY).leaves_to_book(params) is left
+
+    def test_a_book_of_pages_without_a_resolution_is_settled_by_its_measure(self) -> None:
+        """Verify the measure of a book whose pages carry no DPI, such as photographs, leaves nothing to the book."""
+        measures = [
+            BlockMeasure(width=BLOCK_PX[0], height=BLOCK_PX[1], line_height=TARGET_LINE_PX, letters=LETTER_PX)
+            for _ in range(3)
+        ]
+
+        written = BookSize(measures).measured({})
+
+        assert NormalizeParam.BOOK_DPI not in written
+        assert not wants_the_book(written)
 
     @pytest.mark.parametrize(
         ('params', 'size'),
