@@ -29,6 +29,8 @@ import { MESSAGES } from '@/shared/messages';
 const labels = MESSAGES.editors.regions;
 
 const FOUND_COLOR = '#2563eb';
+const BLOCK_COLOR = '#64748b';
+const SELECTED_BLOCK_COLOR = '#0f766e';
 const FOUND_DASH = [8, 6];
 const ADD_COLOR = '#16a34a';
 const REMOVE_COLOR = '#dc2626';
@@ -56,6 +58,7 @@ export function RegionsCanvas({
   const page = context.current.page.id;
   const select = (place: number | null) => setFocus(place === null ? null : { page, place });
   const selected = focus?.page === page ? focus.place : null;
+
   const blocks = context.readingOrder ? (shape.blocks ?? context.result?.blocks) : null;
   const active = selected === null ? undefined : blocks?.[selected];
   const replaceRect = (
@@ -72,6 +75,7 @@ export function RegionsCanvas({
     place,
     ...layoutOf(mapping, rect),
   }));
+
   const flat = (points: readonly Point[]): number[] =>
     points.flatMap((point) => {
       const at = mapping.toScreen(point);
@@ -134,7 +138,7 @@ export function RegionsCanvas({
           <Rect
             key={place + 1}
             {...box}
-            stroke={selected === place ? '#0f766e' : '#64748b'}
+            stroke={selected === place ? SELECTED_BLOCK_COLOR : BLOCK_COLOR}
             strokeWidth={selected === place ? OUTLINE_WIDTH_PX : 1}
             listening={false}
           />
@@ -146,7 +150,7 @@ export function RegionsCanvas({
               key={handle}
               {...mapping.toScreen(handlePoint(active.rect, handle))}
               {...SQUARE_HANDLE}
-              fill="#0f766e"
+              fill={SELECTED_BLOCK_COLOR}
               onDragMove={editing.drag(
                 (current, to) =>
                   replaceRect(current, (rect) => moveHandle(rect, handle, to, frame.size)),
