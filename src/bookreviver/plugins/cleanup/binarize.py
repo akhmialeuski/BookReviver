@@ -123,6 +123,7 @@ class CommonParams(Params):
 
     :ivar mode: What the page is made into.
     :ivar illumination_span: Width in pixels of the shadow correction before the threshold, zero for none.
+    :ivar edge_ink: Whether strokes that touch the edge of the scan are kept by the shadow correction.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
     :ivar bound_stains: Bound the stain concentrations by the supplied references.
@@ -311,7 +312,10 @@ class OtsuParams(CommonParams):
 
 
 class IsolatedWindow(WindowParams):
-    """Local statistics with optional protection against adjacent plates."""
+    """Local statistics with optional protection against adjacent plates.
+
+    :ivar isolate_pictures: Whether the neighbourhood of a stroke of a mixed page takes the samples of the text alone.
+    """
 
     isolate_pictures: bool = Field(
         default=False,
@@ -387,6 +391,8 @@ class NeuralParams(CommonParams):
     """SBB ink probabilities on overlapping colour patches.
 
     :ivar method: The SBB network.
+    :ivar patch_batch: How many patches one call of the model takes.
+    :ivar blend_tiles: Whether overlapping patches average their probabilities across the seams.
     :ivar probability: Probability of ink above which a pixel is a stroke.
     """
 
