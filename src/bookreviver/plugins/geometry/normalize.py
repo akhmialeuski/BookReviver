@@ -216,7 +216,7 @@ class NormalizeParams(Params):
         description='Where a box narrower than the room between the margins stands',
     )
     fill: PaperFill = Field(
-        default=PaperFill.WHITE,
+        default=PaperFill.PAPER,
         title='Fill',
         description='What fills the page round the box: the colour of the paper, or white',
     )
