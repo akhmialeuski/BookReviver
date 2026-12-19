@@ -20,6 +20,7 @@ from bookreviver.plugins.kit.cv_image import (
     NO_IMAGE,
     WHITE,
     content_frame_of,
+    frame_slices,
     image_data,
     odd_size,
     read_samples,
@@ -108,23 +109,9 @@ def _excluded(protected: Samples, frame: Rect | None, scale: float) -> Samples:
     if frame is None:
         return protected
     excluded = np.ones_like(protected)
-    inside = _inside(frame.scaled(scale), protected.shape)
+    inside = frame_slices(frame.scaled(scale), protected.shape)
     excluded[inside] = protected[inside]
     return excluded
-
-
-def _inside(area: Rect, shape: tuple[int, ...]) -> tuple[slice, slice]:
-    """Locate the reserved text frame in raster pixels.
-
-    :param shape: Raster dimensions.
-    :type shape: tuple[int, ...]
-    :param area: Scaled work area.
-    :type area: Rect
-    :returns: Row and column slices.
-    :rtype: tuple[slice, slice]
-    """
-    left, top, right, bottom = area.pixel_bounds(shape[1], shape[0])
-    return slice(top, bottom), slice(left, right)
 
 
 def _texture_field(background: Samples, span: int, protected: Samples | None) -> Samples:
@@ -216,6 +203,7 @@ def restore(
         tone = np.frombuffer(bytes.fromhex(params.book_colour[1:]), dtype=np.uint8)[::-1]
     if params.surface is PaperSurface.SAMPLE:
         tone = np.frombuffer(bytes.fromhex(params.colour[1:]), dtype=np.uint8)[::-1]
+
     if params.surface is PaperSurface.TEXTURE:
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
         background = _texture_field(background, span, artwork)
@@ -269,7 +257,7 @@ def _restore_sheet(
     if VersionData.SCAN_FRAME in facts:
         page = image.copy()
         if frame:
-            page[_inside(frame.scaled(step_input.scale), image.shape)] = tone
+            page[frame_slices(frame.scaled(step_input.scale), image.shape)] = tone
         page[scan] = layer
     if clearing:
         np.copyto(page, tone, where=domain_mask[..., None].astype(np.bool_))
@@ -324,12 +312,14 @@ class Paper(ModelProcessor):
         frame = content_frame_of(facts)
         page, sample = _restore_sheet(image, protected, params, step_input, frame)
         data = image_data(page, facts, ColorMode.COLOR) | source_size_data(image, step_input.scale)
+
         if VersionData.SCAN_FRAME in facts:
             data[VersionData.SCAN_FRAME] = facts[VersionData.SCAN_FRAME]
         if sample:
             data[VersionData.PAPER_SAMPLE] = sample
         if frame:
             data[VersionData.CONTENT_FRAME] = frame.to_data()
+
         data[VersionData.ZONES] = found.to_data()[Regions.ZONES_KEY]
         data[VersionData.PICTURE_REGIONS] = regions.to_data()
         if VersionData.BLOCKS in facts:

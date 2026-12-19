@@ -55,6 +55,7 @@ def paper_field(image: Samples, span: float, *, edge_ink: bool = False, protecte
     # would raise the envelope there, leaving a dark band after division.
     height, width = image.shape[:2]
     radius = odd_size(span) // 2
+
     # A window wider than the image can only add copies of already present edge samples.
     dx, dy = min(radius, width - 1), min(radius, height - 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * dx + 1, 2 * dy + 1))

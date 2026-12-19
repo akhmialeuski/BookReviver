@@ -318,8 +318,10 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
   if (!Array.isArray(stored)) {
     return null;
   }
+
   const zones = stored.map(readZone);
   if (!zones.every((zone) => zone !== null)) return null;
+
   if (geometry?.blocks === undefined) return { zones };
   const blocks = readBlocks(geometry.blocks);
   return blocks === null ? null : { zones, blocks };

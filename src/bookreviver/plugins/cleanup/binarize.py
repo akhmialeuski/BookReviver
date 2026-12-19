@@ -10,10 +10,9 @@ of the ``mode`` the user chose:
   their tones, and a ``regions`` edit adds a zone the search missed or removes one it took for a picture.
 
 The threshold of a method that works from the neighbourhood of a pixel (Sauvola, Wolf, ISauvola, Su, Gatos, NICK,
-Bradley) uses Doxa. OpenCV supplies masked Otsu and box moments for the optional picture exclusions.
-The parameters a method
-has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the fields
-of the method chosen, and the parameters are checked by the model of that method.
+Bradley) uses Doxa. OpenCV supplies masked Otsu and box moments for the optional picture exclusions. The parameters a
+method has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the
+fields of the method chosen, and the parameters are checked by the model of that method.
 
 ``thickness`` moves the line between ink and paper to either side, so the strokes come out thinner or thicker, and
 ``smooth`` rounds the staircase of the edge. Both are done on the ink the method found: the ink is blurred by a
@@ -142,6 +141,7 @@ class Binarize(ModelProcessor, ModelUser):
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, tones.threshold, zones)
+
         if pictures.zones:
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
@@ -246,6 +246,7 @@ class Binarize(ModelProcessor, ModelUser):
         params = tones.params
         gray = tones.ink_plane()
         ratio = step_input.scale * enlargement
+
         # Synthetic padding biases both global histograms and neighbourhood
         # thresholds. Give each method exactly the same boundary conditions
         # as when processing the original raster on its own.

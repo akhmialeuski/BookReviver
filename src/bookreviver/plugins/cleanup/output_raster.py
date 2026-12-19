@@ -8,7 +8,7 @@ from attrs import frozen
 
 from bookreviver.domain.geometry import Point, Rect, Regions, Transform, TransformKind, Zone
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.kit.cv_image import BLACK, COLOR_PLANES, WHITE, content_frame_of, scan_area
+from bookreviver.plugins.kit.cv_image import BLACK, COLOR_PLANES, WHITE, content_frame_of, frame_slices, scan_area
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
@@ -42,7 +42,15 @@ def _place(start: int, extent: int, limit: int, factor: float) -> slice:
 
 
 class OutputRaster:
-    """Enlarge a scan independently of generated margins and account for the rounded origin."""
+    """Enlarge a scan independently of generated margins and account for the rounded origin.
+
+    :ivar factor: The enlargement asked for.
+    :ivar ratio: Scale from the coordinates of the source to the pixels of the page, the preview scale included.
+    :ivar dx: Columns by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar dy: Rows by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar area: The rows and the columns of the page the scan covers.
+    :ivar page: The enlarged sheet, with its margins left white.
+    """
 
     def __init__(self, scan: Samples, step_input: StepInput, factor: float) -> None:
         """Convert once, keeping a single coordinate map for the text and illustrations.
@@ -60,8 +68,10 @@ class OutputRaster:
         self.area = scan_area(step_input.input_data, scan.shape, step_input.scale)
         self.source = scan[self.area]
         self.page = scan
+
         if factor <= NO_ENLARGEMENT:
             return
+
         # Cubic interpolation on the whole sheet mixes the artificial paper
         # into edge strokes. Resample only the source, with its own pixel origin.
         rows, columns = self.area
@@ -71,6 +81,7 @@ class OutputRaster:
             self.page = np.asarray(resized, dtype=np.uint8)
             self.area = slice(None), slice(None)
             return
+
         y = _place(rows.start, resized.shape[0], height, factor)
         x = _place(columns.start, resized.shape[1], width, factor)
         self.dx, self.dy = x.start - columns.start * factor, y.start - rows.start * factor
@@ -126,9 +137,7 @@ class OutputRaster:
         frame = content_frame_of(step_input.input_data, step_input.scale)
         if frame is None:
             return np.asarray(~picture, dtype=np.uint8) if picture is not None else None
-        area = frame.scaled(self.ratio)
-        left, top, right, bottom = area.pixel_bounds(self.page.shape[1], self.page.shape[0])
-        rows, cols = slice(top, bottom), slice(left, right)
+        rows, cols = frame_slices(frame.scaled(self.ratio), self.page.shape)
         selected = np.zeros(self.page.shape[:2], dtype=np.uint8)
         selected[rows, cols] = True if picture is None else ~picture[rows, cols]
         return selected

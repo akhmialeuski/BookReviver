@@ -56,6 +56,8 @@ class CommonParams(LanguageParams):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
+    :ivar illumination_span: Width in pixels of the shadow correction before the threshold, zero for none.
+    :ivar edge_ink: Whether strokes that touch the edge of the scan are kept by the shadow correction.
     :ivar suppress_showthrough: Suppress disconnected faint ink after thresholding.
     :ivar protect_faint_symbols: Preserve weak components overlapping recognised print.
     :ivar guard_text: Restore empty layout blocks after stain or show-through removal.
@@ -64,6 +66,7 @@ class CommonParams(LanguageParams):
     :ivar bound_stains: Bound the stain concentrations by the supplied references.
     :ivar two_stains: Separate a second absorber.
     :ivar second_stain_rgb: Colour of the second isolated stain.
+    :ivar use_layout_pictures: Whether a mixed page takes its pictures from Layout and Background instead of a search.
     :ivar ink_rgb: Colour of a clean stroke on the sampled paper.
     :ivar stain_rgb: Reference colour of the stain on the sampled paper.
     :ivar heron_pictures: Whether Docling Heron finds the pictures of a mixed page before the threshold.
@@ -261,7 +264,11 @@ class SensitiveParams(WindowParams):
 
 
 class OtsuParams(CommonParams):
-    """Otsu, one threshold for the page."""
+    """Otsu, one threshold for the page.
+
+    :ivar text_threshold: Whether the threshold is measured on the text alone, without the margins and the pictures.
+    :ivar method: Otsu.
+    """
 
     model_config = ConfigDict(title='Otsu')
 
@@ -274,7 +281,10 @@ class OtsuParams(CommonParams):
 
 
 class IsolatedWindow(WindowParams):
-    """Local statistics with optional protection against adjacent plates."""
+    """Local statistics with optional protection against adjacent plates.
+
+    :ivar isolate_pictures: Whether the neighbourhood of a stroke of a mixed page takes the samples of the text alone.
+    """
 
     isolate_pictures: bool = Field(
         default=False,
@@ -350,6 +360,8 @@ class NeuralParams(CommonParams):
     """SBB ink probabilities on overlapping colour patches.
 
     :ivar method: The SBB network.
+    :ivar patch_batch: How many patches one call of the model takes.
+    :ivar blend_tiles: Whether overlapping patches average their probabilities across the seams.
     :ivar probability: Probability of ink above which a pixel is a stroke.
     """
 

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from bookreviver.plugins.cleanup.density import KEEP_STAINS, ink_weights, separate_ink, three_dyes
+from bookreviver.plugins.cleanup.density import KEEP_STAINS, TwoDyes, three_dyes
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
 from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import fitted_light, level_light
@@ -23,7 +23,23 @@ if TYPE_CHECKING:
 
 
 class ScanTones:
-    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations."""
+    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations.
+
+    :ivar raster: The enlarged scan and its place on the sheet.
+    :ivar page: The sheet at the resolution of the output, never changed, from which the pictures are taken.
+    :ivar area: The rows and the columns of the sheet the scan covers.
+    :ivar params: The parameters of the step.
+    :ivar threshold: The threshold Otsu found, or None for another method or before it runs.
+    :ivar picture_grid: The grid an enlarged mixed page maps its pictures by, or None when the pictures keep the cells
+                        of the scan.
+    :ivar artwork: The pictures kept out of the paper estimate and of the neighbourhoods of a local threshold, or None
+                   when nothing is kept out.
+    :ivar recovered: The layout blocks whose print the step brought back after the stains or the show-through took it.
+    :ivar reconstruction: What the suppression of the show-through kept and removed, or None when it did not run.
+    :ivar check: What the recognition of the text said of the smoothing, or None when the smoothing was not checked.
+    :ivar corrected: The sheet with its shadows corrected, or the sheet itself when no correction is asked.
+    :ivar gray: The corrected sheet in one channel.
+    """
 
     def __init__(self, raster: OutputRaster, params: CommonParams) -> None:
         """Keep the input at output resolution.
@@ -39,6 +55,7 @@ class ScanTones:
         self.page = raster.page
         self.area = raster.area
         self.params = params
+
         self.threshold: float | None = None
         self.picture_grid: PictureGrid | None = None
         self.artwork: Samples | None = None
@@ -129,19 +146,15 @@ class ScanTones:
         """
         if self.params.stain_strength == KEEP_STAINS or self.page.ndim != COLOR_PLANES:
             return self.gray
+
         params = self.params
-        scan = self.page[self.area]
-        if params.two_stains:
-            dyes = three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
-            return self.raster.sheet(
-                dyes.separate(scan, params.stain_strength, background=self.background, bounded=params.bound_stains)
-            )
+        dyes = (
+            three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
+            if params.two_stains
+            else TwoDyes(params.ink_rgb, params.stain_rgb, params.paper_rgb)
+        )
         return self.raster.sheet(
-            separate_ink(
-                scan=scan,
-                background=self.background,
-                projections=ink_weights(sample=params.stain_rgb, ink_rgb=params.ink_rgb, paper=params.paper_rgb),
-                strength=params.stain_strength,
-                bounded=params.bound_stains,
+            dyes.separate(
+                self.page[self.area], params.stain_strength, background=self.background, bounded=params.bound_stains
             )
         )

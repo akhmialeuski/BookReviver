@@ -1,11 +1,12 @@
 """One paper colour across page kinds, retaining the reference on partial runs."""
 
 from statistics import median
-from typing import TYPE_CHECKING, ClassVar, Final, override
+from typing import TYPE_CHECKING, Final, override
 
 from attrs import frozen
 
 from bookreviver.core.plugins import BookStep
+from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.step_settings import PaperParam, PaperSurface
 from bookreviver.domain.versions import VersionData, VersionState
 
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
 
 # The surface a step has when its parameters name none, which is the default of the step
 DEFAULT_SURFACE: Final[PaperSurface] = PaperSurface.BOOK
+NO_PAPER_SEEN: Final[str] = 'Run Background on at least one page with visible paper before measuring.'
 
 
 def book_colour(samples: list[str]) -> str:
@@ -53,8 +55,6 @@ class PaperBook(BookStep):
     """
 
     key: str
-
-    optional_measurement: ClassVar[bool] = True
 
     @override
     def leaves_to_book(self, params: MetadataMap) -> bool:
@@ -117,6 +117,7 @@ class PaperBook(BookStep):
         :returns: The colour of the paper of the book for each recipe whose step takes one paper for the book, and
                   nothing for the others.
         :rtype: Sequence[MetadataMap]
+        :raises ConflictError: If no page of the step has a sample of its paper.
         """
         versions = content.pages.made_by(stage, self.key, leaving_out=())
         samples = [
@@ -125,9 +126,7 @@ class PaperBook(BookStep):
             if v.state is VersionState.READY and v.data.get(VersionData.PAPER_SAMPLE)
         ]
         if not samples:
-            # Book measurement also runs before Cleanup. An unprocessed optional colour
-            # layer has no observation and must leave the existing palette unchanged.
-            return [{} for _ in steps]
+            raise ConflictError(NO_PAPER_SEEN)
 
         value = book_colour(samples)
         return [{PaperParam.BOOK_COLOUR: value} if _surface(step) is PaperSurface.BOOK else {} for step in steps]
