@@ -11,6 +11,7 @@ from PIL import Image
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Point, Rect, Zone, ZoneMode
+from bookreviver.domain.layout import BlockKind
 from bookreviver.plugins.kit.models import install_model
 from bookreviver.plugins.kit.pictures import PictureZones
 
@@ -27,25 +28,8 @@ DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
 MODEL_NAME: str = 'heron.onnx'
 NOT_CONFIGURED: str = 'Heron needs a configured model directory.'
 CONFIDENCE = 0.6
-LABELS = (
-    'caption',
-    'footnote',
-    'formula',
-    'list_item',
-    'page_footer',
-    'page_header',
-    'picture',
-    'section_header',
-    'table',
-    'text',
-    'title',
-    'document_index',
-    'code',
-    'checkbox_selected',
-    'checkbox_unselected',
-    'form',
-    'key_value_region',
-)
+# The model numbers its classes in the order the kinds of a block are declared in
+CLASSES: tuple[BlockKind, ...] = tuple(BlockKind)
 
 
 @lru_cache
@@ -88,9 +72,14 @@ def _directory(settings: ProcessorSettings | None) -> Path:
 
 @frozen
 class Block:
-    """A classified image rectangle with exclusive lower and right bounds."""
+    """A classified image rectangle with exclusive lower and right bounds.
 
-    kind: str
+    :ivar kind: What the block holds.
+    :ivar rect: Where the block lies on the page, in the pixels of the image the model read.
+    :ivar score: How sure the model is of the kind, from 0 to 1.
+    """
+
+    kind: BlockKind
     rect: Rect
     score: float
 
@@ -165,7 +154,7 @@ def detect(
         x, y, right, bottom = np.rint(np.clip(box, 0, page.size * 2)).astype(int).tolist()
         if x < right and y < bottom:
             candidates.append(
-                Block(LABELS[label], Rect(left=x, top=y, width=right - x, height=bottom - y), float(score))
+                Block(CLASSES[label], Rect(left=x, top=y, width=right - x, height=bottom - y), float(score))
             )
     # The exported graph can give the same region several labels. Class-agnostic non-maximum
     # suppression keeps its strongest interpretation, even when labels disagree.

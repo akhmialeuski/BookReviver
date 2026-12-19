@@ -36,6 +36,7 @@ from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions, Transform, TransformKind
 from bookreviver.domain.images import ColorMode
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
@@ -639,7 +640,7 @@ class Binarize(ModelProcessor, ModelUser):
             return [
                 zone
                 for b in detect(page, self.settings)
-                if b.kind == 'picture'
+                if b.kind is BlockKind.PICTURE
                 for zone in picture_zones(page, b, trace=scan.params.picture_contours)
             ]
         search = PictureZones(level_light(scan.gray) if scan.page.ndim == COLOR_PLANES else scan.balanced)

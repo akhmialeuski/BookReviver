@@ -9,6 +9,7 @@ from pydantic import Field
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
@@ -98,7 +99,7 @@ class Layout(ModelProcessor, ModelUser):
             found: list[Zone] = []
             if params.protect_blocks:
                 for block in detections:
-                    if block.kind == 'picture':
+                    if block.kind is BlockKind.PICTURE:
                         found.extend(
                             zone.scaled(scale) for zone in picture_zones(page, block, trace=params.trace_pictures)
                         )

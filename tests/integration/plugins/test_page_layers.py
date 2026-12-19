@@ -9,6 +9,7 @@ from PIL import Image
 from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.background.paper_book import book_colour
@@ -23,10 +24,10 @@ MODELS = ProcessingSettings().models_dir.resolve()
 
 def test_spanning_heading_precedes_whole_columns() -> None:
     """Read all of the first column before moving right."""
-    heading = Block('title', Rect(left=0, top=0, width=100, height=10), 1)
-    left = Block('text', Rect(left=0, top=15, width=40, height=20), 1)
-    foot = Block('footnote', Rect(left=0, top=50, width=40, height=10), 1)
-    right = Block('text', Rect(left=55, top=13, width=40, height=25), 1)
+    heading = Block(BlockKind.TITLE, Rect(left=0, top=0, width=100, height=10), 1)
+    left = Block(BlockKind.TEXT, Rect(left=0, top=15, width=40, height=20), 1)
+    foot = Block(BlockKind.FOOTNOTE, Rect(left=0, top=50, width=40, height=10), 1)
+    right = Block(BlockKind.TEXT, Rect(left=55, top=13, width=40, height=25), 1)
     assert reading_order([right, foot, heading, left]) == [heading, left, foot, right]
 
 
@@ -38,7 +39,7 @@ def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
     image[15:55, 60:90] = [200, 20, 130]
     source = tmp_path / 'scan.png'
     Image.fromarray(image).save(source)
-    picture = Block('picture', Rect(left=60, top=15, width=30, height=40), 1)
+    picture = Block(BlockKind.PICTURE, Rect(left=60, top=15, width=30, height=40), 1)
     facts = {VersionData.PICTURE_REGIONS.value: Regions(zones=(picture.zone(),)).to_data()}
     reference = book_colour(['#ecdcc0', '#f0e0c8', '#ffffff'])
     output = run_on(Paper(), source, tmp_path, {'surface': 'book', 'book_colour': reference, 'span': 7}, facts=facts)
@@ -64,8 +65,8 @@ def test_earlier_and_drawn_pictures_stay_protected(tmp_path: Path) -> None:
     """Keep the pictures of an earlier step and those drawn by hand beside the ones the model finds."""
     processor = Layout()
     processor.configure(ProcessorSettings(models_dir=MODELS))
-    earlier = Block('picture', Rect(left=10, top=10, width=40, height=30), 1).zone()
-    drawn = Block('picture', Rect(left=60, top=80, width=50, height=20), 1).zone()
+    earlier = Block(BlockKind.PICTURE, Rect(left=10, top=10, width=40, height=30), 1).zone()
+    drawn = Block(BlockKind.PICTURE, Rect(left=60, top=80, width=50, height=20), 1).zone()
     output = run_on(
         processor,
         SCANS_DIR / 'book_clean_page.jpg',

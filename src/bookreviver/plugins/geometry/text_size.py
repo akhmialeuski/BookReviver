@@ -10,6 +10,7 @@ from tesserocr import PT
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.versions import VersionData
@@ -131,7 +132,7 @@ class TextSize(ModelProcessor, ModelUser):
                 engine.SetRectangle(round(rect.left), round(rect.top), round(rect.width), round(rect.height))
             body = None
             if params.body_only:
-                body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
+                body = [b.rect for b in detect(page, self.settings) if b.kind in BlockKind.body()]
             heights = _heights(engine, params.letter, body, step_input.scale)
         # Each occurrence votes once. The median is invariant to isolated OCR box outliers.
         data[VersionData.REFERENCE_HEIGHT] = median(heights) if heights else 0.0
