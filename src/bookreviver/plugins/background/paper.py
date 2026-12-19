@@ -1,6 +1,6 @@
 """Restore a uniform paper tone by morphological flat-field correction."""
 
-from typing import TYPE_CHECKING, Final, Literal, override
+from typing import TYPE_CHECKING, Annotated, Final, override
 
 import cv2
 import numpy as np
@@ -11,9 +11,10 @@ from bookreviver.domain.geometry import EditorKind, Regions
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
+from bookreviver.domain.step_settings import PaperParam, PaperSurface
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.background.paper_book import PaperBook
-from bookreviver.plugins.kit.base import HexColour, ModelProcessor, OptionalHexColour, Params
+from bookreviver.plugins.background.paper_book import DEFAULT_SURFACE, PaperBook
+from bookreviver.plugins.kit.base import HexColour, ModelProcessor, OptionalHexColour, Params, labelled
 from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
     NO_IMAGE,
@@ -35,13 +36,14 @@ if TYPE_CHECKING:
 
 # The warm white a page is given in sample mode until the user picks the colour of the paper of the book
 WARM_WHITE_PAPER_RGB: Final[str] = '#fffaf0'
+PAPER_KEY: Final[str] = 'background.paper'
 
 
 class PaperParams(Params):
     """Physical extent of the largest dark mark and the target paper."""
 
-    surface: Literal['white', 'sample', 'page', 'texture', 'book'] = Field(
-        default='book',
+    surface: Annotated[PaperSurface, labelled(PaperSurface)] = Field(
+        default=DEFAULT_SURFACE,
         title='Paper',
         description='Choose a common book colour, white, a sample, the page median or fine texture.',
     )
@@ -111,14 +113,14 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
     background = cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel)
     tone = np.full(COLOR_PLANES, WHITE, dtype=np.uint8)
     sample = ''
-    if params.surface in {'book', 'page', 'texture'} and not protected.all():
+    if params.surface in PaperSurface.measured() and not protected.all():
         tone = np.median(background[protected == 0], axis=0).astype(np.uint8)
         sample = '#' + tone[::-1].tobytes().hex()
-    if params.surface == 'book' and params.book_colour:
+    if params.surface is PaperSurface.BOOK and params.book_colour:
         tone = np.frombuffer(bytes.fromhex(params.book_colour[1:]), dtype=np.uint8)[::-1]
-    if params.surface == 'sample':
+    if params.surface is PaperSurface.SAMPLE:
         tone = np.frombuffer(bytes.fromhex(params.colour[1:]), dtype=np.uint8)[::-1]
-    if params.surface == 'texture':
+    if params.surface is PaperSurface.TEXTURE:
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
         background = cv2.blur(background, (span, span))
     result = np.empty_like(image)
@@ -132,12 +134,12 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
 class Paper(ModelProcessor):
     """Preserve ordered artwork exclusions through the paper correction."""
 
-    book_step = PaperBook()
+    book_step = PaperBook(PAPER_KEY)
     params_model = PaperParams
     spec = ProcessorSpec(
-        key='background.paper',
+        key=PAPER_KEY,
         version='2',
-        book_fields=('book_colour',),
+        book_fields=(PaperParam.BOOK_COLOUR.value,),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
         scope=ProcessorScope.PAGE,
