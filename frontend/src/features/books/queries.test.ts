@@ -152,7 +152,6 @@ describe('refreshQueries', () => {
       const aborted = vi.fn();
       const first = deferred<string>();
       const queryFn = vi
-
         .fn()
         .mockImplementationOnce(({ signal }: { signal: AbortSignal }) => {
           signal.addEventListener('abort', aborted);
