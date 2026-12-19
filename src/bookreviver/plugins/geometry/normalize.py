@@ -507,22 +507,11 @@ class Placing:
         # Matching glyphs supersedes scanner tags, but an explicit calibration
         # still defines millimetres for this scan and the book-wide fit.
         # Without a calibrated page, all pages use the same sheet-based margin scale.
-        self._plan = PagePlan(params, step_input.side, block, self._resolution(params) or None)
+        # The margins are laid out at this resolution, and fitting the block below shrinks only the block, so the page
+        # keeps it as its own: a resolution taken after the fit would turn the margins into more millimetres than given.
+        self._output_dpi = params.book_dpi or self._source * self.factor
+        self._plan = PagePlan(params, step_input.side, block, self._output_dpi or None)
         self.target, self._box = self._placement(block)
-
-        # A block shrunk to fit the work area is painted at the factor of the shrink, which its resolution follows
-        self._output_dpi = self._resolution(params)
-
-    def _resolution(self, params: NormalizeParams) -> float:
-        """Work out the resolution of the placed block at the factor it is painted at now.
-
-        :param params: Parameters of the step.
-        :type params: NormalizeParams
-        :returns: The resolution of the book, or that of the scan brought to the factor, or 0 for a block whose type
-                  was matched to the reference glyph with no corrected tag, which sets no physical size.
-        :rtype: float
-        """
-        return params.book_dpi or self._source * self.factor
 
     def _placement(self, block: tuple[float, float]) -> tuple[Rect, tuple[int, int, int, int]]:
         """Convert the same anchored axes to a design rectangle and an integer raster.
@@ -683,7 +672,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='16',
+        version='17',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
