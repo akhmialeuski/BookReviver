@@ -141,6 +141,7 @@ class PagesRun:
         if not pages:
             return
         recipes, through_step_id = self.recipes, self.job.run.through_step_id
+
         # Pool by processor: text and plates can use different recipes for the same physical sheet.
         # Keep blank measurements too, so a previous box on a now empty page cannot pin the size.
         made: dict[str, dict[PageId, PageVersion]] = {}
@@ -148,13 +149,13 @@ class PagesRun:
         for page, version in zip(pages, versions, strict=True):
             if version is not None:
                 made.setdefault(version.processor.key, {})[page.id] = version
+
         for recipe in {recipes[page.id].id: recipes[page.id] for page in pages}.values():
             await self.executor.settle_book(recipe, made, through_step_id=through_step_id)
+
         # A fully specified recipe needs no measuring pass but can fix the sheet of its peers.
         participating = {recipe.id: recipe for recipe in recipes.values()}
-        self.executor.engine.book_steps.share_extents(
-            list(participating.values()), self.executor.books, through_step_id
-        )
+        self.executor.share_extents(list(participating.values()), through_step_id)
 
     async def page(self, page: Page) -> RunOutcome:
         """Run the recipe on one page, so that whatever goes wrong on it fails the page and not the job.
