@@ -322,6 +322,7 @@ class TestBookPagesInputs:
         """
         _, book_id = await fx_kit.seed_book()
         page, base = await seed_page(fx_kit, book_id, FIRST_KEY)
+
         geometry = await seed_head(
             book_id, PageStageKey(page.id, Stage.GEOMETRY), after=base, databases=fx_kit.databases
         )
@@ -332,12 +333,14 @@ class TestBookPagesInputs:
             book_id, PageStageKey(page.id, Stage.BACKGROUND), after=layout, databases=fx_kit.databases
         )
         await seed_head(book_id, PageStageKey(page.id, Stage.CLEANUP), after=background, databases=fx_kit.databases)
+
         expected = {
             Stage.GEOMETRY: base,
             Stage.LAYOUT: geometry,
             Stage.BACKGROUND: layout,
             Stage.CLEANUP: background,
         }
+
         for stage, source in expected.items():
             expect(await inputs_of(book_id, [page.id], stage, databases=fx_kit.databases) == {page.id: source})
         assert_expectations()

@@ -3914,14 +3914,14 @@
         }
       }
     },
-    "/api/v1/books/{book_id}/stages/geometry/measure": {
+    "/api/v1/books/{book_id}/stages/{stage}/measure": {
       "post": {
         "tags": [
           "processing"
         ],
         "summary": "Measure Book",
-        "description": "Measure the book in the background, and answer with the queued job.\n\nThe job reads the line height and the frame of the block of text that ``geometry.crop`` recorded on every page, and\nwrites the median line height and a page size of the median block with its margins into the parameters of the\n``geometry.normalize`` step of every Geometry recipe, which marks the pages of those recipes stale. A preview of the\nbook is cancelled, and the measure waits behind a job of the book that is queued or running.",
-        "operationId": "measure_book_api_v1_books__book_id__stages_geometry_measure_post",
+        "description": "Measure the book for a stage in the background, and answer with the queued job.\n\nThe job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and\nwrites the answer into the parameters of that step in every recipe of the stage, which marks the pages of those\nrecipes stale. On Geometry that is the median line height and a page size of the median block with its margins,\nwritten into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job\nof the book that is queued or running.",
+        "operationId": "measure_book_api_v1_books__book_id__stages__stage__measure_post",
         "parameters": [
           {
             "name": "book_id",
@@ -3934,6 +3934,16 @@
               "title": "Book Id"
             },
             "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
           }
         ],
         "responses": {
@@ -12368,6 +12378,10 @@
             },
             "type": "array",
             "title": "Book Fields"
+          },
+          "reading_order": {
+            "type": "boolean",
+            "title": "Reading Order"
           }
         },
         "type": "object",
@@ -12384,10 +12398,11 @@
           "after",
           "before",
           "requires_after",
-          "book_fields"
+          "book_fields",
+          "reading_order"
         ],
         "title": "ProcessorSchema",
-        "description": "A processor a recipe can use.\n\n:ivar key: Key of the processor, such as ``geometry.deskew``.\n:ivar version: Version of its algorithm.\n:ivar title: Name the interface shows.\n:ivar summary: One line that says what the step does, which the catalogue of steps shows, or an empty string.\n:ivar stage: Stage whose recipe it can be put into.\n:ivar scope: Whether it makes one output for a page or one for each part of a scan.\n:ivar outputs: What it writes.\n:ivar parameters: JSON Schema of its parameters, from which the interface builds the form.\n:ivar editor: Editor of the manual edit it reads.\n:ivar pool: Class of worker it runs on.\n:ivar after: Processors whose steps its step usually stands after.\n:ivar before: Processors whose steps its step usually stands before.\n:ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.\n:ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure\n                   of the book beside them. Empty for a step that needs one page only."
+        "description": "A processor a recipe can use.\n\n:ivar key: Key of the processor, such as ``geometry.deskew``.\n:ivar version: Version of its algorithm.\n:ivar title: Name the interface shows.\n:ivar summary: One line that says what the step does, which the catalogue of steps shows, or an empty string.\n:ivar stage: Stage whose recipe it can be put into.\n:ivar scope: Whether it makes one output for a page or one for each part of a scan.\n:ivar outputs: What it writes.\n:ivar parameters: JSON Schema of its parameters, from which the interface builds the form.\n:ivar editor: Editor of the manual edit it reads.\n:ivar pool: Class of worker it runs on.\n:ivar after: Processors whose steps its step usually stands after.\n:ivar before: Processors whose steps its step usually stands before.\n:ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.\n:ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure\n                   of the book beside them. Empty for a step that needs one page only.\n:ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws."
       },
       "ProcessorScope": {
         "type": "string",

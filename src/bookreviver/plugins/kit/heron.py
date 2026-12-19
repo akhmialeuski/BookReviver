@@ -1,19 +1,21 @@
 """Docling Heron RT-DETRv2, with XY-cut for left-to-right pages."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import cv2
 import numpy as np
 from attrs import evolve, frozen
 from PIL import Image
 
-from bookreviver.domain.geometry import Point, Rect, Regions, Zone, ZoneMode
+from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.layout import BlockKind
 from bookreviver.plugins.kit.models import install_model, models_dir, onnx_session
 from bookreviver.plugins.kit.picture_contours import trace_pictures
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from bookreviver.ports.processing import ProcessorSettings
 
 # Model card, config.json and preprocessor_config.json at this revision specify the class
@@ -64,9 +66,38 @@ class Block:
     :ivar score: How sure the model is of the kind, from 0 to 1.
     """
 
+    SCORE_KEY: ClassVar[str] = 'score'
+
     kind: BlockKind
     rect: Rect
     score: float | None
+
+    def to_data(self, scale: float) -> dict[str, object]:
+        """Write the block as a version records it, under the keys of a block the user placed and its score.
+
+        :param scale: Ratio of the pixels of the version to the pixels of the image the model read.
+        :type scale: float
+        :returns: The kind, the score and the frame in the pixels of the version.
+        :rtype: dict[str, object]
+        """
+        return {
+            LayoutRegion.KIND_KEY: self.kind.value,
+            self.SCORE_KEY: self.score,
+            LayoutRegion.RECT_KEY: self.rect.scaled(scale).to_data(),
+        }
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Read a block a version recorded, which has no score when the user placed it.
+
+        :param data: The kind, the frame and the score if there is one.
+        :type data: Mapping[str, Any]
+        :returns: The block in the pixels of the version.
+        :rtype: Self
+        """
+        return cls(
+            BlockKind(data[LayoutRegion.KIND_KEY]), Rect.from_data(data[LayoutRegion.RECT_KEY]), data.get(cls.SCORE_KEY)
+        )
 
     def zone(self) -> Zone:
         """Convert exclusive detection bounds to inclusive mask pixels.

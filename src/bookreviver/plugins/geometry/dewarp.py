@@ -71,6 +71,8 @@ DEWARPED_IMAGE_NAME: str = 'dewarped.png'
 MESH_FILE_NAME: str = 'mesh.json'
 # What the comparison of the methods chooses when none straightens the rows, and the name of the score of the source
 KEPT_SOURCE: str = 'original'
+# The name of the count of the table cells the check of a corrected table matched
+MATCHED_CELLS: str = 'cells'
 NOT_CONFIGURED: str = 'The method uvdoc needs the models directory of the settings, which this processor was not given.'
 
 
@@ -145,6 +147,7 @@ class TextLinesParams(ResidualParams):
 class PageEdgesParams(ResidualParams):
     """The bend found by the top and the bottom edge of the sheet.
 
+    :ivar auto_gutter: Whether the width of each curled end is measured on its edge, over the width given by hand.
     :ivar gutter_percent: Share of each end of an edge fitted on its own, zero for one curve across the sheet.
     :ivar method: The edges of the sheet.
     """
@@ -188,7 +191,12 @@ class PageEdgesParams(ResidualParams):
 class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
+    :ivar verify_table: Whether a ruled table must keep its cells and come out more rectangular.
+    :ivar verification_columns: The columns of equal width the rows of text are measured in, each on its own.
+    :ivar verification_span: Width in pixels of the light correction the rows and the grids are measured on, zero for
+                             none.
     :ivar compare_methods: Whether the method that leaves the straightest rows of text is kept.
+    :ivar auto_gutter: Whether the width of each curled end is measured on its edge when the methods are compared.
     :ivar gutter_percent: Share of each end of an edge fitted on its own when the methods are compared, zero for one
                           curve across the sheet.
     :ivar verify_text: Require a measurable improvement of the rows of a text page.
@@ -298,7 +306,7 @@ class UvDocParams(BendParams):
         """
         data = context.data
         if self.verify_table:
-            return check_grid(image, flat, found.field, self.verification_span * context.scale, data)
+            return self._check_table(image, flat, found, context)
 
         if self.verify_text and not self.compare_methods:
             span = self.verification_span * context.scale
@@ -314,9 +322,38 @@ class UvDocParams(BendParams):
             data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE if isinstance(score, ReviewReason) else self.method.value
             if isinstance(score, ReviewReason):
                 return score
+
             data[VersionData.DEWARP_RMS] = {KEPT_SOURCE: row_error(original.rows), self.method.value: score}
 
         return None
+
+    def _check_table(
+        self, image: Samples, flat: Samples, found: Flattening, context: VerificationContext
+    ) -> ReviewReason | None:
+        """Keep the correction only if the cells of the ruled table match and became more rectangular.
+
+        :param image: Input scan.
+        :type image: Samples
+        :param flat: Corrected candidate.
+        :type flat: Samples
+        :param found: Candidate mapping.
+        :type found: Flattening
+        :param context: Scale of the page, and the diagnostics that get the errors of the two grids once their
+            cells match.
+        :type context: VerificationContext
+        :returns: Reason to retain the input or None on success.
+        :rtype: ReviewReason | None
+        """
+        check = check_grid(image, flat, found.field, self.verification_span * context.scale)
+        if check.matched is not None:
+            before, after = check.matched
+            context.data[VersionData.GRID_ERRORS] = {
+                MATCHED_CELLS: len(before.cells),
+                KEPT_SOURCE: before.error,
+                self.method.value: after.error,
+            }
+
+        return check.reason
 
 
 DewarpChoice = Annotated[
@@ -510,7 +547,7 @@ class Dewarp(ModelProcessor, ModelUser):
         data[VersionData.DEWARP_RMS] = scores
 
         winner: tuple[Flattening | Unfound, Samples | None] = (
-            Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL),
+            Unfound(lines=len(rows), reason=ReviewReason.NOT_APPLIED),
             None,
         )
 

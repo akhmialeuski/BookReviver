@@ -175,8 +175,10 @@ export function readChainResult(
   if (last === undefined) {
     return null;
   }
+
   const nearest = <K extends keyof PageResult>(key: K): PageResult[K] =>
     results.findLast((result) => result[key] !== null)?.[key] ?? last[key];
+
   return {
     angle: nearest('angle'),
     confidence: last.confidence,

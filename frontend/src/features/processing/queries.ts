@@ -29,7 +29,7 @@ import {
   listScansApiV1BooksBookIdScansGetQueryKey,
   listSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetOptions,
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGetQueryKey,
-  measureBookApiV1BooksBookIdStagesGeometryMeasurePostMutation,
+  measureBookApiV1BooksBookIdStagesStageMeasurePostMutation,
   previewStepApiV1BooksBookIdStagesStagePreviewPostMutation,
   putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutMutation,
   putRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutMutation,
@@ -219,15 +219,16 @@ export function useRunInFlight(bookId: string): boolean {
 }
 
 /**
- * Measure the book in the background: the line height and the page size written into the normalize step of the recipe.
+ * Measure the book for a stage in the background: what its pages give the steps of the stage that read the whole book,
+ * such as the line height and the page size of the normalize step, written into the recipes of the stage.
  *
- * The job reads the crop of every page and writes the recipe when it ends, which the event of the job tells the screen, so
- * the recipe is read again then and the form shows the new numbers.
+ * The job reads what the pages of the stage made and writes the recipes when it ends, which the event of the job tells the
+ * screen, so the recipes are read again then and the form shows the new numbers.
  */
 export function useMeasureBook(bookId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    ...measureBookApiV1BooksBookIdStagesGeometryMeasurePostMutation(),
+    ...measureBookApiV1BooksBookIdStagesStageMeasurePostMutation(),
     onSettled: () => invalidateJobs(queryClient, bookId),
   });
 }

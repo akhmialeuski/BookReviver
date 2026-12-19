@@ -95,6 +95,7 @@ class Layout(ModelProcessor, ModelUser):
         scope=ProcessorScope.PAGE,
         parameters=LayoutParams.model_json_schema(),
         editor=EditorKind.REGIONS,
+        reading_order=True,
     )
 
     @override
@@ -131,15 +132,13 @@ class Layout(ModelProcessor, ModelUser):
 
             if manual.blocks is None:
                 detections = reading_order(detect(page, self.settings, params.confidence, params.overlap))
-                data[VersionData.BLOCKS] = [
-                    {'kind': b.kind, 'score': b.score, 'rect': b.rect.scaled(scale).to_data()} for b in detections
-                ]
+                data[VersionData.BLOCKS] = [block.to_data(scale) for block in detections]
             else:
                 # A user-specified order is authoritative. Preserve fractional coordinates across previews.
                 detections = [_manual(b, page, step_input.scale) for b in manual.blocks]
                 data[VersionData.BLOCKS] = [b.to_data() for b in manual.blocks]
-            found: list[Zone] = []
 
+            found: list[Zone] = []
             if params.protect_blocks:
                 zones = picture_zones(page, detections, trace=params.trace_pictures)
                 found.extend(zone.scaled(scale) for zone in zones)
