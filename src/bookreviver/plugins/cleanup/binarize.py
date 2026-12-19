@@ -438,6 +438,10 @@ class ScanTones:
     :ivar area: The rows and the columns of the sheet the scan covers.
     :ivar params: The parameters of the step.
     :ivar threshold: The threshold Otsu found, or None for another method or before it runs.
+    :ivar picture_grid: The grid an enlarged mixed page maps its pictures by, or None when the pictures keep the cells
+                        of the scan.
+    :ivar artwork: The pictures kept out of the paper estimate and of the neighbourhoods of a local threshold, or None
+                   when nothing is kept out.
     :ivar corrected: The sheet with its shadows corrected, or the sheet itself when no correction is asked.
     :ivar gray: The corrected sheet in one channel.
     """
