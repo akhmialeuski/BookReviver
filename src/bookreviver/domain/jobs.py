@@ -175,6 +175,19 @@ class StageRun:
 
 
 @frozen(kw_only=True)
+class StageMeasure:
+    """What a ``measure-book`` job measures: the steps of one stage whose plugin reads the whole book.
+
+    Each stage measures what its own steps made, so a stage that has not run yet does not keep another from being
+    measured.
+
+    :ivar stage: Stage whose recipes hold the steps the measure writes into.
+    """
+
+    stage: Stage
+
+
+@frozen(kw_only=True)
 class StepPreview:
     """What a ``preview-step`` job previews: the steps of a form on one page, up to one of them.
 
@@ -260,6 +273,7 @@ class VersionChoice:
 type JobWork = (
     ImportRequest
     | StageRun
+    | StageMeasure
     | StepPreview
     | TileCut
     | ContentDetection
@@ -281,9 +295,9 @@ class Job:
     :ivar state: Where the job is in its life cycle.
     :ivar progress: How many of its tasks are done.
     :ivar error: Why the job failed, shown to the user, or empty.
-    :ivar work: What the job was asked to do, as the value of its kind: the stage and the pages of a run, the steps
-                of a preview, the files of an import, or None for a job that takes nothing, such as a measure of the
-                book.
+    :ivar work: What the job was asked to do, as the value of its kind: the stage and the pages of a run, the stage of
+                a measure of the book, the steps of a preview, the files of an import, or None when the job was put with
+                none, which its worker refuses.
     :ivar created_at: When the job was queued.
     :ivar started_at: When its book began to run the job, or None while it is queued.
     :ivar finished_at: When the job reached a final state, or None before.

@@ -5770,7 +5770,7 @@ export type PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses = {
 
 export type PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponse = PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses[keyof PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses];
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostData = {
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostData = {
     body?: never;
     path: {
         /**
@@ -5779,12 +5779,16 @@ export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostData = {
          * Identifier of the book
          */
         book_id: string;
+        /**
+         * Stage of the pipeline
+         */
+        stage: Stage;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/stages/geometry/measure';
+    url: '/api/v1/books/{book_id}/stages/{stage}/measure';
 };
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors = {
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors = {
     /**
      * Validation Error
      */
@@ -5799,16 +5803,16 @@ export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors = {
     '5XX': Problem;
 };
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostError = MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors[keyof MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors];
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostError = MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors[keyof MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors];
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponses = {
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses = {
     /**
      * Successful Response
      */
     202: JobSchema;
 };
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponse = MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponses[keyof MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponses];
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponse = MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses[keyof MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses];
 
 export type ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetData = {
     body?: never;

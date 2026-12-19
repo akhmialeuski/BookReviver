@@ -2,10 +2,12 @@
 
 A step whose result on a page depends on the other pages has a half that reads the book (``BookStep``), such as the one
 that places every page on one page size. A run of a stage lays what that half works out over the parameters the step
-leaves to the book, without writing it anywhere. The ``measure-book`` job writes it into the parameters of the step in
-every recipe that has one, where the user sees it in the form and may change it. What is measured and how is the
-plugin's own: ``BookMeasure`` finds the steps, asks each plugin once for the steps of a stage together, since a plugin
-may give the recipes of a stage one value they share, and writes the answers.
+leaves to the book, without writing it anywhere. The ``measure-book`` job of a stage writes it into the parameters of
+the step in every recipe of the stage that has one, where the user sees it in the form and may change it. A stage is
+measured alone, since each reads only what its own steps made, and one that has not run yet would leave the other with
+nothing written. What is measured and how is the plugin's own: ``BookMeasure`` finds the steps, asks each plugin once
+for the steps of the stage together, since a plugin may give the recipes of a stage one value they share, and writes
+the answers.
 
 Changing the parameters of a recipe leaves the pages it processed stale by the rules every change of a recipe follows,
 and runs nothing.
@@ -27,10 +29,11 @@ if TYPE_CHECKING:
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import Recipe, Step
+    from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.recipes import RecipeBook
 
-NO_MEASURING_STEP: str = 'No recipe of the book has a step that measures the book to write the measures into.'
+NO_MEASURING_STEP: str = 'No recipe of the stage has a step that measures the book to write the measures into.'
 MEASURE_OUTDATED: str = (
     'A recipe was changed or deleted while the book was measured, so nothing was written. Measure the book again.'
 )
@@ -67,8 +70,8 @@ class BookMeasure:
         """
         self._recipes = recipes
 
-    async def run(self, book: Book) -> None:
-        """Measure the pages of the book and write the result into the parameters of the steps that read the book.
+    async def run(self, book: Book, stage: Stage) -> None:
+        """Measure the pages of the book for a stage and write the result into the parameters of its steps that read it.
 
         The job reads and computes with no change open, since the results of the pages take long to read, and writes
         in one short ``Book.change`` that reads the recipes again. A recipe that was changed meanwhile, which a user
@@ -76,16 +79,16 @@ class BookMeasure:
 
         :param book: The open book whose pages are measured.
         :type book: Book
-        :raises ConflictError: If no recipe has a step that reads the book, the step has no result on any page yet, or
-                               a recipe was changed or deleted while the pages were measured.
+        :param stage: The stage whose steps that read the book are measured.
+        :type stage: Stage
+        :raises ConflictError: If no recipe of the stage has a step that reads the book, the step has no result on any
+                               page yet, or a recipe was changed or deleted while the pages were measured.
         :raises InvalidParametersError: If what was measured does not fit the bounds of the step.
         """
-        holders = await self._holders(book)
-        measured = await book.read(lambda repos: self._measured(BookContent(repos), holders))
-        # A plugin may have no observations yet. Check for writable measurements across
-        # all stages before opening the write transaction.
-        if not any(measured):
+        holders = await self._holders(book, stage)
+        if not holders:
             raise ConflictError(NO_MEASURING_STEP)
+        measured = await book.read(lambda repos: self._measured(BookContent(repos), holders))
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> None:
             """Write the measured steps into the recipes that were not changed since they were read.
@@ -133,23 +136,26 @@ class BookMeasure:
             fields.update(zip(indexes, answers, strict=True))
         return [fields[index] for index in range(len(holders))]
 
-    async def _holders(self, book: Book) -> list[_Holder]:
-        """Return each recipe that has a step whose plugin reads the book, with the place of the step in it.
+    async def _holders(self, book: Book, stage: Stage) -> list[_Holder]:
+        """Return each recipe of a stage that has a step whose plugin reads the book, with the place of the step in it.
 
-        Only the stages that an installed plugin of that kind belongs to are asked for their recipes.
+        A stage that no installed plugin of that kind belongs to is not asked for its recipes, and has none.
 
         :param book: The open book whose recipes are read.
         :type book: Book
+        :param stage: The stage whose recipes are read.
+        :type stage: Stage
         :returns: The steps a measure writes into, the first of each recipe.
         :rtype: list[_Holder]
-        :raises NotFoundError: If a stage of such a plugin has no recipe.
+        :raises NotFoundError: If the stage has no recipe.
         """
+        if stage not in self._recipes.book_stages():
+            return []
         holders: list[_Holder] = []
-        for stage in self._recipes.book_stages():
-            for recipe in await self._recipes.measurement_recipes(book, stage):
-                if (found := self._recipes.book_step_of(recipe)) is not None:
-                    position, book_step = found
-                    holders.append(_Holder(recipe=recipe, position=position, book_step=book_step))
+        for recipe in await self._recipes.recipes(book, stage):
+            if (found := self._recipes.book_step_of(recipe)) is not None:
+                position, book_step = found
+                holders.append(_Holder(recipe=recipe, position=position, book_step=book_step))
         return holders
 
     def _write(self, repos: BookRepositories, holder: _Holder, step: Step) -> None:
