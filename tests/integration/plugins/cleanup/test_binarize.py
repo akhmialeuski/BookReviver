@@ -93,33 +93,33 @@ PROPERTIES: str = 'properties'
 CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
-    'otsu': {'text_threshold'},
+    'otsu': {TEXT_THRESHOLD},
     'neural': {'probability', 'patch_batch', 'blend_tiles'},
-    'sauvola': {'isolate_pictures', WINDOW, K},
-    'wolf': {'isolate_pictures', WINDOW, K},
+    'sauvola': {ISOLATE_PICTURES, WINDOW, K},
+    'wolf': {ISOLATE_PICTURES, WINDOW, K},
     'isauvola': {WINDOW, K},
     'gatos': {WINDOW, K},
-    'nick': {'isolate_pictures', WINDOW, K},
+    'nick': {ISOLATE_PICTURES, WINDOW, K},
     'su': {WINDOW},
-    'bradley': {'isolate_pictures', WINDOW},
+    'bradley': {ISOLATE_PICTURES, WINDOW},
 }
 COMMON_FIELDS: set[str] = {
     MODE,
     STAIN_STRENGTH,
-    'illumination_span',
-    'edge_ink',
+    ILLUMINATION_SPAN,
+    EDGE_INK,
     STAIN_RGB,
-    'bound_stains',
+    BOUND_STAINS,
     TWO_STAINS,
     SECOND_STAIN_RGB,
-    'paper_rgb',
+    PAPER_RGB,
     INK_RGB,
     ORIGINAL_PICTURES,
     'picture_contours',
-    'heron_pictures',
+    HERON_PICTURES,
     'use_layout_pictures',
     'thickness',
-    'smooth',
+    SMOOTH,
     OUTPUT_DPI_PARAM,
     METHOD,
 }
@@ -585,7 +585,7 @@ class TestBinarize:
         """
         truth = text_ink()
         image = save(Image.fromarray(lit_unevenly(truth)), tmp_path / PAGE_NAME)
-        output = run_step(fx_binarize, image, tmp_path, {'smooth': True})
+        output = run_step(fx_binarize, image, tmp_path, {SMOOTH: True})
         assert output.image is not None
         assert _f_measure(read_gray(output.image), truth) >= MIN_F_MEASURE
 

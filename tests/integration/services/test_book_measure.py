@@ -272,8 +272,8 @@ class TestMeasureBook:
 
         expect(await fx_cv_kit.recipe_of(actor, book_id, Stage.BACKGROUND) == paper)
         expect((job.kind, job.state) == (JobKind.MEASURE_BOOK, JobState.SUCCEEDED))
-        # The reading of the boxes of every page is one task of the job
 
+        # The reading of the boxes of every page is one task of the job
         expect((job.progress.done, job.progress.total) == (1, 1))
         expect(after[NormalizeParam.LINE_HEIGHT] == pytest.approx(MEDIAN_LINE_HEIGHT_PX))
         expect({name: after[name] for name in EXPECTED_PAGE} == EXPECTED_PAGE)
