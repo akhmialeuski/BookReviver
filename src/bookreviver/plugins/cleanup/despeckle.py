@@ -217,8 +217,8 @@ class Despeckle(InkProcessor, ModelUser):
         with tesseract(self.settings, language) as engine:
             engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
             for item in recognized_symbols(engine=engine):
-                if is_mark(item.GetUTF8Text(SYMBOL_LEVEL) or '') and (box := item.BoundingBox(SYMBOL_LEVEL)):
-                    left, top, right, bottom = box
+                if is_mark(item.GetUTF8Text(SYMBOL_LEVEL) or ''):
+                    left, top, right, bottom = item.BoundingBox(SYMBOL_LEVEL)
                     protected[top:bottom, left:right] = True
         return protected
 
