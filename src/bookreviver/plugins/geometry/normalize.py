@@ -52,14 +52,13 @@ from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges
 from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
 from bookreviver.plugins.kit.base import ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import (
-    COLOR_PLANES,
     MANUAL_CONFIDENCE,
     NO_IMAGE,
     WHITE,
     color_mode_of,
     content_frame_of,
     image_data,
-    ink_height,
+    letter_height,
     line_pitch,
     paper_colour,
     read_samples,
@@ -407,32 +406,6 @@ class PagePlan:
         return horizontal, AxisPlacement(extent=height, gap=gap, reverse=bottom)
 
 
-def _letter_height(block: Samples, scale: float, pitch: float | None) -> float:
-    """Estimate the dominant type height independently of the white space between lines.
-
-    :param block: Selected text block.
-    :type block: Samples
-    :param scale: Preview ratio.
-    :type scale: float
-    :param pitch: Measured line spacing in full pixels if the page has several lines.
-    :type pitch: float | None
-    :returns: Ink-weighted median component height in full pixels, zero for insufficient evidence.
-    :rtype: float
-    """
-    gray = cv2.cvtColor(block, cv2.COLOR_BGR2GRAY) if block.ndim == COLOR_PLANES else block
-
-    # Otsu adapts to the paper brightness. Eight-connectivity keeps diagonals together.
-    _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
-    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
-    heights = np.asarray(stats[1:, cv2.CC_STAT_HEIGHT], dtype=np.float64) / scale
-    areas = np.asarray(stats[1:, cv2.CC_STAT_AREA], dtype=np.int32)
-    # A component spanning multiple lines cannot represent a single body glyph. An isolated line has no pitch.
-    if pitch:
-        within = heights < pitch
-        heights, areas = heights[within], areas[within]
-    return ink_height(heights, areas)
-
-
 class Placing:
     """One content box on its way to the page: its pixels, its scale and its place, worked out once.
 
@@ -482,7 +455,7 @@ class Placing:
             float(reference)
             if isinstance(reference, int | float)
             else (
-                _letter_height(block=self._block, scale=self._scale, pitch=self._measured)
+                letter_height(block=self._block, scale=self._scale, pitch=self._measured)
                 if content and not params.keep_type
                 else 0.0
             )
@@ -638,6 +611,11 @@ class Placing:
         if content is not None:
             left, top, right, bottom = self.bounds
             found = Rect(left=left, top=top, width=right - left, height=bottom - top).scaled(1 / self._scale)
+            # A manual placement replaces the frame on which Heron measured the body.
+            measured = facts.get(VersionData.BODY_HEIGHT_PX)
+            if content.from_input and isinstance(measured, int | float) and 0 < measured < found.height:
+                data[VersionData.BODY_HEIGHT_PX] = measured
+                data[VersionData.NOTE_MIN_SCALE] = facts.get(VersionData.NOTE_MIN_SCALE, 0.0)
             margin_left, margin_top, margin_right, margin_bottom = self._plan.margins
             data |= {
                 VersionData.CONTENT_BOX: found.to_data(),

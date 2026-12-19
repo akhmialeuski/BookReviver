@@ -114,6 +114,21 @@ class BlockMeasure:
     corrected: bool = False
     limit: float | None = None
     requested: MetadataMap | None = None
+    body_height: float | None = None
+    note_min_scale: float = 0.0
+
+    def for_height(self, fitted: tuple[float, float]) -> tuple[float, float]:
+        """Scale the layout height by the same similarity as the complete page.
+
+        :param fitted: Full block after physical and width constraints.
+        :type fitted: tuple[float, float]
+        :returns: Unchanged width and the height used only for sizing.
+        :rtype: tuple[float, float]
+        """
+        if self.body_height is None:
+            return fitted
+        width, height = fitted
+        return width, height * (self.body_height / self.height)
 
     @property
     def calibrated_dpi(self) -> float | None:
@@ -156,8 +171,11 @@ class BlockMeasure:
         # Older versions only recorded the scaled resolution. With a book DPI the two scales are independent.
         if VersionData.SCAN_DPI in version.data:
             dpi = physical_dpi(version.data[VersionData.SCAN_DPI])
+        body = version.data.get(VersionData.BODY_HEIGHT_PX)
         limit = version.params.get(NormalizeParam.MAX_SCALE_CHANGE)
         return cls(
+            note_min_scale=float(version.data.get(VersionData.NOTE_MIN_SCALE, 0.0)),
+            body_height=body if isinstance(body, int | float) and 0 < body < rect.height else None,
             width=rect.width,
             height=rect.height,
             line_height=line_height,
@@ -278,7 +296,8 @@ class BookSize:
         :type measures: Sequence[BlockMeasure]
         """
         self._measures = measures
-        self._extent_sources = measures if reference is None else (reference,)
+        # An explicit template always describes its complete selected frame.
+        self._extent_sources = measures if reference is None else (evolve(reference, body_height=None),)
         dpis = [dpi for measure in measures if (dpi := measure.calibrated_dpi)]
         self._dpi = statistics.median(dpis) if dpis else 0.0
 
@@ -491,6 +510,58 @@ class BookSize:
         ordinary = [extent for extent in extents if lower - distance <= extent <= upper + distance]
         return float(np.percentile(ordinary, coverage, method='inverted_cdf'))
 
+    def _scaled_boxes(
+        self, target: TypeTarget, current: MetadataMap | None, constraint: SheetConstraint | None
+    ) -> tuple[list[tuple[float, float]], list[tuple[float, float]], float]:
+        """Project complete and ordinary text extents into book pixels.
+
+        :param target: Shared type and resolution.
+        :type target: TypeTarget
+        :param current: Recipe for older measurements.
+        :type current: MetadataMap | None
+        :param constraint: Fixed axis when estimating the other dimension.
+        :type constraint: SheetConstraint | None
+        :returns: Fallback boxes, eligible text boxes and the minimum height for notes.
+        :rtype: tuple[list[tuple[float, float]], list[tuple[float, float]], float]
+        """
+        boxes: list[tuple[float, float]] = []
+        text: list[tuple[float, float]] = []
+        complete: list[tuple[float, float]] = []
+        reserve = 0.0
+        has_ordinary = False
+        for measure in self._extent_sources:
+            # A page of another recipe is placed by the limit of its own step, so it is counted at that size
+            own = target if measure.limit is None else evolve(target, limit=measure.limit)
+            # Each fresh page carries the unfilled parameters of its own step. A stored
+            # result may already contain automatic values, so never promote those to overrides.
+            if current is not None:
+                own = self._requested(auto=own, params=measure.requested if measure.requested is not None else current)
+            factor, review = own.factor(
+                source=measure.calibrated_dpi or 0,
+                letters=measure.letters,
+                pitch=measure.line_height or 0,
+                keep=measure.keep_type,
+                match=measure.match,
+            )
+            box = (measure.width * factor, measure.height * factor)
+            if constraint is not None:
+                box = constraint.fit(box)
+            boxes.append(box)
+            if review is None and not measure.keep_type and (measure.letters or measure.line_height):
+                complete.append(box)
+                if measure.body_height is None:
+                    has_ordinary = True
+                else:
+                    # Apply the lower bound after the empirical quantile. A rare note
+                    # may be outside the Tukey fence and still needs its reserved space.
+                    reserve = max(reserve, box[1] * measure.note_min_scale)
+                text.append(measure.for_height(box))
+        # A sheet based only on abbreviated frames would reduce every page.
+        # A fixed height also requires the complete aspect ratio to derive width.
+        if not has_ordinary or (constraint and constraint.height):
+            text = complete
+        return boxes, text, reserve
+
     def _block(
         self,
         target: TypeTarget,
@@ -518,28 +589,7 @@ class BookSize:
         :returns: Dimensions and the scale of the common margins.
         :rtype: BookBlock
         """
-        boxes: list[tuple[float, float]] = []
-        text: list[tuple[float, float]] = []
-        for measure in self._extent_sources:
-            # A page of another recipe is placed by the limit of its own step, so it is counted at that size
-            own = target if measure.limit is None else evolve(target, limit=measure.limit)
-            # Each fresh page carries the unfilled parameters of its own step. A stored
-            # result may already contain automatic values, so never promote those to overrides.
-            if current is not None:
-                own = self._requested(auto=own, params=measure.requested if measure.requested is not None else current)
-            factor, review = own.factor(
-                source=measure.calibrated_dpi or 0,
-                letters=measure.letters,
-                pitch=measure.line_height or 0,
-                keep=measure.keep_type,
-                match=measure.match,
-            )
-            box = (measure.width * factor, measure.height * factor)
-            if constraint is not None:
-                box = constraint.fit(box)
-            boxes.append(box)
-            if review is None and not measure.keep_type and (measure.letters or measure.line_height):
-                text.append(box)
+        boxes, text, reserve = self._scaled_boxes(target, current, constraint)
         if text and constraint is not None:
             # The fixed axis has already imposed its uniform reduction. Estimate
             # only the remaining axis from the projected boxes, without fitting twice.
@@ -555,7 +605,7 @@ class BookSize:
             width = max((box[0] for box in boxes), default=0.0)
             height = max((box[1] for box in boxes), default=0.0)
         scale = MarginScale.from_dpi(target.dpi) if target.dpi else MarginScale.from_block(width)
-        return BookBlock(width=width, height=height, scale=scale)
+        return BookBlock(width=width, height=max(height, reserve), scale=scale)
 
 
 class BookBlocks:

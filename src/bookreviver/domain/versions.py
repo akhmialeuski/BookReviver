@@ -78,6 +78,11 @@ class VersionData(LabeledStrEnum):
     SPECKS = 'specks', 'Number of specks the step removed'
     CONTENT_TYPE = 'content_type', 'What the page shows: text, a colour picture or a black-and-white one'
     PICTURE_SHARE = 'picture_share', 'Share of the page that pictures cover, from 0 to 1'
+    NOTE_MIN_SCALE = 'note_min_scale', 'Minimum retained scale of a page with separated peripheral print'
+    BODY_HEIGHT_PX = (
+        'body_height_px',
+        'Book sizing height in full input pixels without detached notes and running heads',
+    )
     CONTENT_BOX = 'content_box', 'Content box the step placed on the page, in the pixels of the full image it read'
     DPI_CORRECTED = 'dpi_corrected', 'Scan resolution calibrated manually before type matching'
     SCAN_DPI = 'scan_dpi', 'Input DPI before placement, zero if unknown'
