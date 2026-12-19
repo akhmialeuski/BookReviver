@@ -122,13 +122,16 @@ class Binarize(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = BinarizeParams.model_validate(step_input.params).root
         scan = read_samples(step_input.image)
         facts = step_input.input_data
+
         enlargement = self._enlargement(params, step_input)
         tones = ScanTones(OutputRaster(scan, step_input, enlargement), params)
         zones: list[dict[str, object]] = []
         pictures = Regions()
+
         if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
             result = tones.balanced_gray if params.mode is OutputMode.GRAY else tones.balanced
         elif params.mode is OutputMode.MIXED:
@@ -405,7 +408,9 @@ class Binarize(ModelProcessor, ModelUser):
         scan.reconstruction = text_scan.reconstruction
         if not picture.any():
             return text, zones, pictures
+
         tones = scan.page if scan.params.original_pictures else scan.balanced
         if tones.ndim == COLOR_PLANES:
             picture, text = picture[..., np.newaxis], text[..., np.newaxis]
+
         return np.asarray(np.where(picture, tones, text), dtype=np.uint8), zones, pictures

@@ -57,15 +57,20 @@ async function openTabs(
     Array.from({ length: TABS }, async () => {
       const context = await browser.newContext({ storageState });
       contexts.push(context);
+
       const tab = await context.newPage();
+
       // The response arrives with the headers of the stream, after the server has checked the owner of the book
       const answered = tab.waitForResponse((response) => response.url().endsWith(eventsPath), {
         timeout: STREAMS_TIMEOUT_MS,
       });
+
       await tab.goto(`/books/${bookId}/about`);
       const response = await answered;
+
       expect(response.status()).toBe(200);
       expect(response.headers()['content-type']).toContain('text/event-stream');
+
       // SSE headers can arrive while the tab is still fetching its book.
       // Require all twenty forms to show the same book before timing a save.
       await expect(tab.getByLabel('Title', { exact: true })).toHaveValue(title, {

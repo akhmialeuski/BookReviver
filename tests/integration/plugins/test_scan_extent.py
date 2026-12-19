@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.domain.geometry import Rect, Regions, Zone, ZoneMode
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.cleanup.binarize import Binarize
@@ -151,6 +152,7 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
     scan.paste('#553322', (95, 5, 101, 151))
     source = tmp_path / 'scale.png'
     scan.save(source)
+
     params: MetadataMap = {'mode': 'mixed', 'method': 'sauvola', 'output_dpi': dpi, 'original_pictures': True}
     facts: MetadataMap = {
         VersionData.DPI: 300,
@@ -159,9 +161,11 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
         VersionData.BLOCKS: [],
         VersionData.PICTURE_REGIONS: Regions().to_data(),
     }
-    picture = Block('picture', Rect(left=10, top=10, width=80, height=60), 1)
+
+    picture = Block(BlockKind.PICTURE, Rect(left=10, top=10, width=80, height=60), 1)
     reference = run_on(Binarize(), source, tmp_path, params, facts=facts, edit=Regions(zones=(picture.zone(),)))
     assert reference.image is not None
+
     sheet = Image.new('RGB', (302, 250), 'white')
     sheet.paste(scan, (left, 99))
     sheet.save(source)
@@ -171,7 +175,8 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
         x = min(round(left * ratio), expected.width - layer.width)
         y = min(round(99 * ratio), expected.height - layer.height)
         expected.paste(layer, (x, y))
-    moved = Block('picture', Rect(left=left + 10, top=109, width=80, height=60), 1)
+
+    moved = Block(BlockKind.PICTURE, Rect(left=left + 10, top=109, width=80, height=60), 1)
     placed = run_on(
         Binarize(),
         source,
@@ -185,6 +190,7 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
             VersionData.PICTURE_REGIONS: Regions(zones=(moved.zone(),)).to_data(),
         },
     )
+
     assert placed.image is not None
     with Image.open(placed.image) as output:
         np.testing.assert_array_equal(output.convert('RGB'), expected)
@@ -237,8 +243,9 @@ def test_enlarged_illustration_preserves_inclusive_bounds_and_holes(tmp_path: Pa
     """
     source = tmp_path / 'diagram.png'
     Image.new('RGB', (200, 160), '#dbad92').save(source)
-    border = Block('picture', Rect(left=20, top=20, width=160, height=120), 1).zone()
-    hole = Block('picture', Rect(left=60, top=50, width=80, height=60), 1).zone()
+    border = Block(BlockKind.PICTURE, Rect(left=20, top=20, width=160, height=120), 1).zone()
+    hole = Block(BlockKind.PICTURE, Rect(left=60, top=50, width=80, height=60), 1).zone()
+
     params: MetadataMap = {'mode': 'mixed', 'method': 'otsu', 'original_pictures': True, 'output_dpi': 600}
     facts: MetadataMap = {
         VersionData.DPI: 300,
@@ -247,19 +254,23 @@ def test_enlarged_illustration_preserves_inclusive_bounds_and_holes(tmp_path: Pa
         VersionData.BLOCKS: [],
         VersionData.PICTURE_REGIONS: Regions(zones=(border,)).to_data(),
     }
+
     edit = Regions(zones=(Zone(mode=ZoneMode.REMOVE, points=hole.points),))
     out = run_on(Binarize(), source, tmp_path, params, facts=facts, edit=edit)
     assert out.image is not None
+
     expected = np.zeros((320, 400), dtype=np.bool_)
     expected[40:280, 40:360] = True
     expected[100:220, 120:280] = False
     with Image.open(out.image) as image:
         pixels = np.array(image)
     np.testing.assert_array_equal(pixels[..., 0] != pixels[..., 1], expected)
+
     dots = [(279, 359), (219, 279), (281, 361)]
     for dot in dots:
         pixels[dot] = 0
     Image.fromarray(pixels).save(source)
+
     result = run_on(Despeckle(), source, tmp_path, {'max_area_mm2': 0.01, 'protect_diacritics': False}, facts=out.data)
     assert result.mask is not None
     assert result.data[VersionData.PICTURE_GRID] == out.data[VersionData.PICTURE_GRID]
@@ -269,15 +280,17 @@ def test_enlarged_illustration_preserves_inclusive_bounds_and_holes(tmp_path: Pa
 
 def test_enlarged_exclusion_over_native_picture() -> None:
     """Retain the native mask outside the correction and restore a nested inclusion."""
-    native = Block('picture', Rect(left=1, top=3, width=18, height=15), 1).zone()
-    hole = Block('picture', Rect(left=2, top=3, width=5, height=4), 1).zone()
-    patch = Block('picture', Rect(left=3, top=4, width=1, height=1), 1).zone()
+    native = Block(BlockKind.PICTURE, Rect(left=1, top=3, width=18, height=15), 1).zone()
+    hole = Block(BlockKind.PICTURE, Rect(left=2, top=3, width=5, height=4), 1).zone()
+    patch = Block(BlockKind.PICTURE, Rect(left=3, top=4, width=1, height=1), 1).zone()
     zones = (native, Zone(mode=ZoneMode.REMOVE, points=hole.scaled(2).points), patch.scaled(2))
+
     output = PictureGrid(2, 0, 0, 1).paint((20, 20), Regions(zones=zones))
     expected = np.zeros_like(output)
     expected[3:18, 1:19] = 1
     expected[6:14, 4:14] = 0
     expected[8:10, 6:8] = 1
+
     np.testing.assert_array_equal(output, expected)
 
 

@@ -14,13 +14,14 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from tesserocr import PyResultIterator
 
+    from bookreviver.domain.step_settings import OcrLanguage
     from bookreviver.ports.processing import ProcessorSettings
 
 
 def symbol_mask(
     ink: NDArray[np.bool_],
     settings: ProcessorSettings | None,
-    language: str,
+    language: OcrLanguage,
     *,
     accept: Callable[[PyResultIterator], bool] | None = None,
 ) -> NDArray[np.bool_]:
@@ -31,7 +32,7 @@ def symbol_mask(
     :param settings: Local model directory configuration.
     :type settings: ProcessorSettings | None
     :param language: Trained language code.
-    :type language: str
+    :type language: OcrLanguage
     :param accept: Restrict protection to selected symbols, or keep every nonblank reading.
     :type accept: Callable[[PyResultIterator], bool] | None
     :returns: Union of accepted symbol rectangles.

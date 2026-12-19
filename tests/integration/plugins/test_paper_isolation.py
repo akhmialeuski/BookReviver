@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper, PaperParams, restore
 from bookreviver.plugins.kit.heron import Block
@@ -26,14 +27,16 @@ def test_artwork_cannot_change_surrounding_paper(tmp_path: Path, surface: str, *
     :type edge: bool
     """
     source = tmp_path / 'page.png'
-    zone = Block('picture', Rect(left=0, top=0, width=90, height=160), None).zone()
+    zone = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=90, height=160), None).zone()
     facts = {VersionData.PICTURE_REGIONS.value: Regions(zones=(zone,)).to_data()}
+
     results = []
     for colour in ('black', 'white', '#fa1270'):
         scan = Image.new('RGB', (200, 160), '#f7dda4')
         scan.paste(colour, (0, 0, 90, 160))
         scan.paste('#59462a', (90, 60, 95, 120))
         scan.save(source)
+
         params = {'surface': surface, 'span': 31, 'edge_ink': edge}
         output = run_on(Paper(), source, tmp_path, params, facts=facts)
         assert output.image is not None
@@ -43,6 +46,7 @@ def test_artwork_cannot_change_surrounding_paper(tmp_path: Path, surface: str, *
             if surface in {'book', 'page', 'texture'}:
                 assert output.data[VersionData.PAPER_SAMPLE] == '#f7dda4'
                 np.testing.assert_array_equal(page, scan)
+
     for candidate in results[1:]:
         np.testing.assert_array_equal(candidate, results[0])
 

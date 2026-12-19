@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.density import FITTED_STAIN
@@ -83,7 +84,8 @@ def test_colour_separation_preserves_neighbouring_ink(
     :type two_stains: bool
     """
     source = tmp_path / 'plate.png'
-    plate = Block('picture', Rect(left=0, top=0, width=EDGE, height=HEIGHT), None)
+    plate = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=EDGE, height=HEIGHT), None)
+
     facts = {VersionData.BLOCKS.value: [], VersionData.PICTURE_REGIONS.value: Regions(zones=(plate.zone(),)).to_data()}
     params = {
         **classifier,
@@ -92,6 +94,7 @@ def test_colour_separation_preserves_neighbouring_ink(
         'stain_strength': FITTED_STAIN,
         'two_stains': two_stains,
     }
+
     texts = []
     thresholds = []
     for colour in (DARK_PLATE, LIGHT_PLATE):
@@ -100,6 +103,7 @@ def test_colour_separation_preserves_neighbouring_ink(
         scan.paste(INK, STROKE)
         scan.paste(INK, DOT)
         scan.save(source)
+
         output = run_on(Binarize(), source, tmp_path, params, facts=facts)
         assert output.image is not None
         if classifier['method'] == 'otsu':
@@ -109,6 +113,7 @@ def test_colour_separation_preserves_neighbouring_ink(
             np.testing.assert_array_equal(np.asarray(page.crop(DOT)), BLACK)
             np.testing.assert_array_equal(np.asarray(page.crop(STROKE)), BLACK)
             texts.append(np.asarray(page)[:, EDGE:])
+
     np.testing.assert_array_equal(texts[0], texts[1])
     if thresholds:
         assert thresholds[0] == thresholds[1]
@@ -177,15 +182,19 @@ def test_otsu_keeps_caption_outside_empty_frame(
     scan.paste(CAPTION_INK, STROKE)
     scan.paste(CAPTION_INK, DOT)
     scan.save(source)
+
     blank = Rect(left=0, top=STROKE[-1], width=WIDTH, height=HEIGHT - STROKE[-1])
     facts = {
         VersionData.CONTENT_FRAME.value: (plate if covered else blank).to_data(),
-        VersionData.PICTURE_REGIONS.value: Regions(zones=(Block('picture', plate, None).zone(),)).to_data(),
+        VersionData.PICTURE_REGIONS.value: Regions(zones=(Block(BlockKind.PICTURE, plate, None).zone(),)).to_data(),
     }
+
     params = {'method': 'otsu', 'mode': 'mixed', 'original_pictures': True, 'smooth': False}
     output = run_on(Binarize(), source, tmp_path, params, facts=facts)
+
     assert output.image is not None
     assert output.data[VersionData.THRESHOLD] == CAPTION_INK[0]
+
     with Image.open(output.image) as page:
         np.testing.assert_array_equal(np.asarray(page)[:, :EDGE], np.asarray(scan)[:, :EDGE])
         for mark in (STROKE, DOT):

@@ -168,8 +168,10 @@ class TestOnePageSizeForTheBook:
         :type fx_cv_kit: ProcessingKit
         """
         actor, book_id = await fx_cv_kit.seed_book()
+
         for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
             await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
+
         for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
             for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
                 params = {}
@@ -180,12 +182,15 @@ class TestOnePageSizeForTheBook:
                 draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
                 await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
         pages = await book_of(book_id, databases=fx_cv_kit.databases)
         text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
+
         expect(size_of(text) == size_of(plate))
         if fixed_plate:
             expect(size_of(text) == SHEET_SIZE_PX)
         expect(size_of(text)[0] >= Rect.from_data(plate.data[VersionData.CONTENT_BOX]).width)
+
         assert_expectations()
 
     async def test_progress_counts_the_pass_that_measures_the_book_as_tasks(

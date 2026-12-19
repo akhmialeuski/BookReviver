@@ -18,6 +18,7 @@ from attrs import field, frozen, validators
 
 from bookreviver.domain.errors import UnsupportedTransformError
 from bookreviver.domain.labels import LabeledStrEnum
+from bookreviver.domain.layout import BlockKind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -476,9 +477,13 @@ class Zone:
 
 @frozen(kw_only=True)
 class LayoutRegion:
-    """One manually classified frame in the reading order of a page."""
+    """One manually classified frame in the reading order of a page.
 
-    kind: str = field(validator=validators.and_(validators.instance_of(str), validators.min_len(1)))
+    :ivar kind: What the person says the frame holds.
+    :ivar rect: The frame, in the pixels of the image.
+    """
+
+    kind: BlockKind = field(converter=BlockKind)
     rect: Rect
 
     def to_data(self) -> dict[str, object]:

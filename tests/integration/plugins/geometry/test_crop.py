@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import EditorKind, Rect, TransformKind
 from bookreviver.domain.images import ColorMode
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.sides import SheetEdge
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -690,16 +691,20 @@ def test_layout_side_mark_at_paragraph_boundary(fx_crop: Processor, tmp_path: Pa
     for y in range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX):
         pen.rectangle((BODY_BOX.left, y, BODY_BOX.left + BODY_BOX.width, y + WORD_HEIGHT_PX), fill=INK)
     pen.rectangle(SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN), fill=INK)
+
     scan = save(image=page, path=tmp_path / PAGE_NAME)
+
     middle = SIDE_STAIN.top + SIDE_STAIN.height / 2
     start = middle + separation / 2
     upper = Rect(
         left=BODY_BOX.left, top=BODY_BOX.top, width=BODY_BOX.width, height=middle - separation / 2 - BODY_BOX.top
     )
     lower = Rect(left=BODY_BOX.left, top=start, width=BODY_BOX.width, height=BODY_BOX.top + BODY_BOX.height - start)
-    regions = [Block('list_item', lower, None), Block('text', upper, None)]
+    regions = [Block(BlockKind.LIST_ITEM, lower, None), Block(BlockKind.TEXT, upper, None)]
+
     with patch(LAYOUT_DETECT, return_value=regions):
         result = run_on(fx_crop, scan, tmp_path, {METHOD: CropMethod.LAYOUT})
+
     frame = Rect.from_data(result.data[VersionData.FRAME])
     if separation > 0:
         assert frame.left <= SIDE_STAIN.left
@@ -722,28 +727,34 @@ def test_layout_checks_side_ink_without_clipping_the_print(fx_crop: Processor, t
         pen.rectangle((BODY_BOX.left, top, BODY_BOX.left + BODY_BOX.width, top + WORD_HEIGHT_PX), fill=INK)
     for bounds in (HEADER, FOOTNOTE, SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN)):
         pen.rectangle(bounds, fill=INK)
+
     scan = save(image=page, path=tmp_path / PAGE_NAME)
+
     params = {METHOD: CropMethod.LAYOUT}
-    body = Block(kind='text', rect=BODY_BOX, score=None)
-    note = Block(kind='caption', rect=SIDE_STAIN, score=None)
+    body = Block(kind=BlockKind.TEXT, rect=BODY_BOX, score=None)
+    note = Block(kind=BlockKind.CAPTION, rect=SIDE_STAIN, score=None)
     # A header or illustration aligned with a stain horizontally cannot vouch
     # for a component half a page below it.
     remote = Block(
-        kind='picture',
+        kind=BlockKind.PICTURE,
         rect=Rect(left=SIDE_STAIN.left, top=HEADER[1], width=SIDE_STAIN.width, height=SIDE_STAIN.height),
         score=None,
     )
+
     cases: tuple[list[Block], ...] = ([body], [body, note], [], [body, remote])
+
     with patch(LAYOUT_DETECT, side_effect=cases) as detector:
         results = [run_on(fx_crop, scan, tmp_path, params) for _ in cases]
         run_on(fx_crop, scan, tmp_path, params, edit=BODY_BOX)
         assert detector.call_count == len(results)
+
     assert [result.review for result in results] == [
         ReviewReason.LOW_CONFIDENCE,
         None,
         None,
         ReviewReason.LOW_CONFIDENCE,
     ]
+
     cleaned, protected, uncertain, disjoint = (Rect.from_data(result.data[VersionData.FRAME]) for result in results)
     assert disjoint == cleaned
     assert SIDE_STAIN.left + SIDE_STAIN.width < cleaned.left <= BODY_BOX.left
