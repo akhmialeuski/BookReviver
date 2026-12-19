@@ -1773,6 +1773,11 @@ export const MESSAGES = {
     regions: {
       name: 'Picture zones',
       readingOrder: 'Reading order',
+      pinBlock: 'Pin block',
+      pinHelp: 'Keep this correction and detect the other blocks again on every run',
+      pinMore: 'Pin another block',
+      pinned: 'Pinned blocks',
+      unpin: 'Release block for automatic detection',
       blockType: 'Block type',
       overview: 'All blocks',
       earlier: 'Read earlier',

@@ -115,3 +115,26 @@ describe('manual reading order', () => {
     expect(readRegions({ zones: [], blocks: [{ kind: 'text', rect: {} }] })).toBeNull();
   });
 });
+
+describe('pinned layout corrections', () => {
+  const source = { left: 3, top: 5, width: 150, height: 24 };
+  const rect = { ...source, left: 7.25 };
+  it('keeps the original detection while the reader adjusts a frame and adds a picture', () => {
+    const shape = {
+      zones: [],
+      refreshBlocks: true,
+      blocks: [{ kind: 'page_number', rect, source }],
+    };
+    const modified = addZone(shape, newZone(ZoneMode.Add, SIZE));
+    expect(readRegions(writeRegions(modified))).toEqual(modified);
+  });
+  it('rejects an incomplete detection without dropping other corrections silently', () => {
+    expect(
+      readRegions({
+        zones: [],
+        refresh_blocks: true,
+        blocks: [{ kind: 'text', rect, source: {} }],
+      }),
+    ).toBeNull();
+  });
+});

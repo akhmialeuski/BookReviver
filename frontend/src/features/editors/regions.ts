@@ -1,5 +1,12 @@
 import { clampToScan } from '@/features/editors/line';
-import type { Point, RegionsShape, Size, ZoneMode, ZoneShape } from '@/features/processing/shapes';
+import type {
+  LayoutBlock,
+  Point,
+  RegionsShape,
+  Size,
+  ZoneMode,
+  ZoneShape,
+} from '@/features/processing/shapes';
 
 /**
  * The arithmetic of the picture zone editor: a new zone, a corner moved, a zone taken away, and the box a zone fills.
@@ -79,4 +86,14 @@ export function boundsOf(points: readonly Point[]): [number, number, number, num
   const left = Math.min(...xs);
   const top = Math.min(...ys);
   return [left, top, Math.max(...xs) - left, Math.max(...ys) - top];
+}
+
+/** Compare full-resolution bounds without rounding them to preview pixels. */
+export function sameFrame(a: LayoutBlock, b: LayoutBlock): boolean {
+  return (
+    a.rect.left === b.rect.left &&
+    a.rect.top === b.rect.top &&
+    a.rect.width === b.rect.width &&
+    a.rect.height === b.rect.height
+  );
 }
