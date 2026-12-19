@@ -21,3 +21,35 @@ selecting body type for a text page. If no other body type remains, Geometry use
   Match the conflicting values or clear the extra value. Fully explicit formats can differ intentionally.
 - If a speck or a shadow extends the content frame, check Select content. Geometry fits the supplied frame.
 - **Measure the book** explicitly recomputes settings. Use an ordinary Geometry run to keep a dimension fixed.
+
+## Detached notes and running heads
+
+Run Select content, Text size and Margins in that order. In Text size, **Maximum reduction for
+detached notes (%)** controls how much room to reserve for the complete selection when estimating
+an automatic sheet height. Zero keeps the existing calculation. A positive value activates Docling
+Heron on the selected page. **Measure only the main type** separately controls which letters
+Tesseract measures. When both options are enabled they share one layout detection.
+
+Heron labels are predictions. The geometric test clips them to the selection and groups overlapping
+vertical intervals across all columns. Only outer bands consisting entirely of footnotes, page
+headers or page footers can be set aside. Overlapping text, tables, captions and pictures stay in
+the estimate. Without body text or an ordinary text page to compare with, the complete heights
+remain in use. A manually redrawn Margins frame replaces the estimate.
+
+The complete frame is always rendered. For a reduction limit of 8%, the automatic height reserves
+at least 92% of each eligible annotated frame after type and resolution adjustment and any fixed
+width constraint. This lower bound applies even if the page falls outside the requested coverage.
+At 100% there is no reserve. These percentages concern height only. A narrow sheet, fixed height,
+reference page or previously rendered format on a partial run can still require more reduction.
+Check the size warnings after running the whole book.
+
+For example, a test with 17 ordinary blocks and 7 annotated blocks from the same scan gave the
+following results. The full selection was 522 × 917 px and the body occupied 731 px vertically.
+
+| Maximum reduction | Sheet in pixels | Scale of the annotated page |
+| --- | --- | --- |
+| Off | 653 × 1048 | 100% |
+| 8% | 653 × 975 | 92.08% |
+| 100% | 653 × 862 | 79.76% |
+
+The example uses repeated measurements from the repository fixture book_clean_page.jpg.

@@ -4,14 +4,19 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+from attrs import evolve
 from tesserocr import PT, PyResultIterator
 
-from bookreviver.domain.geometry import Rect
+from bookreviver.domain.geometry import ContentBox, Rect
 from bookreviver.domain.stages import ReviewReason
+from bookreviver.domain.text_scale import PERCENT
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.normalize import Normalize
+from bookreviver.plugins.geometry.normalize_book import BlockMeasure
 from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE
+from tests.harness.builders.domain import make_page, make_page_version
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 
@@ -114,3 +119,57 @@ def test_nested_region_cannot_outvote_body_type(tmp_path: Path, kind: str, *, bo
         ambiguous = run_on(TextSize(), SCAN, tmp_path, params)
     assert ambiguous.review is ReviewReason.LOW_CONFIDENCE
     assert not ambiguous.data[VersionData.MATCH_TYPE]
+
+
+REDUCTION = 8.0
+PREVIEW_SCALE = 0.5
+SELECTED = Rect(left=20, top=20, width=320, height=640)
+BELOW = Rect(left=20, top=560, width=300, height=80)
+DETECTIONS = [Block('text', PARAGRAPH, None), Block('footnote', BELOW, None)]
+
+
+@pytest.mark.parametrize('scale', [PREVIEW_SCALE, 1.0])
+@pytest.mark.parametrize('body_only', [False, True])
+def test_height_alone_never_changes_the_crop(tmp_path: Path, scale: float, *, body_only: bool) -> None:
+    """Share Heron inference and preserve unscaled evidence across both passes.
+
+    :param tmp_path: Geometry output directory.
+    :type tmp_path: Path
+    :param scale: Preview or full resolution.
+    :type scale: float
+    :param body_only: Also restrict OCR to body regions.
+    :type body_only: bool
+    """
+    frame = SELECTED.scaled(1 / scale)
+    facts = {VersionData.CONTENT_FRAME.value: frame.to_data()}
+    params = {**PARAMS, 'max_note_reduction': REDUCTION, 'body_only': body_only}
+    with patch(ENGINE), patch(DETECT, return_value=DETECTIONS) as detect, patch(ITERATE, return_value=[_letter()]):
+        measured = run_on(TextSize(), SCAN, tmp_path, params, facts=facts, scale=scale)
+    detect.assert_called_once()
+    assert measured.data[VersionData.CONTENT_FRAME] == frame.to_data()
+    assert measured.data[VersionData.BODY_HEIGHT_PX] == PARAGRAPH.height / scale
+    placed = run_on(Normalize(), SCAN, tmp_path, facts=measured.data, scale=scale)
+    assert placed.data[VersionData.CONTENT_BOX] == frame.to_data()
+    version = evolve(make_page_version(page_id=make_page().id), data=placed.data)
+    block = BlockMeasure.of(version)
+    assert block is not None
+    assert block.body_height == PARAGRAPH.height / scale
+    assert block.height == frame.height
+    assert block.note_min_scale == pytest.approx(1 - REDUCTION / PERCENT)
+    manual = ContentBox(**frame.to_data())
+    edited = run_on(Normalize(), SCAN, tmp_path, facts=measured.data, edit=manual, scale=scale)
+    assert VersionData.BODY_HEIGHT_PX not in edited.data
+    assert VersionData.NOTE_MIN_SCALE not in edited.data
+
+
+def test_disabled_height_discards_old_measurement(tmp_path: Path) -> None:
+    """Prevent stale measurements from surviving a change of settings.
+
+    :param tmp_path: Geometry output directory.
+    :type tmp_path: Path
+    """
+    facts = {VersionData.CONTENT_FRAME.value: SELECTED.to_data(), VersionData.BODY_HEIGHT_PX.value: PARAGRAPH.height}
+    with patch(ENGINE), patch(DETECT) as detect, patch(ITERATE, return_value=[_letter()]):
+        result = run_on(TextSize(), SCAN, tmp_path, PARAMS, facts=facts)
+    detect.assert_not_called()
+    assert VersionData.BODY_HEIGHT_PX not in result.data
