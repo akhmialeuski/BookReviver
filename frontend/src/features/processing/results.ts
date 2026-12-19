@@ -63,6 +63,7 @@ export interface PageResult {
   threshold: number | null;
   /** The picture zones the step found, in the pixels of the full image it read, or null when it did not look for any. */
   zones: ZoneShape[] | null;
+  /** The blocks of the page in reading order, in the pixels of the full image the step read, or null when it records none. */
   blocks: LayoutBlock[] | null;
   /** How many specks the step removed. */
   specks: number | null;
