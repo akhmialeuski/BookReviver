@@ -245,8 +245,9 @@ def content_frame_of(facts: MetadataMap, scale: float = 1.0) -> Rect | None:
     """Give the frame of the content of a page in the pixels of its image, from what the steps before recorded.
 
     A step that finds the frame records it as ``content_frame`` in the pixels of its own image, and a step of the
-    cleanup carries it on, so that is read first. ``geometry.crop`` records it so, since it leaves the page as it is,
-    and so does ``geometry.normalize`` for the block it placed on the page of the book.
+    cleanup carries it on, so that is read first. ``geometry.crop`` records it so, since it leaves the page as it is.
+    ``geometry.normalize`` records there the work area between the margins of the page of the book, which a short page
+    fills only in part, and the block it placed as ``frame``.
 
     A version of ``geometry.crop`` that was made while the step still cut the page records only ``frame``, in the pixels
     of the image the crop read. That crop cut the page at the frame plus the same margin on both sides of an axis, so
