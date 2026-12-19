@@ -1,4 +1,4 @@
-import type { Query, QueryClient, QueryKey } from '@tanstack/react-query';
+import type { Query, QueryClient, QueryFilters } from '@tanstack/react-query';
 import type { Stage } from '@/api';
 import {
   bookApiV1BooksBookIdGetQueryKey,
@@ -35,7 +35,8 @@ const ANY_STAGE: Stage = 'import';
 const readingAgain = new WeakSet<Query>();
 
 /**
- * Mark the queries of a key stale and read them again after a change the screen has just made.
+ * Mark some queries stale and read them again after a change of the book, whether this screen made it or its events
+ * told of it.
  *
  * `invalidateQueries` on a query whose first read is still in flight joins that read instead of starting a new one, so
  * the answer it brings was asked for before the change and lacks it. Cancelling that read loses it instead: during a
@@ -44,16 +45,23 @@ const readingAgain = new WeakSet<Query>();
  * show what it brings, and the query is read once more right after it, however many changes arrived meanwhile. The
  * other queries are read again at once.
  *
+ * The same holds for the tabs of a book: each reads its queries again on every burst of the events of the book, and a
+ * server slower than the bursts would otherwise see each read cancelled by the next one after it had begun the work of
+ * it, so the reads it never finished would pile up and leave every other request of the server waiting.
+ *
  * @param queryClient The client that holds the queries.
- * @param queryKey The key of the queries to refresh; a key that is a prefix matches every query that extends it.
+ * @param filters The queries to refresh: a key that is a prefix matches every query that extends it.
  */
-export async function refreshQueries(queryClient: QueryClient, queryKey: QueryKey): Promise<void> {
-  for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+export async function refreshQueries(
+  queryClient: QueryClient,
+  filters: Pick<QueryFilters, 'queryKey' | 'predicate'>,
+): Promise<void> {
+  for (const query of queryClient.getQueryCache().findAll(filters)) {
     if (query.state.fetchStatus !== 'idle') {
       readAgainAfter(queryClient, query);
     }
   }
-  await queryClient.invalidateQueries({ queryKey, fetchStatus: 'idle' });
+  await queryClient.invalidateQueries({ ...filters, fetchStatus: 'idle' });
 }
 
 /**
@@ -82,19 +90,19 @@ function readAgainAfter(queryClient: QueryClient, query: Query): void {
 
 /** Refresh the list of books, whose counts and order change when a book is created, deleted or imported into. */
 export function invalidateBookList(queryClient: QueryClient): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: listBooksApiV1BooksGetQueryKey() });
+  return refreshQueries(queryClient, { queryKey: listBooksApiV1BooksGetQueryKey() });
 }
 
 /** Refresh the book itself with its counts. */
 export function invalidateBook(queryClient: QueryClient, bookId: string): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     queryKey: bookApiV1BooksBookIdGetQueryKey({ path: { book_id: bookId } }),
   });
 }
 
 /** Refresh the sources of a book. */
 export function invalidateSources(queryClient: QueryClient, bookId: string): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     queryKey: listSourcesApiV1BooksBookIdSourcesGetQueryKey({
       path: { book_id: bookId },
     }),
@@ -143,14 +151,14 @@ export async function invalidatePages(
   if (pageChangesInFlight(queryClient, bookId) > settling) {
     return;
   }
-  await queryClient.invalidateQueries({
+  await refreshQueries(queryClient, {
     queryKey: listPagesApiV1BooksBookIdPagesGetQueryKey({ path: { book_id: bookId } }),
   });
 }
 
 /** Refresh the pagination sections of a book, which a change of its pages can move, hand over or renumber. */
 export function invalidateSections(queryClient: QueryClient, bookId: string): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     queryKey: listPaginationSectionsApiV1BooksBookIdPaginationSectionsGetQueryKey({
       path: { book_id: bookId },
     }),
@@ -159,7 +167,7 @@ export function invalidateSections(queryClient: QueryClient, bookId: string): Pr
 
 /** Refresh the summary of the stages of a book, which the stage bar draws. */
 export function invalidateStageSummary(queryClient: QueryClient, bookId: string): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     queryKey: listStagesApiV1BooksBookIdStagesGetQueryKey({
       path: { book_id: bookId },
     }),
@@ -172,12 +180,11 @@ export function invalidateStageRows(
   bookId: string,
   stage: Stage,
 ): Promise<void> {
-  return refreshQueries(
-    queryClient,
-    listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey({
+  return refreshQueries(queryClient, {
+    queryKey: listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey({
       path: { book_id: bookId, stage },
     }),
-  );
+  });
 }
 
 /** Refresh the rows of every stage; only the stage on screen is read again at once, the others when it is opened. */
@@ -206,12 +213,11 @@ export function invalidateVersions(
   bookId: string,
   pageId: string,
 ): Promise<void> {
-  return refreshQueries(
-    queryClient,
-    listVersionsApiV1BooksBookIdPagesPageIdVersionsGetQueryKey({
+  return refreshQueries(queryClient, {
+    queryKey: listVersionsApiV1BooksBookIdPagesPageIdVersionsGetQueryKey({
       path: { book_id: bookId, page_id: pageId },
     }),
-  );
+  });
 }
 
 /**
@@ -222,14 +228,12 @@ export function invalidateAllVersions(queryClient: QueryClient, bookId: string):
   const [{ _id, baseUrl }] = listVersionsApiV1BooksBookIdPagesPageIdVersionsGetQueryKey({
     path: { book_id: bookId, page_id: '' },
   });
-  return queryClient.invalidateQueries({
-    queryKey: [{ _id, baseUrl, path: { book_id: bookId } }],
-  });
+  return refreshQueries(queryClient, { queryKey: [{ _id, baseUrl, path: { book_id: bookId } }] });
 }
 
 /** Refresh the count of what a collection of old versions of a book would delete, which every new or marked result changes. */
 export function invalidateCollectable(queryClient: QueryClient, bookId: string): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     queryKey: collectableVersionsApiV1BooksBookIdVersionsCollectableGetQueryKey({
       path: { book_id: bookId },
     }),
@@ -241,9 +245,7 @@ export function invalidateAllRecipes(queryClient: QueryClient, bookId: string): 
   const [{ _id, baseUrl }] = listRecipesApiV1BooksBookIdStagesStageRecipesGetQueryKey({
     path: { book_id: bookId, stage: ANY_STAGE },
   });
-  return queryClient.invalidateQueries({
-    queryKey: [{ _id, baseUrl, path: { book_id: bookId } }],
-  });
+  return refreshQueries(queryClient, { queryKey: [{ _id, baseUrl, path: { book_id: bookId } }] });
 }
 
 /** Refresh the profiles of a book. The key names the book alone, so it matches every list of them, whatever its stage. */
@@ -251,9 +253,7 @@ export function invalidateProfiles(queryClient: QueryClient, bookId: string): Pr
   const [{ _id, baseUrl }] = listProfilesApiV1BooksBookIdRecipeProfilesGetQueryKey({
     path: { book_id: bookId },
   });
-  return queryClient.invalidateQueries({
-    queryKey: [{ _id, baseUrl, path: { book_id: bookId } }],
-  });
+  return refreshQueries(queryClient, { queryKey: [{ _id, baseUrl, path: { book_id: bookId } }] });
 }
 
 /** Refresh every job read one by one, such as the job a preview waits for, whose events a break of the stream lost. */
@@ -261,12 +261,12 @@ export function invalidateJobReads(queryClient: QueryClient): Promise<void> {
   const [{ _id, baseUrl }] = readJobApiV1BooksBookIdJobsJobIdGetQueryKey({
     path: { book_id: '', job_id: '' },
   });
-  return queryClient.invalidateQueries({ queryKey: [{ _id, baseUrl }] });
+  return refreshQueries(queryClient, { queryKey: [{ _id, baseUrl }] });
 }
 
 /** Refresh the jobs of a book, those running and the latest of any state, which the activity shows. */
 export function invalidateJobs(queryClient: QueryClient, bookId: string): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     queryKey: listBookJobsApiV1BooksBookIdJobsGetQueryKey({
       path: { book_id: bookId },
     }),
@@ -275,7 +275,7 @@ export function invalidateJobs(queryClient: QueryClient, bookId: string): Promis
 
 /** Refresh the scans of a book, in every filter. */
 export function invalidateScans(queryClient: QueryClient, bookId: string): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     queryKey: listScansApiV1BooksBookIdScansGetQueryKey({ path: { book_id: bookId } }),
   });
 }
@@ -296,7 +296,7 @@ function queryIdOf(key: readonly unknown[]): unknown {
 
 /** Mark the histories of the steps out of date, so the ones on screen are read again. */
 export function invalidateHistory(queryClient: QueryClient): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     predicate: (query) => queryIdOf(query.queryKey) === HISTORY_QUERY,
   });
 }
@@ -306,7 +306,7 @@ export function invalidateHistory(queryClient: QueryClient): Promise<void> {
  * writes to, so the ones on screen are read again.
  */
 export function invalidatePageLayers(queryClient: QueryClient): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueries(queryClient, {
     predicate: (query) => UNDONE_QUERIES.has(queryIdOf(query.queryKey)),
   });
 }
