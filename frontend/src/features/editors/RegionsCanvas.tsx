@@ -56,8 +56,7 @@ export function RegionsCanvas({
   const page = context.current.page.id;
   const select = (place: number | null) => setFocus(place === null ? null : { page, place });
   const selected = focus?.page === page ? focus.place : null;
-  const blocks =
-    context.processorKey === 'layout.blocks' ? (shape.blocks ?? context.result?.blocks) : null;
+  const blocks = context.readingOrder ? (shape.blocks ?? context.result?.blocks) : null;
   const active = selected === null ? undefined : blocks?.[selected];
   const replaceRect = (
     current: RegionsShape,

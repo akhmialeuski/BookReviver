@@ -36,6 +36,8 @@ export interface PageContext {
   result: PageResult | null;
   /** The key of the processor of the step the editor sets. */
   processorKey: string;
+  /** Whether the step finds the blocks of the page in reading order, which the editor of regions draws. */
+  readingOrder: boolean;
   /**
    * The size in pixels of the picture the editor lies on, as the picture says it, or null when it is not known yet or the
    * picture has no pyramid to say it. An editor whose step has not run starts from the whole picture, so it needs it.

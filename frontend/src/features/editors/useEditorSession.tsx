@@ -237,6 +237,7 @@ export function useEditorSession({
           scan,
           result,
           processorKey: processor.key,
+          readingOrder: processor.reading_order,
           pictureSize,
         };
   const owner = editor === undefined || context === undefined ? undefined : editor.owner(context);

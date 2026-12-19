@@ -96,6 +96,7 @@ class Layout(ModelProcessor, ModelUser):
         scope=ProcessorScope.PAGE,
         parameters=LayoutParams.model_json_schema(),
         editor=EditorKind.REGIONS,
+        reading_order=True,
     )
 
     @override
