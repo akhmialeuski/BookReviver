@@ -19,6 +19,8 @@ from tests.harness.images.samples import save
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from bookreviver.domain.metadata import MetadataMap
+
 PAGE_SIZE_PX: tuple[int, int] = (200, 160)
 # The paper is lit from the left, so its tone falls from the first column to the last
 LIT_PAPER: int = 230
@@ -128,7 +130,7 @@ def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
     picture = Zone(
         mode=ZoneMode.ADD, points=(Point(x=60, y=15), Point(x=89, y=15), Point(x=89, y=54), Point(x=60, y=54))
     )
-    facts = {VersionData.PICTURE_REGIONS: Regions(zones=(picture,)).to_data()}
+    facts: MetadataMap = {VersionData.PICTURE_REGIONS: Regions(zones=(picture,)).to_data()}
 
     expected = np.full_like(image, (240, 224, 200))
     expected[10:40, 20:23] = 0
