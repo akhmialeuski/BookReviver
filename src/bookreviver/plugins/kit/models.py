@@ -1,16 +1,24 @@
-"""Pinned model downloads shared by OCR and layout."""
+"""Pinned model downloads, the models directory and the sessions of ONNX Runtime, which every model plugin shares."""
 
 import hashlib
 import threading
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
 import httpx
+import onnxruntime
 
 from bookreviver.domain.errors import ConflictError
 
+if TYPE_CHECKING:
+    from bookreviver.ports.processing import ProcessorSettings
+
 _DOWNLOAD = threading.Lock()
 DOWNLOAD_TIMEOUT_S = 120.0
+NOT_CONFIGURED: str = 'A step that runs a model needs the models directory of the settings, which it was not given.'
+PROVIDERS: tuple[str, ...] = ('CPUExecutionProvider',)
 
 
 def install_model(target: Path, url: str, digest: str) -> None:
@@ -65,3 +73,35 @@ def _install(target: Path, url: str, digest: str) -> None:
             message = f'Unexpected checksum for {target.name}.'
             raise ConflictError(message)
         part.replace(target)
+
+
+def models_dir(settings: ProcessorSettings | None) -> Path:
+    """Find the models directory of the settings a processor was configured with.
+
+    :param settings: Processor installation settings.
+    :type settings: ProcessorSettings | None
+    :returns: The models directory.
+    :rtype: Path
+    :raises ConflictError: If the processor was given no settings.
+    """
+    if settings is None:
+        raise ConflictError(NOT_CONFIGURED)
+    return settings.models_dir
+
+
+@lru_cache
+def onnx_session(target: Path, url: str, digest: str) -> onnxruntime.InferenceSession:
+    """Verify a pinned graph, installing it if it is missing, and open it on the CPU once per process.
+
+    :param target: Where the graph lies in the models directory.
+    :type target: Path
+    :param url: Pinned download of the graph.
+    :type url: str
+    :param digest: Expected SHA-256 digest of the graph.
+    :type digest: str
+    :returns: The inference session of the graph.
+    :rtype: onnxruntime.InferenceSession
+    :raises ConflictError: If the graph cannot be downloaded or is not the pinned one.
+    """
+    install_model(target, url, digest)
+    return onnxruntime.InferenceSession(str(target), providers=list(PROVIDERS))

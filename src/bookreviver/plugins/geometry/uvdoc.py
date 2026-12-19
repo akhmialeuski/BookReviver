@@ -12,19 +12,16 @@ settings, from a revision of the repository that is fixed here, and each is chec
 changed or a damaged file is never run. A file is written under a temporary name and put in its place when it is whole.
 """
 
-import hashlib
 import threading
-from contextlib import suppress
 from typing import TYPE_CHECKING
 
 import cv2
-import httpx
 import numpy as np
 import onnxruntime
 from attrs import frozen
 
-from bookreviver.domain.errors import ConflictError
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES
+from bookreviver.plugins.kit.models import PROVIDERS, install_model
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -44,12 +41,6 @@ INPUT_NAME: str = 'image'
 # The largest sample of an 8-bit image, by which the samples are brought to the range from 0 to 1, and the range of the
 # coordinates the network gives
 SAMPLE_MAX: float = 255.0
-# Seconds the download of a file may wait for the server, and the bytes of it read at a time
-DOWNLOAD_TIMEOUT_S: float = 120.0
-DOWNLOAD_CHUNK_BYTES: int = 1024 * 1024
-PROVIDERS: tuple[str, ...] = ('CPUExecutionProvider',)
-MODEL_UNAVAILABLE: str = 'The UVDoc model {name} could not be downloaded: {reason}.'
-MODEL_CORRUPT: str = 'The UVDoc model {name} does not have the digest it is expected to have.'
 
 
 @frozen(kw_only=True)
@@ -149,36 +140,6 @@ class UvDocModel:
 
         :raises ConflictError: If a file cannot be downloaded or has the wrong digest.
         """
-        self._directory.mkdir(parents=True, exist_ok=True)
         for file in MODEL_FILES:
-            if not (self._directory / file.name).is_file():
-                self._download(file)
-
-    def _download(self, file: ModelFile) -> None:
-        """Download a file of the model next to the others, keeping it only if its digest is the expected one.
-
-        :param file: The file.
-        :type file: ModelFile
-        :raises ConflictError: If the download fails or the file is not the expected one.
-        """
-        target = self._directory / file.name
-        part = target.with_name(f'{file.name}.part')
-        digest = hashlib.sha256()
-        url = MODEL_URL.format(revision=MODEL_REVISION, name=file.name)
-        try:
-            with (
-                httpx.stream('GET', url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_S) as response,
-                part.open('wb') as out,
-            ):
-                response.raise_for_status()
-                for chunk in response.iter_bytes(DOWNLOAD_CHUNK_BYTES):
-                    digest.update(chunk)
-                    out.write(chunk)
-        except (httpx.HTTPError, OSError) as error:
-            with suppress(OSError):
-                part.unlink()
-            raise ConflictError(MODEL_UNAVAILABLE.format(name=file.name, reason=error)) from error
-        if digest.hexdigest() != file.sha256:
-            part.unlink()
-            raise ConflictError(MODEL_CORRUPT.format(name=file.name))
-        part.replace(target)
+            url = MODEL_URL.format(revision=MODEL_REVISION, name=file.name)
+            install_model(self._directory / file.name, url, file.sha256)

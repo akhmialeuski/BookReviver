@@ -6,10 +6,9 @@ from typing import TYPE_CHECKING, Annotated, cast
 from pydantic import Field
 from tesserocr import RIL, PyTessBaseAPI, iterate_level
 
-from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.kit.base import Params, labelled
-from bookreviver.plugins.kit.models import install_model
+from bookreviver.plugins.kit.models import install_model, models_dir
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -28,7 +27,6 @@ DIGESTS: dict[OcrLanguage, str] = {
 }
 TESSDATA_DIR: str = 'tessdata'
 SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
-NOT_CONFIGURED: str = 'Tesseract requires a configured model directory.'
 
 
 class LanguageParams(Params):
@@ -77,9 +75,7 @@ def _directory(settings: ProcessorSettings | None) -> Path:
     :rtype: Path
     :raises ConflictError: If no model directory was configured.
     """
-    if settings is None:
-        raise ConflictError(NOT_CONFIGURED)
-    return settings.models_dir / TESSDATA_DIR
+    return models_dir(settings) / TESSDATA_DIR
 
 
 def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTessBaseAPI:

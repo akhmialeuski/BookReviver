@@ -1,23 +1,18 @@
 """Docling Heron RT-DETRv2, with XY-cut for left-to-right pages."""
 
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-import onnxruntime
 from attrs import frozen
 from PIL import Image
 
-from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Point, Rect, Zone, ZoneMode
 from bookreviver.domain.layout import BlockKind
-from bookreviver.plugins.kit.models import install_model
+from bookreviver.plugins.kit.models import install_model, models_dir, onnx_session
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from bookreviver.ports.processing import ProcessorSettings
 
 # Model card, config.json and preprocessor_config.json at this revision specify the class
@@ -26,24 +21,9 @@ REVISION = '40bde044036bb181c130ddf6c51792187268748f'
 URL = f'https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve/{REVISION}/model.onnx'
 DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
 MODEL_NAME: str = 'heron.onnx'
-NOT_CONFIGURED: str = 'Heron needs a configured model directory.'
 CONFIDENCE = 0.6
 # The model numbers its classes in the order the kinds of a block are declared in
 CLASSES: tuple[BlockKind, ...] = tuple(BlockKind)
-
-
-@lru_cache
-def _session(directory: Path) -> onnxruntime.InferenceSession:
-    """Verify and load the graph once per installation.
-
-    :param directory: Local model folder.
-    :type directory: Path
-    :returns: CPU inference session.
-    :rtype: onnxruntime.InferenceSession
-    """
-    target = directory / MODEL_NAME
-    install_model(target, URL, DIGEST)
-    return onnxruntime.InferenceSession(str(target), providers=['CPUExecutionProvider'])
 
 
 def install_layout_model(settings: ProcessorSettings | None) -> None:
@@ -53,21 +33,7 @@ def install_layout_model(settings: ProcessorSettings | None) -> None:
     :type settings: ProcessorSettings | None
     :raises ConflictError: When models have not been configured, or the graph cannot be downloaded or verified.
     """
-    install_model(_directory(settings) / MODEL_NAME, URL, DIGEST)
-
-
-def _directory(settings: ProcessorSettings | None) -> Path:
-    """Find the models directory of the settings.
-
-    :param settings: Local model folder settings.
-    :type settings: ProcessorSettings | None
-    :returns: The models directory.
-    :rtype: Path
-    :raises ConflictError: When models have not been configured.
-    """
-    if settings is None:
-        raise ConflictError(NOT_CONFIGURED)
-    return settings.models_dir
+    install_model(models_dir(settings) / MODEL_NAME, URL, DIGEST)
 
 
 @frozen
@@ -137,7 +103,7 @@ def detect(
     :rtype: list[Block]
     :raises ConflictError: When models have not been configured.
     """
-    session = _session(_directory(settings))
+    session = onnx_session(models_dir(settings) / MODEL_NAME, URL, DIGEST)
     height, width = session.get_inputs()[0].shape[-2:]
     rgb = page.convert('RGB').resize((width, height), Image.Resampling.BILINEAR)
     labels, boxes, scores = session.run(
