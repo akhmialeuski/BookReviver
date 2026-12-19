@@ -438,42 +438,72 @@ class RecipeRun(StageWork):
 
     async def settle_book(
         self,
-        recipe: Recipe,
+        recipes: Mapping[PageId, Recipe],
         measurements: Mapping[str, Mapping[PageId, PageVersion]],
         *,
-        inputs: Mapping[str, Sequence[MetadataMap]],
         through_step_id: StepId | None = None,
     ) -> None:
-        """Work out what the book gives the step that reads it, for every page run by the recipe.
+        """Resolve one measurement snapshot per book processor before rendering.
 
-        :param recipe: Recipe of the stage the pages are run by.
-        :type recipe: Recipe
-        :param inputs: Active settings grouped by book processor.
-        :type inputs: Mapping[str, Sequence[MetadataMap]]
-        :param measurements: Fresh versions from every recipe, grouped by the processor that made them.
+        :param recipes: Active recipe for each scheduled page.
+        :type recipes: Mapping[PageId, Recipe]
+        :param measurements: Successful first-pass versions grouped by processor.
         :type measurements: Mapping[str, Mapping[PageId, PageVersion]]
-        :param through_step_id: The last step the run goes over, or None for every step that is on.
+        :param through_step_id: Last enabled step to include.
         :type through_step_id: StepId | None
         """
-        steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
-        fields = self.engine.book_fields(steps)
-        if fields is not None:
-            processor = steps[fields.position].processor_key
-            fresh = measurements.get(processor, {})
-            shared = fields.book_step.common_inputs(inputs[processor])
-            # Converting the DPI after measurement would relabel pixels without
-            # scaling glyphs, margin distances or sheet extents.
-            params = {**fields.params, **shared}
-            measured = await self.book.read(
-                lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, params, fresh),
-            )
-            # Only declared book fields (e.g. DPI) override the rendering recipe.
-            # Measurement inputs such as coverage and template position affect the
-            # computed dimensions. Copying them into unrelated recipes would make
-            # their saved version disagree with the inputs checked by StageFreshness.
-            outputs = self.engine.processors.get(processor).spec.book_fields
-            inherited = {name: shared[name] for name in outputs if name in shared}
-            self.books[recipe.id] = {**measured, **inherited}
+        active = {recipe.id: recipe for recipe in recipes.values()}
+        steps_by_key: dict[str, dict[RecipeId, Step]] = {}
+        for recipe in active.values():
+            steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
+            position = self.engine.book_steps.position(steps)
+            if position is not None:
+                step = steps[position]
+                steps_by_key.setdefault(step.processor_key, {})[recipe.id] = step
+        for key, group in steps_by_key.items():
+            participants = [page for page, recipe in recipes.items() if recipe.id in group]
+            stage = active[next(iter(group))].stage
+            await self._settle_group(stage, group, measurements.get(key, {}), participants)
+        self.engine.book_steps.share_extents(list(active.values()), self.books, through_step_id)
+
+    async def _settle_group(
+        self,
+        stage: Stage,
+        group: Mapping[RecipeId, Step],
+        fresh: Mapping[PageId, PageVersion],
+        participants: Sequence[PageId],
+    ) -> None:
+        """Resolve the participating page kinds of one book processor together.
+
+        :param stage: Stage being rendered.
+        :type stage: Stage
+        :param group: First book step of each recipe for this processor.
+        :type group: Mapping[RecipeId, Step]
+        :param fresh: Successful measurements for this processor.
+        :type fresh: Mapping[PageId, PageVersion]
+        :param participants: Pages of all these recipes, including fixed ones.
+        :type participants: Sequence[PageId]
+        """
+        key = next(iter(group.values())).processor_key
+        processor = self.engine.processors.get(key)
+        plugin = processor.book_step
+        if plugin is None:
+            return
+        # Fixed recipes supply physical constraints even when they skip the first pass.
+        settings = {uid: processor.validate_params(step.params) for uid, step in group.items()}
+        automatic = {uid: params for uid, params in settings.items() if plugin.leaves_to_book(params)}
+        if not automatic:
+            return
+        shared = self.engine.book_steps.shared_inputs(key, plugin, list(settings.values()))
+        inputs = [{**params, **shared} for params in automatic.values()]
+        measured = await self.book.read(
+            lambda repos: plugin.for_run(BookContent(repos), stage, inputs, fresh, participants)
+        )
+        # Only declared book fields are rendering overrides. Coverage and template
+        # selection affect the estimate but must not invalidate unrelated recipes.
+        inherited = {name: shared[name] for name in processor.spec.book_fields if name in shared}
+        for uid, fields in zip(automatic, measured, strict=True):
+            self.books[uid] = {**fields, **inherited}
 
     @override
     async def refresh(self, page: Page, stage: Stage) -> None:

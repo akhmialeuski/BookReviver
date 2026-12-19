@@ -25,7 +25,7 @@ from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.processors import ProcessorRole
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from bookreviver.core.content import BookContent
     from bookreviver.domain.ids import PageId
@@ -88,6 +88,32 @@ class BookStep(ABC):
         :returns: The fields to lay over the parameters, none when nothing is left to the book or no page has a result.
         :rtype: MetadataMap
         """
+
+    def for_run(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        fresh: Mapping[PageId, PageVersion],
+        _participating: Collection[PageId],
+        /,
+    ) -> Sequence[MetadataMap]:
+        """Resolve the automatic fields of all recipes in one read transaction.
+
+        :param content: Book snapshot shared by all participating page kinds.
+        :type content: BookContent
+        :param stage: Stage being rendered.
+        :type stage: Stage
+        :param steps: Validated settings with shared measurement inputs.
+        :type steps: Sequence[MetadataMap]
+        :param fresh: Successful measurements from this run.
+        :type fresh: Mapping[PageId, PageVersion]
+        :param _participating: Pages scheduled for this processor, including fully configured recipes.
+        :type _participating: Collection[PageId]
+        :returns: Overrides in recipe order.
+        :rtype: Sequence[MetadataMap]
+        """
+        return [self.from_book(content, stage, params, fresh) for params in steps]
 
     @abstractmethod
     def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:

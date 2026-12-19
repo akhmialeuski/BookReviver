@@ -80,6 +80,33 @@ class BookSteps:
             for _, step in recipe.indexed_steps_through(through_step_id)
         )
 
+    @staticmethod
+    def shared_inputs(processor: str, plugin: BookStep, steps: Sequence[MetadataMap]) -> MetadataMap:
+        """Propagate fixed dimensions before calculating dependent dimensions.
+
+        :param processor: Processor key for conflict diagnostics.
+        :type processor: str
+        :param plugin: Book measurement implementation.
+        :type plugin: BookStep
+        :param steps: Settings of every participating page kind.
+        :type steps: Sequence[MetadataMap]
+        :returns: Common constraints for this run only.
+        :rtype: MetadataMap
+        :raises ConflictError: If multiple explicit values could be inherited.
+        """
+        shared = dict(plugin.common_inputs(steps))
+        for name in plugin.shared_extents:
+            if all(step.get(name) for step in steps):
+                # Independent explicit formats are deliberate exceptions.
+                continue
+            values = {int(step[name]) for step in steps if step.get(name)}
+            if len(values) > 1:
+                message = f'Conflicting {name} values for {processor} across page kinds: {sorted(values)}.'
+                raise ConflictError(message)
+            if values:
+                shared[name] = values.pop()
+        return shared
+
     def share_extents(
         self, recipes: Sequence[Recipe], books: dict[RecipeId, MetadataMap], through_step_id: StepId | None
     ) -> None:

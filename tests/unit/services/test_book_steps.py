@@ -149,3 +149,23 @@ def test_explicit_dpi_is_an_equality_constraint() -> None:
     assert plugin.common_inputs([explicit, {}]) == explicit
     with pytest.raises(ConflictError, match=NormalizeParam.BOOK_DPI.value):
         plugin.common_inputs([explicit, other, {}])
+
+
+@pytest.mark.parametrize('name', [NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT])
+def test_inherited_axis_is_known_before_sizing(name: NormalizeParam) -> None:
+    """A unique physical constraint participates before estimating the opposite dimension.
+
+    :param name: Axis to inherit.
+    :type name: NormalizeParam
+    """
+    plugin = BookSizedProcessor.book_step
+    fixed = {name.value: PAGE_WIDTH_PX}
+    second = {name.value: PAGE_HEIGHT_PX}
+    automatic = {name.value: 0}
+    for settings in ([fixed, automatic], [automatic, fixed, fixed]):
+        assert finder().shared_inputs(BOOK_SIZED_KEY, plugin, settings) == fixed
+    # Two explicitly different formats are allowed if neither delegates this axis.
+    assert finder().shared_inputs(BOOK_SIZED_KEY, plugin, [fixed, second]) == {}
+    with pytest.raises(ConflictError, match=name.value):
+        finder().shared_inputs(BOOK_SIZED_KEY, plugin, [fixed, second, automatic])
+    assert automatic[name.value] == 0
