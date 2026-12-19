@@ -158,6 +158,16 @@ jobs:
       - name: Chromium of Playwright
         working-directory: frontend
         run: npx playwright install --with-deps chromium
+      # The scenario of the Layout step reads a real scan with the pinned models and skips without them, so the models
+      # the pytest job saved are restored here, and the command downloads only what they lack
+      - name: Restore the models of the processors
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: data/models
+          key: models-${{ github.sha }}
+          restore-keys: models-
+      - name: Download the models the restored ones lack
+        run: uv run bookreviver-models
       - name: Build, then the scenarios against the backend
         # The HTML report beside the list one, so a failure can be read with its trace and its screenshot
         run: npm --prefix frontend run e2e -- --reporter=list,html --shard=${{ matrix.shard }}/${{ strategy.job-total }}
