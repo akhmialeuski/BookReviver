@@ -253,7 +253,7 @@ function readAgain(queryClient: QueryClient, bookId: string, read: BookRead): Pr
  * Read again each of some reads of a book once.
  *
  * Several parts of a book name the same read, and a read asked for twice in one turn costs two requests, since the
- * second invalidation cancels the request of the first after it reached the server.
+ * second finds the first in flight and reads the query once more after it.
  */
 async function refreshReads(
   queryClient: QueryClient,
