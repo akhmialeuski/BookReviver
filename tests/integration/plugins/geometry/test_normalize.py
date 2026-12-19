@@ -10,7 +10,7 @@ from PIL import Image
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Point, Rect, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import MarginsBy, NormalizeParam
+from bookreviver.domain.margins import MM_PER_INCH, MarginsBy, NormalizeParam
 from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -1357,10 +1357,14 @@ class TestBookFormat:
         assert occupied[-1] == WORK_AREA.top + WORK_AREA.height - 1
         assert np.count_nonzero(np.diff(occupied) > 1) + 1 == count
 
-    def test_a_block_shrunk_to_fit_records_the_resolution_it_is_painted_at(
+    def test_a_block_shrunk_to_fit_leaves_the_resolution_of_the_page_its_margins_were_laid_out_at(
         self, fx_normalize: Processor, tmp_path: Path
     ) -> None:
-        """Fit an oversized block of a book with no resolution of its own and read the resolution of the page.
+        """Fit an oversized block of a book with no resolution of its own and read the margins back in millimetres.
+
+        The margins are laid out in pixels at the resolution of the page before the block is fitted, and the fit
+        shrinks only the block inside the work area, so the resolution the page records turns its margins back into
+        the millimetres the step was given.
 
         :param fx_normalize: Processor under test.
         :type fx_normalize: Processor
@@ -1368,14 +1372,16 @@ class TestBookFormat:
         :type tmp_path: Path
         """
         block = stems(height=BODY_PX, spacing=40, lines=20)
-        params = {name: value for name, value in FORMAT.items() if name != 'book_dpi'}
+        params = {name: value for name, value in FORMAT.items() if name != NormalizeParam.BOOK_DPI}
 
         result = place(processor=fx_normalize, path=tmp_path, block=block, dpi=BOOK_DPI, params=params)
 
         scale = result.data[VersionData.BLOCK_SCALE]
         assert isinstance(scale, float)
         assert scale < 1
-        assert result.data[VersionData.DPI] == pytest.approx(BOOK_DPI * scale)
+        dpi = result.data[VersionData.DPI]
+        assert isinstance(dpi, float)
+        assert WORK_AREA.left / dpi * MM_PER_INCH == pytest.approx(FORMAT[NormalizeParam.MARGIN_INNER])
 
     def test_rejected_scan_tags_cannot_change_the_margin_scale(self, fx_normalize: Processor, tmp_path: Path) -> None:
         """Share the physical frame when none of the original DPI tags are reliable.
