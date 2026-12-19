@@ -20,6 +20,7 @@ from bookreviver.plugins.kit.cv_image import (
     NO_IMAGE,
     WHITE,
     content_frame_of,
+    frame_slices,
     image_data,
     odd_size,
     read_samples,
@@ -95,22 +96,9 @@ def _excluded(protected: Samples, frame: Rect | None, scale: float) -> Samples:
     if frame is None:
         return protected
     excluded = np.ones_like(protected)
-    inside = _inside(frame.scaled(scale))
+    inside = frame_slices(frame.scaled(scale))
     excluded[inside] = protected[inside]
     return excluded
-
-
-def _inside(area: Rect) -> tuple[slice, slice]:
-    """Locate the reserved text frame in raster pixels.
-
-    :param area: Scaled work area.
-    :type area: Rect
-    :returns: Row and column slices.
-    :rtype: tuple[slice, slice]
-    """
-    rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
-    columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
-    return rows, columns
 
 
 def restore(image: Samples, protected: Samples, params: PaperParams, scale: float) -> tuple[Samples, Samples, str]:
@@ -179,18 +167,21 @@ def _restore_sheet(
     scan = scan_area(facts, image.shape, step_input.scale)
     excluded = _excluded(protected, frame, step_input.scale)
     layer, tone, sample = restore(image[scan], excluded[scan], params, step_input.scale)
+
     page = layer
     if VersionData.SCAN_FRAME in facts:
         page = image.copy()
         if frame:
-            page[_inside(frame.scaled(step_input.scale))] = tone
+            page[frame_slices(frame.scaled(step_input.scale))] = tone
         page[scan] = layer
+
     if params.clear_margins and frame:
-        rows, columns = _inside(frame.scaled(step_input.scale))
+        rows, columns = frame_slices(frame.scaled(step_input.scale))
         page[: rows.start] = tone
         page[rows.stop :] = tone
         page[:, : columns.start] = tone
         page[:, columns.stop :] = tone
+
     cv2.copyTo(image, protected, page)
     return page, sample
 

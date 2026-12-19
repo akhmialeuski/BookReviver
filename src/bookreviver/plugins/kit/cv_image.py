@@ -267,16 +267,29 @@ def scan_area(facts: MetadataMap, shape: tuple[int, ...], scale: float) -> tuple
     stored = facts.get(VersionData.SCAN_FRAME)
     if not isinstance(stored, dict):
         return slice(None), slice(None)
-    area = Rect.from_data(stored).scaled(scale)
-    height, width = shape[:2]
-    # Round shared pixel-cell boundaries once, including at fractional preview scales.
-    left, top = max(0, round(area.left)), max(0, round(area.top))
-    right = min(width, round(area.left + area.width))
-    bottom = min(height, round(area.top + area.height))
-    if left >= right or top >= bottom:
+    framed = frame_slices(Rect.from_data(stored).scaled(scale))
+    rows, columns = (slice(*part.indices(length)[:2]) for part, length in zip(framed, shape[:2], strict=True))
+    if rows.start >= rows.stop or columns.start >= columns.stop:
         message = 'The placed scan lies outside the current page.'
         raise ConflictError(message)
-    return slice(top, bottom), slice(left, right)
+
+    return rows, columns
+
+
+def frame_slices(area: Rect) -> tuple[slice, slice]:
+    """Turn a frame in the pixels of a raster into the rows and the columns it covers.
+
+    Every step that cuts the same frame rounds its edges here, so the cells a frame covers are the same at any scale,
+    a fractional one of a preview included.
+
+    :param area: The frame, scaled to the raster.
+    :type area: Rect
+    :returns: The slices of the rows and the columns, which start at 0 at the least.
+    :rtype: tuple[slice, slice]
+    """
+    rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
+    columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
+    return rows, columns
 
 
 def content_frame_of(facts: MetadataMap, scale: float = 1.0) -> Rect | None:

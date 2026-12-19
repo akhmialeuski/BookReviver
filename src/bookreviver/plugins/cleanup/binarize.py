@@ -67,6 +67,7 @@ from bookreviver.plugins.kit.cv_image import (
     NO_IMAGE,
     WHITE,
     content_frame_of,
+    frame_slices,
     image_data,
     read_samples,
     settle_review,
@@ -734,9 +735,7 @@ class Binarize(ModelProcessor, ModelUser):
         frame = content_frame_of(step_input.input_data, step_input.scale)
         if frame is None:
             return np.asarray(~picture, dtype=np.uint8) if picture is not None else None
-        area = frame.scaled(ratio)
-        rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
-        cols = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
+        rows, cols = frame_slices(frame.scaled(ratio))
         selected = np.zeros_like(gray)
         selected[rows, cols] = 1 if picture is None else ~picture[rows, cols]
         return selected
