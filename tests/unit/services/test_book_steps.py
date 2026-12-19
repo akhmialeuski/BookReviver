@@ -1,8 +1,10 @@
 """Tests for the finder of the steps of recipes whose plugin reads the whole book."""
 
+import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.recipes import Step
 from bookreviver.services.book_steps import BookSteps
@@ -112,3 +114,31 @@ class TestFirst:
         expect(steps.first(recipe, through_step_id=recipe.steps[0].step_id) is None)
         expect(steps.first(off) is None)
         assert_expectations()
+
+
+class TestSharedInputs:
+    """Tests for BookSteps.shared_inputs."""
+
+    @pytest.mark.parametrize('name', [NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT])
+    def test_inherited_axis_is_known_before_sizing(self, name: NormalizeParam) -> None:
+        """Verify a unique fixed axis is shared before the other side is estimated, and two fixed ones conflict.
+
+        :param name: Axis to inherit.
+        :type name: NormalizeParam
+        """
+        plugin = BookSizedProcessor.book_step
+        fixed = {name.value: PAGE_WIDTH_PX}
+        second = {name.value: PAGE_HEIGHT_PX}
+        automatic = {name.value: 0}
+
+        for settings in ([fixed, automatic], [automatic, fixed, fixed]):
+            expect(finder().shared_inputs(BOOK_SIZED_KEY, plugin, settings) == fixed)
+
+        # Two fixed formats stand side by side while no recipe leaves this axis to the book
+        expect(finder().shared_inputs(BOOK_SIZED_KEY, plugin, [fixed, second]) == {})
+        assert_expectations()
+
+        with pytest.raises(ConflictError, match=name.value):
+            finder().shared_inputs(BOOK_SIZED_KEY, plugin, [fixed, second, automatic])
+
+        assert automatic[name.value] == 0

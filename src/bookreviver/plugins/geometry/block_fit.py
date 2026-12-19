@@ -3,12 +3,18 @@
 import math
 from fractions import Fraction
 from heapq import heappush_max, heappushpop_max
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
+from attrs import frozen
+
+from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.margins import MarginScale, NormalizeParam
 from bookreviver.domain.text_scale import PERCENT
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+
+    from bookreviver.domain.metadata import MetadataMap
 
 
 type Dimensions = tuple[float, float]
@@ -41,3 +47,70 @@ def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:
             best = min(best, (width * heights[0], width, heights[0]))
     _, width, height = best
     return width, height
+
+
+@frozen(kw_only=True)
+class SheetConstraint:
+    """A single fixed sheet axis, with the same millimetre scale as final placement."""
+
+    width: int
+    height: int
+    sides: float
+    vertical: float
+    dpi: float
+
+    @classmethod
+    def of(cls, current: MetadataMap, margins: Mapping[str, float], dpi: float) -> Self | None:
+        """Resolve a partially specified sheet before measuring the free dimension.
+
+        :param current: Effective recipe including shared dimensions.
+        :type current: MetadataMap
+        :param margins: Four margins in millimetres.
+        :type margins: Mapping[str, float]
+        :param dpi: Physical print scale, zero for a nominal block.
+        :type dpi: float
+        :returns: One constraint, or None for an unconstrained or fully specified sheet.
+        :rtype: Self | None
+        """
+        width = int(current.get(NormalizeParam.PAGE_WIDTH, 0))
+        height = int(current.get(NormalizeParam.PAGE_HEIGHT, 0))
+        if bool(width) == bool(height):
+            return None
+        return cls(
+            width=width,
+            height=height,
+            sides=margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER],
+            vertical=margins[NormalizeParam.MARGIN_TOP] + margins[NormalizeParam.MARGIN_BOTTOM],
+            dpi=dpi,
+        )
+
+    def fit(self, box: Dimensions) -> Dimensions:
+        """Contain a single block without increasing its print scale.
+
+        :param box: Block extent after DPI and type normalisation.
+        :type box: Dimensions
+        :returns: Extents at the largest permitted uniform scale.
+        :rtype: Dimensions
+        :raises ConflictError: If the specified dimension cannot contain the margins.
+        """
+        width, height = box
+        if self.dpi:
+            scale = MarginScale.from_dpi(self.dpi)
+            available = (
+                self.width - scale.pixels(self.sides) if self.width else self.height - scale.pixels(self.vertical)
+            )
+            if available <= 0:
+                message = 'The fixed sheet dimension leaves no room for content after applying the margins.'
+                raise ConflictError(message)
+            ratio = available / (width if self.width else height)
+        elif self.width:
+            scale = MarginScale.from_page(self.width, self.sides)
+            ratio = (self.width - scale.pixels(self.sides)) / width
+        else:
+            # With no DPI, each millimetre is the fitted width divided by the
+            # nominal block width. The vertical margins therefore scale with
+            # the same factor as the image. Solve the height equation directly.
+            scale = MarginScale.from_block(width)
+            ratio = self.height / (height + scale.pixels(self.vertical))
+        factor = min(1.0, ratio)
+        return width * factor, height * factor
