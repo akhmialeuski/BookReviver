@@ -7,7 +7,6 @@ import numpy as np
 from attrs import frozen
 
 from bookreviver.domain.stages import ReviewReason
-from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
 from bookreviver.plugins.kit.illumination import flatten_light
 
@@ -85,9 +84,20 @@ class TableGrid:
         return bool(np.array_equal(np.sort(self.labels[rows, cols]), self.cells))
 
 
-def check_grid(
-    source: Samples, result: Samples, field: FlatteningField, span: float, data: dict[str, object]
-) -> ReviewReason | None:
+@frozen
+class GridCheck:
+    """What the check of a corrected table found: why it was refused, and the two grids when their cells matched.
+
+    :ivar reason: Why the correction is refused, or None when its cells became more rectangular.
+    :ivar matched: The grid of the source and the grid of the correction, or None when either has no grid or their
+                   cells do not match one to one.
+    """
+
+    reason: ReviewReason | None
+    matched: tuple[TableGrid, TableGrid] | None = None
+
+
+def check_grid(source: Samples, result: Samples, field: FlatteningField, span: float) -> GridCheck:
     """Accept only a corresponding grid whose cells became more rectangular.
 
     :param source: Input scan.
@@ -98,16 +108,15 @@ def check_grid(
     :type field: FlatteningField
     :param span: Width of the illumination filter.
     :type span: float
-    :param data: Output diagnostic metadata.
-    :type data: dict[str,object]
-    :returns: Review reason on failure, None on improvement.
-    :rtype: ReviewReason | None
+    :returns: The reason on failure, None on improvement, with the two grids once their cells match.
+    :rtype: GridCheck
     """
     before = TableGrid.measure(source, span)
     if before is None:
-        return ReviewReason.LOW_CONFIDENCE
+        return GridCheck(ReviewReason.LOW_CONFIDENCE)
+
     after = TableGrid.measure(result, span)
     if after is None or not before.matches(after, field):
-        return ReviewReason.LOW_CONFIDENCE
-    data[VersionData.GRID_ERRORS] = {'cells': len(before.cells), 'original': before.error, 'uvdoc': after.error}
-    return None if after.error < before.error else ReviewReason.HIGH_RESIDUAL
+        return GridCheck(ReviewReason.LOW_CONFIDENCE)
+
+    return GridCheck(None if after.error < before.error else ReviewReason.HIGH_RESIDUAL, (before, after))
