@@ -141,6 +141,7 @@ class PagesRun:
         if not pages:
             return
         recipes, through_step_id = self.recipes, self.job.run.through_step_id
+
         # Pool by processor: text and plates can use different recipes for the same physical sheet.
         # Keep blank measurements too, so a previous box on a now empty page cannot pin the size.
         made: dict[str, dict[PageId, PageVersion]] = {}
@@ -148,6 +149,7 @@ class PagesRun:
         for page, version in zip(pages, versions, strict=True):
             if version is not None:
                 made.setdefault(version.processor.key, {})[page.id] = version
+
         await self.executor.settle_book(recipes, made, through_step_id=through_step_id)
 
     async def page(self, page: Page) -> RunOutcome:

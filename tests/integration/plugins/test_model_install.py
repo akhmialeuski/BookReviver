@@ -21,7 +21,7 @@ class TestInstallModel:
     """Check digest validation on both cache hits and fresh downloads."""
 
     def test_publish_and_reuse(self, tmp_path: Path) -> None:
-        """Only the first request may fetch bytes and a corrupt cache must fail verification.
+        """Only the first request may fetch bytes, and a file of another digest is fetched again.
 
         :param tmp_path: Temporary model directory.
         :type tmp_path: Path
@@ -33,10 +33,13 @@ class TestInstallModel:
             install_model(target=target, url=URL, digest=DIGEST)
             assert target.read_bytes() == ARTIFACT
             install_model(target=target, url=URL, digest=DIGEST)
-            target.write_bytes(ARTIFACT[:-1])
-            with pytest.raises(ConflictError, match=FILENAME):
-                install_model(target=target, url=URL, digest=DIGEST)
             stream.assert_called_once()
+
+            target.write_bytes(ARTIFACT[:-1])
+            install_model(target=target, url=URL, digest=DIGEST)
+
+            assert target.read_bytes() == ARTIFACT
+            assert stream.call_count == 2
 
     @pytest.mark.parametrize('status', [httpx.codes.OK, httpx.codes.NOT_FOUND])
     def test_failed_download_leaves_no_partial_file(self, tmp_path: Path, status: int) -> None:

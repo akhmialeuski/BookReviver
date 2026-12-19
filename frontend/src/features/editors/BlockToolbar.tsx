@@ -4,7 +4,16 @@ import { type LayoutBlock, type Size, ZoneMode } from '@/features/processing/sha
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
 
+/**
+ * The toolbar of the blocks of a page in reading order: the list to pick a block from, its kind, its place in the order,
+ * and the buttons that add a block and take one away.
+ *
+ * Every change saves the whole list of blocks, so the order the reader leaves is the order the page is read in.
+ */
+
 const labels = MESSAGES.editors.regions;
+/** The kind of a block the reader adds, which they change in the toolbar once it stands on the page. */
+const NEW_BLOCK_KIND = 'text';
 const field = 'h-8 max-w-40 rounded-md border border-input bg-background px-2 text-sm';
 
 /** The list is the reading order itself. Reordering never sorts the frames by position again. */
@@ -29,6 +38,7 @@ export function BlockToolbar({
 }): React.JSX.Element {
   const removeLabel = pinned ? labels.unpin : labels.remove;
   const active = selected === null ? undefined : blocks[selected];
+
   const move = (offset: number) => {
     if (selected === null || !active) return;
     const next = blocks.slice();
@@ -37,11 +47,13 @@ export function BlockToolbar({
     select(selected + offset);
     save(next);
   };
+
   const add = () => {
     const [left, top, width, height] = boundsOf(newZone(ZoneMode.Add, size).points);
     select(blocks.length);
-    save([...blocks, { kind: 'text', rect: { left, top, width, height } }]);
+    save([...blocks, { kind: NEW_BLOCK_KIND, rect: { left, top, width, height } }]);
   };
+
   return (
     <div
       className="absolute top-2 left-1/2 flex max-w-full -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg border bg-background p-1 shadow-sm"

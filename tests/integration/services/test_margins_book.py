@@ -51,6 +51,13 @@ MANUAL_BOX: ContentBox = ContentBox(left=150, top=170, width=200, height=300)
 LARGE_BOX: ContentBox = ContentBox(left=40, top=60, width=820, height=1_080)
 # The frame of Select content that the user gave, which is smaller than the block of the page that is changed
 HAND_FRAME: Rect = Rect(left=130, top=160, width=140, height=420)
+# Two scans smaller than the smallest page, one taller and one wider, in pixels
+SMALL_SCANS: tuple[tuple[int, int], ...] = ((40, 41), (41, 40))
+# The resolution and the line pitch a plate is set to in full, which fix the scale of the sheet without a measure
+PLATE_PRINT_DPI: int = 300
+PLATE_LINE_PITCH: float = 30.0
+# The share of the pages a minimal frame must cover, in per cent
+HALF_THE_PAGES: float = 50.0
 
 
 async def margins_of(kit: ProcessingKit, book_id: BookId, page: Page) -> PageVersion:
@@ -96,12 +103,15 @@ class TestOnePageSizeForTheBook:
         for index, size in enumerate((SHEET_SIZE_PX, (600, 800), (720, 960))):
             image = png_bytes(Image.new('L', size, PAPER))
             await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
+
         for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
             await use_recipe(fx_cv_kit, actor, book_id, stage, key)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
         pages = await book_of(book_id, databases=fx_cv_kit.databases)
         versions = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
         reference = Rect.from_data(versions[0].data[VersionData.CONTENT_FRAME])
+
         for version in versions:
             frame = Rect.from_data(version.data[VersionData.CONTENT_FRAME])
             expect(size_of(version) == size_of(versions[0]))
@@ -113,13 +123,16 @@ class TestOnePageSizeForTheBook:
             )
             expect(VersionData.CONTENT_BOX not in version.data)
             expect(VersionData.DPI not in version.data)
+
         page = pages[-1]
         edit_key = await fx_cv_kit.edit_key(book_id, page, Stage.GEOMETRY, NORMALIZE)
         await fx_cv_kit.edits().save(
             fx_open_book(actor, book_id), edit_key, NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX), None
         )
+
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
         changed = await margins_of(fx_cv_kit, book_id, page)
+
         expect(VersionData.CONTENT_BOX in changed.data)
         expect(size_of(changed) == size_of(versions[0]))
         expect(changed.data[VersionData.CONTENT_FRAME] == versions[0].data[VersionData.CONTENT_FRAME])
@@ -260,6 +273,28 @@ class TestOnePageSizeForTheBook:
         expect(size_of(changed) == before)
         expect(size_of(changed) == size_of(await margins_of(fx_cv_kit, book_id, pages[LARGEST])))
         assert_expectations()
+
+    async def test_small_inputs_produce_a_valid_shared_sheet(self, fx_cv_kit: ProcessingKit) -> None:
+        """Leave tiny scans at native scale and pad to the smallest sheet the second pass accepts.
+
+        :param fx_cv_kit: Isolated image processing service.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for index, size in enumerate(SMALL_SCANS):
+            image = png_bytes(Image.new('L', size, PAPER))
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
+
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            await use_recipe(fx_cv_kit, actor, book_id, stage, key)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        for page, original in zip(pages, SMALL_SCANS, strict=True):
+            result = await margins_of(fx_cv_kit, book_id, page)
+            assert size_of(result) == (MIN_PAGE_PX, MIN_PAGE_PX)
+            scan = Rect.from_data(result.data[VersionData.SCAN_FRAME])
+            assert (scan.width, scan.height) == original
 
 
 class TestWhatTheUserSetsOnAPage:
@@ -434,136 +469,118 @@ class TestMarginsAfterSelectContent:
         assert_expectations()
 
 
-PLATE_PRINT_DPI = 300
-PLATE_LINE_PITCH = 30.0
+class TestPlatesBesideText:
+    """Tests for a plate whose recipe sets its format in part or in full, beside the text pages of the book."""
 
+    async def test_fixed_plate_sets_the_physical_scale_before_rendering(self, fx_cv_kit: ProcessingKit) -> None:
+        """A fully specified plate participates even though it needs no automatic pass.
 
-async def test_fixed_plate_sets_the_physical_scale_before_rendering(fx_cv_kit: ProcessingKit) -> None:
-    """A fully specified plate participates even though it needs no automatic pass.
+        :param fx_cv_kit: Processing kit with OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
 
-    :param fx_cv_kit: Processing kit with OpenCV plugins.
-    :type fx_cv_kit: ProcessingKit
-    """
-    actor, book_id = await fx_cv_kit.seed_book()
-    for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
-        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
-    for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+                params: dict[str, object] = {}
+                if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
+                    params.update(
+                        page_width=SHEET_SIZE_PX[0],
+                        page_height=SHEET_SIZE_PX[1],
+                        line_height=PLATE_LINE_PITCH,
+                        book_dpi=PLATE_PRINT_DPI,
+                    )
+                draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
+                await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        for page in pages:
+            version = await margins_of(fx_cv_kit, book_id, page)
+            assert size_of(version) == SHEET_SIZE_PX
+            assert version.data[VersionData.DPI] == PLATE_PRINT_DPI
+
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[CHANGED].id,)))
+        rerun = await margins_of(fx_cv_kit, book_id, pages[CHANGED])
+        assert size_of(rerun) == SHEET_SIZE_PX
+        assert rerun.data[VersionData.DPI] == PLATE_PRINT_DPI
+
+    async def test_kept_plate_pitch_cannot_resize_text(self, fx_cv_kit: ProcessingKit) -> None:
+        """An explicit line pitch on a plate that keeps its scale must never enlarge the text sheet.
+
+        :param fx_cv_kit: Real OpenCV processing kit.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(CHANGED)))
+
         for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
-            params: dict[str, object] = {}
-            if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
-                params.update(
-                    page_width=SHEET_SIZE_PX[0],
-                    page_height=SHEET_SIZE_PX[1],
-                    line_height=PLATE_LINE_PITCH,
-                    book_dpi=PLATE_PRINT_DPI,
-                )
-            draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
-            await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
-    pages = await book_of(book_id, databases=fx_cv_kit.databases)
-    for page in pages:
-        version = await margins_of(fx_cv_kit, book_id, page)
-        assert size_of(version) == SHEET_SIZE_PX
-        assert version.data[VersionData.DPI] == PLATE_PRINT_DPI
-    await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[CHANGED].id,)))
-    rerun = await margins_of(fx_cv_kit, book_id, pages[CHANGED])
-    assert size_of(rerun) == SHEET_SIZE_PX
-    assert rerun.data[VersionData.DPI] == PLATE_PRINT_DPI
+            draft = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
+            await fx_cv_kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, draft, kind=recipe_kind)
 
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.GEOMETRY, NORMALIZE)
 
-async def test_kept_plate_pitch_cannot_resize_text(fx_cv_kit: ProcessingKit) -> None:
-    """An explicit line pitch on a plate that keeps its scale must never enlarge the text sheet.
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        sizes = []
+        for pitch in (PLATE_LINE_PITCH, 0.0):
+            draft = RecipeDraft(steps=[Step(processor_key=NORMALIZE, params={'keep_type': True, 'line_height': pitch})])
+            await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft, kind=RecipeKind.COLOR_PICTURE)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+            text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
+            assert size_of(text) == size_of(plate)
+            sizes.append(size_of(text))
 
-    :param fx_cv_kit: Real OpenCV processing kit.
-    :type fx_cv_kit: ProcessingKit
-    """
-    actor, book_id = await fx_cv_kit.seed_book()
-    for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
-        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(CHANGED)))
-    for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
-        draft = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
-        await fx_cv_kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, draft, kind=recipe_kind)
-    await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
-    await use_recipe(fx_cv_kit, actor, book_id, Stage.GEOMETRY, NORMALIZE)
-    pages = await book_of(book_id, databases=fx_cv_kit.databases)
-    sizes = []
-    for pitch in (PLATE_LINE_PITCH, 0.0):
-        draft = RecipeDraft(steps=[Step(processor_key=NORMALIZE, params={'keep_type': True, 'line_height': pitch})])
-        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft, kind=RecipeKind.COLOR_PICTURE)
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        explicit, automatic = sizes
+        assert explicit == automatic
+
+    @pytest.mark.parametrize('joint', [False, True])
+    async def test_choice_on_one_recipe_sizes_all_kinds_without_measure_job(
+        self, fx_cv_kit: ProcessingKit, fx_open_book: BookOpener, *, joint: bool
+    ) -> None:
+        """The plate recipe selects the first page as a template or requests an automatic fit for one of two pages.
+
+        :param joint: Select by minimum area instead of position.
+        :type joint: bool
+
+        :param fx_open_book: Open the isolated book.
+        :type fx_open_book: BookOpener
+        :param fx_cv_kit: Isolated book with real OpenCV processing.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
+
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+                params: dict[str, object] = {}
+                if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
+                    if joint:
+                        params[NormalizeParam.MINIMUM_AREA] = True
+                        params[NormalizeParam.HEIGHT_COVERAGE] = HALF_THE_PAGES
+                    else:
+                        params[NormalizeParam.REFERENCE_PAGE] = CHANGED + 1
+                draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
+                await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
+
+            job = await fx_cv_kit.service().start_run(fx_open_book(actor, book_id), stage, StageRun(stage=stage))
+            await fx_cv_kit.work_queue()
+            assert not stored_job(fx_cv_kit, job.id).error
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
         text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
         assert size_of(text) == size_of(plate)
-        sizes.append(size_of(text))
-    explicit, automatic = sizes
-    assert explicit == automatic
 
+        template = Rect.from_data(text.data[VersionData.FRAME])
+        frame = Rect.from_data(plate.data[VersionData.CONTENT_FRAME])
+        assert frame.width == pytest.approx(template.width, abs=1)
+        assert frame.height == pytest.approx(template.height, abs=1)
+        assert plate.data[VersionData.BLOCK_SCALE] < text.data[VersionData.BLOCK_SCALE]
 
-HALF_THE_PAGES = 50.0
-
-
-@pytest.mark.parametrize('joint', [False, True])
-async def test_choice_on_one_recipe_sizes_all_kinds_without_measure_job(
-    fx_cv_kit: ProcessingKit, fx_open_book: BookOpener, *, joint: bool
-) -> None:
-    """The plate recipe selects the first page as a template or requests an automatic fit for one of two pages.
-
-    :param joint: Select by minimum area instead of position.
-    :type joint: bool
-
-    :param fx_open_book: Open the isolated book.
-    :type fx_open_book: BookOpener
-    :param fx_cv_kit: Isolated book with real OpenCV processing.
-    :type fx_cv_kit: ProcessingKit
-    """
-    actor, book_id = await fx_cv_kit.seed_book()
-    for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
-        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
-    for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
-        for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
-            params: dict[str, object] = {}
-            if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
-                if joint:
-                    params[NormalizeParam.MINIMUM_AREA] = True
-                    params[NormalizeParam.HEIGHT_COVERAGE] = HALF_THE_PAGES
-                else:
-                    params[NormalizeParam.REFERENCE_PAGE] = CHANGED + 1
-            draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
-            await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
-        job = await fx_cv_kit.service().start_run(fx_open_book(actor, book_id), stage, StageRun(stage=stage))
-        await fx_cv_kit.work_queue()
-        assert not stored_job(fx_cv_kit, job.id).error
-    pages = await book_of(book_id, databases=fx_cv_kit.databases)
-    text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
-    assert size_of(text) == size_of(plate)
-    template = Rect.from_data(text.data[VersionData.FRAME])
-    frame = Rect.from_data(plate.data[VersionData.CONTENT_FRAME])
-    assert frame.width == pytest.approx(template.width, abs=1)
-    assert frame.height == pytest.approx(template.height, abs=1)
-    assert plate.data[VersionData.BLOCK_SCALE] < text.data[VersionData.BLOCK_SCALE]
-    await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[LARGEST].id,)))
-    rerun = await margins_of(fx_cv_kit, book_id, pages[LARGEST])
-    assert size_of(rerun) == size_of(text)
-
-
-SMALL_SCANS = ((40, 41), (41, 40))
-
-
-async def test_small_inputs_produce_a_valid_shared_sheet(fx_cv_kit: ProcessingKit) -> None:
-    """Leave tiny scans at native scale and pad to the smallest sheet the second pass accepts.
-
-    :param fx_cv_kit: Isolated image processing service.
-    :type fx_cv_kit: ProcessingKit
-    """
-    actor, book_id = await fx_cv_kit.seed_book()
-    for index, size in enumerate(SMALL_SCANS):
-        image = png_bytes(Image.new('L', size, PAPER))
-        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
-    for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
-        await use_recipe(fx_cv_kit, actor, book_id, stage, key)
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
-    pages = await book_of(book_id, databases=fx_cv_kit.databases)
-    for page, original in zip(pages, SMALL_SCANS, strict=True):
-        result = await margins_of(fx_cv_kit, book_id, page)
-        assert size_of(result) == (MIN_PAGE_PX, MIN_PAGE_PX)
-        scan = Rect.from_data(result.data[VersionData.SCAN_FRAME])
-        assert (scan.width, scan.height) == original
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[LARGEST].id,)))
+        rerun = await margins_of(fx_cv_kit, book_id, pages[LARGEST])
+        assert size_of(rerun) == size_of(text)

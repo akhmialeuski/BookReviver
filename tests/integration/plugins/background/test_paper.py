@@ -10,12 +10,16 @@ from PIL import Image
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Point, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.images import ColorMode
+from bookreviver.domain.margins import NormalizeParam
+from bookreviver.domain.step_settings import PaperParam, PaperSurface, VerticalAlign
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.cleanup.binarize import Binarize
+from bookreviver.plugins.geometry.normalize import Normalize
+from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
-from tests.harness.images.samples import save
+from tests.harness.images.samples import framed_scan, save
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,6 +42,11 @@ BLOCKS: list[dict[str, object]] = [
 BOOK_COLOUR: str = '#f0e0c8'
 # The paper inside the frame of a page whose margins are white
 MARGINED_PAPER: str = '#d0b090'
+SPAN: str = 'span'
+SURFACE: str = 'surface'
+EDGE_INK: str = 'edge_ink'
+# The parameter of Normalize that places a block shorter than its sheet
+ALIGN_VERTICAL: str = 'align_vertical'
 
 
 @pytest.fixture
@@ -56,147 +65,259 @@ def fx_page(tmp_path: Path) -> Path:
     return save(Image.fromarray(page), tmp_path / 'page.png')
 
 
-def test_a_step_without_an_image_is_refused(tmp_path: Path) -> None:
-    """Verify the step names its key when it is given no image.
+class TestPaper:
+    """Tests for Paper.run."""
 
-    :param tmp_path: Temporary directory of the test.
-    :type tmp_path: Path
-    """
-    processor = Paper()
-    with pytest.raises(ConflictError, match=processor.spec.key):
-        processor.run(StepInput(image=None, params=processor.validate_params({}), workdir=tmp_path))
+    def test_a_step_without_an_image_is_refused(self, tmp_path: Path) -> None:
+        """Verify the step names its key when it is given no image.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        processor = Paper()
+        with pytest.raises(ConflictError, match=processor.spec.key):
+            processor.run(StepInput(image=None, params=processor.validate_params({}), workdir=tmp_path))
+
+    def test_a_gray_page_gets_the_sample_paper_with_its_margins_cleared(self, fx_page: Path, tmp_path: Path) -> None:
+        """Verify a gray page comes out in colour, its margins in the chosen paper and its frame and blocks carried on.
+
+        :param fx_page: The page.
+        :type fx_page: Path
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        output = run_on(
+            Paper(),
+            fx_page,
+            tmp_path,
+            {'surface': 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
+            facts={VersionData.CONTENT_FRAME: FRAME.to_data(), VersionData.BLOCKS: BLOCKS},
+        )
+
+        assert output.image is not None
+        with Image.open(output.image) as image:
+            samples = np.asarray(image.convert('RGB'))[:, :, ::-1]
+
+        expect(output.color_mode is ColorMode.COLOR)
+        expect(bool(np.all(samples[: FRAME.top] == SAMPLE_BGR)))
+        expect(bool(np.all(samples[:, round(FRAME.left + FRAME.width) :] == SAMPLE_BGR)))
+        expect(output.data[VersionData.CONTENT_FRAME] == FRAME.to_data())
+        expect(output.data[VersionData.BLOCKS] == BLOCKS)
+        assert_expectations()
+
+    def test_a_drawn_picture_zone_keeps_the_pixels_of_the_scan(self, fx_page: Path, tmp_path: Path) -> None:
+        """Verify a picture zone of the edit is kept as it was scanned and recorded among the regions of the page.
+
+        :param fx_page: The page.
+        :type fx_page: Path
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        rows, columns = PICTURE
+        corners = ((columns.start, rows.start), (columns.stop, rows.start), (columns.stop, rows.stop))
+        zone = Zone(
+            mode=ZoneMode.ADD, points=(*(Point(x=x, y=y) for x, y in corners), Point(x=columns.start, y=rows.stop))
+        )
+        output = run_on(Paper(), fx_page, tmp_path, {'surface': 'white'}, edit=Regions(zones=(zone,)))
+
+        assert output.image is not None
+        with Image.open(output.image) as image:
+            samples = np.asarray(image.convert('L'))
+
+        expect(int(samples[rows.start + 1, columns.start + 1]) == INK)
+        expect(Regions.from_data(output.data[VersionData.PICTURE_REGIONS]).zones == (zone,))
+        assert_expectations()
+
+    def test_common_paper_excludes_artwork_and_retains_ink(self, tmp_path: Path) -> None:
+        """A dark stroke survives both shading removal and a book-wide change of paper.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        image = np.full((80, 100, 3), (240, 220, 200), dtype=np.uint8)
+        image[:, :50] //= 2
+        image[10:40, 20:23] = 0
+        image[15:55, 60:90] = [200, 20, 130]
+
+        source = save(Image.fromarray(image), tmp_path / 'scan.png')
+
+        picture = Zone(
+            mode=ZoneMode.ADD, points=(Point(x=60, y=15), Point(x=89, y=15), Point(x=89, y=54), Point(x=60, y=54))
+        )
+        facts: MetadataMap = {VersionData.PICTURE_REGIONS: Regions(zones=(picture,)).to_data()}
+
+        expected = np.full_like(image, (240, 224, 200))
+        expected[10:40, 20:23] = 0
+        expected[15:55, 60:90] = image[15:55, 60:90]
+
+        output = run_on(
+            Paper(), source, tmp_path, {'surface': 'book', 'book_colour': BOOK_COLOUR, 'span': 7}, facts=facts
+        )
+
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(np.asarray(page), expected)
+
+    def test_wide_white_margins_do_not_vote_for_paper_colour(self, tmp_path: Path) -> None:
+        """Measure paper inside the text frame even when white padding covers most of the page.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        image = Image.new('RGB', (160, 220), 'white')
+        image.paste(MARGINED_PAPER, (50, 50, 110, 170))
+        source = save(image, tmp_path / 'wide.png')
+
+        output = run_on(
+            Paper(),
+            source,
+            tmp_path,
+            {'surface': 'book'},
+            facts={VersionData.CONTENT_FRAME: Rect(left=50, top=50, width=60, height=120).to_data()},
+        )
+
+        assert output.data[VersionData.PAPER_SAMPLE] == MARGINED_PAPER
+
+    @pytest.mark.parametrize('reverse', [False, True])
+    @pytest.mark.parametrize('colour', [True, False])
+    def test_monotone_gutter_shadow_reaches_the_sheet_edge(
+        self, tmp_path: Path, *, reverse: bool, colour: bool
+    ) -> None:
+        """A monotone illumination ramp is exactly invariant under closing at either edge.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param reverse: Whether the shadow is on the right instead of the left.
+        :type reverse: bool
+        :param colour: Whether the page is in colour.
+        :type colour: bool
+        """
+        gray = np.broadcast_to(np.arange(64, 240, dtype=np.uint8), (192, 176)).copy()
+        gray[20:150, 45:48] = 0
+        gray[40:160, 120:123] = 0
+        if reverse:
+            gray = np.fliplr(gray)
+
+        samples = np.stack((gray, gray, gray // 2), axis=2) if colour else gray
+        source = save(Image.fromarray(samples), tmp_path / 'gutter.png')
+        expected = np.where(gray == 0, 0, 255).astype(np.uint8)
+
+        paper = run_on(Paper(), source, tmp_path, {'surface': 'white', 'span': 31})
+
+        assert paper.image is not None
+        with Image.open(paper.image) as restored:
+            np.testing.assert_array_equal(np.asarray(restored), np.repeat(expected[:, :, None], 3, axis=2))
+
+        cleaned = run_on(Binarize(), source, tmp_path, {'method': 'otsu', 'illumination_span': 31, 'smooth': False})
+
+        assert cleaned.image is not None
+        with Image.open(cleaned.image) as bw:
+            np.testing.assert_array_equal(np.asarray(bw.convert('L')), expected)
 
 
-def test_a_gray_page_gets_the_sample_paper_with_its_margins_cleared(fx_page: Path, tmp_path: Path) -> None:
-    """Verify a gray page comes out in colour, its margins in the chosen paper and its frame and blocks carried on.
+class TestPlacedScan:
+    """Tests for a scan placed on a larger sheet, whose paper is measured on the scan alone."""
 
-    :param fx_page: The page.
-    :type fx_page: Path
-    :param tmp_path: Temporary directory of the test.
-    :type tmp_path: Path
-    """
-    output = run_on(
-        Paper(),
-        fx_page,
-        tmp_path,
-        {'surface': 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
-        facts={VersionData.CONTENT_FRAME: FRAME.to_data(), VersionData.BLOCKS: BLOCKS},
-    )
+    @pytest.mark.parametrize('scale', [1.0, 0.5])
+    def test_short_page_tone(self, tmp_path: Path, scale: float) -> None:
+        """Measure the original rather than the much larger text frame.
 
-    assert output.image is not None
-    with Image.open(output.image) as image:
-        samples = np.asarray(image.convert('RGB'))[:, :, ::-1]
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param scale: Full size or preview.
+        :type scale: float
+        """
+        source = tmp_path / 'short.png'
+        colour = '#d0b090'
+        width, height = 180, 120
+        image = Image.new('RGB', (round(width * scale), round(height * scale)), colour)
+        image.save(source)
 
-    expect(output.color_mode is ColorMode.COLOR)
-    expect(bool(np.all(samples[: FRAME.top] == SAMPLE_BGR)))
-    expect(bool(np.all(samples[:, round(FRAME.left + FRAME.width) :] == SAMPLE_BGR)))
-    expect(output.data[VersionData.CONTENT_FRAME] == FRAME.to_data())
-    expect(output.data[VersionData.BLOCKS] == BLOCKS)
-    assert_expectations()
+        params = {
+            NormalizeParam.PAGE_WIDTH: 390,
+            NormalizeParam.PAGE_HEIGHT: 525,
+            NormalizeParam.MARGIN_TOP: 0,
+            NormalizeParam.MARGIN_BOTTOM: 0,
+            NormalizeParam.MARGIN_OUTER: 0,
+            NormalizeParam.MARGIN_INNER: 0,
+            ALIGN_VERTICAL: VerticalAlign.CENTER,
+        }
+        facts: MetadataMap = {VersionData.CONTENT_FRAME: Rect(left=0, top=0, width=width, height=height).to_data()}
+        placed = run_on(Normalize(), source, tmp_path, params, facts=facts, scale=scale)
 
+        assert placed.image is not None
+        extent = Rect.from_data(placed.data[VersionData.SCAN_FRAME]).scaled(scale)
+        with Image.open(placed.image) as page:
+            expected = Image.new('RGB', page.size, 'white')
+            expected.paste(image, (round(extent.left), round(extent.top)))
+            np.testing.assert_array_equal(page, expected)
 
-def test_a_drawn_picture_zone_keeps_the_pixels_of_the_scan(fx_page: Path, tmp_path: Path) -> None:
-    """Verify a picture zone of the edit is kept as it was scanned and recorded among the regions of the page.
+        layout = run_on(
+            Layout(), placed.image, tmp_path, edit=Regions(blocks=(), zones=()), facts=placed.data, scale=scale
+        )
+        assert layout.image is not None
 
-    :param fx_page: The page.
-    :type fx_page: Path
-    :param tmp_path: Temporary directory of the test.
-    :type tmp_path: Path
-    """
-    rows, columns = PICTURE
-    corners = ((columns.start, rows.start), (columns.stop, rows.start), (columns.stop, rows.stop))
-    zone = Zone(mode=ZoneMode.ADD, points=(*(Point(x=x, y=y) for x, y in corners), Point(x=columns.start, y=rows.stop)))
-    output = run_on(Paper(), fx_page, tmp_path, {'surface': 'white'}, edit=Regions(zones=(zone,)))
+        output = run_on(
+            Paper(), layout.image, tmp_path, {PaperParam.SURFACE: PaperSurface.BOOK}, facts=layout.data, scale=scale
+        )
 
-    assert output.image is not None
-    with Image.open(output.image) as image:
-        samples = np.asarray(image.convert('L'))
+        assert output.data[VersionData.PAPER_SAMPLE] == colour
+        assert output.data[VersionData.CONTENT_FRAME] == placed.data[VersionData.CONTENT_FRAME]
+        assert output.data[VersionData.SCAN_FRAME] == placed.data[VersionData.SCAN_FRAME]
+        assert output.image is not None
+        with Image.open(output.image) as corrected:
+            np.testing.assert_array_equal(corrected, Image.new('RGB', corrected.size, colour))
 
-    expect(int(samples[rows.start + 1, columns.start + 1]) == INK)
-    expect(Regions.from_data(output.data[VersionData.PICTURE_REGIONS]).zones == (zone,))
-    assert_expectations()
+    @pytest.mark.parametrize('surface', [PaperSurface.BOOK, PaperSurface.WHITE, PaperSurface.TEXTURE])
+    def test_padding_cannot_change_edge_illumination(self, tmp_path: Path, surface: PaperSurface) -> None:
+        """Placing a scan must leave the restored part identical to processing it alone.
 
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param surface: Illumination method.
+        :type surface: PaperSurface
+        """
+        source = tmp_path / 'input.png'
+        scan = Image.new('RGB', (100, 120), '#d0b090')
+        scan.paste('#685848', (0, 0, 9, 120))
+        scan.paste('black', (5, 60, 60, 62))
+        scan.save(source)
+        params = {PaperParam.SURFACE: surface, SPAN: 31}
 
-def test_common_paper_excludes_artwork_and_retains_ink(tmp_path: Path) -> None:
-    """A dark stroke survives both shading removal and a book-wide change of paper.
+        reference = run_on(Paper(), source, tmp_path, params)
+        assert reference.image is not None
+        with Image.open(reference.image) as image:
+            restored = image.copy()
 
-    :param tmp_path: Temporary directory of the test.
-    :type tmp_path: Path
-    """
-    image = np.full((80, 100, 3), (240, 220, 200), dtype=np.uint8)
-    image[:, :50] //= 2
-    image[10:40, 20:23] = 0
-    image[15:55, 60:90] = [200, 20, 130]
+        sheet = Image.new('RGB', (200, 240), 'white')
+        sheet.paste(scan, (50, 60))
+        sheet.save(source)
+        facts: MetadataMap = {
+            VersionData.SCAN_FRAME: Rect(left=50, top=60, width=100, height=120).to_data(),
+            VersionData.CONTENT_FRAME: Rect(left=20, top=20, width=160, height=200).to_data(),
+        }
 
-    source = save(Image.fromarray(image), tmp_path / 'scan.png')
+        output = run_on(Paper(), source, tmp_path, params, facts=facts)
 
-    picture = Zone(
-        mode=ZoneMode.ADD, points=(Point(x=60, y=15), Point(x=89, y=15), Point(x=89, y=54), Point(x=60, y=54))
-    )
-    facts: MetadataMap = {VersionData.PICTURE_REGIONS: Regions(zones=(picture,)).to_data()}
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(page.crop((50, 60, 150, 180)), restored)
+            np.testing.assert_array_equal(page.crop((0, 0, 200, 20)), sheet.crop((0, 0, 200, 20)))
 
-    expected = np.full_like(image, (240, 224, 200))
-    expected[10:40, 20:23] = 0
-    expected[15:55, 60:90] = image[15:55, 60:90]
+    @pytest.mark.parametrize('scale', [1.0, 0.5])
+    def test_edge_strokes_survive_tight_crops(self, tmp_path: Path, scale: float) -> None:
+        """Keep the four edges of a printed frame on a page placed within white padding.
 
-    output = run_on(Paper(), source, tmp_path, {'surface': 'book', 'book_colour': BOOK_COLOUR, 'span': 7}, facts=facts)
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param scale: Full or preview scale.
+        :type scale: float
+        """
+        source, facts, expected = framed_scan(tmp_path, scale)
+        params: MetadataMap = {SURFACE: PaperSurface.WHITE, SPAN: 21, EDGE_INK: True}
 
-    assert output.image is not None
-    with Image.open(output.image) as page:
-        np.testing.assert_array_equal(np.asarray(page), expected)
+        output = run_on(Paper(), source, tmp_path, params, facts=facts, scale=scale)
 
-
-def test_wide_white_margins_do_not_vote_for_paper_colour(tmp_path: Path) -> None:
-    """Measure paper inside the text frame even when white padding covers most of the page.
-
-    :param tmp_path: Temporary directory of the test.
-    :type tmp_path: Path
-    """
-    image = Image.new('RGB', (160, 220), 'white')
-    image.paste(MARGINED_PAPER, (50, 50, 110, 170))
-    source = save(image, tmp_path / 'wide.png')
-
-    output = run_on(
-        Paper(),
-        source,
-        tmp_path,
-        {'surface': 'book'},
-        facts={VersionData.CONTENT_FRAME: Rect(left=50, top=50, width=60, height=120).to_data()},
-    )
-
-    assert output.data[VersionData.PAPER_SAMPLE] == MARGINED_PAPER
-
-
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('colour', [True, False])
-def test_monotone_gutter_shadow_reaches_the_sheet_edge(tmp_path: Path, *, reverse: bool, colour: bool) -> None:
-    """A monotone illumination ramp is exactly invariant under closing at either edge.
-
-    :param tmp_path: Temporary directory of the test.
-    :type tmp_path: Path
-    :param reverse: Whether the shadow is on the right instead of the left.
-    :type reverse: bool
-    :param colour: Whether the page is in colour.
-    :type colour: bool
-    """
-    gray = np.broadcast_to(np.arange(64, 240, dtype=np.uint8), (192, 176)).copy()
-    gray[20:150, 45:48] = 0
-    gray[40:160, 120:123] = 0
-    if reverse:
-        gray = np.fliplr(gray)
-
-    samples = np.stack((gray, gray, gray // 2), axis=2) if colour else gray
-    source = save(Image.fromarray(samples), tmp_path / 'gutter.png')
-    expected = np.where(gray == 0, 0, 255).astype(np.uint8)
-
-    paper = run_on(Paper(), source, tmp_path, {'surface': 'white', 'span': 31})
-
-    assert paper.image is not None
-    with Image.open(paper.image) as restored:
-        np.testing.assert_array_equal(np.asarray(restored), np.repeat(expected[:, :, None], 3, axis=2))
-
-    cleaned = run_on(Binarize(), source, tmp_path, {'method': 'otsu', 'illumination_span': 31, 'smooth': False})
-
-    assert cleaned.image is not None
-    with Image.open(cleaned.image) as bw:
-        np.testing.assert_array_equal(np.asarray(bw.convert('L')), expected)
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(page.convert('RGB'), expected)

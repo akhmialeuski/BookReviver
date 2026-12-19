@@ -25,20 +25,24 @@ test('a reader corrects a block label and the reading order on a real scan', asy
     'Needs the pinned Heron graph.',
   );
   test.setTimeout(TIMEOUT_MS);
+
   const folder = await mkdtemp(path.join(tmpdir(), 'bookreviver-layout-'));
   try {
     await copyFile(
       path.join(root, 'tests/harness/data/book_clean_page.jpg'),
       path.join(folder, 'page.jpg'),
     );
+
     await openLibrary(page);
     await createBook(page, 'Reading order');
     await uploadFolder(page, folder, 1);
     await markPagesAsText(page);
+
     const id = openBookId(page);
     await page.goto(`/books/${id}/stages/layout`);
     await expect(page.getByTestId('strip-page')).toHaveCount(1);
     await runPages(page);
+
     const order = page.getByRole('combobox', { name: 'Reading order', exact: true });
     const type = page.getByRole('combobox', { name: 'Block type', exact: true });
     const settled = async () => {
@@ -46,6 +50,7 @@ test('a reader corrects a block label and the reading order on a real scan', asy
       await waitForIdleJobs(page, id);
       await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     };
+
     await expect(page.getByTestId('layout-toolbar')).toBeVisible();
     await settled();
     await expect(order).toContainText('Footnote');
@@ -78,18 +83,23 @@ test('a reader corrects a block label and the reading order on a real scan', asy
     await expect(order).toBeVisible();
     await settled();
     await expect(order.locator('option')).toHaveCount(originalCount);
+
     await order.selectOption('0');
     await type.selectOption('page_number');
     await expect(page.getByTestId('bar-step').first()).toHaveAttribute('data-state', 'by-hand');
     await settled();
+
     await page.getByRole('button', { name: 'Read later' }).click();
     await expect(order.locator('option').nth(2)).toHaveText('2. Page number');
     await settled();
+
     await page.reload();
     await expect(order.locator('option').nth(2)).toHaveText('2. Page number');
+
     await order.selectOption('1');
     await settled();
     await snap(page, 'layout-corrected');
+
     await page.getByTestId('canvas-auto').click();
     await expect(order.locator('option').nth(2)).not.toHaveText('2. Page number');
   } finally {

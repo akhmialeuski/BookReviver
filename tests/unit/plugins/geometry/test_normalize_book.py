@@ -53,6 +53,8 @@ NORMALIZE_KEY: str = 'geometry.normalize'
 BOOK_DPI: int = 300
 BODY_LETTER_PX: int = 20
 SHEET_PX: tuple[int, int] = (600, 800)
+# A resolution two recipes cannot share with BOOK_DPI
+CONFLICTING_DPI: int = 600
 
 
 class CapCase(NamedTuple):
@@ -401,3 +403,19 @@ class TestBookSizeByTheType:
 
         assert target.by_the_book({})['line_height'] == 20
         assert target.measured({})['line_height'] == 20
+
+
+class TestCommonInputs:
+    """Tests for NormalizeBook.common_inputs."""
+
+    def test_explicit_dpi_is_an_equality_constraint(self) -> None:
+        """Reject contradictory book resolutions and ignore missing settings."""
+        plugin = NormalizeBook(NORMALIZE_KEY)
+        explicit = {NormalizeParam.BOOK_DPI.value: BOOK_DPI}
+        other = {NormalizeParam.BOOK_DPI.value: CONFLICTING_DPI}
+
+        assert plugin.common_inputs([{}, {}]) == {}
+        assert plugin.common_inputs([{}, explicit, explicit]) == explicit
+        assert plugin.common_inputs([explicit, {}]) == explicit
+        with pytest.raises(ConflictError, match=NormalizeParam.BOOK_DPI.value):
+            plugin.common_inputs([explicit, other, {}])

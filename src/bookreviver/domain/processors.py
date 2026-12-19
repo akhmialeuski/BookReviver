@@ -138,6 +138,8 @@ class ProcessorSpec:
                        step that needs one page only.
     :ivar measure: What the step finds on each page that the strip compares with the rest of the book, so a page that
                    departs from it is listed, or None for a step that finds nothing to compare.
+    :ivar reading_order: Whether the step finds the blocks of a page in the order they are read, so the editor of its
+                         regions draws them and lets the user change them.
     """
 
     key: str = field(validator=validators.min_len(1))
@@ -158,6 +160,7 @@ class ProcessorSpec:
     requires_after: tuple[OrderRule, ...] = ()
     book_fields: tuple[str, ...] = ()
     measure: StepMeasure | None = None
+    reading_order: bool = False
 
     @property
     def ref(self) -> ProcessorRef:

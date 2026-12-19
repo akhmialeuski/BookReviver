@@ -122,20 +122,20 @@ def _combine(
     :rtype: tuple[list[Block], list[dict[str, object]]]
     """
     regions = manual.blocks or ()
+
     # Manual frames never suppress each other. Compare both the original and
     # corrected bounds so a moved picture does not leave a second mask behind.
     anchors = [b.rect for b in fixed] + [r.source.scaled(scale) for r in regions if r.source]
     remaining = [b for b in automatic if not any(_duplicate(b.rect, box, overlap) for box in anchors)]
     ordered = reading_order([*fixed, *remaining])
+
     # Two hand frames may alias the same preview pixel. Identity keeps the
     # original fractional coordinates distinct even when their bounds agree.
     originals = {id(b): r for b, r in zip(fixed, regions, strict=True)}
     records: list[dict[str, object]] = [
-        originals[id(b)].to_data()
-        if id(b) in originals
-        else {'kind': b.kind, 'score': b.score, 'rect': b.rect.scaled(1 / scale).to_data()}
-        for b in ordered
+        originals[id(b)].to_data() if id(b) in originals else b.to_data(1 / scale) for b in ordered
     ]
+
     return ordered, records
 
 
@@ -152,6 +152,7 @@ class Layout(ModelProcessor, ModelUser):
         scope=ProcessorScope.PAGE,
         parameters=LayoutParams.model_json_schema(),
         editor=EditorKind.REGIONS,
+        reading_order=True,
     )
 
     @override
@@ -186,6 +187,7 @@ class Layout(ModelProcessor, ModelUser):
             mode = color_mode_of(samples, data)
             data.update(source_size_data(samples, step_input.scale))
             detections = [_manual(b, page, step_input.scale) for b in manual.blocks or ()]
+
             if manual.blocks is None or manual.refresh_blocks:
                 automatic = detect(page, self.settings, params.confidence, params.overlap)
                 detections, data[VersionData.BLOCKS] = _combine(
@@ -194,8 +196,8 @@ class Layout(ModelProcessor, ModelUser):
             else:
                 # A user-specified order is authoritative. Preserve fractional coordinates across previews.
                 data[VersionData.BLOCKS] = [b.to_data() for b in manual.blocks]
-            found: list[Zone] = []
 
+            found: list[Zone] = []
             if params.protect_blocks:
                 zones = picture_zones(page, detections, trace=params.trace_pictures)
                 found.extend(zone.scaled(scale) for zone in zones)

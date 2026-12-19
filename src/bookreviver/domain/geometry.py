@@ -14,7 +14,7 @@ step that writes meshes brings the port that reads them.
 import math
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from attrs import field, frozen, validators
+from attrs import evolve, field, frozen, validators
 
 from bookreviver.domain.errors import UnsupportedTransformError
 from bookreviver.domain.labels import LabeledStrEnum
@@ -481,20 +481,47 @@ class LayoutRegion:
 
     :ivar kind: What the person says the frame holds.
     :ivar rect: The frame, in the pixels of the image.
+    :ivar source: The frame the step found before the person corrected it, which lets a rerun replace that detection
+                  with the correction, or None for a block the person drew.
     """
+
+    KIND_KEY: ClassVar[str] = 'kind'
+    RECT_KEY: ClassVar[str] = 'rect'
+    SOURCE_KEY: ClassVar[str] = 'source'
 
     kind: BlockKind = field(converter=BlockKind)
     rect: Rect
-    # Original automatic bounds let a moved correction replace the same detection on a rerun.
     source: Rect | None = None
 
     def to_data(self) -> dict[str, object]:
         """Write this block without assigning a machine confidence to a hand edit.
 
-        :returns: The block kind and frame.
+        :returns: The block kind and frame, and the frame the step found when there is one.
         :rtype: dict[str, object]
         """
-        return {'kind': self.kind, 'rect': self.rect.to_data()}
+        data: dict[str, object] = {self.KIND_KEY: self.kind.value, self.RECT_KEY: self.rect.to_data()}
+
+        if self.source is not None:
+            data[self.SOURCE_KEY] = self.source.to_data()
+
+        return data
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Build a block from the JSON data ``to_data`` wrote.
+
+        :param data: The kind and the frame.
+        :type data: Mapping[str, Any]
+        :returns: The block.
+        :rtype: Self
+        """
+        source = data.get(cls.SOURCE_KEY)
+
+        return cls(
+            kind=data[cls.KIND_KEY],
+            rect=Rect.from_data(data[cls.RECT_KEY]),
+            source=None if source is None else Rect.from_data(source),
+        )
 
 
 @frozen(kw_only=True)
@@ -502,14 +529,19 @@ class Regions:
     """The picture zones the user added to the ones a step found, or removed from them, in the order they drew them.
 
     :ivar zones: The zones, each applied after the one before it.
+    :ivar blocks: The blocks of the page in reading order as the user left them, an empty tuple for a page they left
+                  with none, or None for a page whose blocks the step finds.
+    :ivar refresh_blocks: Whether the step finds the other blocks of the page again on a rerun and keeps only the
+                          ones the person corrected.
     """
 
     ZONES_KEY: ClassVar[str] = 'zones'
+    BLOCKS_KEY: ClassVar[str] = 'blocks'
+    REFRESH_BLOCKS_KEY: ClassVar[str] = 'refresh_blocks'
 
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
 
     zones: tuple[Zone, ...] = ()
-    # None requests detection. An explicitly empty tuple describes a page with no blocks.
     blocks: tuple[LayoutRegion, ...] | None = None
     refresh_blocks: bool = field(default=False, validator=validators.instance_of(bool))
 
@@ -542,14 +574,16 @@ class Regions:
         :rtype: dict[str, Any]
         """
         data: dict[str, Any] = {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
+
         # Preserve the serialized representation and edit hashes of picture-only corrections.
         if self.blocks is not None:
-            data['blocks'] = [block.to_data() for block in self.blocks]
+            # Only a page whose other blocks the step finds again keeps where each corrected block was found.
+            blocks = self.blocks if self.refresh_blocks else tuple(evolve(b, source=None) for b in self.blocks)
+            data[self.BLOCKS_KEY] = [block.to_data() for block in blocks]
+
             if self.refresh_blocks:
-                data['refresh_blocks'] = True
-                for block, stored in zip(self.blocks, data['blocks'], strict=True):
-                    if block.source is not None:
-                        stored['source'] = block.source.to_data()
+                data[self.REFRESH_BLOCKS_KEY] = True
+
         return data
 
     @classmethod
@@ -562,19 +596,13 @@ class Regions:
         :rtype: Self
         """
         blocks = None
-        if 'blocks' in data:
-            blocks = tuple(
-                LayoutRegion(
-                    kind=b['kind'],
-                    rect=Rect.from_data(b['rect']),
-                    source=Rect.from_data(b['source']) if 'source' in b else None,
-                )
-                for b in data['blocks']
-            )
+        if cls.BLOCKS_KEY in data:
+            blocks = tuple(LayoutRegion.from_data(block) for block in data[cls.BLOCKS_KEY])
+
         return cls(
             zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]),
             blocks=blocks,
-            refresh_blocks=data.get('refresh_blocks', False),
+            refresh_blocks=data.get(cls.REFRESH_BLOCKS_KEY, False),
         )
 
 

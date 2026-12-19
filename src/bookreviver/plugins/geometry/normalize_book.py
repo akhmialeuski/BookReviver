@@ -644,12 +644,14 @@ class BookBlocks:
         ]
         if blocks:
             return blocks
+
         # A blank has no glyph scale. Use its original extent because using the output
         # would add another set of margins every time the book is measured.
         for version in versions:
             data = version.data
             width = data.get(VersionData.SOURCE_WIDTH_PX)
             height = data.get(VersionData.SOURCE_HEIGHT_PX)
+
             if data.get(VersionData.SKIPPED) or not (isinstance(width, int) and isinstance(height, int)):
                 continue
             if width > 0 and height > 0:
@@ -664,6 +666,7 @@ class BookBlocks:
                         corrected=data.get(VersionData.DPI_CORRECTED) is True,
                     )
                 )
+
         return blocks
 
     def _reference(

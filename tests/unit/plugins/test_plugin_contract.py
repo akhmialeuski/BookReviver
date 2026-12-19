@@ -7,6 +7,7 @@ from the spec alone, so what the spec says must be what the plugin does.
 
 from typing import TYPE_CHECKING
 
+from bookreviver.domain.geometry import EditorKind
 from bookreviver.domain.processors import ProcessorRole
 
 if TYPE_CHECKING:
@@ -63,3 +64,11 @@ class TestPluginContract:
         roles = [spec.role for spec in fx_processors.specs() if spec.role is not ProcessorRole.STEP]
         assert sorted(roles) == sorted(set(roles))
         assert fx_processors.missing_base_roles() == []
+
+    def test_a_plugin_that_finds_blocks_in_reading_order_is_edited_with_regions(
+        self, fx_processors: EntryPointCatalog
+    ) -> None:
+        """Verify the blocks in reading order are drawn by the regions editor, the one editor that draws them."""
+        ordered = [spec for spec in fx_processors.specs() if spec.reading_order]
+        assert ordered
+        assert all(spec.editor is EditorKind.REGIONS for spec in ordered)

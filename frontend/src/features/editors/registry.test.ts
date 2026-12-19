@@ -46,6 +46,7 @@ describe('editorOf', () => {
       scan: scan('s', 100, 50),
       result: null,
       processorKey: 'geometry.normalize',
+      readingOrder: false,
       pictureSize: null,
     };
 
@@ -63,12 +64,14 @@ describe('editorOf', () => {
         source_height_px: 1500,
       },
     });
+
     const context = {
       current,
       items: [current],
       scan: scan('s', 100, 50),
       result,
       processorKey: 'geometry.normalize',
+      readingOrder: false,
       pictureSize: null,
     };
 
@@ -104,6 +107,7 @@ describe('editorOf', () => {
       scan: scan('s', 100, 50),
       result: null,
       processorKey: 'geometry.deskew',
+      readingOrder: false,
       pictureSize: null,
     };
 
@@ -124,6 +128,7 @@ describe('editorOf', () => {
       scan: scan('s', 100, 50),
       result: null,
       processorKey: 'split.auto',
+      readingOrder: false,
       pictureSize: null,
     };
 
@@ -141,6 +146,7 @@ describe('editorOf', () => {
       scan: scan('s', 100, 50),
       result: null,
       processorKey: 'split.auto',
+      readingOrder: false,
       pictureSize: null,
     };
 
@@ -171,12 +177,14 @@ describe('editorOf', () => {
         source_height_px: 200,
       },
     });
+
     const context = {
       current,
       items: [current],
       scan: null,
       result,
       processorKey: 'geometry.crop',
+      readingOrder: false,
       pictureSize: null,
       size: sourceSize(result),
     };
@@ -204,6 +212,7 @@ describe('editorOf', () => {
       scan: null,
       result: null,
       processorKey: 'geometry.crop',
+      readingOrder: false,
       pictureSize: { width: 1000, height: 2000 },
     };
     const size = editorOf('rect').size(context);
@@ -240,12 +249,14 @@ describe('editorOf', () => {
     const result = readResult({
       data: { mesh: { rows }, source_width_px: 100, source_height_px: 200 },
     });
+
     const context = {
       current,
       items: [current],
       scan: null,
       result,
       processorKey: 'geometry.dewarp',
+      readingOrder: false,
       pictureSize: null,
       size: sourceSize(result),
     };
@@ -270,6 +281,7 @@ describe('the editors of the cleanup', () => {
     scan: null,
     result,
     processorKey: 'cleanup.binarize',
+    readingOrder: false,
     pictureSize: null,
     size: sourceSize(result),
   };
