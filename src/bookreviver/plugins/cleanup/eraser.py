@@ -119,17 +119,21 @@ class Eraser(ModelProcessor):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = EraserParams.model_validate(step_input.params)
         image = read_samples(step_input.image)
         facts = step_input.input_data
+
         color_mode = color_mode_of(image, facts)
         brushed = self._brushed(step_input, image.shape[:2])
         frame = content_frame_of(facts)
+
         data = image_data(image, facts, color_mode) | source_size_data(image, step_input.scale)
         if VersionData.PICTURE_REGIONS in facts:
             data[VersionData.PICTURE_REGIONS] = facts[VersionData.PICTURE_REGIONS]
         if frame is not None:
             data[VersionData.CONTENT_FRAME] = frame.to_data()
+
         margins = frame if params.fill_outside_frame else None
         if not brushed.any() and margins is None:
             data[VersionData.SKIPPED] = True
@@ -137,13 +141,17 @@ class Eraser(ModelProcessor):
             return StepResult(
                 outputs=[StepOutput(image=step_input.image, color_mode=color_mode, data=data, review=review)]
             )
+
         result = image.copy()
+
         if brushed.any():
             self._paint(result, brushed, params.fill, color_mode)
         if margins is not None:
             self._whiten_outside(result, margins.scaled(step_input.scale))
+
         target = step_input.workdir / ERASED_IMAGE_NAME
         write_png(result, target, facts=step_input.input_data)
+
         data[VersionData.SKIPPED] = False
         review = settle_review(data, None, facts)
         return StepResult(outputs=[StepOutput(image=target, color_mode=color_mode, data=data, review=review)])

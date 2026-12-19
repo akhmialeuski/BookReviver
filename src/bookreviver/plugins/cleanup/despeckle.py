@@ -23,13 +23,12 @@ import unicodedata
 from fractions import Fraction
 from functools import partial
 from math import isfinite
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, override
 
 import cv2
 import numpy as np
 from PIL import Image
 from pydantic import Field
-from tesserocr import RIL, iterate_level
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
@@ -39,13 +38,14 @@ from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
 from bookreviver.plugins.kit.cv_image import WHITE, ink_height, write_png
-from bookreviver.plugins.kit.tess import LanguageParams, install_languages, tesseract
+from bookreviver.plugins.kit.tess import SYMBOL_LEVEL, LanguageParams, install_languages, recognized_symbols, tesseract
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from numpy.typing import NDArray
 
+    from bookreviver.domain.step_settings import OcrLanguage
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput, StepResult
 
@@ -74,6 +74,8 @@ class DespeckleParams(LanguageParams):
 
     :ivar max_area_mm2: Physical size limit, or zero for relative strength.
     :ivar strength: 1 removes the smallest specks, 3 the largest.
+    :ivar side_reach: How far beside a letter a speck is kept, in letter heights.
+    :ivar protect_symbols: Whether the ink of the punctuation and accents Tesseract recognises is kept.
     :ivar protect_diacritics: Whether a speck near a letter is kept.
     """
 
@@ -180,6 +182,7 @@ class SpeckFinder:
         """
         specks = self._areas <= self._limit
         specks[0] = False  # Label 0 is the background
+
         if self._params.protect_diacritics and specks.any():
             letters = ~specks
             letters[0] = False
@@ -198,6 +201,7 @@ class SpeckFinder:
             protected = recognize()
             # Keep complete connected components even when only part of a mark lies in the OCR box.
             specks[self._labels[protected]] = False
+
         return np.asarray(specks[self._labels], dtype=np.bool_), int(specks.sum())
 
 
@@ -249,24 +253,23 @@ class Despeckle(InkProcessor, ModelUser):
         """
         install_languages(self.settings)
 
-    def _recognized(self, ink: NDArray[np.bool_], language: str) -> NDArray[np.bool_]:
+    def _recognized(self, ink: NDArray[np.bool_], language: OcrLanguage) -> NDArray[np.bool_]:
         """Locate disconnected marks on the binary text layer without pictures.
 
         :param ink: Text pixels.
         :type ink: NDArray[np.bool_]
         :param language: Installed OCR language.
-        :type language: str
+        :type language: OcrLanguage
         :returns: Mask of protected OCR symbols.
         :rtype: NDArray[np.bool_]
         """
         protected = np.zeros_like(ink)
         with tesseract(self.settings, language) as engine:
             engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
-            if engine.Recognize() and (iterator := engine.GetIterator()):
-                for item in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-                    if is_mark(item.GetUTF8Text(RIL.SYMBOL) or '') and (box := item.BoundingBox(RIL.SYMBOL)):
-                        left, top, right, bottom = box
-                        protected[top:bottom, left:right] = True
+            for item in recognized_symbols(engine=engine):
+                if is_mark(item.GetUTF8Text(SYMBOL_LEVEL) or ''):
+                    left, top, right, bottom = item.BoundingBox(SYMBOL_LEVEL)
+                    protected[top:bottom, left:right] = True
         return protected
 
     @override
@@ -287,8 +290,11 @@ class Despeckle(InkProcessor, ModelUser):
         removed, count = SpeckFinder(ink, params, pixel_limit=limit).find(recognize)
         cleaned = image.copy()
         cleaned[removed] = WHITE
+
         target = step_input.workdir / DESPECKLED_IMAGE_NAME
         write_png(cleaned, target, facts=step_input.input_data)
+
         mask = step_input.workdir / MASK_IMAGE_NAME
         write_png(np.multiply(removed, WHITE, dtype=np.uint8), mask)
+
         return self.finish(step_input, shown=target, samples=cleaned, data={VersionData.SPECKS: count}, mask=mask)

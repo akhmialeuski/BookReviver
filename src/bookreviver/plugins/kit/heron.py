@@ -1,22 +1,18 @@
 """Docling Heron RT-DETRv2, with XY-cut for left-to-right pages."""
 
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-import onnxruntime
 from attrs import frozen
 from PIL import Image
 
-from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Point, Rect, Zone, ZoneMode
-from bookreviver.plugins.kit.models import install_model
+from bookreviver.domain.layout import BlockKind
+from bookreviver.plugins.kit.models import install_model, models_dir, onnx_session
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from bookreviver.ports.processing import ProcessorSettings
 
 # Model card, config.json and preprocessor_config.json at this revision specify the class
@@ -25,41 +21,27 @@ REVISION = '40bde044036bb181c130ddf6c51792187268748f'
 URL = f'https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve/{REVISION}/model.onnx'
 DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
 MODEL_NAME: str = 'heron.onnx'
-NOT_CONFIGURED: str = 'Heron needs a configured model directory.'
 CONFIDENCE = 0.6
-LABELS = (
-    'caption',
-    'footnote',
-    'formula',
-    'list_item',
-    'page_footer',
-    'page_header',
-    'picture',
-    'section_header',
-    'table',
-    'text',
-    'title',
-    'document_index',
-    'code',
-    'checkbox_selected',
-    'checkbox_unselected',
-    'form',
-    'key_value_region',
+# The kinds the model finds, in the order of the numbers it gives its classes
+CLASSES: tuple[BlockKind, ...] = (
+    BlockKind.CAPTION,
+    BlockKind.FOOTNOTE,
+    BlockKind.FORMULA,
+    BlockKind.LIST_ITEM,
+    BlockKind.PAGE_FOOTER,
+    BlockKind.PAGE_HEADER,
+    BlockKind.PICTURE,
+    BlockKind.SECTION_HEADER,
+    BlockKind.TABLE,
+    BlockKind.TEXT,
+    BlockKind.TITLE,
+    BlockKind.DOCUMENT_INDEX,
+    BlockKind.CODE,
+    BlockKind.CHECKBOX_SELECTED,
+    BlockKind.CHECKBOX_UNSELECTED,
+    BlockKind.FORM,
+    BlockKind.KEY_VALUE_REGION,
 )
-
-
-@lru_cache
-def _session(directory: Path) -> onnxruntime.InferenceSession:
-    """Verify and load the graph once per installation.
-
-    :param directory: Local model folder.
-    :type directory: Path
-    :returns: CPU inference session.
-    :rtype: onnxruntime.InferenceSession
-    """
-    target = directory / MODEL_NAME
-    install_model(target, URL, DIGEST)
-    return onnxruntime.InferenceSession(str(target), providers=['CPUExecutionProvider'])
 
 
 def install_layout_model(settings: ProcessorSettings | None) -> None:
@@ -69,28 +51,19 @@ def install_layout_model(settings: ProcessorSettings | None) -> None:
     :type settings: ProcessorSettings | None
     :raises ConflictError: When models have not been configured, or the graph cannot be downloaded or verified.
     """
-    install_model(_directory(settings) / MODEL_NAME, URL, DIGEST)
-
-
-def _directory(settings: ProcessorSettings | None) -> Path:
-    """Find the models directory of the settings.
-
-    :param settings: Local model folder settings.
-    :type settings: ProcessorSettings | None
-    :returns: The models directory.
-    :rtype: Path
-    :raises ConflictError: When models have not been configured.
-    """
-    if settings is None:
-        raise ConflictError(NOT_CONFIGURED)
-    return settings.models_dir
+    install_model(models_dir(settings) / MODEL_NAME, URL, DIGEST)
 
 
 @frozen
 class Block:
-    """A classified image rectangle with exclusive lower and right bounds."""
+    """A classified image rectangle with exclusive lower and right bounds.
 
-    kind: str
+    :ivar kind: What the block holds.
+    :ivar rect: Where the block lies on the page, in the pixels of the image the model read.
+    :ivar score: How sure the model is of the kind, from 0 to 1.
+    """
+
+    kind: BlockKind
     rect: Rect
     score: float | None
 
@@ -189,9 +162,10 @@ def detect(
     :rtype: list[Block]
     :raises ConflictError: When models have not been configured.
     """
-    session = _session(_directory(settings))
+    session = onnx_session(models_dir(settings) / MODEL_NAME, URL, DIGEST)
     height, width = session.get_inputs()[0].shape[-2:]
     rgb = page.convert('RGB').resize((width, height), Image.Resampling.BILINEAR)
+
     labels, boxes, scores = session.run(
         None,
         {
@@ -199,6 +173,7 @@ def detect(
             'orig_target_sizes': np.array([page.size], dtype=np.int64),
         },
     )
+
     candidates = []
     for label, box, score in zip(np.asarray(labels)[0], np.asarray(boxes)[0], np.asarray(scores)[0], strict=True):
         if score < confidence:
@@ -206,8 +181,9 @@ def detect(
         x, y, right, bottom = np.rint(np.clip(box, 0, page.size * 2)).astype(int).tolist()
         if x < right and y < bottom:
             candidates.append(
-                Block(LABELS[label], Rect(left=x, top=y, width=right - x, height=bottom - y), float(score))
+                Block(CLASSES[label], Rect(left=x, top=y, width=right - x, height=bottom - y), float(score))
             )
+
     # The exported graph can give the same region several labels. Class-agnostic non-maximum
     # suppression keeps its strongest interpretation, even when labels disagree.
     indices = cv2.dnn.NMSBoxes(
@@ -216,6 +192,7 @@ def detect(
         0.0,
         overlap,
     )
+
     return [candidates[i] for i in indices]
 
 

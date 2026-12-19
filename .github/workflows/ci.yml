@@ -170,5 +170,7 @@ jobs:
             frontend/playwright-report/
             frontend/test-results/
             frontend/.e2e-data/*/server.log
+          # The logs of the servers lie in a hidden directory, which the action leaves out unless told otherwise
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14

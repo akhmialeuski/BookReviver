@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.cleanup.binarize import Binarize
@@ -156,7 +157,7 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
         VersionData.BLOCKS: [],
         VersionData.PICTURE_REGIONS: Regions().to_data(),
     }
-    picture = Block('picture', Rect(left=10, top=10, width=80, height=60), 1)
+    picture = Block(BlockKind.PICTURE, Rect(left=10, top=10, width=80, height=60), 1)
     reference = run_on(Binarize(), source, tmp_path, params, facts=facts, edit=Regions(zones=(picture.zone(),)))
     assert reference.image is not None
     sheet = Image.new('RGB', (302, 250), 'white')
@@ -168,7 +169,7 @@ def test_dpi_conversion_preserves_the_source_grid(tmp_path: Path, dpi: int, left
         x = min(round(left * ratio), expected.width - layer.width)
         y = min(round(99 * ratio), expected.height - layer.height)
         expected.paste(layer, (x, y))
-    moved = Block('picture', Rect(left=left + 10, top=109, width=80, height=60), 1)
+    moved = Block(BlockKind.PICTURE, Rect(left=left + 10, top=109, width=80, height=60), 1)
     placed = run_on(
         Binarize(),
         source,

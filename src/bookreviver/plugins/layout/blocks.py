@@ -10,6 +10,7 @@ from pydantic import Field
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
@@ -24,7 +25,13 @@ if TYPE_CHECKING:
 
 
 class LayoutParams(Params):
-    """Docling model thresholds and protection."""
+    """Docling model thresholds and protection.
+
+    :ivar confidence: Confidence below which a block the model finds is dropped.
+    :ivar overlap: Share of the union two blocks may have in common before the weaker is dropped.
+    :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
+    :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
+    """
 
     confidence: float = Field(
         default=CONFIDENCE,
@@ -111,6 +118,7 @@ class Layout(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = LayoutParams.model_validate(step_input.params)
         data = dict(step_input.input_data)
         scale = 1 / step_input.scale
@@ -130,12 +138,14 @@ class Layout(ModelProcessor, ModelUser):
                 detections = [_manual(b, page, step_input.scale) for b in manual.blocks]
                 data[VersionData.BLOCKS] = [b.to_data() for b in manual.blocks]
             found: list[Zone] = []
+
             if params.protect_blocks:
                 for block in detections:
-                    if block.kind in {'picture', 'ornament'}:
+                    if block.kind in BlockKind.artwork():
                         found.extend(
                             zone.scaled(scale) for zone in picture_zones(page, block, trace=params.trace_pictures)
                         )
+
         previous = data.get(VersionData.PICTURE_REGIONS)
         if isinstance(previous, dict):
             found.extend(Regions.from_data(previous).zones)

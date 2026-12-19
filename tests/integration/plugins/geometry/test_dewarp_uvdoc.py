@@ -15,7 +15,6 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
-from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.dewarp import Dewarp
@@ -25,15 +24,13 @@ from tests.harness.images.runner import run_on
 from tests.harness.images.samples import save
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.images.synthetic import bend_columns
+from tests.harness.models import MODELS_DIR, UVDOC_GRAPH, UVDOC_MISSING
 
 if TYPE_CHECKING:
     from bookreviver.core.plugins import Processor
     from bookreviver.domain.images import ColorMode
     from bookreviver.plugins.kit.cv_image import Samples
 
-MODELS_DIR: Path = ProcessingSettings().models_dir.resolve()
-GRAPH: Path = MODELS_DIR / 'UVDoc_grid.onnx'
-MODEL_MISSING: str = f'The UVDoc model is not downloaded to {MODELS_DIR}.'
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 # The depth of the bend the page is given, in pixels for each thousand of its width
 BEND_PX: float = 30.0
@@ -43,7 +40,7 @@ ENCODING: str = 'utf-8'
 # The parameters of the method, whose least bend is zero so that a page is remapped whatever the network found
 UVDOC_PARAMS: dict[str, object] = {'method': DewarpMethod.UVDOC, 'min_bend': 0}
 
-pytestmark = pytest.mark.skipif(not GRAPH.is_file(), reason=MODEL_MISSING)
+pytestmark = pytest.mark.skipif(not UVDOC_GRAPH.is_file(), reason=UVDOC_MISSING)
 
 
 @pytest.fixture

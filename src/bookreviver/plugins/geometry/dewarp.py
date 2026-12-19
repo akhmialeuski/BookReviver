@@ -68,6 +68,8 @@ if TYPE_CHECKING:
 
 DEWARPED_IMAGE_NAME: str = 'dewarped.png'
 MESH_FILE_NAME: str = 'mesh.json'
+# What the comparison of the methods chooses when none straightens the rows, and the name of the score of the source
+KEPT_SOURCE: str = 'original'
 NOT_CONFIGURED: str = 'The method uvdoc needs the models directory of the settings, which this processor was not given.'
 
 
@@ -128,6 +130,7 @@ class TextLinesParams(ResidualParams):
 class PageEdgesParams(ResidualParams):
     """The bend found by the top and the bottom edge of the sheet.
 
+    :ivar gutter_percent: Share of each end of an edge fitted on its own, zero for one curve across the sheet.
     :ivar method: The edges of the sheet.
     """
 
@@ -156,8 +159,11 @@ class PageEdgesParams(ResidualParams):
 class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
-    :ivar method: The UVDoc network.
+    :ivar compare_methods: Whether the method that leaves the straightest rows of text is kept.
+    :ivar gutter_percent: Share of each end of an edge fitted on its own when the methods are compared, zero for one
+                          curve across the sheet.
     :ivar verify_text: Require a measurable improvement of the rows of a text page.
+    :ivar method: The UVDoc network.
     """
 
     model_config = ConfigDict(title='UVDoc network')
@@ -241,10 +247,10 @@ class UvDocParams(BendParams):
             original = ColumnLines.measure(image, self.verification_columns, span)
             candidate = ColumnLines.measure(flat, self.verification_columns, span)
             score = original.score(candidate, found.field)
-            data[VersionData.DEWARP_CHOICE] = 'original' if isinstance(score, ReviewReason) else self.method.value
+            data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE if isinstance(score, ReviewReason) else self.method.value
             if isinstance(score, ReviewReason):
                 return score
-            data[VersionData.DEWARP_RMS] = {'original': row_error(original.rows), self.method.value: score}
+            data[VersionData.DEWARP_RMS] = {KEPT_SOURCE: row_error(original.rows), self.method.value: score}
         return None
 
 
@@ -328,12 +334,15 @@ class Dewarp(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = DewarpParams.model_validate(step_input.params).root
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
+
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
+
         found: Flattening | Unfound
         flat: Samples | None = None
         local = isinstance(params, PageEdgesParams) and (params.auto_gutter or params.gutter_percent > 0)
@@ -349,17 +358,21 @@ class Dewarp(ModelProcessor, ModelUser):
             local = isinstance(found, Flattening) and found.gutter_widths is not None
         else:
             found = self._search(params, image)
+
         if isinstance(found, Unfound):
             data |= {VersionData.LINES: found.lines, VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
             self._record_mesh(data, found.mesh, step_input.scale)
             return self._unchanged(step_input, color_mode, data, found.reason)
+
         bend = found.field.bend(convergence=local)
         data |= {VersionData.BEND: bend, VersionData.LINES: found.lines}
         self._quality(data, found)
         self._record_mesh(data, found.mesh, step_input.scale)
+
         if manual is None and bend < params.min_bend:
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, ReviewReason.NOT_APPLIED)
+
         target = step_input.workdir / DEWARPED_IMAGE_NAME
         if flat is None:
             flat = found.field.remap(image, color_mode)
@@ -367,10 +380,14 @@ class Dewarp(ModelProcessor, ModelUser):
         if verification and (reason := verification.verify(image, flat, found, step_input=step_input, data=data)):
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, reason)
+
         write_png(flat, target, facts=data)
+
         mesh_file = step_input.workdir / MESH_FILE_NAME
         found.field.write(image.shape[0], mesh_file)
+
         data[VersionData.SKIPPED] = False
+
         review = settle_review(data, found.review, step_input.input_data)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, data=data, review=review, mesh=mesh_file)]
@@ -413,13 +430,13 @@ class Dewarp(ModelProcessor, ModelUser):
         span = params.verification_span * scale
         original = ColumnLines.measure(image, params.verification_columns, span)
         rows = original.rows
-        data[VersionData.DEWARP_CHOICE] = 'original'
+        data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE
         if len(rows) < MIN_CURVES:
             return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES), None
         # Standard deviation is the RMS distance from the least-squares horizontal line.
         # The median gives each row one vote. A tie preserves the original image.
         best = row_error(rows)
-        scores = {'original': best}
+        scores = {KEPT_SOURCE: best}
         data[VersionData.DEWARP_RMS] = scores
         winner: tuple[Flattening | Unfound, Samples | None] = (
             Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL),

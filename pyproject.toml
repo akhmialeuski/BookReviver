@@ -157,7 +157,7 @@ name = "Plugin groups import the kit and never each other"
 type = "layers"
 containers = ["bookreviver.plugins"]
 layers = [
-    "cleanup | geometry | pages | split",
+    "background | cleanup | geometry | layout | pages | split",
     "kit",
 ]
 
