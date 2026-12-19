@@ -1,17 +1,20 @@
 """Local Tesseract LSTM models shared by the geometry, layout and cleanup processors."""
 
 from functools import lru_cache
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import Field
-from tesserocr import PyTessBaseAPI
+from tesserocr import RIL, PyTessBaseAPI, iterate_level
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.plugins.kit.base import Params
 from bookreviver.plugins.kit.models import install_model
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+    from tesserocr import PyResultIterator
 
     from bookreviver.ports.processing import ProcessorSettings
 
@@ -23,6 +26,7 @@ DIGESTS = {
     'ukr': 'd59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b',
 }
 TESSDATA_DIR: str = 'tessdata'
+SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
 NOT_CONFIGURED: str = 'Tesseract requires a configured model directory.'
 
 
@@ -90,3 +94,20 @@ def tesseract(settings: ProcessorSettings | None, language: str) -> PyTessBaseAP
     """
     directory = _model(_directory(settings), language)
     return PyTessBaseAPI(path=str(directory), lang=language)
+
+
+def recognized_symbols(engine: PyTessBaseAPI) -> Iterator[PyResultIterator]:
+    """Read only iterator positions for which Tesseract reports a symbol.
+
+    :param engine: OCR engine with a page and optional selection already set.
+    :type engine: PyTessBaseAPI
+    :yields: The current symbol, valid until the iterator advances.
+    :rtype: Iterator[PyResultIterator]
+    """
+    if not engine.Recognize() or not (iterator := engine.GetIterator()):
+        return
+    for item in iterate_level(iterator, SYMBOL_LEVEL):
+        # Recognition may succeed on a blank page or reach a non-text block.
+        # Empty checks the current level before GetUTF8Text can raise on it.
+        if not item.Empty(SYMBOL_LEVEL):
+            yield cast('PyResultIterator', item)

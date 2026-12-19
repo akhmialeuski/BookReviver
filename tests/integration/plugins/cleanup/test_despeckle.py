@@ -257,3 +257,28 @@ def test_recognized_symbols_only_keep_ink_that_would_be_removed(tmp_path: Path) 
         removed.append(read_gray(output.mask) > 0)
     unprotected, protected = removed
     assert not np.any(protected & ~unprotected)
+
+
+@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason='Russian tessdata is not installed')
+@pytest.mark.parametrize('specks', [0, 1], ids=['blank', 'one speck'])
+def test_recognized_symbols_on_a_page_without_text(specks: int, tmp_path: Path) -> None:
+    """Run the protection of recognized symbols on a page where Tesseract finds no text.
+
+    Tesseract still stops at one empty symbol on such a page and refuses its text, which must not fail the step.
+
+    :param specks: How many specks of dust the page holds.
+    :type specks: int
+    :param tmp_path: Temporary directory of the test.
+    :type tmp_path: Path
+    """
+    page = np.full((400, 700), PAPER, dtype=np.uint8)
+    if specks:
+        _paint_dust(page)
+    path = save(Image.fromarray(page), tmp_path / PAGE_NAME)
+    processor = Despeckle()
+    processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
+    output = run_step(processor, path, tmp_path, {STRENGTH: MAX_STRENGTH, 'protect_symbols': True})
+
+    assert output.image is not None
+    assert output.mask is not None

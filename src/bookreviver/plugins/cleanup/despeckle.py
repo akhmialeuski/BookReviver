@@ -19,13 +19,12 @@ what the step did.
 """
 
 import unicodedata
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, override
 
 import cv2
 import numpy as np
 from PIL import Image
 from pydantic import Field
-from tesserocr import RIL, iterate_level
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
@@ -33,7 +32,7 @@ from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
 from bookreviver.plugins.kit.cv_image import WHITE, write_png
-from bookreviver.plugins.kit.tess import LanguageParams, install_languages, tesseract
+from bookreviver.plugins.kit.tess import SYMBOL_LEVEL, LanguageParams, install_languages, recognized_symbols, tesseract
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -211,11 +210,10 @@ class Despeckle(InkProcessor, ModelUser):
         protected = np.zeros_like(ink)
         with tesseract(self.settings, language) as engine:
             engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
-            if engine.Recognize() and (iterator := engine.GetIterator()):
-                for item in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-                    if is_mark(item.GetUTF8Text(RIL.SYMBOL) or '') and (box := item.BoundingBox(RIL.SYMBOL)):
-                        left, top, right, bottom = box
-                        protected[top:bottom, left:right] = True
+            for item in recognized_symbols(engine=engine):
+                if is_mark(item.GetUTF8Text(SYMBOL_LEVEL) or '') and (box := item.BoundingBox(SYMBOL_LEVEL)):
+                    left, top, right, bottom = box
+                    protected[top:bottom, left:right] = True
         return protected
 
     @override

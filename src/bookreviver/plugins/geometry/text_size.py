@@ -1,12 +1,12 @@
 """Measure one recurring letter with Tesseract before placing it on the common sheet."""
 
 from statistics import median
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, override
 
 import numpy as np
 from PIL import Image
 from pydantic import Field
-from tesserocr import PT, RIL, iterate_level
+from tesserocr import PT
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
@@ -16,7 +16,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
 from bookreviver.plugins.kit.heron import detect, install_layout_model
-from bookreviver.plugins.kit.tess import LanguageParams, install_languages, tesseract
+from bookreviver.plugins.kit.tess import SYMBOL_LEVEL, LanguageParams, install_languages, recognized_symbols, tesseract
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -69,15 +69,12 @@ def _heights(engine: PyTessBaseAPI, letter: str, body: list[Rect] | None, scale:
     :rtype: list[float]
     """
     heights: list[float] = []
-    if not engine.Recognize() or not (iterator := engine.GetIterator()):
-        return heights
-    for symbol in iterate_level(iterator, cast('RIL', RIL.SYMBOL)):
-        # An iterator over a page with no text still stops at an empty symbol, whose text Tesseract refuses to give
-        if symbol.Empty(RIL.SYMBOL) or symbol.GetUTF8Text(RIL.SYMBOL) != letter:
+    for symbol in recognized_symbols(engine=engine):
+        if symbol.GetUTF8Text(SYMBOL_LEVEL) != letter:
             continue
         if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
-        left, top, right, bottom = symbol.BoundingBox(RIL.SYMBOL)
+        left, top, right, bottom = symbol.BoundingBox(SYMBOL_LEVEL)
         # Centre membership counts a glyph once even when neighbouring detections overlap.
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
