@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.step_settings import OutputMode
 from bookreviver.domain.versions import VersionData
@@ -25,7 +26,7 @@ STROKE = (143, 40, 148, 280)
 STAIN = (170, 330, 180, 340)
 BLOCK = LayoutRegion(kind='text', rect=FRAME)
 CAPTION = LayoutRegion(kind='caption', rect=FRAME)
-PICTURE = Block(kind='picture', rect=Rect(left=155, top=40, width=30, height=240), score=None)
+PICTURE = Block(kind=BlockKind.PICTURE, rect=Rect(left=155, top=40, width=30, height=240), score=None)
 PANEL = (155, 40, 185, 280)
 SCAN_DPI = 300
 PRINT_DPI = 600

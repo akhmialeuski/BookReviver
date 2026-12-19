@@ -1,21 +1,16 @@
 """SBB document binarization with the Berlin State Library's overlapping patch method."""
 
-from functools import lru_cache
 from itertools import batched, product
 from math import ceil
 from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-import onnxruntime
 
-from bookreviver.domain.errors import ConflictError
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
-from bookreviver.plugins.kit.models import install_model
+from bookreviver.plugins.kit.models import install_model, models_dir, onnx_session
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from numpy.typing import NDArray
 
     from bookreviver.plugins.kit.cv_image import Samples
@@ -25,7 +20,6 @@ REVISION = '8dfebface695a255df030f5c6f54f8dce4b04e59'
 URL = f'https://huggingface.co/nathansut1/sbb-binarization-onnx/resolve/{REVISION}/model_convtranspose.onnx'
 DIGEST = '2d9a88b8210bf1fa211c96f5686635b05aa7a873fdc9d1b8007df2a17ba046d8'
 MODEL_NAME: str = 'sbb.onnx'
-NOT_CONFIGURED: str = 'SBB requires a configured model directory.'
 # The original SBB implementation excludes 10% on each internal patch edge to avoid seams.
 MARGIN_SHARE = 0.1
 INK_CLASS = 1
@@ -38,35 +32,7 @@ def install_binarization_model(settings: ProcessorSettings | None) -> None:
     :type settings: ProcessorSettings | None
     :raises ConflictError: When no model folder was configured, or the graph cannot be downloaded or verified.
     """
-    install_model(_directory(settings) / MODEL_NAME, URL, DIGEST)
-
-
-def _directory(settings: ProcessorSettings | None) -> Path:
-    """Find the models directory of the settings.
-
-    :param settings: Local model folder settings.
-    :type settings: ProcessorSettings | None
-    :returns: The models directory.
-    :rtype: Path
-    :raises ConflictError: When no model folder was configured.
-    """
-    if settings is None:
-        raise ConflictError(NOT_CONFIGURED)
-    return settings.models_dir
-
-
-@lru_cache
-def _session(directory: Path) -> onnxruntime.InferenceSession:
-    """Open the pinned SBB U-Net and Vision Transformer graph.
-
-    :param directory: Local model folder.
-    :type directory: Path
-    :returns: CPU inference session.
-    :rtype: onnxruntime.InferenceSession
-    """
-    target = directory / MODEL_NAME
-    install_model(target, URL, DIGEST)
-    return onnxruntime.InferenceSession(str(target), providers=['CPUExecutionProvider'])
+    install_model(models_dir(settings) / MODEL_NAME, URL, DIGEST)
 
 
 def tile_origins(length: int, core: int, *, blend: bool) -> tuple[int, ...]:
@@ -133,22 +99,26 @@ def predict(
     :rtype: NDArray[np.bool_]
     :raises ConflictError: When no model folder was configured.
     """
-    model = _session(_directory(settings))
+    model = onnx_session(models_dir(settings) / MODEL_NAME, URL, DIGEST)
     size = int(model.get_inputs()[0].shape[1])
     margin = int(size * MARGIN_SHARE)
     core = size - 2 * margin
+
     height, width = image.shape[:2]
     ys = tile_origins(height, core, blend=blend)
     xs = tile_origins(width, core, blend=blend)
+
     # Reflect only missing context. The original SBB exclusion margin stays
     # intact even when reliable cores overlap at the final partial tile.
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB if image.ndim == COLOR_PLANES else cv2.COLOR_GRAY2RGB)
     padded = cv2.copyMakeBorder(
         rgb, margin, margin + ys[-1] + core - height, margin, margin + xs[-1] + core - width, cv2.BORDER_REFLECT
     )
+
     result = TileOutput((height, width), core, threshold)
     if blend:
         result.enable_blending(ys, xs)
+
     for group in batched(product(ys, xs), min(batch_size, len(ys) * len(xs)), strict=False):
         patches = np.empty((len(group), size, size, COLOR_PLANES), dtype=np.float32)
         for patch, (y, x) in zip(patches, group, strict=True):
@@ -157,6 +127,7 @@ def predict(
         scores = np.asarray(model.run(['activation_55'], {'input_1': patches})[0])
         for score, (y, x) in zip(scores, group, strict=True):
             result.add(y, x, score[margin : margin + core, margin : margin + core, INK_CLASS])
+
     return result.mask()
 
 

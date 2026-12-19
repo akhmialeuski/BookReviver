@@ -12,6 +12,7 @@ from tesserocr import PT
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.text_scale import NO_MEASUREMENT, PERCENT
@@ -19,7 +20,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.body_height import body_height
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
-from bookreviver.plugins.kit.heron import BODY_KINDS, detect, install_layout_model
+from bookreviver.plugins.kit.heron import detect, install_layout_model
 from bookreviver.plugins.kit.tess import (
     ANY_CONFIDENCE,
     FULL_CONFIDENCE,
@@ -84,7 +85,13 @@ class GlyphEvidence:
 
 
 class TypeParams(LanguageParams):
-    """Compare like characters, regardless of leading or the proportion of capitals."""
+    """Compare like characters, regardless of leading or the proportion of capitals.
+
+    :ivar letter: The character whose height is measured.
+    :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
+    :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
+    :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.
+    """
 
     letter: str = Field(
         default='\N{CYRILLIC SMALL LETTER O}',
@@ -171,7 +178,7 @@ def _body_symbol(regions: list[Block], x: float, y: float) -> bool:
     for region in regions:
         box = region.rect
         if box.left <= x < box.left + box.width and box.top <= y < box.top + box.height:
-            if region.kind not in BODY_KINDS:
+            if region.kind not in BlockKind.body():
                 return False
             found = True
     return found
@@ -193,10 +200,12 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, regions: list[Block] | N
     """
     heights = GlyphEvidence()
     letters = set(params.letter + params.additional_letters)
+
     for symbol in recognized_symbols(engine=engine):
         letter = symbol.GetUTF8Text(SYMBOL_LEVEL)
         if not letter or letter not in letters:
             continue
+
         # Use Tesseract's own typographic and confidence evidence. A drop
         # capital or a footnote index is a different size even in body text.
         if symbol.SymbolIsSuperscript() or symbol.SymbolIsSubscript() or symbol.SymbolIsDropcap():
@@ -205,12 +214,14 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, regions: list[Block] | N
             continue
         if regions is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
+
         left, top, right, bottom = symbol.BoundingBox(SYMBOL_LEVEL)
         # Centre membership counts a glyph once even when neighbouring detections overlap.
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
         if regions is None or _body_symbol(regions, x, y):
             heights.add(letter, symbol.BoundingBox(LINE_LEVEL), (bottom - top) / scale)
+
     return heights
 
 
@@ -273,19 +284,24 @@ class TextSize(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = TypeParams.model_validate(step_input.params)
+
         data = dict(step_input.input_data)
         data.pop(VersionData.BODY_HEIGHT_PX, None)
         data.pop(VersionData.NOTE_MIN_SCALE, None)
         if params.source_dpi:
             data[VersionData.DPI] = params.source_dpi
             data[VersionData.DPI_CORRECTED] = True
+
         with Image.open(step_input.image) as page, tesseract(self.settings, params.language) as engine:
             mode = color_mode_of(np.asarray(page), data)
             frame = content_frame_of(data, step_input.scale)
+
             left, top, right, bottom = 0, 0, page.width, page.height
             if frame:
                 left, top, right, bottom = frame.scaled(step_input.scale).pixel_bounds(*page.size)
+
             groups = GlyphEvidence()
             if left < right and top < bottom:
                 engine.SetImage(page)
@@ -309,5 +325,7 @@ class TextSize(ModelProcessor, ModelUser):
         data[VersionData.MATCH_TYPE] = sufficient and params.trust_letter
         data[VersionData.REFERENCE_COUNT] = groups.count
         data[VersionData.REFERENCE_LINES] = lines
+
         review = settle_review(data, None if sufficient else ReviewReason.LOW_CONFIDENCE, step_input.input_data)
+
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data, review=review)])

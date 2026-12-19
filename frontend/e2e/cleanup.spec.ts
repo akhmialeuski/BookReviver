@@ -98,12 +98,15 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
   page,
 }) => {
   test.setTimeout(SCENARIO_TIMEOUT_MS);
+
   // The scans are large and carry specks of dust, so the despeckling has something to remove at its own scale
   const folder = await writeSheetsFolder(PAGES, { scale: SCAN_SCALE, dust: DUST_SPECKS });
+
   const layer = page.getByTestId('editor-layer');
   const strip = page.getByTestId('strip-page');
   const marks = page.getByTestId('strip-content');
   const barSteps = page.getByTestId('bar-step');
+
   const settled = async (): Promise<void> => {
     await expect(page.getByTestId('editor-busy')).toHaveCount(0);
     await waitForIdleJobs(page, openBookId(page));
@@ -114,12 +117,14 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
       timeout: RUN_TIMEOUT_MS,
     });
   };
+
   const saves: string[] = [];
   page.on('request', (request) => {
     if (request.method() === 'PUT' && request.url().includes('/edits/cleanup/')) {
       saves.push(request.url().replace(/^.*\/edits\/cleanup\//, ''));
     }
   });
+
   let bookPath = '';
 
   await test.step('three sheets, one of them a plate, are cut to their frames by the Geometry stage', async () => {
@@ -163,6 +168,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await expect(page.getByRole('slider', { name: 'Window, px' })).toBeVisible();
     await expect(page.getByRole('slider', { name: 'Coefficient k' })).toBeVisible();
     await expect(page.getByTestId('stage-panel')).not.toContainText('output_dpi');
+
     const method = page
       .getByTestId('panel-settings')
       .locator('button[aria-haspopup="listbox"]')
@@ -172,29 +178,36 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     const swatch = page.getByLabel('Ink colour (RGB)', { exact: true });
     await expect(ink).toHaveValue('#000000');
     await expect(stain).toHaveValue('#BB5D38');
+
     await ink.fill('#7F5F1F');
     await expect(swatch).toHaveValue('#7f5f1f');
     await stain.fill('#7F3F1F');
     await stain.scrollIntoViewIfNeeded();
     await snap(page, 'cleanup-ink-samples');
+
     await swatch.fill('#000000');
     await expect(ink).toHaveValue('#000000');
     await stain.fill('#BB5D38');
+
     await expect(method).toHaveText('Sauvola');
     await page.getByRole('slider', { name: 'Coefficient k' }).scrollIntoViewIfNeeded();
     await snap(page, 'cleanup-method-form');
+
     await method.click();
     const offered = await page.getByRole('listbox').getByRole('option').allTextContents();
     expect(offered.map((name) => name.trim())).toEqual(METHODS);
     await snap(page, 'cleanup-neural-choice');
+
     await page.getByRole('option', { name: 'Su', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Window, px' })).toBeVisible();
     await expect(page.getByRole('slider', { name: 'Coefficient k' })).toHaveCount(0);
+
     await method.click();
     await page.getByRole('option', { name: 'Otsu', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Window, px' })).toHaveCount(0);
     await expect(page.getByRole('slider', { name: 'Stroke thickness' })).toBeVisible();
     await snap(page, 'cleanup-method-form-otsu');
+
     await method.click();
     await page.getByRole('option', { name: 'Sauvola', exact: true }).click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);

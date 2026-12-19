@@ -10,6 +10,7 @@ from PIL import Image
 
 from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.step_settings import OutputMode
 from bookreviver.domain.versions import VersionData
@@ -28,7 +29,7 @@ SHEET = (240, 240)
 FRONT = (40, 40, 46, 160)
 BACK = (116, 40, 122, 160)
 BACK_TONE = 168
-PICTURE = Block(kind='picture', rect=Rect(left=145, top=30, width=65, height=160), score=None)
+PICTURE = Block(kind=BlockKind.PICTURE, rect=Rect(left=145, top=30, width=65, height=160), score=None)
 FADED_PRINT = LayoutRegion(kind='text', rect=Rect(left=100, top=30, width=40, height=160))
 SHOW_THROUGH = 'suppress_showthrough'
 FRONT_POINT = (43, 70)

@@ -1,0 +1,50 @@
+"""The kinds of the blocks of a page, which a model of the layout finds or a person draws."""
+
+from bookreviver.domain.labels import LabeledStrEnum
+
+
+class BlockKind(LabeledStrEnum):
+    """What a block of a page holds.
+
+    The kinds up to the key and value region are the classes of the Docling Heron model, in the order it numbers them.
+    The rest only a person gives, when they draw the blocks of a page by hand.
+    """
+
+    CAPTION = 'caption', 'Caption'
+    FOOTNOTE = 'footnote', 'Footnote'
+    FORMULA = 'formula', 'Formula'
+    LIST_ITEM = 'list_item', 'List item'
+    PAGE_FOOTER = 'page_footer', 'Page footer'
+    PAGE_HEADER = 'page_header', 'Page header'
+    PICTURE = 'picture', 'Picture'
+    SECTION_HEADER = 'section_header', 'Section heading'
+    TABLE = 'table', 'Table'
+    TEXT = 'text', 'Paragraph'
+    TITLE = 'title', 'Title'
+    DOCUMENT_INDEX = 'document_index', 'Table of contents'
+    CODE = 'code', 'Code'
+    CHECKBOX_SELECTED = 'checkbox_selected', 'Ticked box'
+    CHECKBOX_UNSELECTED = 'checkbox_unselected', 'Empty box'
+    FORM = 'form', 'Form'
+    KEY_VALUE_REGION = 'key_value_region', 'Key and value'
+    PAGE_NUMBER = 'page_number', 'Page number'
+    RULE = 'rule', 'Rule'
+    ORNAMENT = 'ornament', 'Ornament'
+
+    @classmethod
+    def body(cls) -> frozenset[BlockKind]:
+        """Name the kinds of the running text of a page, which its type is measured on.
+
+        :returns: The paragraphs and the items of lists.
+        :rtype: frozenset[BlockKind]
+        """
+        return frozenset({cls.TEXT, cls.LIST_ITEM})
+
+    @classmethod
+    def artwork(cls) -> frozenset[BlockKind]:
+        """Name the kinds whose pixels are drawn rather than printed as type, which no cleanup may change.
+
+        :returns: The pictures and the ornaments.
+        :rtype: frozenset[BlockKind]
+        """
+        return frozenset({cls.PICTURE, cls.ORNAMENT})

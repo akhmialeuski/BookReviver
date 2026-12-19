@@ -23,12 +23,11 @@ import unicodedata
 from fractions import Fraction
 from functools import partial
 from math import isfinite
-from typing import TYPE_CHECKING, Final, cast, override
+from typing import TYPE_CHECKING, Final, override
 
 import cv2
 import numpy as np
 from pydantic import Field
-from tesserocr import RIL
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
@@ -39,7 +38,13 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
 from bookreviver.plugins.cleanup.symbols import symbol_mask
 from bookreviver.plugins.kit.cv_image import WHITE, ink_height, scan_area, write_png
-from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE, LanguageParams, install_languages
+from bookreviver.plugins.kit.tess import (
+    ANY_CONFIDENCE,
+    FULL_CONFIDENCE,
+    SYMBOL_LEVEL,
+    LanguageParams,
+    install_languages,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -89,6 +94,8 @@ class DespeckleParams(LanguageParams):
     :ivar minimum_confidence: Minimum confidence for an OCR veto.
     :ivar max_area_mm2: Physical size limit, or zero for relative strength.
     :ivar strength: 1 removes the smallest specks, 3 the largest.
+    :ivar side_reach: How far beside a letter a speck is kept, in letter heights.
+    :ivar protect_symbols: Whether the ink of the punctuation and accents Tesseract recognises is kept.
     :ivar protect_diacritics: Whether a speck near a letter is kept.
     """
 
@@ -222,6 +229,7 @@ class SpeckFinder:
         """
         specks = self._areas <= self._limit
         specks[0] = False  # Label 0 is the background
+
         if self._params.protect_diacritics and specks.any():
             letters = ~specks
             letters[0] = False
@@ -240,6 +248,7 @@ class SpeckFinder:
             protected = recognize()
             # Keep complete connected components even when only part of a mark lies in the OCR box.
             specks[self._labels[protected]] = False
+
         return np.asarray(specks[self._labels], dtype=np.bool_), int(specks.sum())
 
 
@@ -270,18 +279,21 @@ def protects_symbol(item: PyResultIterator, params: DespeckleParams, extra: froz
     :returns: Whether to protect components intersecting this symbol.
     :rtype: bool
     """
-    level = cast('RIL', RIL.SYMBOL)
-    if item.Confidence(level) < params.minimum_confidence:
+    if item.Confidence(SYMBOL_LEVEL) < params.minimum_confidence:
         return False
-    text = item.GetUTF8Text(level)
+
+    text = item.GetUTF8Text(SYMBOL_LEVEL)
     if not text:
         return False
+
     if params.protect_symbols and is_mark(text):
         return True
+
     # NFC equates composed and decomposed letters without equating case,
     # superscripts and ordinary digits as compatibility folding would.
     if extra and not extra.isdisjoint(unicodedata.normalize(CANONICAL_COMPOSITION, text)):
         return True
+
     # Indices can be ordinary letters in the OCR stream. Use Tesseract's
     # baseline classification instead of guessing a geometric threshold.
     return params.protect_notation and (
@@ -365,8 +377,11 @@ class Despeckle(InkProcessor, ModelUser):
             removed[area] = local
         cleaned = image.copy()
         cleaned[removed] = WHITE
+
         target = step_input.workdir / DESPECKLED_IMAGE_NAME
         write_png(cleaned, target, facts=step_input.input_data)
+
         mask = step_input.workdir / MASK_IMAGE_NAME
         write_png(np.multiply(removed, WHITE, dtype=np.uint8), mask)
+
         return self.finish(step_input, shown=target, samples=cleaned, data={VersionData.SPECKS: count}, mask=mask)

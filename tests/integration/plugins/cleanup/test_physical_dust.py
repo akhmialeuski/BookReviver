@@ -1,5 +1,6 @@
 """Physical limits for eight-connected components on full pages and previews."""
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,7 @@ from PIL import Image
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.despeckle import Despeckle
+from bookreviver.plugins.kit.models import NOT_CONFIGURED
 from tests.harness.images.runner import run_on
 
 
@@ -72,16 +74,20 @@ def test_ocr_runs_only_for_remaining_candidates(tmp_path: Path) -> None:
     page = Image.new('L', (200, 400), 'white')
     page.paste(0, (20, 100, 23, 120))
     page.paste(0, (20, 94, 22, 96))
+
     source = tmp_path / 'dot.png'
     page.save(source)
+
     params = {'max_area_mm2': 0.04, 'protect_symbols': True}
     output = run_on(Despeckle(), source, tmp_path, params, facts={VersionData.DPI: 254})
+
     assert output.data[VersionData.SPECKS] == 0
     assert output.image is not None
     with Image.open(output.image) as result:
         np.testing.assert_array_equal(result.convert('L'), page)
+
     # Recognition is still mandatory if a second isolated mark might be punctuation.
     page.paste(0, (160, 30, 162, 32))
     page.save(source)
-    with pytest.raises(ConflictError, match='Tesseract'):
+    with pytest.raises(ConflictError, match=re.escape(NOT_CONFIGURED)):
         run_on(Despeckle(), source, tmp_path, params, facts={VersionData.DPI: 254})

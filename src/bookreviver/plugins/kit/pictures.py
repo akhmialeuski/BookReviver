@@ -283,20 +283,25 @@ class PictureZones:
             cv2.MORPH_CLOSE,
             cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(PICTURE_JOIN_FACTOR * window),) * 2),
         )
+
         count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=PICTURE_CONNECTIVITY)
         least = PICTURE_MIN_AREA_SHARE * self._small.shape[0] * self._small.shape[1]
+
         if contours:
             keep = stats[:, cv2.CC_STAT_AREA] >= least
             keep[BACKGROUND_LABEL] = False
             return trace_pictures(np.asarray(keep[np.asarray(labels, dtype=np.int32)], dtype=np.uint8), self._size)
+
         zones: list[Zone] = []
         for label in range(1, count):
             if stats[label, cv2.CC_STAT_AREA] < least:
                 continue
+
             left, top = int(stats[label, cv2.CC_STAT_LEFT]), int(stats[label, cv2.CC_STAT_TOP])
             right = left + int(stats[label, cv2.CC_STAT_WIDTH])
             bottom = top + int(stats[label, cv2.CC_STAT_HEIGHT])
             zones.append(self._box(left, top, right, bottom))
+
         return zones
 
     def _box(self, left: int, top: int, right: int, bottom: int) -> Zone:

@@ -24,7 +24,13 @@ if TYPE_CHECKING:
 
 
 class LayoutParams(Params):
-    """Docling model thresholds and protection."""
+    """Docling model thresholds and protection.
+
+    :ivar confidence: Confidence below which a block the model finds is dropped.
+    :ivar overlap: Share of the union two blocks may have in common before the weaker is dropped.
+    :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
+    :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
+    """
 
     confidence: float = Field(
         default=CONFIDENCE,
@@ -111,15 +117,18 @@ class Layout(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = LayoutParams.model_validate(step_input.params)
         data = dict(step_input.input_data)
         scale = 1 / step_input.scale
         edit = step_input.edit
         manual = edit.geometry if edit and isinstance(edit.geometry, Regions) else Regions()
+
         with Image.open(step_input.image) as page:
             samples = np.asarray(page)
             mode = color_mode_of(samples, data)
             data.update(source_size_data(samples, step_input.scale))
+
             if manual.blocks is None:
                 detections = reading_order(detect(page, self.settings, params.confidence, params.overlap))
                 data[VersionData.BLOCKS] = [
@@ -130,12 +139,16 @@ class Layout(ModelProcessor, ModelUser):
                 detections = [_manual(b, page, step_input.scale) for b in manual.blocks]
                 data[VersionData.BLOCKS] = [b.to_data() for b in manual.blocks]
             found: list[Zone] = []
+
             if params.protect_blocks:
                 zones = picture_zones(page, detections, trace=params.trace_pictures)
                 found.extend(zone.scaled(scale) for zone in zones)
+
         previous = data.get(VersionData.PICTURE_REGIONS)
         if isinstance(previous, dict):
             found.extend(Regions.from_data(previous).zones)
+
         data[VersionData.ZONES] = [zone.to_data() for zone in found]
         data[VersionData.PICTURE_REGIONS] = Regions(zones=tuple(found) + manual.zones).to_data()
+
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data)])

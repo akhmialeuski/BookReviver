@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from tesserocr import PyTessBaseAPI
 
+    from bookreviver.domain.step_settings import OcrLanguage
     from bookreviver.ports.processing import ProcessorSettings
 
 
@@ -77,7 +78,7 @@ def check_smoothing(
     smoothed: NDArray[np.bool_],
     picture: NDArray[np.bool_] | None,
     settings: ProcessorSettings | None,
-    language: str,
+    language: OcrLanguage,
 ) -> SmoothingCheck | None:
     """Evaluate only visible text on the same scan for both candidates.
 
@@ -90,7 +91,7 @@ def check_smoothing(
     :param settings: Location of the OCR weights.
     :type settings: ProcessorSettings | None
     :param language: Tesseract trained language.
-    :type language: str
+    :type language: OcrLanguage
     :returns: Comparison or None if there is no visible difference.
     :rtype: SmoothingCheck | None
     """
