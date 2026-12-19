@@ -457,6 +457,7 @@ class RecipeRun(StageWork):
         """
         steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
         fields = self.engine.book_fields(steps)
+
         if fields is not None:
             processor = steps[fields.position].processor_key
             fresh = measurements.get(processor, {})

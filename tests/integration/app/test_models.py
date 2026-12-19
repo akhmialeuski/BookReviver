@@ -16,6 +16,7 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.app import models
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.cleanup import sbb
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.despeckle import Despeckle
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from bookreviver.core.plugins import ModelUser
 
 MODEL_BYTES: bytes = b'a model of a test'
-LANGUAGE: str = 'rus'
+LANGUAGE: OcrLanguage = OcrLanguage.RUS
 TRAINED_DATA: str = f'{LANGUAGE}.traineddata'
 UNREACHABLE: str = 'no route'
 
@@ -137,10 +138,13 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
     trained = tmp_path / tess.TESSDATA / TRAINED_DATA
     trained.parent.mkdir()
     trained.write_bytes(MODEL_BYTES)
+
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         (tmp_path / name).write_bytes(MODEL_BYTES)
+
     monkeypatch.setattr(httpx, 'stream', refuse)
     models.main([str(tmp_path)])
+
     assert trained.read_bytes() == MODEL_BYTES
 
 

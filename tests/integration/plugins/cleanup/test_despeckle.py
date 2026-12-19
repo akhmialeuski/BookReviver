@@ -8,17 +8,24 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
-from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorScope, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH, NARROW_SIDE_REACH, Despeckle
+from bookreviver.plugins.cleanup.despeckle import (
+    MAX_STRENGTH,
+    NARROW_SIDE_REACH,
+    Despeckle,
+    DespeckleParams,
+    SpeckFinder,
+    is_mark,
+)
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.cleanup_pages import INK, PAPER, marks_line, read_gray, run_step
 from tests.harness.images.samples import save
 from tests.harness.images.scans import SCANS_DIR
+from tests.harness.models import MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
 
 if TYPE_CHECKING:
     from bookreviver.core.plugins import Processor
@@ -33,8 +40,6 @@ DUST_AT: tuple[int, int] = (60, 560)
 DUST_SIDE_PX: int = 3
 # A black speck inside a gray picture, whose tones are not ink
 PICTURE_TONE: int = 90
-MODELS_DIR: Path = ProcessingSettings().models_dir.resolve()
-RUSSIAN_MODEL: Path = MODELS_DIR / 'tessdata/rus.traineddata'
 # The gray level that splits the clean scan into ink and paper
 INK_THRESHOLD: int = 128
 
@@ -237,7 +242,7 @@ class TestDespeckle:
             fx_despeckle.run(step_input)
 
 
-@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason='Russian tessdata is not installed')
+@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
 def test_recognized_symbols_only_keep_ink_that_would_be_removed(tmp_path: Path) -> None:
     """Verify the protection of recognized punctuation and accents takes away nothing the step keeps without it.
 
@@ -246,14 +251,73 @@ def test_recognized_symbols_only_keep_ink_that_would_be_removed(tmp_path: Path) 
     """
     page = read_gray(SCANS_DIR / 'book_clean_page.jpg')
     path = save(Image.fromarray(np.where(page < INK_THRESHOLD, INK, PAPER).astype(np.uint8)), tmp_path / PAGE_NAME)
+
     removed = []
+
     for protect in (False, True):
         processor = Despeckle()
         processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
         workdir = tmp_path / str(protect)
         workdir.mkdir()
+
         output = run_step(processor, path, workdir, {STRENGTH: MAX_STRENGTH, 'protect_symbols': protect})
         assert output.mask is not None
         removed.append(read_gray(output.mask) > 0)
+
     unprotected, protected = removed
     assert not np.any(protected & ~unprotected)
+
+
+@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+@pytest.mark.parametrize('specks', [0, 1], ids=['blank', 'one speck'])
+def test_recognized_symbols_on_a_page_without_text(specks: int, tmp_path: Path) -> None:
+    """Run the protection of recognized symbols on a page where Tesseract finds no text.
+
+    Tesseract still stops at one empty symbol on such a page and refuses its text, which must not fail the step.
+
+    :param specks: How many specks of dust the page holds.
+    :type specks: int
+    :param tmp_path: Temporary directory of the test.
+    :type tmp_path: Path
+    """
+    page = np.full((400, 700), PAPER, dtype=np.uint8)
+    if specks:
+        _paint_dust(page)
+    path = save(Image.fromarray(page), tmp_path / PAGE_NAME)
+    processor = Despeckle()
+    processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
+    output = run_step(processor, path, tmp_path, {STRENGTH: MAX_STRENGTH, 'protect_symbols': True})
+
+    assert output.image is not None
+    assert output.mask is not None
+
+
+@pytest.mark.parametrize('symbol', ['i', 'j', 'ё', 'й', 'ї', '…', ',', ';', ':', '!', '?'])
+def test_dotted_letters_and_punctuation_have_protected_marks(symbol: str) -> None:
+    """Include decomposed accents and Unicode punctuation.
+
+    :param symbol: A letter with a dot or an accent, or a punctuation mark.
+    :type symbol: str
+    """
+    assert is_mark(symbol)
+
+
+def test_whole_component_survives_even_if_ocr_box_intersects_one_pixel() -> None:
+    """Keep a connected comma but remove an equal-sized isolated stain."""
+    ink = np.zeros((1000, 300), dtype=np.bool_)
+    ink[60:85, 40:46] = True
+    ink[80:82, 60] = True
+    ink[80:82, 120] = True
+
+    protected = np.zeros_like(ink)
+    protected[80, 60] = True
+
+    expected = np.zeros_like(ink)
+    expected[80:82, 120] = True
+
+    removed, count = SpeckFinder(ink, DespeckleParams(strength=3, protect_diacritics=False)).find(lambda: protected)
+
+    assert count == 1
+    np.testing.assert_array_equal(removed, expected)
