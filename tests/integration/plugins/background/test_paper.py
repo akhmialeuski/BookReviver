@@ -147,7 +147,7 @@ class TestPaper:
         expected[15:55, 60:90] = image[15:55, 60:90]
 
         output = run_on(
-            Paper(), source, tmp_path, {'surface': 'book', 'book_colour': BOOK_COLOUR, 'span': 7}, facts=facts
+            Paper(), source, tmp_path, {'surface': 'book', 'book_colour': BOOK_COLOUR, SPAN: 7}, facts=facts
         )
 
         assert output.image is not None
@@ -198,7 +198,7 @@ class TestPaper:
         source = save(Image.fromarray(samples), tmp_path / 'gutter.png')
         expected = np.where(gray == 0, 0, 255).astype(np.uint8)
 
-        paper = run_on(Paper(), source, tmp_path, {'surface': 'white', 'span': 31})
+        paper = run_on(Paper(), source, tmp_path, {'surface': 'white', SPAN: 31})
 
         assert paper.image is not None
         with Image.open(paper.image) as restored:

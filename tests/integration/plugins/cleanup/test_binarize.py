@@ -90,7 +90,7 @@ PROPERTIES: str = 'properties'
 CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
-    'otsu': {'text_threshold'},
+    'otsu': {TEXT_THRESHOLD},
     'neural': {'probability'},
     'sauvola': {WINDOW, K},
     'wolf': {WINDOW, K},
@@ -103,18 +103,18 @@ WINDOW_FIELDS: dict[str, set[str]] = {
 COMMON_FIELDS: set[str] = {
     MODE,
     STAIN_STRENGTH,
-    'illumination_span',
+    ILLUMINATION_SPAN,
     STAIN_RGB,
     TWO_STAINS,
     SECOND_STAIN_RGB,
-    'paper_rgb',
+    PAPER_RGB,
     INK_RGB,
     ORIGINAL_PICTURES,
     'picture_contours',
-    'heron_pictures',
+    HERON_PICTURES,
     'use_layout_pictures',
     'thickness',
-    'smooth',
+    SMOOTH,
     OUTPUT_DPI_PARAM,
     METHOD,
 }
@@ -580,7 +580,7 @@ class TestBinarize:
         """
         truth = text_ink()
         image = save(Image.fromarray(lit_unevenly(truth)), tmp_path / PAGE_NAME)
-        output = run_step(fx_binarize, image, tmp_path, {'smooth': True})
+        output = run_step(fx_binarize, image, tmp_path, {SMOOTH: True})
         assert output.image is not None
         assert _f_measure(read_gray(output.image), truth) >= MIN_F_MEASURE
 

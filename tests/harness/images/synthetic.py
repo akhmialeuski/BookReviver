@@ -18,6 +18,7 @@ import numpy as np
 from attrs import frozen
 from PIL import Image, ImageDraw, ImageOps
 
+from bookreviver.plugins.geometry.text_lines import LineSample
 from tests.harness.images.samples import (
     INK,
     MARGIN_PX,
@@ -42,6 +43,8 @@ SHADOW_SIGMA_PX: float = 22.0
 PICTURE_ROWS: tuple[float, float] = (0.38, 0.52)
 PICTURE_COLUMNS: tuple[float, float] = (0.3, 0.7)
 PICTURE_SEED: int = 11
+# Columns of a baseline that ``horizontal_line`` makes unless told otherwise
+LINE_SAMPLES: int = 10
 
 
 @frozen(kw_only=True)
@@ -291,6 +294,19 @@ def bend_columns(
         values = np.interp(rows - shifts[column], rows, image[:, column].astype(np.float64), left=fill, right=fill)
         bent[:, column] = np.round(values).astype(np.uint8)
     return bent, shifts
+
+
+def horizontal_line(y: float, width: int = LINE_SAMPLES) -> LineSample:
+    """Make a straight baseline with one sample at each column from the left edge.
+
+    :param y: The ordinate of the baseline.
+    :type y: float
+    :param width: How many columns the line has a sample at.
+    :type width: int
+    :returns: The samples, equally spaced.
+    :rtype: LineSample
+    """
+    return LineSample(x=np.arange(width, dtype=np.float64), y=np.full(width, y, dtype=np.float64))
 
 
 def draw_picture_page() -> NDArray[np.uint8]:
