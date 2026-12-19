@@ -3,17 +3,23 @@
 from typing import TYPE_CHECKING
 
 import pytest
+from PIL import Image
 
+from bookreviver.core.content import BookContent
+from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.margins import NormalizeParam
-from bookreviver.domain.pages import PageKind, RecipeKind
+from bookreviver.domain.pages import ContentType, PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
-from tests.harness.builders.geometry_books import NORMALIZE, SPLIT_NONE, sheet
+from bookreviver.plugins.geometry.normalize_book import NormalizeBook
+from tests.harness.builders.domain import open_for
+from tests.harness.builders.geometry_books import NORMALIZE, SHEET_SIZE_PX, SPLIT_NONE, sheet
+from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.spreads import book_of, head_of, run_stage
-from tests.harness.images.samples import png_bytes
+from tests.harness.images.samples import PAPER, png_bytes
 
 if TYPE_CHECKING:
     from tests.harness.builders.processing import ProcessingKit
@@ -134,3 +140,63 @@ async def test_unrelated_plate_type_cannot_change_repeated_text_placement(
         assert frame.left + frame.width + opposite.left == pytest.approx(version.data[VersionData.WIDTH_PX])
         targets.append(tuple(version.params[field] for field in fields))
     assert len(set(targets)) == 1, targets
+
+
+MIXED_ROLES = (PageKind.TEXT, PageKind.PLATE, PageKind.PLATE, PageKind.BLANK)
+
+
+async def test_independent_axes_cover_blank_and_picture_pages(fx_cv_kit: ProcessingKit) -> None:
+    """Combine dimensions from different plates even when a blank page supplies no box.
+
+    :param fx_cv_kit: Real OpenCV services.
+    :type fx_cv_kit: ProcessingKit
+    """
+    kit = fx_cv_kit
+    actor, book_id = await kit.seed_book()
+    for index, kind in enumerate(MIXED_ROLES):
+        image = Image.new('L', SHEET_SIZE_PX, PAPER) if kind is PageKind.BLANK else sheet(FIRST)
+        await kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(image))
+    text, _, mono, blank = await book_of(book_id, databases=kit.databases)
+
+    await make_page_service((kit.events, kit.board)).update(
+        open_for(actor, book_id), mono.id, PageChanges(content_type=ContentType.BW_PICTURE)
+    )
+    width, height = COMMON_SHEET
+    for recipe in RecipeKind:
+        split = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
+        await kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, split, kind=recipe)
+        params: dict[str, object] = {}
+        if recipe is RecipeKind.COLOR_PICTURE:
+            params.update(page_width=width, book_dpi=PRINT_DPI, keep_type=True)
+        if recipe is RecipeKind.BW_PICTURE:
+            params.update(page_height=height, keep_type=True)
+        draft = RecipeDraft(steps=[Step(processor_key=NORMALIZE, params=params)])
+        await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft, kind=recipe)
+    await run_stage(kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+    pages = await book_of(book_id, databases=kit.databases)
+    for selection in (None, (text.id, blank.id), (blank.id,), (mono.id,), None):
+        await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=selection))
+        for page in pages:
+            version = await head_of(kit, book_id, page, Stage.GEOMETRY)
+            assert (version.data[VersionData.WIDTH_PX], version.data[VersionData.HEIGHT_PX]) == COMMON_SHEET
+
+
+@pytest.mark.parametrize('manual', [False, True])
+async def test_preview_without_measured_pages(fx_cv_kit: ProcessingKit, *, manual: bool) -> None:
+    """Do not invent a book format for an empty preview or replace an explicit one.
+
+    :param fx_cv_kit: Test book repositories.
+    :type fx_cv_kit: ProcessingKit
+    :param manual: Whether the recipe already contains a complete format.
+    :type manual: bool
+    """
+    _, book_id = await fx_cv_kit.seed_book()
+    params: dict[str, object] = {}
+    if manual:
+        width, height = COMMON_SHEET
+        params.update(page_width=width, page_height=height, book_dpi=PRINT_DPI, line_height=PLATE_PITCH)
+    plugin = NormalizeBook(NORMALIZE)
+    fields = await fx_cv_kit.databases.open(book_id).read(
+        lambda repos: plugin.from_book(BookContent(repos), Stage.GEOMETRY, params, {})
+    )
+    assert fields == {}
