@@ -463,6 +463,9 @@ class LayoutRegion:
     :ivar rect: The frame, in the pixels of the image.
     """
 
+    KIND_KEY: ClassVar[str] = 'kind'
+    RECT_KEY: ClassVar[str] = 'rect'
+
     kind: BlockKind = field(converter=BlockKind)
     rect: Rect
 
@@ -472,7 +475,18 @@ class LayoutRegion:
         :returns: The block kind and frame.
         :rtype: dict[str, object]
         """
-        return {'kind': self.kind, 'rect': self.rect.to_data()}
+        return {self.KIND_KEY: self.kind.value, self.RECT_KEY: self.rect.to_data()}
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Build a block from the JSON data ``to_data`` wrote.
+
+        :param data: The kind and the frame.
+        :type data: Mapping[str, Any]
+        :returns: The block.
+        :rtype: Self
+        """
+        return cls(kind=data[cls.KIND_KEY], rect=Rect.from_data(data[cls.RECT_KEY]))
 
 
 @frozen(kw_only=True)
@@ -480,14 +494,16 @@ class Regions:
     """The picture zones the user added to the ones a step found, or removed from them, in the order they drew them.
 
     :ivar zones: The zones, each applied after the one before it.
+    :ivar blocks: The blocks of the page in reading order as the user left them, an empty tuple for a page they left
+                  with none, or None for a page whose blocks the step finds.
     """
 
     ZONES_KEY: ClassVar[str] = 'zones'
+    BLOCKS_KEY: ClassVar[str] = 'blocks'
 
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
 
     zones: tuple[Zone, ...] = ()
-    # None requests detection. An explicitly empty tuple describes a page with no blocks.
     blocks: tuple[LayoutRegion, ...] | None = None
 
     def scaled(self, factor: float) -> Self:
@@ -512,9 +528,11 @@ class Regions:
         :rtype: dict[str, Any]
         """
         data: dict[str, Any] = {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
+
         # Preserve the serialized representation and edit hashes of picture-only corrections.
         if self.blocks is not None:
-            data['blocks'] = [block.to_data() for block in self.blocks]
+            data[self.BLOCKS_KEY] = [block.to_data() for block in self.blocks]
+
         return data
 
     @classmethod
@@ -527,8 +545,9 @@ class Regions:
         :rtype: Self
         """
         blocks = None
-        if 'blocks' in data:
-            blocks = tuple(LayoutRegion(kind=b['kind'], rect=Rect.from_data(b['rect'])) for b in data['blocks'])
+        if cls.BLOCKS_KEY in data:
+            blocks = tuple(LayoutRegion.from_data(block) for block in data[cls.BLOCKS_KEY])
+
         return cls(zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]), blocks=blocks)
 
 
