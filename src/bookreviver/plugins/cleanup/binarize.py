@@ -144,6 +144,8 @@ class CommonParams(Params):
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar ink_rgb: Colour of a clean stroke after paper compensation.
     :ivar stain_rgb: Reference colour of the stain after paper compensation.
+    :ivar heron_pictures: Whether Docling Heron finds the pictures of a mixed page before the threshold.
+    :ivar picture_contours: Whether a picture of a mixed page follows its outer border instead of its rectangle.
     :ivar original_pictures: Keep the original colour and brightness within mixed picture zones.
     :ivar thickness: How much thinner (below zero) or thicker (above zero) the strokes come out.
     :ivar smooth: Whether the staircase of the edges is rounded.
@@ -334,7 +336,11 @@ class BradleyParams(WindowParams):
 
 
 class NeuralParams(CommonParams):
-    """SBB ink probabilities on overlapping colour patches."""
+    """SBB ink probabilities on overlapping colour patches.
+
+    :ivar method: The SBB network.
+    :ivar probability: Probability of ink above which a pixel is a stroke.
+    """
 
     model_config = ConfigDict(title='SBB neural network')
     method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)

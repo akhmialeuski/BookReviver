@@ -35,7 +35,14 @@ def scale_factor(measured: float, wanted: float, max_change: float) -> float | N
 
 @frozen(kw_only=True)
 class TypeTarget:
-    """A physical scale followed by an optional correction for the measured type size."""
+    """A physical scale followed by an optional correction for the measured type size.
+
+    :ivar dpi: Resolution of the book, or zero when the pages are not brought to one.
+    :ivar letters: Height of the reference letter in pixels of the book, or zero to go by the line height.
+    :ivar pitch: Distance between the lines in pixels of the book, or zero when the book has none.
+    :ivar limit: How far the type of a page may be from the target, in percent of the target, before it is left for
+                 review.
+    """
 
     dpi: float
     letters: float

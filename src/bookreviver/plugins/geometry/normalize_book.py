@@ -84,6 +84,9 @@ class BlockMeasure:
     :ivar height: Height of the content box in the same pixels.
     :ivar line_height: Distance between the lines of the box in those pixels, or None when the step found none.
     :ivar dpi: Resolution of the pixels of the full image, or None when the page has none.
+    :ivar letters: Height of the reference letter in those pixels, or zero when the step measured none.
+    :ivar keep_type: Whether the page keeps the physical size of its type.
+    :ivar match: Whether the letter is trusted over the resolution the scan recorded.
     """
 
     width: float
@@ -139,6 +142,8 @@ class PageSetting:
     :ivar line_height: Distance between the lines the page was brought to, in pixels.
     :ivar width: Width of the page in pixels.
     :ivar height: Height of the page in pixels.
+    :ivar dpi: Resolution the page was brought to, or zero when it was not brought to one.
+    :ivar letters: Height of the reference letter the page was brought to, in pixels, or zero.
     """
 
     line_height: float

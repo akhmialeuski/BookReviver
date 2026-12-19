@@ -28,7 +28,13 @@ if TYPE_CHECKING:
 
 
 class TypeParams(LanguageParams):
-    """Compare like characters, regardless of leading or the proportion of capitals."""
+    """Compare like characters, regardless of leading or the proportion of capitals.
+
+    :ivar letter: The character whose height is measured.
+    :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
+    :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
+    :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.
+    """
 
     letter: str = Field(
         default='\N{CYRILLIC SMALL LETTER O}',

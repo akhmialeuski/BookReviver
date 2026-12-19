@@ -112,12 +112,13 @@ class FlatteningField:
     def from_mesh(cls, mesh: Mesh, width: int, *, local: bool = False) -> FlatteningField:
         """Make the field that straightens the curves of a mesh.
 
-        :param local: Interpolate each interval of the manual gutter mesh independently.
-        :type local: bool
         :param mesh: The curves, in the pixels of the page.
         :type mesh: Mesh
         :param width: Width of the page in pixels.
         :type width: int
+        :param local: Whether each interval between two nodes of a curve is followed on its own, as a mesh drawn at the
+                      gutter by hand needs.
+        :type local: bool
         :returns: The field.
         :rtype: FlatteningField
         :raises ConflictError: If the curves are so close at the middle of the page that fewer than two remain.

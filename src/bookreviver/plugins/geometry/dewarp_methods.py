@@ -247,13 +247,12 @@ class PageEdgesMethod:
     def __init__(self, image: Samples, *, max_residual: float, gutter_percent: int = 0) -> None:
         """Shrink the page and keep the limit.
 
-        :param gutter_percent: Share of each end to fit locally, zero for global curves.
-        :type gutter_percent: int
-
         :param image: The samples of the page.
         :type image: Samples
         :param max_residual: Residual above which the page is marked for review, in pixels per thousand of the width.
         :type max_residual: float
+        :param gutter_percent: Share of each end of a curve fitted on its own, zero for one curve across the page.
+        :type gutter_percent: int
         """
         self._gutter_percent = gutter_percent
         height, width = image.shape[:2]

@@ -66,6 +66,8 @@ class DespeckleParams(LanguageParams):
     """How much is taken for dust, and whether the marks that belong to the letters are kept.
 
     :ivar strength: 1 removes the smallest specks, 3 the largest.
+    :ivar side_reach: How far beside a letter a speck is kept, in letter heights.
+    :ivar protect_symbols: Whether the ink of the punctuation and accents Tesseract recognises is kept.
     :ivar protect_diacritics: Whether a speck near a letter is kept.
     """
 

@@ -40,7 +40,15 @@ PAPER_KEY: Final[str] = 'background.paper'
 
 
 class PaperParams(Params):
-    """Physical extent of the largest dark mark and the target paper."""
+    """Physical extent of the largest dark mark and the target paper.
+
+    :ivar surface: What the paper becomes: one colour of the book, white, a sample, the median of the page or its
+                   texture.
+    :ivar book_colour: The one colour of the book, or empty to measure it across the book.
+    :ivar colour: The colour the paper becomes when the surface is a sample.
+    :ivar span: Side in pixels of the scan of the window whose closing wipes the strokes out of the paper estimate.
+    :ivar clear_margins: Whether the space outside the frame of the text is painted with the paper.
+    """
 
     surface: Annotated[PaperSurface, labelled(PaperSurface)] = Field(
         default=DEFAULT_SURFACE,

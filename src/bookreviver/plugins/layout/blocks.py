@@ -24,7 +24,13 @@ if TYPE_CHECKING:
 
 
 class LayoutParams(Params):
-    """Docling model thresholds and protection."""
+    """Docling model thresholds and protection.
+
+    :ivar confidence: Confidence below which a block the model finds is dropped.
+    :ivar overlap: Share of the union two blocks may have in common before the weaker is dropped.
+    :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
+    :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
+    """
 
     confidence: float = Field(
         default=CONFIDENCE,

@@ -129,6 +129,7 @@ class TextLinesParams(ResidualParams):
 class PageEdgesParams(ResidualParams):
     """The bend found by the top and the bottom edge of the sheet.
 
+    :ivar gutter_percent: Share of each end of an edge fitted on its own, zero for one curve across the sheet.
     :ivar method: The edges of the sheet.
     """
 
@@ -152,8 +153,11 @@ class PageEdgesParams(ResidualParams):
 class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
-    :ivar method: The UVDoc network.
+    :ivar compare_methods: Whether the method that leaves the straightest rows of text is kept.
+    :ivar gutter_percent: Share of each end of an edge fitted on its own when the methods are compared, zero for one
+                          curve across the sheet.
     :ivar verify_text: Require a measurable improvement of the rows of a text page.
+    :ivar method: The UVDoc network.
     """
 
     model_config = ConfigDict(title='UVDoc network')
