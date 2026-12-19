@@ -1770,6 +1770,17 @@ export const MESSAGES = {
       moreControl: 'More control',
       fewerControls: 'Fewer controls',
     },
+    paper: {
+      sample: 'Pick paper colour',
+      protect: 'Protect ink',
+      clear: 'Clean stain',
+      undo: 'Undo stroke',
+      reset: 'Use recipe colour',
+      hint: 'Pick a point on unprinted paper. The step samples it from the input scan on each run.',
+      paint:
+        'Drag over the page. Green keeps the original pixels. Red paints with the paper colour. The last stroke wins.',
+      sampled: (x: number, y: number) => `Paper sample at (${x}, ${y})`,
+    },
     regions: {
       name: 'Picture zones',
       readingOrder: 'Reading order',

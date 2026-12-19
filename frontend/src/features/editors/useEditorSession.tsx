@@ -12,7 +12,11 @@ import {
 } from '@/features/editors/registry';
 import type { EditorScene } from '@/features/editors/scene';
 import type { EditorSession, StepChoice } from '@/features/editors/session';
-import { type StepSettings, StepSettingsContext } from '@/features/editors/stepSettings';
+import {
+  type StepSettings,
+  StepSettingsContext,
+  usePaperTools,
+} from '@/features/editors/stepSettings';
 import type { PageContext } from '@/features/editors/types';
 import { useHeld } from '@/features/editors/useHeld';
 import { usePictureSize } from '@/features/editors/usePictureSize';
@@ -263,6 +267,7 @@ export function useEditorSession({
   const saved = edits?.find((candidate) => candidate.step_id === step?.step_id);
   const savedGeometry: Geometry | null = saved?.geometry ?? null;
 
+  const paperTools = usePaperTools(`${current?.page.id}|${step?.step_id}`);
   const [opened, setOpened] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const heldShapes = useRef(0);
@@ -487,6 +492,7 @@ export function useEditorSession({
   };
   const saving = save.isPending || remove.isPending;
   const stepSettings: StepSettings = {
+    ...(processor.paper_tools ? { paper: paperTools } : {}),
     values: pageSettingsOfStep?.effective ?? step?.params ?? {},
     set: setSetting,
     busy: saving || setting.isPending || wanted !== null || run.isPending,

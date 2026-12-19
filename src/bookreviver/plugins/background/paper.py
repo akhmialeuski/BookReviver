@@ -13,6 +13,7 @@ from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import PaperParam, PaperSurface
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.background.corrections import Corrections
 from bookreviver.plugins.background.paper_book import DEFAULT_SURFACE, PaperBook
 from bookreviver.plugins.kit.base import HexColour, ModelProcessor, OptionalHexColour, Params, labelled
 from bookreviver.plugins.kit.cv_image import (
@@ -29,7 +30,6 @@ from bookreviver.plugins.kit.cv_image import (
     write_png,
 )
 from bookreviver.plugins.kit.illumination import paper_field
-from bookreviver.plugins.kit.pictures import PictureZones
 from bookreviver.plugins.kit.print_areas import print_areas
 from bookreviver.ports.processing import StepOutput, StepResult
 
@@ -217,14 +217,14 @@ def restore(
 
 
 def _restore_sheet(
-    image: Samples, protected: Samples, params: PaperParams, step_input: StepInput, frame: Rect | None
+    image: Samples, corrections: Corrections, params: PaperParams, step_input: StepInput, frame: Rect | None
 ) -> tuple[Samples, str]:
     """Restore the measured scan, fill unused text space and retain protected artwork.
 
     :param image: Placed page.
     :type image: Samples
-    :param protected: Final artwork mask.
-    :type protected: Samples
+    :param corrections: Final artwork mask.
+    :type corrections: Corrections
     :param params: Target surface and margin policy.
     :type params: PaperParams
     :param step_input: Placement metadata and scale.
@@ -234,6 +234,7 @@ def _restore_sheet(
     :returns: Restored sheet and measured colour.
     :rtype: tuple[Samples, str]
     """
+    protected = corrections.excluded
     facts = step_input.input_data
     # Restrict both passes of morphological closing and the texture
     # filter to observed pixels. A white margin is not an observation of
@@ -262,6 +263,8 @@ def _restore_sheet(
     if clearing:
         np.copyto(page, tone, where=domain_mask[..., None].astype(np.bool_))
     cv2.copyTo(image, protected, page)
+    if corrections.cleared is not None:
+        np.copyto(page, tone, where=corrections.cleared[..., None].astype(np.bool_))
     return page, sample
 
 
@@ -272,7 +275,8 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key=PAPER_KEY,
-        version='8',
+        version='9',
+        paper_tools=True,
         book_fields=(PaperParam.BOOK_COLOUR.value,),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
@@ -303,14 +307,13 @@ class Paper(ModelProcessor):
         facts = step_input.input_data
         stored = facts.get(VersionData.PICTURE_REGIONS)
         found = Regions.from_data(stored) if isinstance(stored, dict) else Regions()
-        extra = (
-            step_input.edit.geometry.zones if step_input.edit and isinstance(step_input.edit.geometry, Regions) else ()
-        )
-        regions = Regions(zones=found.zones + extra)
-        protected = PictureZones.paint(image.shape, regions.scaled(step_input.scale))
+        corrections = Corrections.of(image, found, step_input)
+        if corrections.colour:
+            # A picked page has its own tone and must not vote for the common book colour.
+            params = params.model_copy(update={'surface': PaperSurface.SAMPLE, 'colour': corrections.colour})
 
         frame = content_frame_of(facts)
-        page, sample = _restore_sheet(image, protected, params, step_input, frame)
+        page, sample = _restore_sheet(image, corrections, params, step_input, frame)
         data = image_data(page, facts, ColorMode.COLOR) | source_size_data(image, step_input.scale)
 
         if VersionData.SCAN_FRAME in facts:
@@ -321,7 +324,7 @@ class Paper(ModelProcessor):
             data[VersionData.CONTENT_FRAME] = frame.to_data()
 
         data[VersionData.ZONES] = found.to_data()[Regions.ZONES_KEY]
-        data[VersionData.PICTURE_REGIONS] = regions.to_data()
+        data[VersionData.PICTURE_REGIONS] = corrections.regions.to_data()
         if VersionData.BLOCKS in facts:
             data[VersionData.BLOCKS] = facts[VersionData.BLOCKS]
 

@@ -138,6 +138,7 @@ class ProcessorSpec:
                        step that needs one page only.
     :ivar measure: What the step finds on each page that the strip compares with the rest of the book, so a page that
                    departs from it is listed, or None for a step that finds nothing to compare.
+    :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
     :ivar reading_order: Whether the step finds the blocks of a page in the order they are read, so the editor of its
                          regions draws them and lets the user change them.
     """
@@ -160,6 +161,7 @@ class ProcessorSpec:
     requires_after: tuple[OrderRule, ...] = ()
     book_fields: tuple[str, ...] = ()
     measure: StepMeasure | None = None
+    paper_tools: bool = False
     reading_order: bool = False
 
     @property

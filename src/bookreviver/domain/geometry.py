@@ -12,7 +12,7 @@ step that writes meshes brings the port that reads them.
 """
 
 import math
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self, override
 
 from attrs import evolve, field, frozen, validators
 
@@ -538,12 +538,16 @@ class Regions:
     ZONES_KEY: ClassVar[str] = 'zones'
     BLOCKS_KEY: ClassVar[str] = 'blocks'
     REFRESH_BLOCKS_KEY: ClassVar[str] = 'refresh_blocks'
+    SAMPLE_KEY: ClassVar[str] = 'paper_point'
+    MARKS_KEY: ClassVar[str] = 'paper_marks'
 
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
 
     zones: tuple[Zone, ...] = ()
     blocks: tuple[LayoutRegion, ...] | None = None
     refresh_blocks: bool = field(default=False, validator=validators.instance_of(bool))
+    paper_point: Point | None = None
+    paper_marks: tuple[PaperMark, ...] = ()
 
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.
@@ -564,7 +568,13 @@ class Regions:
             )
         )
         return type(self)(
-            zones=tuple(zone.scaled(factor) for zone in self.zones), blocks=blocks, refresh_blocks=self.refresh_blocks
+            zones=tuple(zone.scaled(factor) for zone in self.zones),
+            blocks=blocks,
+            refresh_blocks=self.refresh_blocks,
+            paper_point=None
+            if self.paper_point is None
+            else Point(x=self.paper_point.x * factor, y=self.paper_point.y * factor),
+            paper_marks=tuple(mark.scaled(factor) for mark in self.paper_marks),
         )
 
     def to_data(self) -> dict[str, Any]:
@@ -574,6 +584,11 @@ class Regions:
         :rtype: dict[str, Any]
         """
         data: dict[str, Any] = {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
+
+        if self.paper_point is not None:
+            data[self.SAMPLE_KEY] = self.paper_point.to_data()
+        if self.paper_marks:
+            data[self.MARKS_KEY] = [mark.to_data() for mark in self.paper_marks]
 
         # Preserve the serialized representation and edit hashes of picture-only corrections.
         if self.blocks is not None:
@@ -603,6 +618,8 @@ class Regions:
             zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]),
             blocks=blocks,
             refresh_blocks=data.get(cls.REFRESH_BLOCKS_KEY, False),
+            paper_point=Point(**data[cls.SAMPLE_KEY]) if cls.SAMPLE_KEY in data else None,
+            paper_marks=tuple(PaperMark.from_data(mark) for mark in data.get(cls.MARKS_KEY, ())),
         )
 
 
@@ -638,6 +655,49 @@ class Stroke:
         :rtype: Self
         """
         return cls(radius=data[cls.RADIUS_KEY], points=tuple(Point(**point) for point in data[cls.POINTS_KEY]))
+
+
+@frozen(kw_only=True)
+class PaperMark(Stroke):
+    """An ordered correction on the paper layer.
+
+    :ivar mode: Add protection or remove ink under the stroke.
+    """
+
+    mode: ZoneMode
+
+    def scaled(self, factor: float) -> Self:
+        """Map the path and radius together to a preview.
+
+        :param factor: Ratio of image widths.
+        :type factor: float
+        :returns: A mark in raster coordinates.
+        :rtype: Self
+        """
+        points = tuple(Point(x=p.x * factor, y=p.y * factor) for p in self.points)
+        return evolve(self, points=points, radius=self.radius * factor)
+
+    @override
+    def to_data(self) -> dict[str, Any]:
+        """Serialize the brush together with its action.
+
+        :returns: Edit fields in page pixels.
+        :rtype: dict[str, Any]
+        """
+        return {**super().to_data(), Zone.MODE_KEY: self.mode.value}
+
+    @classmethod
+    @override
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Read a labelled stroke.
+
+        :param data: Stored mark.
+        :type data: Mapping[str, Any]
+        :returns: Restored action and geometry.
+        :rtype: Self
+        """
+        stroke = Stroke.from_data(data)
+        return cls(mode=ZoneMode(data[Zone.MODE_KEY]), points=stroke.points, radius=stroke.radius)
 
 
 @frozen(kw_only=True)
