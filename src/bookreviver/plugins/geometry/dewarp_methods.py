@@ -349,11 +349,20 @@ def check_text_lines(source: Samples, result: Samples) -> ReviewReason | None:
     # A changed count may indicate clipping or merged rows. A lower error on fewer rows is inconclusive.
     if len(after) != len(before):
         return ReviewReason.LOW_CONFIDENCE
+    return None if row_error(after) < row_error(before) else ReviewReason.HIGH_RESIDUAL
+
+
+def row_error(rows: Sequence[LineSample]) -> float:
+    """Measure how far the rows of text of a page are from horizontal.
+
+    :param rows: The rows of text found on the page.
+    :type rows: Sequence[LineSample]
+    :returns: The median of the RMS distance of each row from its horizontal line, in pixels.
+    :rtype: float
+    """
     # The least-squares horizontal line is the mean height, so its RMS error is the population
     # standard deviation. Take the median to give each line one vote regardless of length.
-    original = np.median([np.std(line.y) for line in before])
-    candidate = np.median([np.std(line.y) for line in after])
-    return None if candidate < original else ReviewReason.HIGH_RESIDUAL
+    return float(np.median([np.std(line.y) for line in rows]))
 
 
 def oriented_grid(grid: Floats) -> bool:

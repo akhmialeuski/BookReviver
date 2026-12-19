@@ -27,7 +27,6 @@ the version the transform ``mesh(key)``.
 
 from typing import TYPE_CHECKING, Annotated, Literal, override
 
-import numpy as np
 from pydantic import ConfigDict, Field, RootModel, Tag
 
 from bookreviver.core.plugins import ModelUser
@@ -43,6 +42,7 @@ from bookreviver.plugins.geometry.dewarp_methods import (
     TextLinesMethod,
     UvDocMethod,
     check_text_lines,
+    row_error,
 )
 from bookreviver.plugins.geometry.mesh_warp import Flattening, FlatteningField, Unfound
 from bookreviver.plugins.geometry.text_lines import TextLineSearch
@@ -67,6 +67,8 @@ if TYPE_CHECKING:
 
 DEWARPED_IMAGE_NAME: str = 'dewarped.png'
 MESH_FILE_NAME: str = 'mesh.json'
+# What the comparison of the methods chooses when none straightens the rows, and the name of the score of the source
+KEPT_SOURCE: str = 'original'
 NOT_CONFIGURED: str = 'The method uvdoc needs the models directory of the settings, which this processor was not given.'
 
 
@@ -340,13 +342,12 @@ class Dewarp(ModelProcessor, ModelUser):
         :rtype: Flattening | Unfound
         """
         rows = TextLineSearch(image).find()
-        data[VersionData.DEWARP_CHOICE] = 'original'
+        data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE
         if len(rows) < MIN_CURVES:
             return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES)
-        # Standard deviation is the RMS distance from the least-squares horizontal line.
-        # The median gives each row one vote. A tie preserves the original image.
-        best = float(np.median([np.std(line.y) for line in rows]))
-        scores = {'original': best}
+        # A tie preserves the original image
+        best = row_error(rows)
+        scores = {KEPT_SOURCE: best}
         data[VersionData.DEWARP_RMS] = scores
         winner: Flattening | Unfound = Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL)
         for choice in (TextLinesParams(), PageEdgesParams(gutter_percent=params.gutter_percent), params):
@@ -357,7 +358,7 @@ class Dewarp(ModelProcessor, ModelUser):
             measured = TextLineSearch(fit.field.remap(image, mode)).find()
             if len(measured) != len(rows):
                 continue
-            score = float(np.median([np.std(line.y) for line in measured]))
+            score = row_error(measured)
             scores[choice.method.value] = score
             if score < best:
                 winner, best = fit, score
