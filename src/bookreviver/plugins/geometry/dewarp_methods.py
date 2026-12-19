@@ -182,7 +182,11 @@ class TextLinesMethod:
 
 
 class GutterCurve:
-    """Least-squares edge with two independently signed curls and a straight centre."""
+    """Least-squares edge with two independently signed curls and a straight centre.
+
+    :ivar error: The root mean square distance of the edge from the fitted curve, in source pixels.
+    :ivar percent: The width of each curled end, in percent of the width of the paper.
+    """
 
     def __init__(self, edge: LineSample, percent: float | None) -> None:
         """Fit a specified width or refine the best whole percentage on the sampled edge.

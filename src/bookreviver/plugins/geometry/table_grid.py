@@ -22,7 +22,13 @@ MIN_CELLS: int = 2
 
 @frozen
 class TableGrid:
-    """Connected cell interiors and their mean deviation from axis-aligned rectangles."""
+    """Connected cell interiors and their mean deviation from axis-aligned rectangles.
+
+    :ivar labels: The label of the component of every pixel, in the pixels of the image.
+    :ivar cells: The labels of the cells, the components the ruling encloses.
+    :ivar centres: The centre of every cell, in the pixels of the image.
+    :ivar error: The mean share of the bounding box of a cell that the cell leaves empty, zero for true rectangles.
+    """
 
     labels: NDArray[np.int32]
     cells: NDArray[np.intp]

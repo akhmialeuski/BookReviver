@@ -132,6 +132,7 @@ class TextLinesParams(ResidualParams):
 class PageEdgesParams(ResidualParams):
     """The bend found by the top and the bottom edge of the sheet.
 
+    :ivar auto_gutter: Whether the width of each curled end is measured on its edge, over the width given by hand.
     :ivar gutter_percent: Share of each end of an edge fitted on its own, zero for one curve across the sheet.
     :ivar method: The edges of the sheet.
     """
@@ -161,7 +162,12 @@ class PageEdgesParams(ResidualParams):
 class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
+    :ivar verify_table: Whether a ruled table must keep its cells and come out more rectangular.
+    :ivar verification_columns: The columns of equal width the rows of text are measured in, each on its own.
+    :ivar verification_span: Width in pixels of the light correction the rows and the grids are measured on, zero for
+                             none.
     :ivar compare_methods: Whether the method that leaves the straightest rows of text is kept.
+    :ivar auto_gutter: Whether the width of each curled end is measured on its edge when the methods are compared.
     :ivar gutter_percent: Share of each end of an edge fitted on its own when the methods are compared, zero for one
                           curve across the sheet.
     :ivar verify_text: Require a measurable improvement of the rows of a text page.

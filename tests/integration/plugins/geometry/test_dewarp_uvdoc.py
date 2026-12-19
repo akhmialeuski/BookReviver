@@ -140,6 +140,17 @@ class TestDewarpUvDoc:
         remap = FlatteningField.remap
 
         def record(field: FlatteningField, image: Samples, color_mode: ColorMode) -> Samples:
+            """Note the field that renders the page, then render it as the step does.
+
+            :param field: The field the page is rendered with.
+            :type field: FlatteningField
+            :param image: The page.
+            :type image: Samples
+            :param color_mode: The colours of the page.
+            :type color_mode: ColorMode
+            :returns: The rendered page.
+            :rtype: Samples
+            """
             rendered.append(field)
             return remap(field, image, color_mode)
 

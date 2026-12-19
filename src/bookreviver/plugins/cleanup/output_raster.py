@@ -35,7 +35,15 @@ def _place(start: int, extent: int, limit: int, factor: float) -> slice:
 
 
 class OutputRaster:
-    """Enlarge a scan independently of generated margins and account for the rounded origin."""
+    """Enlarge a scan independently of generated margins and account for the rounded origin.
+
+    :ivar factor: The enlargement asked for.
+    :ivar ratio: Scale from the coordinates of the source to the pixels of the page, the preview scale included.
+    :ivar dx: Columns by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar dy: Rows by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar area: The rows and the columns of the page the scan covers.
+    :ivar page: The enlarged sheet, with its margins left white.
+    """
 
     def __init__(self, scan: Samples, step_input: StepInput, factor: float) -> None:
         """Convert once, keeping a single coordinate map for the text and illustrations.

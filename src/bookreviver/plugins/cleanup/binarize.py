@@ -10,10 +10,9 @@ of the ``mode`` the user chose:
   their tones, and a ``regions`` edit adds a zone the search missed or removes one it took for a picture.
 
 The threshold of a method that works from the neighbourhood of a pixel (Sauvola, Wolf, ISauvola, Su, Gatos, NICK,
-Bradley) is worked out by the Doxa library, ``doxapy``, and OpenCV supplies the masked Otsu threshold.
-The parameters a method
-has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the fields
-of the method chosen, and the parameters are checked by the model of that method.
+Bradley) is worked out by the Doxa library, ``doxapy``, and OpenCV supplies the masked Otsu threshold. The parameters
+a method has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the
+fields of the method chosen, and the parameters are checked by the model of that method.
 
 ``thickness`` moves the line between ink and paper to either side, so the strokes come out thinner or thicker, and
 ``smooth`` rounds the staircase of the edge. Both are done on the ink the method found: the ink is blurred by a
@@ -164,10 +163,12 @@ class CommonParams(Params):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
+    :ivar illumination_span: Width in pixels of the shadow correction before the threshold, zero for none.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
     :ivar two_stains: Separate a second absorber.
     :ivar second_stain_rgb: Colour of the second isolated stain.
+    :ivar use_layout_pictures: Whether a mixed page takes its pictures from Layout and Background instead of a search.
     :ivar ink_rgb: Colour of a clean stroke on the sampled paper.
     :ivar stain_rgb: Reference colour of the stain on the sampled paper.
     :ivar heron_pictures: Whether Docling Heron finds the pictures of a mixed page before the threshold.
@@ -336,7 +337,11 @@ class SensitiveParams(WindowParams):
 
 
 class OtsuParams(CommonParams):
-    """Otsu, one threshold for the page."""
+    """Otsu, one threshold for the page.
+
+    :ivar text_threshold: Whether the threshold is measured on the text alone, without the margins and the pictures.
+    :ivar method: Otsu.
+    """
 
     model_config = ConfigDict(title='Otsu')
 
@@ -525,7 +530,16 @@ class InkMask:
 
 
 class ScanTones:
-    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations."""
+    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations.
+
+    :ivar raster: The enlarged scan and its place on the sheet.
+    :ivar page: The sheet at the resolution of the output, never changed, from which the pictures are taken.
+    :ivar area: The rows and the columns of the sheet the scan covers.
+    :ivar params: The parameters of the step.
+    :ivar threshold: The threshold Otsu found, or None for another method or before it runs.
+    :ivar corrected: The sheet with its shadows corrected, or the sheet itself when no correction is asked.
+    :ivar gray: The corrected sheet in one channel.
+    """
 
     def __init__(self, raster: OutputRaster, params: CommonParams) -> None:
         """Keep the input at output resolution.

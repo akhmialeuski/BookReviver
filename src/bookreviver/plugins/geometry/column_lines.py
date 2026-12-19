@@ -32,7 +32,10 @@ def row_error(rows: list[LineSample]) -> float:
 
 @frozen
 class ColumnLines:
-    """Rows in page coordinates, grouped to prevent matches across a column boundary."""
+    """Rows in page coordinates, grouped to prevent matches across a column boundary.
+
+    :ivar columns: The rows found in each column, left to right.
+    """
 
     columns: list[list[LineSample]]
 
