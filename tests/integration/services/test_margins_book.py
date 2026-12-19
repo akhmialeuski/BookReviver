@@ -51,6 +51,8 @@ MANUAL_BOX: ContentBox = ContentBox(left=150, top=170, width=200, height=300)
 LARGE_BOX: ContentBox = ContentBox(left=40, top=60, width=820, height=1_080)
 # The frame of Select content that the user gave, which is smaller than the block of the page that is changed
 HAND_FRAME: Rect = Rect(left=130, top=160, width=140, height=420)
+# Two scans smaller than the smallest page, one taller and one wider, in pixels
+SMALL_SCANS: tuple[tuple[int, int], ...] = ((40, 41), (41, 40))
 
 
 async def margins_of(kit: ProcessingKit, book_id: BookId, page: Page) -> PageVersion:
@@ -261,6 +263,28 @@ class TestOnePageSizeForTheBook:
         expect(size_of(changed) == size_of(await margins_of(fx_cv_kit, book_id, pages[LARGEST])))
         assert_expectations()
 
+    async def test_small_inputs_produce_a_valid_shared_sheet(self, fx_cv_kit: ProcessingKit) -> None:
+        """Leave tiny scans at native scale and pad to the smallest sheet the second pass accepts.
+
+        :param fx_cv_kit: Isolated image processing service.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for index, size in enumerate(SMALL_SCANS):
+            image = png_bytes(Image.new('L', size, PAPER))
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
+
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            await use_recipe(fx_cv_kit, actor, book_id, stage, key)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        for page, original in zip(pages, SMALL_SCANS, strict=True):
+            result = await margins_of(fx_cv_kit, book_id, page)
+            assert size_of(result) == (MIN_PAGE_PX, MIN_PAGE_PX)
+            scan = Rect.from_data(result.data[VersionData.SCAN_FRAME])
+            assert (scan.width, scan.height) == original
+
 
 class TestWhatTheUserSetsOnAPage:
     """Tests for the box and the margin a user gave to one page, which a run of every page keeps."""
@@ -432,27 +456,3 @@ class TestMarginsAfterSelectContent:
         expect(abs(box.left - HAND_FRAME.left) <= 1 and abs(box.top - HAND_FRAME.top) <= 1)
         expect(abs(box.width - HAND_FRAME.width) <= 2 and abs(box.height - HAND_FRAME.height) <= 2)
         assert_expectations()
-
-
-SMALL_SCANS = ((40, 41), (41, 40))
-
-
-async def test_small_inputs_produce_a_valid_shared_sheet(fx_cv_kit: ProcessingKit) -> None:
-    """Leave tiny scans at native scale and pad to the smallest sheet the second pass accepts.
-
-    :param fx_cv_kit: Isolated image processing service.
-    :type fx_cv_kit: ProcessingKit
-    """
-    actor, book_id = await fx_cv_kit.seed_book()
-    for index, size in enumerate(SMALL_SCANS):
-        image = png_bytes(Image.new('L', size, PAPER))
-        await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
-    for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
-        await use_recipe(fx_cv_kit, actor, book_id, stage, key)
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
-    pages = await book_of(book_id, databases=fx_cv_kit.databases)
-    for page, original in zip(pages, SMALL_SCANS, strict=True):
-        result = await margins_of(fx_cv_kit, book_id, page)
-        assert size_of(result) == (MIN_PAGE_PX, MIN_PAGE_PX)
-        scan = Rect.from_data(result.data[VersionData.SCAN_FRAME])
-        assert (scan.width, scan.height) == original

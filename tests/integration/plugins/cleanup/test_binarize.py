@@ -2,13 +2,14 @@
 
 from typing import TYPE_CHECKING
 
+import attrs
 import numpy as np
 import pytest
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
-from bookreviver.domain.geometry import EditorKind, Point, Rect, Regions, TransformKind, Zone, ZoneMode
+from bookreviver.domain.geometry import EditorKind, LayoutRegion, Point, Rect, Regions, TransformKind, Zone, ZoneMode
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope
@@ -67,6 +68,11 @@ INK_RGB: str = 'ink_rgb'
 ORIGINAL_PICTURES: str = 'original_pictures'
 TWO_STAINS: str = 'two_stains'
 SECOND_STAIN_RGB: str = 'second_stain_rgb'
+PAPER_RGB: str = 'paper_rgb'
+ILLUMINATION_SPAN: str = 'illumination_span'
+HERON_PICTURES: str = 'heron_pictures'
+TEXT_THRESHOLD: str = 'text_threshold'
+SMOOTH: str = 'smooth'
 STRENGTH: str = 'strength'
 AMOUNT: str = 'amount'
 FORMAT: str = 'format'
@@ -772,107 +778,265 @@ def _paper_with_exclusion(source: Path, scale: float) -> StepOutput:
     :returns: Paper output with ordered regions.
     :rtype: StepOutput
     """
-    block = Block(BlockKind.PICTURE, Rect(left=20, top=20, width=140, height=140), 1)
-    manual = Regions.from_data({'blocks': [{'kind': block.kind, 'rect': block.rect.to_data()}], 'zones': []})
+    manual = Regions(blocks=(LayoutRegion(kind=BlockKind.PICTURE, rect=Rect(left=20, top=20, width=140, height=140)),))
     layout = run_on(Layout(), source, source.parent, edit=manual, scale=scale)
 
-    hole = Block(BlockKind.TEXT, Rect(left=40, top=40, width=80, height=80), 1).zone().to_data()
-    hole['mode'] = 'remove'
-    excluded = Regions.from_data({'zones': [hole]})
+    hole = Block(BlockKind.TEXT, Rect(left=40, top=40, width=80, height=80), 1).zone()
+    excluded = Regions(zones=(attrs.evolve(hole, mode=ZoneMode.REMOVE),))
     return run_on(Paper(), source, source.parent, edit=excluded, facts=layout.data, scale=scale)
 
 
-@pytest.mark.parametrize('scale', [1.0, 0.5])
-def test_mixed_mode_inherits_ordered_layout_and_paper_edits(tmp_path: Path, scale: float) -> None:
-    """Keep the restored selection at both preview and enlarged output resolution.
+class TestMixedLayout:
+    """Tests for a mixed page that takes its pictures from Layout and Background."""
 
-    :param tmp_path: Page work directory.
-    :type tmp_path: Path
-    :param scale: Preview or full resolution.
-    :type scale: float
-    """
-    source = tmp_path / 'mixed.png'
-    colour = (126, 65, 38)
-    size = 200
-    Image.new('RGB', (round(size * scale), round(size * scale)), colour).save(source)
-    paper = _paper_with_exclusion(source, scale)
-    assert paper.image is not None
+    @pytest.mark.parametrize('scale', [1.0, 0.5])
+    def test_mixed_mode_inherits_ordered_layout_and_paper_edits(self, tmp_path: Path, scale: float) -> None:
+        """Keep the restored selection at both preview and enlarged output resolution.
 
-    patch = Regions(zones=(Block(BlockKind.PICTURE, Rect(left=60, top=60, width=20, height=20), 1).zone(),))
-    facts = {**paper.data, VersionData.DPI: 300, VersionData.WIDTH_PX: size, VersionData.HEIGHT_PX: size}
-    params = {'mode': 'mixed', 'method': 'otsu', 'original_pictures': True, 'output_dpi': 600, 'heron_pictures': True}
-    # An unconfigured detector would fail if the explicitly selected regions were discarded.
-    out = run_on(Binarize(), paper.image, tmp_path, params, edit=patch, facts=facts, scale=scale)
+        :param tmp_path: Page work directory.
+        :type tmp_path: Path
+        :param scale: Preview or full resolution.
+        :type scale: float
+        """
+        source = tmp_path / 'mixed.png'
+        colour = (126, 65, 38)
+        size = 200
+        Image.new('RGB', (round(size * scale), round(size * scale)), colour).save(source)
+        paper = _paper_with_exclusion(source, scale)
+        assert paper.image is not None
 
-    inherited = Regions.from_data(paper.data[VersionData.PICTURE_REGIONS])
-    full = Regions(zones=inherited.zones + patch.zones)
-    factor = 2 if scale == 1 else 1
-    assert out.data[VersionData.PICTURE_REGIONS] == full.scaled(factor).to_data()
-    assert out.data[VersionData.ZONES] == inherited.to_data()['zones']
-    assert out.image is not None
-    with Image.open(out.image) as page:
-        position = round(30 * factor * scale)
-        assert page.getpixel((position, position)) == colour
-        hole_pixel = round(100 * factor * scale)
-        assert page.getpixel((hole_pixel, hole_pixel)) in {(0, 0, 0), (255, 255, 255)}
+        patch = Regions(zones=(Block(BlockKind.PICTURE, Rect(left=60, top=60, width=20, height=20), 1).zone(),))
+        facts = {**paper.data, VersionData.DPI: SCAN_DPI, VersionData.WIDTH_PX: size, VersionData.HEIGHT_PX: size}
+        params = {
+            MODE: MIXED,
+            METHOD: OTSU,
+            ORIGINAL_PICTURES: True,
+            OUTPUT_DPI_PARAM: OUTPUT_DPI,
+            HERON_PICTURES: True,
+        }
+        # An unconfigured detector would fail if the explicitly selected regions were discarded.
+        out = run_on(Binarize(), paper.image, tmp_path, params, edit=patch, facts=facts, scale=scale)
+
+        inherited = Regions.from_data(paper.data[VersionData.PICTURE_REGIONS])
+        full = Regions(zones=inherited.zones + patch.zones)
+        factor = 2 if scale == 1 else 1
+        assert out.data[VersionData.PICTURE_REGIONS] == full.scaled(factor).to_data()
+        assert out.data[VersionData.ZONES] == inherited.to_data()[Regions.ZONES_KEY]
+        assert out.image is not None
+        with Image.open(out.image) as page:
+            position = round(30 * factor * scale)
+            assert page.getpixel((position, position)) == colour
+            hole_pixel = round(100 * factor * scale)
+            assert page.getpixel((hole_pixel, hole_pixel)) in {(0, 0, 0), (255, 255, 255)}
+
+    def test_mixed_mode_respects_an_empty_layout(self, tmp_path: Path) -> None:
+        """Leave a deliberately empty layout empty without invoking a second model.
+
+        :param tmp_path: Page work directory.
+        :type tmp_path: Path
+        """
+        source = tmp_path / 'empty.png'
+        Image.new('RGB', (100, 100), 'lightblue').save(source)
+        layout = run_on(Layout(), source, tmp_path, edit=Regions(blocks=()))
+
+        out = run_on(Binarize(), source, tmp_path, {MODE: MIXED, HERON_PICTURES: True}, facts=layout.data)
+
+        assert out.data[VersionData.ZONES] == []
 
 
-def test_mixed_mode_respects_an_empty_layout(tmp_path: Path) -> None:
-    """Leave a deliberately empty layout empty without invoking a second model.
+class TestOtsuOnText:
+    """Tests for the Otsu threshold measured on the text alone."""
 
-    :param tmp_path: Page work directory.
-    :type tmp_path: Path
-    """
-    source = tmp_path / 'empty.png'
-    Image.new('RGB', (100, 100), 'lightblue').save(source)
-    layout = run_on(Layout(), source, tmp_path, edit=Regions(blocks=()))
+    @pytest.mark.parametrize('scale', [0.5, 1.0])
+    @pytest.mark.parametrize('restricted', [False, True])
+    def test_otsu_excludes_pictures_and_margins_from_its_histogram(
+        self, tmp_path: Path, scale: float, *, restricted: bool
+    ) -> None:
+        """Preserve faded type next to a darker plate and outside the measurement frame.
 
-    out = run_on(Binarize(), source, tmp_path, {'mode': 'mixed', 'heron_pictures': True}, facts=layout.data)
+        :param tmp_path: Test working folder.
+        :type tmp_path: Path
+        :param scale: Preview or full resolution.
+        :type scale: float
+        :param restricted: Whether to measure just the text area.
+        :type restricted: bool
+        """
+        source = tmp_path / 'faint.png'
+        scan = Image.new('L', (200, 200), 240)
+        scan.paste(30, (0, 0, 100, 200))
+        scan.paste(30, (100, 0, 200, 50))
+        scan.paste(180, (110, 80, 190, 90))
+        scan.paste(180, (110, 170, 190, 180))
+        scan.resize((round(200 * scale), round(200 * scale)), Image.Resampling.NEAREST).save(source)
 
-    assert out.data[VersionData.ZONES] == []
+        plate = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=100, height=200), 1)
+        facts: dict[str, object] = {
+            VersionData.CONTENT_FRAME: Rect(left=0, top=50, width=200, height=100).to_data(),
+            VersionData.BLOCKS: [],
+            VersionData.PICTURE_REGIONS: Regions(zones=(plate.zone(),)).to_data(),
+        }
+        params = {MODE: MIXED, METHOD: OTSU, TEXT_THRESHOLD: restricted, SMOOTH: False, ORIGINAL_PICTURES: True}
+
+        result = run_on(Binarize(), source, tmp_path, params, facts=facts, scale=scale)
+
+        assert result.data[VersionData.THRESHOLD] == (180 if restricted else 30)
+        assert result.image is not None
+        with Image.open(result.image) as image:
+            assert image.getpixel((0, 0)) == 30
+            for y in (84, 174):
+                assert image.getpixel((round(130 * scale), round(y * scale))) == (0 if restricted else 255)
 
 
-@pytest.mark.parametrize('scale', [0.5, 1.0])
-@pytest.mark.parametrize('restricted', [False, True])
-def test_otsu_excludes_pictures_and_margins_from_its_histogram(
-    tmp_path: Path, scale: float, *, restricted: bool
-) -> None:
-    """Preserve faded type next to a darker plate and outside the measurement frame.
+class TestPaperReference:
+    """Tests for the swatches of the paper, checked by validation and used by the whole threshold."""
 
-    :param tmp_path: Test working folder.
-    :type tmp_path: Path
-    :param scale: Preview or full resolution.
-    :type scale: float
-    :param restricted: Whether to measure just the text area.
-    :type restricted: bool
-    """
-    source = tmp_path / 'faint.png'
-    scan = Image.new('L', (200, 200), 240)
-    scan.paste(30, (0, 0, 100, 200))
-    scan.paste(30, (100, 0, 200, 50))
-    scan.paste(180, (110, 80, 190, 90))
-    scan.paste(180, (110, 170, 190, 180))
-    scan.resize((round(200 * scale), round(200 * scale)), Image.Resampling.NEAREST).save(source)
+    @pytest.mark.parametrize('paper', ['#00ff80', '#7F3F1F'])
+    def test_invalid_paper(self, fx_binarize: Processor, paper: str) -> None:
+        """Reject zero channels and stains indistinguishable from the substrate before processing.
 
-    plate = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=100, height=200), 1)
-    facts: dict[str, object] = {
-        VersionData.CONTENT_FRAME: Rect(left=0, top=50, width=200, height=100).to_data(),
-        VersionData.BLOCKS: [],
-        VersionData.PICTURE_REGIONS: Regions(zones=(plate.zone(),)).to_data(),
-    }
-    params = {
-        'mode': 'mixed',
-        'method': 'otsu',
-        'text_threshold': restricted,
-        'smooth': False,
-        'original_pictures': True,
-    }
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param paper: Unusable substrate.
+        :type paper: str
+        """
+        with pytest.raises(InvalidParametersError):
+            fx_binarize.validate_params({PAPER_RGB: paper, STAIN_RGB: '#7F3F1F'})
 
-    result = run_on(Binarize(), source, tmp_path, params, facts=facts, scale=scale)
+    def test_yellow_paper(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Recover ink on an ochre page from uncorrected colour samples.
 
-    assert result.data[VersionData.THRESHOLD] == (180 if restricted else 30)
-    assert result.image is not None
-    with Image.open(result.image) as image:
-        assert image.getpixel((0, 0)) == 30
-        for y in (84, 174):
-            assert image.getpixel((round(130 * scale), round(y * scale))) == (0 if restricted else 255)
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        scan = Image.new('RGB', (240, 320), '#e6ca9b')
+        scan.paste('#733213', (80, 60, 90, 250))
+        scan.paste('#1c6526', (30, 100, 210, 110))
+        scan.paste('#73654d', (116, 70, 120, 90))
+        source = save(image=scan, path=tmp_path / PAGE_NAME)
+        params = {
+            METHOD: SAUVOLA,
+            STAIN_STRENGTH: FITTED_STAIN,
+            TWO_STAINS: True,
+            PAPER_RGB: '#e6ca9b',
+            INK_RGB: '#73654d',
+            STAIN_RGB: '#733213',
+            SECOND_STAIN_RGB: '#1c6526',
+            ILLUMINATION_SPAN: 41,
+        }
+
+        output = run_step(fx_binarize, source, tmp_path, params)
+
+        assert output.image is not None
+        expected = np.full((320, 240), PAPER, dtype=np.uint8)
+        expected[70:90, 116:120] = INK
+        np.testing.assert_array_equal(read_gray(output.image), expected)
+
+
+class TestPlacedScan:
+    """Tests for a scan placed on a larger sheet, whose threshold and resolution belong to the scan alone."""
+
+    @pytest.mark.parametrize('span', [0, 31])
+    @pytest.mark.parametrize('mode', list(OutputMode))
+    @pytest.mark.parametrize('method', [SAUVOLA, OTSU])
+    def test_binarization_without_background(
+        self, tmp_path: Path, span: int, mode: OutputMode, method: BinarizationMethod
+    ) -> None:
+        """Flat field and threshold boundaries belong to the scan even without a Background pass.
+
+        :param tmp_path: Output folder.
+        :type tmp_path: Path
+        :param span: Closing window or zero for the fitted surface.
+        :type span: int
+        :param mode: Output layers.
+        :type mode: OutputMode
+        :param method: Local or histogram threshold.
+        :type method: BinarizationMethod
+        """
+        scan = Image.new('RGB', (140, 230), '#d0b090')
+        scan.paste('#685848', (0, 0, 10, 230))
+        scan.paste('#352010', (5, 60, 90, 62))
+        source = tmp_path / 'raw.png'
+        scan.save(source)
+
+        params: MetadataMap = {ILLUMINATION_SPAN: span, MODE: mode, METHOD: method, STAIN_STRENGTH: FITTED_STAIN}
+        facts: MetadataMap = {VersionData.BLOCKS: [], VersionData.PICTURE_REGIONS: Regions().to_data()}
+        reference = run_on(Binarize(), source, tmp_path, params, facts=facts)
+
+        assert reference.image is not None
+        with Image.open(reference.image) as page:
+            expected = Image.new('RGB', (300, 400), 'white')
+            expected.paste(page.convert('RGB'), (65, 80))
+
+        sheet = Image.new('RGB', expected.size, 'white')
+        sheet.paste(scan, (65, 80))
+        sheet.save(source)
+        facts = {**facts, VersionData.SCAN_FRAME: Rect(left=65, top=80, width=140, height=230).to_data()}
+
+        result = run_on(Binarize(), source, tmp_path, params, facts=facts)
+
+        assert result.image is not None
+        with Image.open(result.image) as page:
+            np.testing.assert_array_equal(page.convert('RGB'), expected)
+
+    @pytest.mark.parametrize(('dpi', 'left'), [(450, 51), (450, 201), (600, 51)])
+    def test_dpi_conversion_preserves_the_source_grid(self, tmp_path: Path, dpi: int, left: int) -> None:
+        """Compare both the scan and the mask through rounded placement at the right edge.
+
+        :param tmp_path: Processing directory.
+        :type tmp_path: Path
+        :param dpi: Output resolution.
+        :type dpi: int
+        :param left: Origin giving a half-pixel tie or an exact position.
+        :type left: int
+        """
+        scan = Image.new('RGB', (101, 151), '#c8b894')
+        scan.paste('#563422', (0, 0, 101, 5))
+        scan.paste('#553322', (95, 5, 101, 151))
+        source = tmp_path / 'scale.png'
+        scan.save(source)
+
+        params: MetadataMap = {MODE: MIXED, METHOD: SAUVOLA, OUTPUT_DPI_PARAM: dpi, ORIGINAL_PICTURES: True}
+        facts: MetadataMap = {
+            VersionData.DPI: SCAN_DPI,
+            VersionData.WIDTH_PX: 101,
+            VersionData.HEIGHT_PX: 151,
+            VersionData.BLOCKS: [],
+            VersionData.PICTURE_REGIONS: Regions().to_data(),
+        }
+        picture = Block(BlockKind.PICTURE, Rect(left=10, top=10, width=80, height=60), 1)
+        reference = run_on(Binarize(), source, tmp_path, params, facts=facts, edit=Regions(zones=(picture.zone(),)))
+        assert reference.image is not None
+
+        sheet = Image.new('RGB', (302, 250), 'white')
+        sheet.paste(scan, (left, 99))
+        sheet.save(source)
+
+        ratio = dpi / SCAN_DPI
+        with Image.open(reference.image) as layer:
+            expected = Image.new('RGB', (round(302 * ratio), round(250 * ratio)), 'white')
+            x = min(round(left * ratio), expected.width - layer.width)
+            y = min(round(99 * ratio), expected.height - layer.height)
+            expected.paste(layer, (x, y))
+
+        moved = Block(BlockKind.PICTURE, Rect(left=left + 10, top=109, width=80, height=60), 1)
+        placed = run_on(
+            Binarize(),
+            source,
+            tmp_path,
+            params,
+            facts={
+                **facts,
+                VersionData.WIDTH_PX: 302,
+                VersionData.HEIGHT_PX: 250,
+                VersionData.SCAN_FRAME: Rect(left=left, top=99, width=101, height=151).to_data(),
+                VersionData.PICTURE_REGIONS: Regions(zones=(moved.zone(),)).to_data(),
+            },
+        )
+
+        assert placed.image is not None
+        with Image.open(placed.image) as output:
+            np.testing.assert_array_equal(output.convert('RGB'), expected)
+        assert placed.transform.matrix == (ratio, 0, x - left * ratio, 0, ratio, y - 99 * ratio, 0, 0, 1)
+        assert placed.data[VersionData.ZONES] == [moved.zone().to_data()]
