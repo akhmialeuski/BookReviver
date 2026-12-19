@@ -169,8 +169,9 @@ class TwoDyes(Dyes):
         both, alone, self._stain = ink_weights(sample=stain, ink_rgb=ink, paper=paper)
         self._weights = np.asarray([both])
         self._boundary = np.asarray([alone])
-        # Grey ink absorbs alone what the mean of the channels does, so its bound needs no transform of its own
-        self._neutral = np.array_equal(self._boundary, np.full_like(self._boundary, 1 / COLOR_PLANES))
+        # Grey ink absorbs alone what the mean of the channels does, so its bound needs no transform of its own. The
+        # solve leaves its weights a rounding away from a third, and that rounding differs between machines
+        self._neutral = np.allclose(self._boundary, 1 / COLOR_PLANES)
 
     @override
     def ink_density(self, density: Floats, *, bounded: bool = False) -> Floats:
