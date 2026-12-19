@@ -16,6 +16,7 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.app import models
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.cleanup import sbb
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.despeckle import Despeckle
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from bookreviver.core.plugins import ModelUser
 
 MODEL_BYTES: bytes = b'a model of a test'
-LANGUAGE: str = 'rus'
+LANGUAGE: OcrLanguage = OcrLanguage.RUS
 TRAINED_DATA: str = f'{LANGUAGE}.traineddata'
 UNREACHABLE: str = 'no route'
 

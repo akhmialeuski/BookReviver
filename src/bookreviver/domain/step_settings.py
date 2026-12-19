@@ -140,3 +140,12 @@ class EraserFill(LabeledStrEnum):
     WHITE = 'white', 'White'
     BLACK = 'black', 'Black'
     AROUND = 'around', 'The mean colour around the area'
+
+
+class OcrLanguage(LabeledStrEnum):
+    """The languages Tesseract reads a page in, each a trained model of its own."""
+
+    RUS = 'rus', 'Russian'
+    ENG = 'eng', 'English'
+    BEL = 'bel', 'Belarusian'
+    UKR = 'ukr', 'Ukrainian'

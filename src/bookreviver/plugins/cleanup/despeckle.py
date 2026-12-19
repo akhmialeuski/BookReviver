@@ -37,6 +37,7 @@ from bookreviver.plugins.kit.tess import SYMBOL_LEVEL, LanguageParams, install_l
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
+    from bookreviver.domain.step_settings import OcrLanguage
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput, StepResult
 
@@ -197,13 +198,13 @@ class Despeckle(InkProcessor, ModelUser):
         """
         install_languages(self.settings)
 
-    def _recognized(self, ink: NDArray[np.bool_], language: str) -> NDArray[np.bool_]:
+    def _recognized(self, ink: NDArray[np.bool_], language: OcrLanguage) -> NDArray[np.bool_]:
         """Locate disconnected marks on the binary text layer without pictures.
 
         :param ink: Text pixels.
         :type ink: NDArray[np.bool_]
         :param language: Installed OCR language.
-        :type language: str
+        :type language: OcrLanguage
         :returns: Mask of protected OCR symbols.
         :rtype: NDArray[np.bool_]
         """
