@@ -129,6 +129,8 @@ class CommonParams(Params):
     :ivar second_stain_rgb: Colour of the second isolated stain.
     :ivar ink_rgb: Colour of a clean stroke on the sampled paper.
     :ivar stain_rgb: Reference colour of the stain on the sampled paper.
+    :ivar heron_pictures: Whether Docling Heron finds the pictures of a mixed page before the threshold.
+    :ivar picture_contours: Whether a picture of a mixed page follows its outer border instead of its rectangle.
     :ivar original_pictures: Keep the original colour and brightness within mixed picture zones.
     :ivar thickness: How much thinner (below zero) or thicker (above zero) the strokes come out.
     :ivar smooth: Whether the staircase of the edges is rounded.
@@ -376,7 +378,11 @@ class BradleyParams(IsolatedWindow):
 
 
 class NeuralParams(CommonParams):
-    """SBB ink probabilities on overlapping colour patches."""
+    """SBB ink probabilities on overlapping colour patches.
+
+    :ivar method: The SBB network.
+    :ivar probability: Probability of ink above which a pixel is a stroke.
+    """
 
     model_config = ConfigDict(title='SBB neural network')
     method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
@@ -563,13 +569,16 @@ class Binarize(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = BinarizeParams.model_validate(step_input.params).root
         scan = read_samples(step_input.image)
         facts = step_input.input_data
+
         enlargement = self._enlargement(params, step_input)
         tones = ScanTones(OutputRaster(scan, step_input, enlargement), params)
         zones: list[dict[str, object]] = []
         pictures = Regions()
+
         if params.mode in {OutputMode.GRAY, OutputMode.COLOR}:
             result = tones.balanced_gray if params.mode is OutputMode.GRAY else tones.balanced
         elif params.mode is OutputMode.MIXED:
@@ -577,6 +586,7 @@ class Binarize(ModelProcessor, ModelUser):
         else:
             result = self._paint(self._ink(tones, step_input, enlargement))
         color_mode = self._color_mode(result)
+
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, tones.threshold, zones)
@@ -589,6 +599,7 @@ class Binarize(ModelProcessor, ModelUser):
         data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
         write_png(result, target, facts=data)
+
         review = settle_review(data, None, facts)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
@@ -788,9 +799,11 @@ class Binarize(ModelProcessor, ModelUser):
         text = self._paint(self._ink(text_scan, step_input, enlargement, picture))
         if not picture.any():
             return text, zones, pictures
+
         tones = scan.page if scan.params.original_pictures else scan.balanced
         if tones.ndim == COLOR_PLANES:
             picture, text = picture[..., np.newaxis], text[..., np.newaxis]
+
         return np.asarray(np.where(picture, tones, text), dtype=np.uint8), zones, pictures
 
     @staticmethod

@@ -1,14 +1,14 @@
 """Local Tesseract LSTM models shared by the geometry, layout and cleanup processors."""
 
 from functools import lru_cache
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Annotated, cast
 
 from pydantic import Field
 from tesserocr import RIL, PyTessBaseAPI, iterate_level
 
-from bookreviver.domain.errors import ConflictError
-from bookreviver.plugins.kit.base import Params
-from bookreviver.plugins.kit.models import install_model
+from bookreviver.domain.step_settings import OcrLanguage
+from bookreviver.plugins.kit.base import Params, labelled
+from bookreviver.plugins.kit.models import install_model, models_dir
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -26,37 +26,42 @@ ANY_CONFIDENCE = 0.0
 FULL_CONFIDENCE = 100.0
 
 REVISION = '87416418657359cb625c412a48b6e1d6d41c29bd'
-DIGESTS = {
-    'rus': 'e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225',
-    'eng': '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2',
-    'bel': '9c6668a0b202f3dcfe074b64620d108e1902ca7498a40b5a11b4a3da6112d58f',
-    'ukr': 'd59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b',
+DIGESTS: dict[OcrLanguage, str] = {
+    OcrLanguage.RUS: 'e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225',
+    OcrLanguage.ENG: '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2',
+    OcrLanguage.BEL: '9c6668a0b202f3dcfe074b64620d108e1902ca7498a40b5a11b4a3da6112d58f',
+    OcrLanguage.UKR: 'd59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b',
 }
 TESSDATA_DIR: str = 'tessdata'
-NOT_CONFIGURED: str = 'Tesseract requires a configured model directory.'
+# The ending of the name of the file of a language, after the code of the language
+TRAINED_DATA_SUFFIX: str = '.traineddata'
+SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
 
 
 class LanguageParams(Params):
-    """Select a trained language model. A page is never uploaded."""
+    """Select a trained language model. A page is never uploaded.
 
-    language: Literal['rus', 'eng', 'bel', 'ukr'] = Field(
-        default='rus', title='Language', description='Local Tesseract model. Downloaded once on first use.'
+    :ivar language: The language of the text, which names the model Tesseract reads it with.
+    """
+
+    language: Annotated[OcrLanguage, labelled(OcrLanguage)] = Field(
+        default=OcrLanguage.RUS, title='Language', description='Local Tesseract model. Downloaded once on first use.'
     )
 
 
 @lru_cache
-def _model(directory: Path, language: str) -> Path:
+def _model(directory: Path, language: OcrLanguage) -> Path:
     """Verify a pinned model once per process, installing it atomically if necessary.
 
     :param directory: Model folder.
     :type directory: Path
-    :param language: Validated language code.
-    :type language: str
+    :param language: Language of the model.
+    :type language: OcrLanguage
     :returns: Directory containing the trained data.
     :rtype: Path
     :raises ConflictError: If downloading or verification fails.
     """
-    target = directory / f'{language}.traineddata'
+    target = directory / f'{language}{TRAINED_DATA_SUFFIX}'
     url = f'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{REVISION}/{target.name}'
     install_model(target, url, DIGESTS[language])
     return directory
@@ -82,18 +87,16 @@ def _directory(settings: ProcessorSettings | None) -> Path:
     :rtype: Path
     :raises ConflictError: If no model directory was configured.
     """
-    if settings is None:
-        raise ConflictError(NOT_CONFIGURED)
-    return settings.models_dir / TESSDATA_DIR
+    return models_dir(settings) / TESSDATA_DIR
 
 
-def tesseract(settings: ProcessorSettings | None, language: str) -> PyTessBaseAPI:
+def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTessBaseAPI:
     """Create an isolated OCR engine so concurrent workers never share adaptive page state.
 
     :param settings: Processor installation settings.
     :type settings: ProcessorSettings | None
-    :param language: Trained language code.
-    :type language: str
+    :param language: Language of the trained model.
+    :type language: OcrLanguage
     :returns: Tesseract context manager.
     :rtype: PyTessBaseAPI
     :raises ConflictError: If no model directory was configured.
@@ -107,7 +110,7 @@ def recognized_symbols(engine: PyTessBaseAPI) -> Iterator[PyResultIterator]:
 
     :param engine: OCR engine with a page and optional selection already set.
     :type engine: PyTessBaseAPI
-    :yields: The current symbol, valid until the iterator advances.
+    :returns: Iterator yielding the current symbol, valid until the iterator advances.
     :rtype: Iterator[PyResultIterator]
     """
     if not engine.Recognize() or not (iterator := engine.GetIterator()):

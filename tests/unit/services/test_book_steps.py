@@ -81,13 +81,16 @@ class TestLeavesToBook:
     """Tests for BookSteps.leaves_to_book."""
 
     def test_a_field_left_to_the_book_makes_the_recipe_depend_on_the_book(self) -> None:
-        """Verify a recipe leaves something to the book only while its step that reads it has a field unset."""
+        """Verify a recipe leaves something to the book only while its step that reads it lacks a field the book settles."""
         steps = finder()
         recipe = make_recipe()
         left = evolve(recipe, steps=(Step(processor_key=PLAIN_KEY), Step(processor_key=BOOK_SIZED_KEY)))
         given = evolve(recipe, steps=(Step(processor_key=BOOK_SIZED_KEY, params=ALL_GIVEN),))
         automatic_dpi = {key: value for key, value in ALL_GIVEN.items() if key != NormalizeParam.BOOK_DPI}
-        expect(steps.leaves_to_book(evolve(recipe, steps=(Step(processor_key=BOOK_SIZED_KEY, params=automatic_dpi),))))
+
+        expect(
+            not steps.leaves_to_book(evolve(recipe, steps=(Step(processor_key=BOOK_SIZED_KEY, params=automatic_dpi),)))
+        )
         expect(steps.leaves_to_book(left))
         expect(not steps.leaves_to_book(given))
         expect(not steps.leaves_to_book(evolve(recipe, steps=(Step(processor_key=PLAIN_KEY),))))

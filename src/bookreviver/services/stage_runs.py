@@ -454,9 +454,11 @@ class RecipeRun(StageWork):
         """
         steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
         fields = self.engine.book_fields(steps)
+
         if fields is not None:
             processor = steps[fields.position].processor_key
             fresh = measurements.get(processor, {})
+
             self.books[recipe.id] = await self.book.read(
                 lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, fields.params, fresh),
             )

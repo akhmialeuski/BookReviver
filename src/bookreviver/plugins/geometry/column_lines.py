@@ -7,6 +7,7 @@ import numpy as np
 from attrs import frozen
 from PIL import Image
 
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.dewarp_methods import MIN_CURVES, matched_lines
 from bookreviver.plugins.geometry.text_lines import BAND_WIDTH_PX, MIN_BANDS, LineSample, TextLineSearch
@@ -168,7 +169,7 @@ class BodyColumns:
         :rtype: Self
         """
         width, height = size
-        body = [b for b in blocks if b.kind in {'text', 'list_item'}]
+        body = [b for b in blocks if b.kind in BlockKind.body()]
         columns = projection_bands(body, columns=True)
         labels = np.zeros((height, width), dtype=np.float32)
         for index, column in enumerate(columns, start=1):

@@ -1,6 +1,6 @@
 """Restore a uniform paper tone by morphological flat-field correction."""
 
-from typing import TYPE_CHECKING, Final, Literal, override
+from typing import TYPE_CHECKING, Annotated, Final, override
 
 import cv2
 import numpy as np
@@ -11,9 +11,10 @@ from bookreviver.domain.geometry import EditorKind, Regions
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
+from bookreviver.domain.step_settings import PaperParam, PaperSurface
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.background.paper_book import PaperBook
-from bookreviver.plugins.kit.base import HexColour, ModelProcessor, OptionalHexColour, Params
+from bookreviver.plugins.background.paper_book import DEFAULT_SURFACE, PaperBook
+from bookreviver.plugins.kit.base import HexColour, ModelProcessor, OptionalHexColour, Params, labelled
 from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
     NO_IMAGE,
@@ -37,13 +38,22 @@ if TYPE_CHECKING:
 
 # The warm white a page is given in sample mode until the user picks the colour of the paper of the book
 WARM_WHITE_PAPER_RGB: Final[str] = '#fffaf0'
+PAPER_KEY: Final[str] = 'background.paper'
 
 
 class PaperParams(Params):
-    """Physical extent of the largest dark mark and the target paper."""
+    """Physical extent of the largest dark mark and the target paper.
 
-    surface: Literal['white', 'sample', 'page', 'texture', 'book'] = Field(
-        default='book',
+    :ivar surface: What the paper becomes: one colour of the book, white, a sample, the median of the page or its
+                   texture.
+    :ivar book_colour: The one colour of the book, or empty to measure it across the book.
+    :ivar colour: The colour the paper becomes when the surface is a sample.
+    :ivar span: Side in pixels of the scan of the window whose closing wipes the strokes out of the paper estimate.
+    :ivar clear_margins: Whether the space outside the frame of the text is painted with the paper.
+    """
+
+    surface: Annotated[PaperSurface, labelled(PaperSurface)] = Field(
+        default=DEFAULT_SURFACE,
         title='Paper',
         description='Choose a common book colour, white, a sample, the page median or fine texture.',
     )
@@ -190,14 +200,16 @@ def restore(
     samples = protected if excluded is None else excluded
     tone = np.full(COLOR_PLANES, WHITE, dtype=np.uint8)
     sample = ''
-    if params.surface in {'book', 'page', 'texture'} and not samples.all():
+
+    if params.surface in PaperSurface.measured() and not samples.all():
         tone = _paper_median(background, samples)
         sample = '#' + tone[::-1].tobytes().hex()
-    if params.surface == 'book' and params.book_colour:
+
+    if params.surface is PaperSurface.BOOK and params.book_colour:
         tone = np.frombuffer(bytes.fromhex(params.book_colour[1:]), dtype=np.uint8)[::-1]
-    if params.surface == 'sample':
+    if params.surface is PaperSurface.SAMPLE:
         tone = np.frombuffer(bytes.fromhex(params.colour[1:]), dtype=np.uint8)[::-1]
-    if params.surface == 'texture':
+    if params.surface is PaperSurface.TEXTURE:
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
         background = _texture_field(background, span, artwork)
     result = np.empty_like(image)
@@ -205,6 +217,7 @@ def restore(
         result[..., channel] = cv2.divide(
             image[..., channel], np.maximum(background[..., channel], 1), scale=float(value)
         )
+
     return result, tone, sample
 
 
@@ -252,12 +265,12 @@ def _restore_sheet(
 class Paper(ModelProcessor):
     """Preserve ordered artwork exclusions through the paper correction."""
 
-    book_step = PaperBook()
+    book_step = PaperBook(PAPER_KEY)
     params_model = PaperParams
     spec = ProcessorSpec(
-        key='background.paper',
+        key=PAPER_KEY,
         version='6',
-        book_fields=('book_colour',),
+        book_fields=(PaperParam.BOOK_COLOUR.value,),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,
         scope=ProcessorScope.PAGE,
@@ -278,10 +291,12 @@ class Paper(ModelProcessor):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = PaperParams.model_validate(step_input.params)
         image = read_samples(step_input.image)
         if image.ndim != COLOR_PLANES:
             image = np.asarray(cv2.cvtColor(image, cv2.COLOR_GRAY2BGR), dtype=np.uint8)
+
         facts = step_input.input_data
         stored = facts.get(VersionData.PICTURE_REGIONS)
         found = Regions.from_data(stored) if isinstance(stored, dict) else Regions()
@@ -290,6 +305,7 @@ class Paper(ModelProcessor):
         )
         regions = Regions(zones=found.zones + extra)
         protected = PictureZones.paint(image.shape, regions.scaled(step_input.scale))
+
         frame = content_frame_of(facts)
         page, sample = _restore_sheet(image, protected, params, step_input, frame)
         data = image_data(page, facts, ColorMode.COLOR) | source_size_data(image, step_input.scale)
@@ -303,6 +319,8 @@ class Paper(ModelProcessor):
         data[VersionData.PICTURE_REGIONS] = regions.to_data()
         if VersionData.BLOCKS in facts:
             data[VersionData.BLOCKS] = facts[VersionData.BLOCKS]
+
         target = step_input.workdir / 'paper.png'
         write_png(page, target, facts=data)
+
         return StepResult(outputs=[StepOutput(image=target, color_mode=ColorMode.COLOR, data=data)])

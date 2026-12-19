@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.density import FITTED_STAIN
@@ -71,7 +72,8 @@ def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_sta
     :type two_stains: bool
     """
     source = tmp_path / 'plate.png'
-    plate = Block('picture', Rect(left=0, top=0, width=EDGE, height=HEIGHT), None)
+    plate = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=EDGE, height=HEIGHT), None)
+
     facts = {VersionData.BLOCKS.value: [], VersionData.PICTURE_REGIONS.value: Regions(zones=(plate.zone(),)).to_data()}
     params = {
         'method': 'sauvola',
@@ -82,13 +84,16 @@ def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_sta
         'stain_strength': FITTED_STAIN,
         'two_stains': two_stains,
     }
+
     texts = []
+
     for colour in (DARK_PLATE, LIGHT_PLATE):
         scan = Image.new('RGB', (WIDTH, HEIGHT), PAPER)
         scan.paste(colour, (0, 0, EDGE, HEIGHT))
         scan.paste(INK, STROKE)
         scan.paste(INK, DOT)
         scan.save(source)
+
         output = run_on(Binarize(), source, tmp_path, params, facts=facts)
         assert output.image is not None
         with Image.open(output.image) as page:
@@ -96,4 +101,5 @@ def test_colour_separation_preserves_neighbouring_ink(tmp_path: Path, *, two_sta
             np.testing.assert_array_equal(np.asarray(page.crop(DOT)), BLACK)
             np.testing.assert_array_equal(np.asarray(page.crop(STROKE)), BLACK)
             texts.append(np.asarray(page)[:, EDGE:])
+
     np.testing.assert_array_equal(texts[0], texts[1])

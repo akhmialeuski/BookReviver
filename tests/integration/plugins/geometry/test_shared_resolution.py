@@ -25,7 +25,9 @@ UNCALIBRATED_WIDTH = 900
 
 
 def test_fixed_sheet_and_pitch_still_normalise_dpi(tmp_path: Path) -> None:
-    """Use one physical frame and one text scale for both copies.
+    """Use one physical frame and one text scale for both copies once the measure gives the book its resolution.
+
+    The sheet and the pitch settle the book, so a run asks it nothing, and the resolution comes from the measure.
 
     :param tmp_path: Raster and output directory.
     :type tmp_path: Path
@@ -35,28 +37,34 @@ def test_fixed_sheet_and_pitch_still_normalise_dpi(tmp_path: Path) -> None:
         NormalizeParam.PAGE_HEIGHT: SHEET[1],
         NormalizeParam.LINE_HEIGHT: TARGET_PITCH,
     }
+
     measures = [
         BlockMeasure(width=BODY.width * n, height=BODY.height * n, line_height=BASE_PITCH * n, dpi=BASE_DPI * n)
         for n in SCALES
     ]
-    assert wants_the_book(params)
+
+    assert not wants_the_book(params)
     recipe = {**params, **BookSize(measures).by_the_book(params)}
-    assert not wants_the_book(recipe)
+
     frames = []
+
     for n in SCALES:
         source = tmp_path / 'copy.png'
         with Image.open(SCAN) as page:
             page.resize((page.width * n, page.height * n), Image.Resampling.NEAREST).save(source)
+
         facts: dict[str, object] = {
             VersionData.DPI: BASE_DPI * n,
             VersionData.CONTENT_FRAME: BODY.scaled(n).to_data(),
             VersionData.LINE_HEIGHT_PX: BASE_PITCH * n,
         }
+
         placed = run_on(Normalize(), source, tmp_path, recipe, facts=facts)
         assert placed.review is None
         assert placed.data[VersionData.DPI] == BOOK_DPI
         assert placed.data[VersionData.LINE_HEIGHT_PX] == TARGET_PITCH
         frames.append((placed.data[VersionData.CONTENT_FRAME], placed.data[VersionData.SCAN_FRAME]))
+
     assert frames[0] == frames[1]
 
 

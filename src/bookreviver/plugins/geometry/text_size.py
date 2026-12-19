@@ -11,6 +11,7 @@ from tesserocr import PT
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.versions import VersionData
@@ -82,7 +83,13 @@ class GlyphEvidence:
 
 
 class TypeParams(LanguageParams):
-    """Compare like characters, regardless of leading or the proportion of capitals."""
+    """Compare like characters, regardless of leading or the proportion of capitals.
+
+    :ivar letter: The character whose height is measured.
+    :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
+    :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
+    :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.
+    """
 
     letter: str = Field(
         default='\N{CYRILLIC SMALL LETTER O}',
@@ -156,10 +163,12 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None,
     """
     heights = GlyphEvidence()
     letters = set(params.letter + params.additional_letters)
+
     for symbol in recognized_symbols(engine=engine):
         letter = symbol.GetUTF8Text(SYMBOL_LEVEL)
         if not letter or letter not in letters:
             continue
+
         # Use Tesseract's own typographic and confidence evidence. A drop
         # capital or a footnote index is a different size even in body text.
         if symbol.SymbolIsSuperscript() or symbol.SymbolIsSubscript() or symbol.SymbolIsDropcap():
@@ -168,12 +177,15 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None,
             continue
         if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
+
         left, top, right, bottom = symbol.BoundingBox(SYMBOL_LEVEL)
         # Centre membership counts a glyph once even when neighbouring detections overlap.
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
+
         if body is None or any(r.left <= x < r.left + r.width and r.top <= y < r.top + r.height for r in body):
             heights.add(letter, symbol.BoundingBox(LINE_LEVEL), (bottom - top) / scale)
+
     return heights
 
 
@@ -213,37 +225,49 @@ class TextSize(ModelProcessor, ModelUser):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = TypeParams.model_validate(step_input.params)
+
         data = dict(step_input.input_data)
         if params.source_dpi:
             data[VersionData.DPI] = params.source_dpi
             data[VersionData.DPI_CORRECTED] = True
+
         with Image.open(step_input.image) as page, tesseract(self.settings, params.language) as engine:
             mode = color_mode_of(np.asarray(page), data)
             frame = content_frame_of(data, step_input.scale)
+
             left, top, right, bottom = 0, 0, page.width, page.height
             if frame:
                 left, top, right, bottom = frame.scaled(step_input.scale).pixel_bounds(*page.size)
+
             groups = GlyphEvidence()
             if left < right and top < bottom:
                 engine.SetImage(page)
                 if frame:
                     engine.SetRectangle(left, top, right - left, bottom - top)
+
                 body = None
                 if params.body_only:
-                    body = [b.rect for b in detect(page, self.settings) if b.kind in {'text', 'list_item'}]
+                    body = [b.rect for b in detect(page, self.settings) if b.kind in BlockKind.body()]
+
                 groups = _heights(engine, params, body, step_input.scale)
+
         data[VersionData.REFERENCE_GLYPHS] = {
             key: {'count': len(values), 'height': median(values)} for key, values in groups.characters.items()
         }
+
         count = groups.count
         lines = len(groups.lines)
         sufficient = count >= params.minimum_count and lines >= params.minimum_lines
+
         data[VersionData.REFERENCE_HEIGHT] = (
             groups.height(balance_lines=params.balance_lines) if sufficient else NO_MEASUREMENT
         )
         data[VersionData.MATCH_TYPE] = sufficient and params.trust_letter
         data[VersionData.REFERENCE_COUNT] = count
         data[VersionData.REFERENCE_LINES] = lines
+
         review = settle_review(data, None if sufficient else ReviewReason.LOW_CONFIDENCE, step_input.input_data)
+
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data, review=review)])
