@@ -398,6 +398,7 @@ class RecipeRun(StageWork):
         self.runs = runs
         self.splits = runs.splits(self)
         self.books: dict[RecipeId, MetadataMap] = {}
+        self._groups: dict[str, list[RecipeId]] = {}
 
     async def run(
         self,
@@ -437,22 +438,43 @@ class RecipeRun(StageWork):
         return await PageRun(self, page, recipe, through_step_id=through_step_id).measured()
 
     async def settle_book(
-        self, recipe: Recipe, fresh: Mapping[PageId, PageVersion], *, through_step_id: StepId | None = None
+        self,
+        recipe: Recipe,
+        measurements: Mapping[str, Mapping[PageId, PageVersion]],
+        *,
+        through_step_id: StepId | None = None,
     ) -> None:
         """Work out what the book gives the step that reads it, for every page run by the recipe.
 
         :param recipe: Recipe of the stage the pages are run by.
         :type recipe: Recipe
-        :param fresh: The versions of the step on the pages the run has just taken as far as it.
-        :type fresh: Mapping[PageId, PageVersion]
+        :param measurements: Fresh versions from every recipe, grouped by the processor that made them.
+        :type measurements: Mapping[str, Mapping[PageId, PageVersion]]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
         """
-        fields = self.engine.book_fields([step for _, step in recipe.indexed_steps_through(through_step_id)])
+        steps = [step for _, step in recipe.indexed_steps_through(through_step_id)]
+        fields = self.engine.book_fields(steps)
+
         if fields is not None:
+            processor = steps[fields.position].processor_key
+            fresh = measurements.get(processor, {})
+
             self.books[recipe.id] = await self.book.read(
                 lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, fields.params, fresh),
             )
+
+            # All recipes are settled before the first final render. The coordinate-wise maximum
+            # is the smallest common sheet containing every measured block with its own margins.
+            group = self._groups.setdefault(processor, [])
+            group.append(recipe.id)
+
+            for name in fields.book_step.shared_extents:
+                automatic = [key for key in group if name in self.books[key]]
+                if automatic:
+                    extent = max(self.books[key][name] for key in automatic)
+                    for key in automatic:
+                        self.books[key] = {**self.books[key], name: extent}
 
     @override
     async def refresh(self, page: Page, stage: Stage) -> None:

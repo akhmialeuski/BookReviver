@@ -8,6 +8,7 @@ tests measure how far the middle of the ink of a line wanders from band to band 
 import json
 from typing import TYPE_CHECKING
 
+import cv2
 import httpx
 import numpy as np
 import pytest
@@ -21,6 +22,8 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.dewarp_methods import check_text_lines, oriented_grid
+from bookreviver.plugins.geometry.uvdoc import INPUT_SIZE_PX, SAMPLE_MAX, model_input
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import LINE_PITCH_PX, MARGIN_PX, WORD_HEIGHT_PX, save, text_page
@@ -548,6 +551,111 @@ class TestDewarpMeshEdit:
         assert_expectations()
 
 
+class TestGutterEdges:
+    """Check the two edges independently on a sheet with known geometry."""
+
+    @staticmethod
+    def sheet(top: int, bottom: int, *, left: bool) -> Image.Image:
+        """Draw a sheet with a tilted top and a different slope at the bottom.
+
+        :param top: Local displacement of the upper edge.
+        :type top: int
+        :param bottom: Local displacement of the lower edge.
+        :type bottom: int
+        :param left: Mirror the curl to the left.
+        :type left: bool
+        :returns: A sheet with a dark horizontal rule halfway down.
+        :rtype: Image.Image
+        """
+        width, height = PAGE_SIZE_PX
+        x = np.arange(width)
+
+        place = (x - 50) / 900
+        curl = np.maximum(0, 1 - (place if left else 1 - place) / 0.2) ** 2
+        upper = 80 + 20 * place + top * curl
+        lower = 1120 - 12 * place + bottom * curl
+
+        y = np.arange(height)[:, None]
+        paper = (x >= 50) & (x < 950) & (y >= upper) & (y <= lower)
+        rule = np.abs(y - (upper + lower) / 2) < 3
+
+        return Image.fromarray(np.where(paper & ~rule, 240, 15).astype(np.uint8))
+
+    @pytest.mark.parametrize(('top', 'bottom', 'side'), [(45, -38, 'right'), (-48, -18, 'left'), (0, 0, 'right')])
+    def test_top_bottom_and_rule_are_level(
+        self, fx_dewarp: Processor, tmp_path: Path, top: int, bottom: int, side: str
+    ) -> None:
+        """Flatten a known curl and check both borders and the internal rule.
+
+        :param fx_dewarp: Processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param top: Top curl in pixels.
+        :type top: int
+        :param bottom: Bottom curl in pixels.
+        :type bottom: int
+        :param side: Side of the curl.
+        :type side: str
+        """
+        source = save(image=self.sheet(top=top, bottom=bottom, left=side == 'left'), path=tmp_path / PAGE_NAME)
+
+        params = {METHOD: DewarpMethod.PAGE_EDGES, 'gutter_percent': 20}
+        result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+
+        page = read_gray(output=result)[:, 55:945]
+
+        expect(result.review is None)
+        expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX)
+        assert_expectations()
+
+    @pytest.mark.parametrize('fault', ['none', 'reverse', 'cross'])
+    def test_local_mesh_follows_the_nodes_and_rejects_folds(
+        self, fx_dewarp: Processor, tmp_path: Path, fault: str
+    ) -> None:
+        """Replay an edited mesh or reject reversed nodes and crossing curves.
+
+        :param fx_dewarp: Processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param fault: Deformation that makes a mesh invalid.
+        :type fault: str
+        """
+        source = save(image=self.sheet(top=45, bottom=-38, left=False), path=tmp_path / PAGE_NAME)
+
+        params = {METHOD: DewarpMethod.PAGE_EDGES, 'gutter_percent': 20}
+        result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+
+        upper, lower = Mesh.from_data(result.data[VersionData.MESH]).rows
+
+        if fault == 'none':
+            replay = run_on(fx_dewarp, source, tmp_path, params, edit=Mesh(rows=(upper, lower)))
+            assert np.ptp(np.argmax(read_gray(replay)[:, 55:945] > PAPER_LIMIT, axis=0)) <= EDGE_TOLERANCE_PX
+            return
+
+        invalid = tuple(reversed(upper)) if fault == 'reverse' else (*upper[:-1], lower[-1])
+        with pytest.raises(ConflictError, match='Gutter'):
+            run_on(fx_dewarp, source, tmp_path, params, edit=Mesh(rows=(invalid, lower)))
+
+    def test_unreliable_gutter_fit_leaves_the_sheet_unchanged(self, fx_dewarp: Processor, tmp_path: Path) -> None:
+        """Require a subpixel tolerance tighter than the error of the sampled edges.
+
+        :param fx_dewarp: Processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        source = save(image=self.sheet(top=45, bottom=-38, left=False), path=tmp_path / PAGE_NAME)
+        params = {METHOD: DewarpMethod.PAGE_EDGES, 'gutter_percent': 20, MAX_RESIDUAL: 0.01}
+        result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+        expect(result.review is ReviewReason.HIGH_RESIDUAL)
+        expect(result.data[VersionData.SKIPPED])
+        assert_expectations()
+
+
 class TestDewarpPageEdges:
     """Tests for Dewarp with the method of the edges of the sheet."""
 
@@ -616,6 +724,58 @@ class TestDewarpPageEdges:
 
 class TestDewarpUvDoc:
     """Tests for Dewarp with the UVDoc network, whose model is downloaded and is not in the repository."""
+
+    @pytest.mark.parametrize('mode', ['L', 'RGB'])
+    def test_model_input_matches_full_colour_conversion(self, mode: str) -> None:
+        """Compare all samples of the packed input against conversion to RGB at the original size.
+
+        :param mode: Colour mode of the input scan.
+        :type mode: str
+        """
+        page = text_page(*PAGE_SIZE_PX).convert(mode)
+
+        if mode == 'RGB':
+            page.paste(COLOUR_TINT, (0, 0, page.width // 2, page.height))
+
+        samples = np.asarray(page)
+        bgr = cv2.cvtColor(samples, cv2.COLOR_RGB2BGR) if mode == 'RGB' else samples
+
+        resized = cv2.resize(np.asarray(page.convert('RGB')), INPUT_SIZE_PX, interpolation=cv2.INTER_AREA)
+        reference = np.transpose(resized.astype(np.float32) / SAMPLE_MAX, (2, 0, 1))[None]
+
+        actual = model_input(np.asarray(bgr, dtype=np.uint8))
+
+        assert actual.flags.c_contiguous
+        np.testing.assert_array_equal(actual, reference)
+
+    def test_a_cell_with_one_inverted_corner_is_rejected(self) -> None:
+        """Verify an inverted far corner is caught even when both edges at the origin are correct."""
+        grid = np.array([[[0.0, 0.0], [3.0, 0.0]], [[0.0, 3.0], [3.0, 3.0]]])
+
+        expect(oriented_grid(grid))
+
+        grid[-1, -1] = (1, 1)
+        expect(not oriented_grid(grid))
+
+        grid[-1, -1] = (np.nan, np.nan)
+        expect(not oriented_grid(grid))
+
+        assert_expectations()
+
+    def test_verification_requires_straighter_rows_and_preserved_line_count(self) -> None:
+        """Verify the optional text check in both directions, including equal error and a missing page."""
+        straight = np.asarray(text_page(*PAGE_SIZE_PX), dtype=np.uint8)
+        bent, _ = bend_columns(straight, GUTTER_BEND_PX)
+
+        blank = np.full_like(straight, np.max(straight))
+
+        expect(check_text_lines(bent, straight) is None)
+        expect(check_text_lines(straight, bent) is ReviewReason.HIGH_RESIDUAL)
+        expect(check_text_lines(straight, straight) is ReviewReason.HIGH_RESIDUAL)
+        expect(check_text_lines(straight, blank) is ReviewReason.LOW_CONFIDENCE)
+        expect(check_text_lines(blank, straight) is ReviewReason.FEW_LINES)
+
+        assert_expectations()
 
     def test_the_method_needs_a_models_directory(self, fx_dewarp: Processor, tmp_path: Path) -> None:
         """Verify a processor that was not told where the models are refuses the method with a message.

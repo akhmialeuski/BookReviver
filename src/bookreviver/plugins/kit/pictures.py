@@ -181,28 +181,54 @@ class PictureZones:
         spread = np.sqrt(np.maximum(cv2.blur(floats * floats, (window, window)) - mean * mean, 0.0))
         return np.asarray((tone_share >= PICTURE_TONE_SHARE) & (spread >= PICTURE_MIN_SPREAD), dtype=np.uint8)
 
-    def find(self) -> list[Zone]:
+    def find(self, *, contours: bool = False) -> list[Zone]:
         """Search the pictures.
 
-        :returns: One rectangular zone to add for each picture, in the pixels of the page.
+        :param contours: Trace the outside of each connected image region.
+        :type contours: bool
+        :returns: One polygonal zone to add for each picture, in the pixels of the page.
         :rtype: list[Zone]
         """
         window = odd_size(PICTURE_WINDOW_SHARE * max(self._small.shape))
-        join = cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(PICTURE_JOIN_FACTOR * window),) * 2)
-        joined = cv2.morphologyEx(self._cells(window), cv2.MORPH_CLOSE, join)
-        count, _, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+        joined = cv2.morphologyEx(
+            self._cells(window),
+            cv2.MORPH_CLOSE,
+            cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(PICTURE_JOIN_FACTOR * window),) * 2),
+        )
+
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
         least = PICTURE_MIN_AREA_SHARE * self._small.shape[0] * self._small.shape[1]
+
         zones: list[Zone] = []
         for label in range(1, count):
             if stats[label, cv2.CC_STAT_AREA] < least:
                 continue
+
             left, top = int(stats[label, cv2.CC_STAT_LEFT]), int(stats[label, cv2.CC_STAT_TOP])
             right = left + int(stats[label, cv2.CC_STAT_WIDTH])
             bottom = top + int(stats[label, cv2.CC_STAT_HEIGHT])
             corners = ((left, top), (right, top), (right, bottom), (left, bottom))
+
+            if contours:
+                # Suzuki border following on this label alone preserves concavities. CHAIN_APPROX_SIMPLE
+                # only removes collinear points, keeping the original raster boundary without a tolerance.
+                paths, _ = cv2.findContours(
+                    np.asarray(labels[top:bottom, left:right] == label, dtype=np.uint8),
+                    cv2.RETR_EXTERNAL,
+                    cv2.CHAIN_APPROX_SIMPLE,
+                    offset=(left, top),
+                )
+                if paths and cv2.contourArea(paths[0]) > 0:
+                    points = tuple(
+                        Point(x=float(x) / self._shrink, y=float(y) / self._shrink) for x, y in paths[0][:, 0, :]
+                    )
+                    zones.append(Zone(mode=ZoneMode.ADD, points=points))
+                    continue
+
             zones.append(
                 Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x / self._shrink, y=y / self._shrink) for x, y in corners))
             )
+
         return zones
 
     def mask(self, found: list[Zone], edit: Regions | None) -> Samples:

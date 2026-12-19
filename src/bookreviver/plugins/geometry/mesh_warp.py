@@ -106,23 +106,32 @@ class FlatteningField:
         """
         self._targets = targets
         self._offsets = offsets
+        self._vertical_only = not offsets[:, :, 0].any()
 
     @classmethod
-    def from_mesh(cls, mesh: Mesh, width: int) -> FlatteningField:
+    def from_mesh(cls, mesh: Mesh, width: int, *, local: bool = False) -> FlatteningField:
         """Make the field that straightens the curves of a mesh.
 
         :param mesh: The curves, in the pixels of the page.
         :type mesh: Mesh
         :param width: Width of the page in pixels.
         :type width: int
+        :param local: Whether each interval between two nodes of a curve is followed on its own, as a mesh drawn at the
+                      gutter by hand needs.
+        :type local: bool
         :returns: The field.
         :rtype: FlatteningField
         :raises ConflictError: If the curves are so close at the middle of the page that fewer than two remain.
         """
+        if local:
+            return cls._local_mesh(mesh=mesh, width=width)
+
         columns = np.arange(width, dtype=np.float64)
         middle = (width - 1) / 2
+
         heights: list[float] = []
         curves: list[Floats] = []
+
         for row in mesh.rows:
             xs = np.array([node.x for node in row])
             ys = np.array([node.y for node in row])
@@ -132,19 +141,59 @@ class FlatteningField:
                 np.asarray(np.polyval(coefficients, np.clip(columns, xs.min(), xs.max()) / width), dtype=np.float64)
             )
             heights.append(float(np.polyval(coefficients, np.clip(middle, xs.min(), xs.max()) / width)))
+
         order = np.argsort(heights)
         targets = [heights[order[0]]]
         kept = [order[0]]
+
         for index in order[1:]:
             if heights[index] - targets[-1] >= MIN_ROW_GAP_PX:
                 targets.append(heights[index])
                 kept.append(index)
+
         if len(kept) < MIN_ROWS:
             raise ConflictError(ROWS_ON_ONE_LINE)
+
         offsets = np.zeros((len(kept), width, 2))
         for place, index in enumerate(kept):
             offsets[place, :, 1] = curves[index] - targets[place]
+
         return cls(np.array(targets), offsets)
+
+    @classmethod
+    def _local_mesh(cls, mesh: Mesh, width: int) -> FlatteningField:
+        """Interpolate each segment, keeping the rest of a manually edited edge fixed.
+
+        :param mesh: Edited curves in scan pixels.
+        :type mesh: Mesh
+        :param width: Width of the scan.
+        :type width: int
+        :returns: A field preserving the order of the curves.
+        :rtype: FlatteningField
+        :raises ConflictError: If nodes reverse direction or curves touch or cross.
+        """
+        columns = np.arange(width, dtype=np.float64)
+
+        profiles = []
+        targets = []
+
+        for row in mesh.rows:
+            xs = np.array([node.x for node in row])
+            ys = np.array([node.y for node in row])
+            if np.any(np.diff(xs) <= 0):
+                err_msg = 'Gutter nodes must increase from left to right.'
+                raise ConflictError(err_msg)
+            profiles.append(np.interp(columns, xs, ys))
+            targets.append(float(np.interp((width - 1) / 2, xs, ys)))
+
+        if np.any(np.diff(profiles, axis=0) < MIN_ROW_GAP_PX) or np.any(np.diff(targets) < MIN_ROW_GAP_PX):
+            err_msg = 'Gutter curves must stay in order across the page.'
+            raise ConflictError(err_msg)
+
+        offsets = np.zeros((len(targets), width, 2))
+        offsets[:, :, 1] = np.asarray(profiles) - np.array(targets)[:, None]
+
+        return cls(targets=np.array(targets), offsets=offsets)
 
     @classmethod
     def from_grid(cls, grid: Floats, width: int, height: int) -> FlatteningField:
@@ -171,12 +220,14 @@ class FlatteningField:
             offsets[row, :, 1] = np.interp(columns, node_columns, grid[row, :, 1]) - targets[row]
         return cls(targets, offsets)
 
-    def bend(self) -> float:
+    def bend(self, *, convergence: bool = False) -> float:
         """Measure how far the lines of the page are bent.
 
         A line that is only slanted is not bent, so the straight line that fits the displacement of a row best is taken
         away first. The middle of the rows is taken, which one odd row cannot move.
 
+        :param convergence: Also measure differences of slope between the two sheet edges.
+        :type convergence: bool
         :returns: How far a row departs from its straight line at the most, in pixels for each thousand of the width.
         :rtype: float
         """
@@ -184,7 +235,13 @@ class FlatteningField:
         width = int(vertical.shape[1])
         places = np.arange(width) / width
         fitted = np.polyfit(places, vertical.T, 1)
+
+        if convergence:
+            fitted[0] = np.mean(fitted[0])
+            fitted[1] = vertical.mean(axis=1) - fitted[0] * places.mean()
+
         straight = fitted[0][:, None] * places[None, :] + fitted[1][:, None]
+
         return float(np.median(np.abs(vertical - straight).max(axis=1))) / width * BEND_WIDTH_PX
 
     def remap(self, image: Samples, color_mode: ColorMode) -> Samples:
@@ -250,8 +307,17 @@ class FlatteningField:
         """
         first = np.clip(np.searchsorted(self._targets, rows) - 1, 0, len(self._targets) - 2)
         share = np.clip((rows - self._targets[first]) / (self._targets[first + 1] - self._targets[first]), 0, 1)
+
+        if self._vertical_only:
+            vertical = self._offsets[:, :, 1]
+            shift = vertical[first] * (1 - share[:, None]) + vertical[first + 1] * share[:, None]
+            x = np.broadcast_to(np.arange(vertical.shape[1], dtype=np.float32), shift.shape)
+            return x, np.asarray(rows[:, None] + shift, dtype=np.float32)
+
         offsets = self._offsets[first] * (1 - share)[:, None, None] + self._offsets[first + 1] * share[:, None, None]
         columns = np.arange(self._offsets.shape[1], dtype=np.float64)
+
         map_x = np.asarray(columns[None, :] + offsets[:, :, 0], dtype=np.float32)
         map_y = np.asarray(rows[:, None] + offsets[:, :, 1], dtype=np.float32)
+
         return map_x, map_y

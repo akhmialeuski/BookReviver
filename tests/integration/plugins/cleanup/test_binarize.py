@@ -47,7 +47,7 @@ FIXED_THRESHOLD: int = 128
 SCAN_DPI: int = 300
 OUTPUT_DPI: int = 600
 MIDDLE_TONES: int = 20
-METHODS_OFFERED: set[str] = {method.value for method in BinarizationMethod} - {BinarizationMethod.NEURAL.value}
+METHODS_OFFERED: set[str] = {method.value for method in BinarizationMethod}
 # The names of the parameters, and the methods the tests choose
 METHOD: str = 'method'
 MODE: str = 'mode'
@@ -76,6 +76,7 @@ CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
     'otsu': set(),
+    'neural': {'probability'},
     'sauvola': {WINDOW, K},
     'wolf': {WINDOW, K},
     'isauvola': {WINDOW, K},
@@ -90,6 +91,8 @@ COMMON_FIELDS: set[str] = {
     STAIN_RGB,
     INK_RGB,
     ORIGINAL_PICTURES,
+    'picture_contours',
+    'heron_pictures',
     'thickness',
     'smooth',
     OUTPUT_DPI_PARAM,
@@ -374,10 +377,8 @@ class TestBinarize:
         expect(spec.editor is EditorKind.REGIONS)
         assert_expectations()
 
-    def test_form_offers_every_method_but_the_neural_one_and_each_shows_only_its_own_fields(
-        self, fx_binarize: Processor
-    ) -> None:
-        """Verify the schema is a ``oneOf`` over the methods that lists the fields of each and leaves out ``neural``.
+    def test_form_offers_every_method_and_each_shows_only_its_own_fields(self, fx_binarize: Processor) -> None:
+        """Verify the schema is a ``oneOf`` over the methods that lists the fields of each.
 
         :param fx_binarize: The processor under test.
         :type fx_binarize: Processor
@@ -409,8 +410,13 @@ class TestBinarize:
 
     @pytest.mark.parametrize(
         'raw',
-        [{METHOD: 'neural'}, {METHOD: OTSU, K: 0.3}, {METHOD: SAUVOLA, WINDOW: 2}, {OUTPUT_DPI_PARAM: 50}],
-        ids=['neural-not-offered', 'otsu-has-no-k', 'window-too-small', 'resolution-too-low'],
+        [
+            {METHOD: 'neural', 'probability': 1.1},
+            {METHOD: OTSU, K: 0.3},
+            {METHOD: SAUVOLA, WINDOW: 2},
+            {OUTPUT_DPI_PARAM: 50},
+        ],
+        ids=['invalid-probability', 'otsu-has-no-k', 'window-too-small', 'resolution-too-low'],
     )
     def test_parameters_that_do_not_fit_the_method_are_refused(
         self, fx_binarize: Processor, raw: dict[str, object]
@@ -446,7 +452,7 @@ class TestBinarize:
         expect(output.color_mode is ColorMode.BILEVEL)
         assert_expectations()
 
-    @pytest.mark.parametrize('method', sorted(METHODS_OFFERED - {OTSU}))
+    @pytest.mark.parametrize('method', sorted(METHODS_OFFERED - {OTSU, BinarizationMethod.NEURAL.value}))
     def test_every_local_method_beats_the_one_threshold_of_otsu_on_the_page_lit_unevenly(
         self, fx_binarize: Processor, tmp_path: Path, method: str
     ) -> None:
@@ -533,14 +539,21 @@ class TestBinarize:
         """
         scan = lit_unevenly(text_ink())
         image = save(Image.fromarray(scan), tmp_path / PAGE_NAME)
+
         height, width = scan.shape
         facts: MetadataMap = {VersionData.DPI: SCAN_DPI, VersionData.WIDTH_PX: width, VersionData.HEIGHT_PX: height}
+
         output = run_step(fx_binarize, image, tmp_path, {OUTPUT_DPI_PARAM: OUTPUT_DPI}, facts=facts)
+
         assert output.image is not None
         expect(read_gray(output.image).shape == (2 * height, 2 * width))
         expect(output.transform.kind is TransformKind.SCALE)
         expect(output.transform.to_output(Point(x=10, y=20)) == Point(x=20, y=40))
         expect(output.data[VersionData.DPI] == OUTPUT_DPI)
+
+        with Image.open(output.image) as page:
+            expect(page.info['dpi'] == pytest.approx((OUTPUT_DPI, OUTPUT_DPI), abs=0.02))
+
         expect((output.data[VersionData.SOURCE_WIDTH_PX], output.data[VersionData.SOURCE_HEIGHT_PX]) == (width, height))
         assert_expectations()
 

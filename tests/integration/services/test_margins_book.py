@@ -14,14 +14,16 @@ from bookreviver.domain.geometry import ContentBox, Rect, TransformKind
 from bookreviver.domain.jobs import Progress, StageRun
 from bookreviver.domain.margins import NOMINAL_BLOCK_MM, NormalizeParam
 from bookreviver.domain.page_steps import NewPageEdit
+from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.spans import SpanName
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
-from tests.harness.builders.geometry_books import BLOCKS, NORMALIZE, SHEET_SIZE_PX, seed_sheet_book
+from tests.harness.builders.geometry_books import BLOCKS, NORMALIZE, SHEET_SIZE_PX, SPLIT_NONE, seed_sheet_book, sheet
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import stored_job
-from tests.harness.builders.spreads import head_of, run_stage
+from tests.harness.builders.spreads import book_of, head_of, run_stage
+from tests.harness.images.samples import png_bytes
 
 if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
@@ -107,6 +109,34 @@ class TestOnePageSizeForTheBook:
 
         # The size is not written into the recipe, so it follows the pages when they change
         expect(params[NormalizeParam.PAGE_WIDTH] == 0 and params[NormalizeParam.PAGE_HEIGHT] == 0)
+        assert_expectations()
+
+    async def test_plate_and_text_share_the_first_automatic_measurement(self, fx_cv_kit: ProcessingKit) -> None:
+        """Verify the largest block in another recipe determines the sheet even on the first run.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+
+        for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
+
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+                params = {}
+                if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
+                    params[NormalizeParam.MARGIN_TOP.value] = MARGIN_TOP_BY_HAND
+                draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
+                await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
+
+        expect(size_of(text) == size_of(plate))
+        expect(size_of(text)[0] >= Rect.from_data(plate.data[VersionData.CONTENT_BOX]).width)
+
         assert_expectations()
 
     async def test_progress_counts_the_pass_that_measures_the_book_as_tasks(

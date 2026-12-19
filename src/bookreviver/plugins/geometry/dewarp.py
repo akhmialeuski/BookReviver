@@ -29,14 +29,23 @@ from typing import TYPE_CHECKING, Annotated, Literal, override
 
 from pydantic import ConfigDict, Field, RootModel, Tag
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Mesh
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.dewarp_methods import PageEdgesMethod, TextLinesMethod, UvDocMethod
+from bookreviver.plugins.geometry.dewarp_methods import (
+    MIN_CURVES,
+    PageEdgesMethod,
+    TextLinesMethod,
+    UvDocMethod,
+    check_text_lines,
+    row_error,
+)
 from bookreviver.plugins.geometry.mesh_warp import Flattening, FlatteningField, Unfound
+from bookreviver.plugins.geometry.text_lines import TextLineSearch
 from bookreviver.plugins.geometry.uvdoc import UvDocModel
 from bookreviver.plugins.kit.base import METHOD_TITLE, ModelProcessor, Params, method_discriminator
 from bookreviver.plugins.kit.cv_image import (
@@ -58,6 +67,8 @@ if TYPE_CHECKING:
 
 DEWARPED_IMAGE_NAME: str = 'dewarped.png'
 MESH_FILE_NAME: str = 'mesh.json'
+# What the comparison of the methods chooses when none straightens the rows, and the name of the score of the source
+KEPT_SOURCE: str = 'original'
 NOT_CONFIGURED: str = 'The method uvdoc needs the models directory of the settings, which this processor was not given.'
 
 
@@ -118,10 +129,19 @@ class TextLinesParams(ResidualParams):
 class PageEdgesParams(ResidualParams):
     """The bend found by the top and the bottom edge of the sheet.
 
+    :ivar gutter_percent: Share of each end of an edge fitted on its own, zero for one curve across the sheet.
     :ivar method: The edges of the sheet.
     """
 
     model_config = ConfigDict(title='Top and bottom edges of the sheet')
+
+    gutter_percent: int = Field(
+        default=0,
+        ge=0,
+        le=50,
+        title='Width of gutter bend (%)',
+        description='Try 20 for a local curl on either side. Zero fits the whole sheet with cubic curves.',
+    )
 
     method: Literal[DewarpMethod.PAGE_EDGES] = Field(
         default=DewarpMethod.PAGE_EDGES,
@@ -133,11 +153,33 @@ class PageEdgesParams(ResidualParams):
 class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
+    :ivar compare_methods: Whether the method that leaves the straightest rows of text is kept.
+    :ivar gutter_percent: Share of each end of an edge fitted on its own when the methods are compared, zero for one
+                          curve across the sheet.
+    :ivar verify_text: Require a measurable improvement of the rows of a text page.
     :ivar method: The UVDoc network.
     """
 
     model_config = ConfigDict(title='UVDoc network')
 
+    compare_methods: bool = Field(
+        default=False,
+        title='Select the straightest text',
+        description='Keep the lowest median row RMS with the original line count.',
+    )
+    gutter_percent: int = Field(
+        default=0,
+        ge=0,
+        le=50,
+        title='Local gutter width (%)',
+        description='Compare local edge curves. Zero fits the whole sheet.',
+    )
+    verify_text: bool = Field(
+        default=False,
+        title='Verify text lines',
+        description='For text pages, keep the original for review unless the same number of lines is found '
+        'and the median deviation from horizontal decreases',
+    )
     method: Literal[DewarpMethod.UVDOC] = Field(
         default=DewarpMethod.UVDOC,
         title=METHOD_TITLE,
@@ -157,13 +199,13 @@ class DewarpParams(RootModel[DewarpChoice]):
     """The method of the search and its parameters, the lines of text when none is named."""
 
 
-class Dewarp(ModelProcessor):
+class Dewarp(ModelProcessor, ModelUser):
     """Remaps a bent page so that its lines are straight."""
 
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='1',
+        version='3',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -203,6 +245,17 @@ class Dewarp(ModelProcessor):
         self._uvdoc = UvDocModel(settings.models_dir)
 
     @override
+    def install_models(self) -> None:
+        """Download the files of the network of the method ``uvdoc``.
+
+        :raises ConflictError: If the processor was not given a models directory, or a file cannot be downloaded or
+            has the wrong digest.
+        """
+        if self._uvdoc is None:
+            raise ConflictError(NOT_CONFIGURED)
+        self._uvdoc.install()
+
+    @override
     def run(self, step_input: StepInput) -> StepResult:
         """Find how the page is bent and remap it flat.
 
@@ -214,45 +267,130 @@ class Dewarp(ModelProcessor):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = DewarpParams.model_validate(step_input.params).root
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
+
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
+
         found: Flattening | Unfound
+        local = isinstance(params, PageEdgesParams) and params.gutter_percent > 0
+
         if manual is not None:
             found = Flattening(
-                field=FlatteningField.from_mesh(manual, image.shape[1]),
+                field=FlatteningField.from_mesh(manual, image.shape[1], local=local),
                 mesh=manual,
                 lines=len(manual.rows),
                 confidence=MANUAL_CONFIDENCE,
             )
+        elif isinstance(params, UvDocParams) and params.compare_methods:
+            found = self._compare(params, image, color_mode, data)
+            local = data[VersionData.DEWARP_CHOICE] == DewarpMethod.PAGE_EDGES and params.gutter_percent > 0
         else:
             found = self._search(params, image)
+
         if isinstance(found, Unfound):
             data |= {VersionData.LINES: found.lines, VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
             self._record_mesh(data, found.mesh, step_input.scale)
             return self._unchanged(step_input, color_mode, data, found.reason)
-        bend = found.field.bend()
+
+        bend = found.field.bend(convergence=local)
         data |= {VersionData.BEND: bend, VersionData.LINES: found.lines}
-        if found.residual is not None:
-            data[VersionData.RESIDUAL] = found.residual
-        if found.confidence is not None:
-            data[VersionData.CONFIDENCE] = found.confidence
+        self._quality(data, found)
         self._record_mesh(data, found.mesh, step_input.scale)
+
         if manual is None and bend < params.min_bend:
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, ReviewReason.NOT_APPLIED)
+
         target = step_input.workdir / DEWARPED_IMAGE_NAME
-        write_png(found.field.remap(image, color_mode), target)
+        flat = found.field.remap(image, color_mode)
+
+        verify = (
+            manual is None and isinstance(params, UvDocParams) and params.verify_text and not params.compare_methods
+        )
+
+        if verify and (reason := check_text_lines(image, flat)):
+            data[VersionData.SKIPPED] = True
+            return self._unchanged(step_input, color_mode, data, reason)
+
+        write_png(flat, target, facts=data)
+
         mesh_file = step_input.workdir / MESH_FILE_NAME
         found.field.write(image.shape[0], mesh_file)
+
         data[VersionData.SKIPPED] = False
+
         review = settle_review(data, found.review, step_input.input_data)
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, data=data, review=review, mesh=mesh_file)]
         )
+
+    @staticmethod
+    def _quality(data: dict[str, object], found: Flattening) -> None:
+        """Record the diagnostics available for the selected method.
+
+        :param data: Page metadata.
+        :type data: dict[str, object]
+        :param found: Selected mapping.
+        :type found: Flattening
+        """
+        if found.residual is not None:
+            data[VersionData.RESIDUAL] = found.residual
+        if found.confidence is not None:
+            data[VersionData.CONFIDENCE] = found.confidence
+
+    def _compare(
+        self, params: UvDocParams, image: Samples, mode: ColorMode, data: dict[str, object]
+    ) -> Flattening | Unfound:
+        """Rank independent 2-D and line-based fits on the same source raster.
+
+        :param params: Limits for automatic selection.
+        :type params: UvDocParams
+        :param image: Original scan.
+        :type image: Samples
+        :param mode: Interpolation mode for this raster.
+        :type mode: ColorMode
+        :param data: Destination for measured deviations and selected method.
+        :type data: dict[str, object]
+        :returns: Winning field or a review reason if no improvement was measured.
+        :rtype: Flattening | Unfound
+        """
+        rows = TextLineSearch(image).find()
+
+        data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE
+
+        if len(rows) < MIN_CURVES:
+            return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES)
+
+        # A tie preserves the original image
+        best = row_error(rows)
+        scores = {KEPT_SOURCE: best}
+        data[VersionData.DEWARP_RMS] = scores
+
+        winner: Flattening | Unfound = Unfound(lines=len(rows), reason=ReviewReason.HIGH_RESIDUAL)
+
+        for choice in (TextLinesParams(), PageEdgesParams(gutter_percent=params.gutter_percent), params):
+            fit = self._search(choice, image)
+            local = isinstance(choice, PageEdgesParams) and choice.gutter_percent > 0
+            if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
+                continue
+
+            measured = TextLineSearch(fit.field.remap(image, mode)).find()
+            if len(measured) != len(rows):
+                continue
+
+            score = row_error(measured)
+            scores[choice.method.value] = score
+
+            if score < best:
+                winner, best = fit, score
+                data[VersionData.DEWARP_CHOICE] = choice.method.value
+
+        return winner
 
     def _search(self, params: TextLinesParams | PageEdgesParams | UvDocParams, image: Samples) -> Flattening | Unfound:
         """Find how the page is bent by the method of the step.
@@ -269,7 +407,9 @@ class Dewarp(ModelProcessor):
             case TextLinesParams():
                 return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find()
             case PageEdgesParams():
-                return PageEdgesMethod(image, max_residual=params.max_residual).find()
+                return PageEdgesMethod(
+                    image, max_residual=params.max_residual, gutter_percent=params.gutter_percent
+                ).find()
             case _:
                 if self._uvdoc is None:
                     raise ConflictError(NOT_CONFIGURED)

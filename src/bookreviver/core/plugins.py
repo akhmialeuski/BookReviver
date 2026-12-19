@@ -45,6 +45,9 @@ class BookStep(ABC):
     through the content of the transaction its caller runs in.
     """
 
+    # Numeric dimensions whose automatic values must accommodate every recipe of this processor.
+    shared_extents: ClassVar[tuple[str, ...]] = ()
+
     @abstractmethod
     def leaves_to_book(self, params: MetadataMap) -> bool:
         """Tell whether the parameters leave a field to the book, so the result of a page depends on the other pages.
@@ -155,6 +158,23 @@ class Processor(ABC):
         :raises DomainError: If the step cannot run on this input.
         """
         return self.run(step_input)
+
+
+class ModelUser(ABC):
+    """The part of a processor that runs neural models, which it downloads into the models directory of its settings.
+
+    A processor downloads a missing file the first time it needs it. The command ``bookreviver-models`` asks every
+    processor of this kind for all of its files at once, so that a machine fetches them once and the steps then run
+    without the network.
+    """
+
+    @abstractmethod
+    def install_models(self) -> None:
+        """Download every model file the processor can need that is not there yet.
+
+        :raises ConflictError: If the processor was given no settings, or a file cannot be downloaded or is not the one
+            that is expected.
+        """
 
 
 class ProcessorCatalog(ABC):

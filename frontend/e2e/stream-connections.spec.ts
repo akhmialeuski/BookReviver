@@ -22,9 +22,9 @@ import { pageIds } from './support/page-work';
 const PAGES = 3;
 const SCENARIO_TIMEOUT_MS = 180_000;
 const STREAMS_TIMEOUT_MS = 120_000;
-// The pool of the server gives 15 connections (5 and an overflow of 10), so 20 tabs are more than it could ever lend
+// Exceed the reader pool so a connection retained by every subscription would block further reads.
 const TABS = 20;
-// A save that waits for a connection of the pool fails after the 30 s of its timeout, so one that arrives sooner did not wait
+// Bound the full interaction, including time queued in Chromium before the server receives the request.
 const SAVE_TIMEOUT_MS = 15_000;
 const NOTE = 'Seen with twenty tabs open';
 // What stands for the answer of a save that did not come in time
@@ -41,6 +41,7 @@ const LATE = 'late';
  * reads little else. Twenty stage screens opened at the same moment would ask the server for some two thousand
  * pictures and rows at once, and this scenario measures held connections, not a burst of reads.
  *
+ * @param title Expected title once the About form has finished loading.
  * @param contexts Receives every context as it is made, so the caller can close them even when a tab fails to open.
  * @param storageState The cookies of the signed-in reader, which every context starts with.
  */
@@ -49,21 +50,32 @@ async function openTabs(
   contexts: BrowserContext[],
   storageState: Awaited<ReturnType<BrowserContext['storageState']>>,
   bookId: string,
+  title: string,
 ): Promise<void> {
   const eventsPath = `/api/v1/books/${bookId}/events`;
   await Promise.all(
     Array.from({ length: TABS }, async () => {
       const context = await browser.newContext({ storageState });
       contexts.push(context);
+
       const tab = await context.newPage();
+
       // The response arrives with the headers of the stream, after the server has checked the owner of the book
       const answered = tab.waitForResponse((response) => response.url().endsWith(eventsPath), {
         timeout: STREAMS_TIMEOUT_MS,
       });
+
       await tab.goto(`/books/${bookId}/about`);
       const response = await answered;
+
       expect(response.status()).toBe(200);
       expect(response.headers()['content-type']).toContain('text/event-stream');
+
+      // SSE headers can arrive while the tab is still fetching its book.
+      // Require all twenty forms to show the same book before timing a save.
+      await expect(tab.getByLabel('Title', { exact: true })).toHaveValue(title, {
+        timeout: STREAMS_TIMEOUT_MS,
+      });
     }),
   );
 }
@@ -78,14 +90,14 @@ test('twenty open tabs of a book do not hinder saving the reading place and edit
 
   try {
     await openLibrary(page);
-    await createBook(page, 'A book in many tabs');
+    const title = await createBook(page, 'A book in many tabs');
     await uploadFolder(page, folder, PAGES);
     const bookId = openBookId(page);
     await page.goto(`/books/${bookId}/stages/geometry`);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
 
     await test.step(`the book is open in ${TABS} tabs, each with its event stream`, async () => {
-      await openTabs(browser, contexts, await page.context().storageState(), bookId);
+      await openTabs(browser, contexts, await page.context().storageState(), bookId, title);
       expect(contexts).toHaveLength(TABS);
     });
 

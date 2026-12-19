@@ -3,20 +3,18 @@
 ``geometry.normalize`` works on the box of the content of its input, never on the whole input. The box is the one the
 user drew as a ``ContentBox`` edit, else the one ``geometry.crop`` recorded when its input carries it, else the one the
 search of ``geometry.crop`` (``FrameSearch``) finds on the input here, so a recipe without Select content places the
-block of text and not the sheet round it. A page with no ink to find a box by is placed whole and unscaled and marked
+block of text and not the sheet round it. A blank page is fitted inside the work area and marked
 for review. ``geometry.crop`` leaves its page uncut, so the box lies in the pixels of the input, and this step is the
 one that cuts it out and puts it on a blank page of the size the parameters give. An input that an older
 ``geometry.crop`` already cut is read as well, since its frame is brought into the pixels of the cut page. A size of 0
 makes the page the box and its margins, which a run of the book replaces with the size by the book before the step runs.
 
-The box is scaled so that the distance between its lines becomes the target one, which makes the letters of a
-photograph as large as those of a scan of the same book, and a page whose line height is farther from the
-target than ``max_scale_change`` percent of it is placed unscaled and marked for review, since such a difference means
-the lines were not measured right. The line height comes from the data ``geometry.crop`` wrote when the box is its
-own, or else it is measured on the box here.
+First convert the scan to the book DPI. Then match the height of the body letters, falling back to line spacing
+when the book has no glyph target. The change limit applies only to the second correction. Compose the two uniform
+scales and the fit to the reserved area before resampling. Short pages keep their whitespace, and oversized blocks
+are reduced uniformly and flagged for review.
 
-The page has a margin on each of its four sides, in millimetres of the paper, which the step turns into pixels by the
-resolution of the page after the box is scaled, so a scan at 300 dpi, one at 600 dpi and a photograph get the same
+The book DPI fixes the conversion of millimetres to pixels, so a scan at 300 dpi and one at 600 dpi get the same
 margin. A page whose resolution is unknown takes the width of the content box of the book for a block of
 ``NOMINAL_BLOCK_MM`` millimetres, which keeps the margins in proportion to the text. The two margins at the sides are
 told apart by the side of the book the page lies on: the inner margin is the one at the gutter, on the left of a right
@@ -47,12 +45,13 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
-from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, scale_factor
+from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges_of
 from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
 from bookreviver.plugins.kit.base import ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import (
+    COLOR_PLANES,
     MANUAL_CONFIDENCE,
     NO_IMAGE,
     WHITE,
@@ -86,6 +85,7 @@ MAX_PAGE_PX: int = 20_000
 MIN_PAGE_PX: int = 64
 MAX_MARGIN_MM: float = 50.0
 MAX_LINE_HEIGHT_PX: float = 1_000.0
+MEDIAN_QUANTILE: float = 0.5
 NO_ROOM: str = 'The margins leave no room for text on the page: they take {margins} of {page} pixels.'
 TOO_SMALL: str = 'A page of {page} pixels is too small: give at least {smallest} pixels, or 0 to size it by the book.'
 
@@ -95,6 +95,9 @@ class NormalizeParams(Params):
 
     :ivar margins_source: Whether measuring the book writes the four margins, or the user set them and the measure
                           leaves them as they are. The step itself places the box by the margins either way.
+    :ivar book_dpi: Resolution of all pages after placement.
+    :ivar letter_height: Target height of the body type at book DPI.
+    :ivar keep_type: Preserve type size during DPI conversion.
     :ivar line_height: Target distance between the lines of text in pixels, 0 to take the one of the book, or to keep
                        the size of the text where the book has none.
     :ivar max_scale_change: How far the line height of a page may be from the target, in percent of the target, before
@@ -118,6 +121,24 @@ class NormalizeParams(Params):
         description='measured lets Measure the book fill in the four margins, manual keeps the margins you set '
         'and the measure leaves them as they are',
     )
+    book_dpi: float = Field(
+        default=0,
+        ge=0,
+        title='Book DPI',
+        description='Output resolution before matching type. Zero takes the median known scan DPI.',
+    )
+    letter_height: float = Field(
+        default=0,
+        ge=0,
+        le=MAX_LINE_HEIGHT_PX,
+        title='Body letter height, px',
+        description='Zero uses the median measured glyph height at book DPI. Takes priority over line spacing.',
+    )
+    keep_type: bool = Field(
+        default=False,
+        title='Keep original type size',
+        description='Apply DPI conversion only. Use for chapters with different type or illustrated pages.',
+    )
     line_height: float = Field(
         default=0.0,
         ge=0,
@@ -131,8 +152,7 @@ class NormalizeParams(Params):
         ge=0,
         le=PERCENT,
         title='Largest change of size',
-        description='A page whose line height is farther than this many percent of the target from it '
-        'is left as it is and marked for review',
+        description='Maximum type difference after DPI conversion. Larger differences go to review.',
     )
     page_width: int = Field(
         default=0,
@@ -276,39 +296,51 @@ class PagePlan:
         :raises ConflictError: If the margins take the whole of a size of the page that the parameters give.
         """
         self._params = params
+
         # The gutter is on the left of a right page, and the left margin of a book without spreads is the inner one
         self._inner_left = params.margins_by is MarginsBy.LEFT_RIGHT or side is not PageSide.LEFT
         left_mm = params.margin_inner if self._inner_left else params.margin_outer
         right_mm = params.margin_outer if self._inner_left else params.margin_inner
+
         if dpi is not None:
             scale = MarginScale.from_dpi(dpi)
         elif params.page_width:
             scale = MarginScale.from_page(params.page_width, left_mm + right_mm)
         else:
             scale = MarginScale.from_block(block[0])
+
         self.pixels_per_mm = scale.pixels_per_mm
         left, top, right, bottom = (
             scale.pixels(mm) for mm in (left_mm, params.margin_top, right_mm, params.margin_bottom)
         )
         self.margins = (left, top, right, bottom)
+
         left_name, right_name = (
             (NormalizeParam.MARGIN_INNER, NormalizeParam.MARGIN_OUTER)
             if self._inner_left
             else (NormalizeParam.MARGIN_OUTER, NormalizeParam.MARGIN_INNER)
         )
+
         self.margin_names = {
             'left': left_name.value,
             'top': NormalizeParam.MARGIN_TOP.value,
             'right': right_name.value,
             'bottom': NormalizeParam.MARGIN_BOTTOM.value,
         }
+
         width = params.page_width or math.ceil(left + block[0] + right)
         height = params.page_height or math.ceil(top + block[1] + bottom)
+
         for taken, page in ((left + right, width), (top + bottom, height)):
             if taken >= page:
                 raise ConflictError(NO_ROOM.format(margins=math.ceil(taken), page=page))
+
+        if max(width, height) > MAX_PAGE_PX:
+            err_msg = f'Page size exceeds {MAX_PAGE_PX} pixels. Check the input and target DPI.'
+            raise ConflictError(err_msg)
+
         self.size = (width, height)
-        self.area = Rect(left=left, top=top, width=width - left - right, height=height - top - bottom)
+        self.area = Rect(left=left, top=top, width=width - (left + right), height=height - (top + bottom))
 
     def place(self, width: float, height: float) -> Rect:
         """Put a box on the page by the alignment of the parameters.
@@ -339,6 +371,39 @@ class PagePlan:
         return Rect(left=left, top=top, width=width, height=height)
 
 
+def _letter_height(block: Samples, scale: float, pitch: float | None) -> float:
+    """Estimate the dominant type height independently of the white space between lines.
+
+    :param block: Selected text block.
+    :type block: Samples
+    :param scale: Preview ratio.
+    :type scale: float
+    :param pitch: Measured line spacing in full pixels if the page has several lines.
+    :type pitch: float | None
+    :returns: Ink-weighted median component height in full pixels, zero for insufficient evidence.
+    :rtype: float
+    """
+    gray = cv2.cvtColor(block, cv2.COLOR_BGR2GRAY) if block.ndim == COLOR_PLANES else block
+
+    # Otsu adapts to the paper brightness. Eight-connectivity keeps diagonals together.
+    _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    heights = stats[1:, cv2.CC_STAT_HEIGHT] / scale
+    areas = stats[1:, cv2.CC_STAT_AREA]
+
+    # A component spanning multiple lines cannot represent a single body glyph. An isolated line has no pitch.
+    if pitch:
+        within = heights < pitch
+        heights, areas = heights[within], areas[within]
+
+    if not heights.size:
+        return 0.0
+
+    # Each ink pixel votes for its component height. Sparse dust and accents cannot outvote the printed body
+    # merely by being numerous. NumPy's weighted empirical CDF returns an observed height, even on a short page.
+    return float(np.quantile(heights, MEDIAN_QUANTILE, weights=areas, method='inverted_cdf'))
+
+
 class Placing:
     """One content box on its way to the page: its pixels, its scale and its place, worked out once.
 
@@ -364,39 +429,90 @@ class Placing:
         self._content = content
         self._image = image
         self._scale = step_input.scale
+
         height, width = image.shape[:2]
         self.bounds = (0, 0, width, height) if content is None else content.bounds(width, height)
         left, top, right, bottom = self.bounds
         self._block = image[top:bottom, left:right]
+
         known = step_input.input_data.get(VersionData.LINE_HEIGHT_PX)
         if content is not None and content.from_input and isinstance(known, int | float):
             self._measured: float | None = float(known)
         else:
             pitch = line_pitch(self._block)
             self._measured = None if pitch is None else pitch / self._scale
-        self.factor, self.review = 1.0, None if content is not None else ReviewReason.NOT_APPLIED
-        if content is not None and (wanted := params.line_height) > 0:
-            if self._measured is None or self._measured <= 0:
-                self.review = ReviewReason.LOW_CONFIDENCE
-            elif (factor := scale_factor(self._measured, wanted, params.max_scale_change)) is None:
-                self.review = ReviewReason.TEXT_SIZE
-            else:
-                self.factor = factor
-        # The box as it is placed, in the pixels of the full page
-        block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
+
         dpi = step_input.input_data.get(VersionData.DPI)
-        # The resolution of the box changes with its size, and the margins of the page are lengths of the paper
-        self._plan = PagePlan(
-            params, step_input.side, block, dpi * self.factor if isinstance(dpi, int | float) and dpi > 0 else None
+        self._dpi = float(dpi) if isinstance(dpi, int | float) and dpi > 0 else 0.0
+
+        reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
+        self._match = bool(step_input.input_data.get(VersionData.MATCH_TYPE))
+        self._letters = (
+            float(reference)
+            if isinstance(reference, int | float)
+            else (
+                _letter_height(block=self._block, scale=self._scale, pitch=self._measured)
+                if content and not params.keep_type
+                else 0.0
+            )
         )
-        self.target = self._plan.place(*block)
+
+        target = TypeTarget(
+            dpi=params.book_dpi, letters=params.letter_height, pitch=params.line_height, limit=params.max_scale_change
+        )
+        self.factor, self.review = target.factor(
+            source=self._dpi,
+            letters=self._letters,
+            pitch=self._measured or 0,
+            keep=params.keep_type or content is None,
+            match=self._match,
+        )
+
+        if content is None:
+            self.review = ReviewReason.NOT_APPLIED
+
+        block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
+
+        # A tag explicitly superseded by the reference glyph cannot set the physical margins.
+        # Without a calibrated page, all pages use the same sheet-based margin scale.
+        # The margins are laid out at this resolution, and fitting the block below shrinks only the block, so the page
+        # keeps it as its own: a resolution taken after the fit would turn the margins into more millimetres than given.
+        self._output_dpi = params.book_dpi or (0.0 if self._match else self._dpi * self.factor)
+        resolution = self._output_dpi or None
+        self._plan = PagePlan(params, step_input.side, block, resolution)
+        self.target = self._fit(block=block)
+
         # The place of the box and the size of the page in the pixels of this run
-        self._box = (
-            round(self.target.left * self._scale),
-            round(self.target.top * self._scale),
-            max(1, round(self.target.width * self._scale)),
-            max(1, round(self.target.height * self._scale)),
-        )
+        self._box = self._pixel_box()
+
+    def _pixel_box(self) -> tuple[int, int, int, int]:
+        """Bound the rounded placement so a half-pixel tie cannot clip a final row or column.
+
+        :returns: Offset and extent in the raster being painted.
+        :rtype: tuple[int, int, int, int]
+        """
+        width, height = (max(1, round(side * self._scale)) for side in self._plan.size)
+        w = min(width, max(1, round(self.target.width * self._scale)))
+        h = min(height, max(1, round(self.target.height * self._scale)))
+        x = min(width - w, max(0, round(self.target.left * self._scale)))
+        y = min(height - h, max(0, round(self.target.top * self._scale)))
+        return x, y, w, h
+
+    def _fit(self, block: tuple[float, float]) -> Rect:
+        """Contain the whole selected rectangle without stretching a short page or clipping an oversized one.
+
+        :param block: Desired block size at the output resolution.
+        :type block: tuple[float, float]
+        :returns: Position of the actual ink block inside the common work area.
+        :rtype: Rect
+        """
+        area = self._plan.area
+        # The minimum ratio is the largest isotropic scale satisfying both frame constraints.
+        ratio = min(1.0, area.width / block[0], area.height / block[1])
+        if ratio < 1 and not math.isclose(ratio, 1):
+            self.factor *= ratio
+            self.review = self.review or ReviewReason.TEXT_SIZE
+        return self._plan.place(block[0] * ratio, block[1] * ratio)
 
     def paint(self, color_mode: ColorMode) -> Samples:
         """Scale the box to its place and paint it on a page of the colour of the fill.
@@ -409,6 +525,7 @@ class Placing:
         image = self._block
         height, width = image.shape[:2]
         left, top, new_width, new_height = self._box
+
         if (new_width, new_height) != (width, height):
             shrinking = new_width * new_height < width * height
             image = np.asarray(
@@ -419,14 +536,12 @@ class Placing:
             )
             if color_mode is ColorMode.BILEVEL:
                 image = to_bilevel(image)
-        page_width, page_height = (round(side * self._scale) for side in self._plan.size)
+
+        page_width, page_height = (max(1, round(side * self._scale)) for side in self._plan.size)
         page = np.empty((page_height, page_width, *image.shape[2:]), dtype=np.uint8)
         page[:] = WHITE if self._params.fill is PaperFill.WHITE else paper_colour(image)
-        inside = (max(left, 0), max(top, 0), min(left + new_width, page_width), min(top + new_height, page_height))
-        if inside[0] < inside[2] and inside[1] < inside[3]:
-            page[inside[1] : inside[3], inside[0] : inside[2]] = image[
-                inside[1] - top : inside[3] - top, inside[0] - left : inside[2] - left
-            ]
+        page[top : top + new_height, left : left + new_width] = image
+
         return page
 
     def transform(self) -> Transform:
@@ -457,13 +572,18 @@ class Placing:
         """
         content = self._content
         data = image_data(page, facts, color_mode) | source_size_data(self._image, self._scale)
+
         data |= {
             VersionData.FRAME: self.target.to_data(),
-            # The block stands on the page at its place, which is where the steps after this one find the content
-            VersionData.CONTENT_FRAME: self.target.to_data(),
+            # FRAME tracks the placed block. Cleanup must see the entire reserved area, even on a short page.
+            VersionData.CONTENT_FRAME: self._plan.area.to_data(),
+            VersionData.SCAN_DPI: self._dpi,
+            VersionData.GLYPH_HEIGHT: self._letters,
+            VersionData.MATCH_TYPE: self._match,
             VersionData.CONFIDENCE: 0.0 if content is None else content.confidence,
             VersionData.SKIPPED: False,
         }
+
         if content is not None:
             left, top, right, bottom = self.bounds
             found = Rect(left=left, top=top, width=right - left, height=bottom - top).scaled(1 / self._scale)
@@ -482,11 +602,15 @@ class Placing:
                     height=found.height + (margin_top + margin_bottom) / self.factor,
                 ).to_data(),
             }
+
         if self._measured is not None:
             data[VersionData.LINE_HEIGHT_PX] = self._measured * self.factor
-        if isinstance(dpi := data.get(VersionData.DPI), int | float):
-            # The box is scaled, and so is the number of its pixels in an inch
-            data[VersionData.DPI] = dpi * self.factor
+
+        if self._output_dpi:
+            data[VersionData.DPI] = self._output_dpi
+        else:
+            data.pop(VersionData.DPI, None)
+
         return data
 
 
@@ -497,7 +621,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='3',
+        version='8',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
@@ -508,6 +632,7 @@ class Normalize(ModelProcessor):
         by_page_side=True,
         book_fields=tuple(name.value for name in BOOK_FIELDS),
         after=(
+            OrderRule(processor_key='geometry.text_size', reason='Measure type before placing it on the book sheet.'),
             OrderRule(
                 processor_key='geometry.perspective',
                 reason=(
@@ -554,11 +679,15 @@ class Normalize(ModelProcessor):
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
+
         params = NormalizeParams.model_validate(step_input.params)
+
         placing = Placing(step_input, params, image, self._content(step_input, image))
         page = placing.paint(color_mode)
-        write_png(page, step_input.workdir / NORMALIZED_IMAGE_NAME)
         data = placing.data(page, color_mode, step_input.input_data)
+
+        write_png(page, step_input.workdir / NORMALIZED_IMAGE_NAME, facts=data)
+
         return StepResult(
             outputs=[
                 StepOutput(

@@ -7,6 +7,7 @@ import pytest
 from bookreviver.core.book import Book
 from bookreviver.domain.accounts import Actor
 from bookreviver.domain.jobs import JobEnd, JobKind, JobState
+from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.despeckle import Despeckle
 from bookreviver.plugins.cleanup.eraser import Eraser
@@ -153,7 +154,7 @@ def fx_cv_kit(
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
     :returns: The kit whose catalogue has ``split.none``, ``split.spread``, ``split.auto``, the five geometry
-              processors and the four cleanup processors, which the default recipes of those stages need.
+              processors, four cleanup processors and the Background paper step.
     :rtype: ProcessingKit
     """
     return ProcessingKit(
@@ -172,6 +173,7 @@ def fx_cv_kit(
             Despeckle(),
             Thickness(),
             Eraser(),
+            Paper(),
         ],
         defaults=CV_DEFAULTS,
     )

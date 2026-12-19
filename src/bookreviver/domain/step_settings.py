@@ -35,6 +35,32 @@ class BlankParam(LabeledStrEnum):
     PAPER_FROM = 'paper_from', 'Versions of the pages the paper is taken from'
 
 
+class PaperSurface(LabeledStrEnum):
+    """What paper the step ``background.paper`` gives a page once it has taken the light and the shadows away."""
+
+    WHITE = 'white', 'White'
+    SAMPLE = 'sample', 'A colour you pick'
+    PAGE = 'page', 'The colour of the paper of each page'
+    TEXTURE = 'texture', 'The paper of each page with its grain'
+    BOOK = 'book', 'One colour of paper for the whole book'
+
+    @classmethod
+    def measured(cls) -> frozenset[PaperSurface]:
+        """Name the surfaces whose colour is measured on the paper of the page.
+
+        :returns: The book, the page and the texture.
+        :rtype: frozenset[PaperSurface]
+        """
+        return frozenset({cls.BOOK, cls.PAGE, cls.TEXTURE})
+
+
+class PaperParam(LabeledStrEnum):
+    """Names of the parameters of the step ``background.paper`` that measuring the book reads or writes."""
+
+    SURFACE = 'surface', 'Paper'
+    BOOK_COLOUR = 'book_colour', 'Paper of the book'
+
+
 class PaperFill(LabeledStrEnum):
     """What colour fills the page round a block of text."""
 
@@ -94,7 +120,7 @@ class OutputMode(LabeledStrEnum):
 class BinarizationMethod(LabeledStrEnum):
     """How ``cleanup.binarize`` parts the ink of a page from its paper.
 
-    ``NEURAL`` is declared for the plugin of a model that comes in the ``gpu`` group, and no step offers it yet.
+    ``NEURAL`` uses the SBB document model on overlapping colour patches.
     """
 
     OTSU = 'otsu', 'Otsu, one threshold for the page'
@@ -114,3 +140,12 @@ class EraserFill(LabeledStrEnum):
     WHITE = 'white', 'White'
     BLACK = 'black', 'Black'
     AROUND = 'around', 'The mean colour around the area'
+
+
+class OcrLanguage(LabeledStrEnum):
+    """The languages Tesseract reads a page in, each a trained model of its own."""
+
+    RUS = 'rus', 'Russian'
+    ENG = 'eng', 'English'
+    BEL = 'bel', 'Belarusian'
+    UKR = 'ukr', 'Ukrainian'

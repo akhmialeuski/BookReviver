@@ -48,6 +48,7 @@ dependencies = [
     "slowapi==0.1.10",
     "sqlalchemy==2.1.4",
     "starlette==1.7.0",
+    "tesserocr==2.13.0",
 ]
 
 [project.scripts]
@@ -57,6 +58,8 @@ bookreviver-migrate = "bookreviver.app.migrate:migrate"
 bookreviver-openapi = "bookreviver.app.openapi:main"
 # Summarises the spans of a measured run, and with --check compares it with the time budgets
 bookreviver-trace-report = "bookreviver.app.trace_report:main"
+# Downloads the models of every installed processor, so the steps and the tests of the models run without the network
+bookreviver-models = "bookreviver.app.models:main"
 
 # Processing plugins, found by the catalogue in the application through importlib.metadata.entry_points. An external
 # package registers its own processors in this group in the same way
@@ -70,10 +73,13 @@ bookreviver-trace-report = "bookreviver.app.trace_report:main"
 "geometry.deskew" = "bookreviver.plugins.geometry.deskew:Deskew"
 "geometry.dewarp" = "bookreviver.plugins.geometry.dewarp:Dewarp"
 "geometry.crop" = "bookreviver.plugins.geometry.crop:Crop"
+"geometry.text_size" = "bookreviver.plugins.geometry.text_size:TextSize"
 "geometry.normalize" = "bookreviver.plugins.geometry.normalize:Normalize"
 "cleanup.binarize" = "bookreviver.plugins.cleanup.binarize:Binarize"
 "cleanup.despeckle" = "bookreviver.plugins.cleanup.despeckle:Despeckle"
 "cleanup.eraser" = "bookreviver.plugins.cleanup.eraser:Eraser"
+"layout.blocks" = "bookreviver.plugins.layout.blocks:Layout"
+"background.paper" = "bookreviver.plugins.background.paper:Paper"
 "cleanup.thickness" = "bookreviver.plugins.cleanup.thickness:Thickness"
 
 # What develops and checks the project, which uv installs with the project and leaves out of the package. The build
@@ -146,14 +152,13 @@ layers = [
     "bookreviver.domain",
 ]
 
+# Every package under plugins is held to it without being named, so a new group is covered the day it is added. The kit
+# is one of the packages, and only the imports into it are allowed, so it imports no group either
 [[tool.importlinter.contracts]]
 name = "Plugin groups import the kit and never each other"
-type = "layers"
-containers = ["bookreviver.plugins"]
-layers = [
-    "cleanup | geometry | pages | split",
-    "kit",
-]
+type = "independence"
+modules = ["bookreviver.plugins.*"]
+ignore_imports = ["bookreviver.plugins.** -> bookreviver.plugins.kit.**"]
 
 [[tool.importlinter.contracts]]
 name = "Adapter families are independent of each other"

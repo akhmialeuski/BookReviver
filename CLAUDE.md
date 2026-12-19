@@ -21,6 +21,8 @@ uv run pytest -m unit                    # the unit tests alone, which run in me
 uv run pytest tests/contract             # port contracts, run against every adapter of the port
 uv run lint-imports                      # the layer contracts on their own
 uv run bookreviver-openapi               # write docs/openapi.json again after a route or a schema changes
+uv run bookreviver-models                # download the models of every processor into data/models, which the
+                                         # tests of the models need and skip without
 uv run bookreviver-trace-report spans.jsonl --check  # summarise a file of spans and check the time budgets
 uv run pre-commit run --all-files        # the gate: ruff, ty, mypy, pyrefly, import-linter, code-line limits, fixers
 bash tools/crap-gate.sh                  # pytest with coverage, CRAP per function, changed-line coverage, before a PR
@@ -68,9 +70,12 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   it runs in the process of the application inside a transaction and is given the `BookContent`. A plugin whose result
   on one page depends on the other pages sets `book_step` on its class, and the engine asks it what the book gives
   (`leaves_to_book`, `from_book`, `measured`, `page_size`). `services` never names a plugin to do this: it asks
-  `BookSteps` which steps of a recipe have that half.
+  `BookSteps` which steps of a recipe have that half. A field the half names in `shared_extents` takes, when the
+  book fills it in, the largest value across the recipes of the processor. A processor that runs a neural model is
+  also a `ModelUser`, whose `install_models` downloads every file it can need, which `bookreviver-models` asks of all
+  of them so the steps then run without the network.
 - The built-in plugins lie in `plugins/` by group, which is the stage their steps belong to: `split`, `pages`,
-  `geometry`, `cleanup`. A group imports `plugins/kit`, which holds what plugins share, and never another group. Where
+  `geometry`, `layout`, `background`, `cleanup`. A group imports `plugins/kit`, which holds what plugins share, and never another group. Where
   the application needs a plugin for work of its own, such as the image of a page no stage has processed yet, the
   plugin declares a `ProcessorRole` in its spec and the catalogue finds it with `of_role`, so `services` holds no key
   and no version of a plugin. The roles of `ProcessorRole.base()` belong to the base plugins, which are always

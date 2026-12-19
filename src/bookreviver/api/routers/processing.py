@@ -343,31 +343,30 @@ async def preview_step(
     return JobSchema.model_validate(await processing.start_preview(book, body.to_preview(address.stage)))
 
 
-@router.post('/{book_id}/stages/geometry/measure', status_code=status.HTTP_202_ACCEPTED)
+@router.post('/{book_id}/stages/{stage}/measure', status_code=status.HTTP_202_ACCEPTED)
 async def measure_book(
-    access: AccessDep,
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
-    processing: FromDishka[ProcessingService],
+    access: AccessDep, address: Annotated[StagePath, Depends()], processing: FromDishka[ProcessingService]
 ) -> JobSchema:
-    """Measure the book in the background, and answer with the queued job.
+    """Measure the book for a stage in the background, and answer with the queued job.
 
-    The job reads the line height and the frame of the block of text that ``geometry.crop`` recorded on every page, and
-    writes the median line height and a page size of the median block with its margins into the parameters of the
-    ``geometry.normalize`` step of every Geometry recipe, which marks the pages of those recipes stale. A preview of the
-    book is cancelled, and the measure waits behind a job of the book that is queued or running.
+    The job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and
+    writes the answer into the parameters of that step in every recipe of the stage, which marks the pages of those
+    recipes stale. On Geometry that is the median line height and a page size of the median block with its margins,
+    written into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job
+    of the book that is queued or running.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param book_id: Identifier of the book, from the path.
-    :type book_id: BookId
+    :param address: Identifiers of the book and the stage.
+    :type address: StagePath
     :param processing: Processing service of the request.
     :type processing: ProcessingService
     :returns: The queued job.
     :rtype: JobSchema
     """
-    book = await access.book(book_id)
-    return JobSchema.model_validate(await processing.start_measure(book))
+    book = await access.book(address.book_id)
+    return JobSchema.model_validate(await processing.start_measure(book, address.stage))
 
 
 @router.get('/{book_id}/pages/{page_id}/stages')
