@@ -387,6 +387,7 @@ class Dewarp(ModelProcessor, ModelUser):
         found: Flattening | Unfound
         flat: Samples | None = None
         local = isinstance(params, PageEdgesParams) and (params.auto_gutter or params.gutter_percent > 0)
+
         if manual is not None:
             found = Flattening(
                 field=FlatteningField.from_mesh(manual, image.shape[1], local=local),

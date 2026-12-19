@@ -54,19 +54,23 @@ class ColumnLines:
         """
         if image.shape[1] // count < MIN_BANDS * BAND_WIDTH_PX:
             return cls([])
+
         if span:
             # Flatten multiplicative shading for line detection alone. The model
             # and the final interpolation must still see the unmodified scan.
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == COLOR_PLANES else image
             image = flatten_light(np.asarray(gray, dtype=np.uint8), span)
+
         if count == 1:
             return cls([TextLineSearch(image).find()])
+
         columns = []
         left = 0
         for part in np.array_split(image, count, axis=1):
             rows = TextLineSearch(part).find()
             columns.append([LineSample(x=row.x + left, y=row.y) for row in rows])
             left += part.shape[1]
+
         return cls(columns)
 
     @property

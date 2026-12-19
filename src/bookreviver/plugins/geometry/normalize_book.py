@@ -423,14 +423,17 @@ class BookBlocks:
         blocks = [block for version in versions if (block := BlockMeasure.of(version)) is not None]
         if blocks:
             return blocks
+
         # A blank has no glyph scale. Use its original extent because using the output
         # would add another set of margins every time the book is measured.
         for version in versions:
             data = version.data
             width = data.get(VersionData.SOURCE_WIDTH_PX)
             height = data.get(VersionData.SOURCE_HEIGHT_PX)
+
             if data.get(VersionData.SKIPPED) or not (isinstance(width, int) and isinstance(height, int)):
                 continue
+
             dpi = data.get(VersionData.SCAN_DPI)
             if width > 0 and height > 0:
                 blocks.append(
@@ -444,6 +447,7 @@ class BookBlocks:
                         else None,
                     )
                 )
+
         return blocks
 
     def read(self, stage: Stage) -> list[BlockMeasure]:

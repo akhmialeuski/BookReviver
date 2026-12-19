@@ -128,11 +128,13 @@ def restore(image: Samples, protected: Samples, params: PaperParams, scale: floa
         tone = np.frombuffer(bytes.fromhex(params.book_colour[1:]), dtype=np.uint8)[::-1]
     if params.surface is PaperSurface.SAMPLE:
         tone = np.frombuffer(bytes.fromhex(params.colour[1:]), dtype=np.uint8)[::-1]
+
     if params.surface is PaperSurface.TEXTURE:
         # Low-pass only the illumination estimate to keep the paper's high frequencies.
         background = np.asarray(
             cv2.blur(background, (min(span, 2 * image.shape[1] - 1), min(span, 2 * image.shape[0] - 1))), dtype=np.uint8
         )
+
     result = np.empty_like(image)
     for channel, value in enumerate(tone):
         result[..., channel] = cv2.divide(
@@ -233,12 +235,14 @@ class Paper(ModelProcessor):
         frame = content_frame_of(facts)
         page, sample = _restore_sheet(image, protected, params, step_input, frame)
         data = image_data(page, facts, ColorMode.COLOR) | source_size_data(image, step_input.scale)
+
         if VersionData.SCAN_FRAME in facts:
             data[VersionData.SCAN_FRAME] = facts[VersionData.SCAN_FRAME]
         if sample:
             data[VersionData.PAPER_SAMPLE] = sample
         if frame:
             data[VersionData.CONTENT_FRAME] = frame.to_data()
+
         data[VersionData.ZONES] = found.to_data()[Regions.ZONES_KEY]
         data[VersionData.PICTURE_REGIONS] = regions.to_data()
         if VersionData.BLOCKS in facts:

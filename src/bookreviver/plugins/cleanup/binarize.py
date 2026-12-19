@@ -556,8 +556,10 @@ class ScanTones:
         self.area = raster.area
         self.params = params
         self.threshold: float | None = None
+
         if params.illumination_span:
             page = self.sheet(flatten_light(page[self.area], params.illumination_span * raster.ratio))
+
         self.corrected = page
         self.gray = np.asarray(
             cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8
@@ -666,12 +668,14 @@ class Binarize(ModelProcessor, ModelUser):
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, tones.threshold, zones)
+
         if pictures.zones:
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
         if frame := content_frame_of(facts):
             data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
+
         transform = tones.raster.transform()
         if enlargement > NO_ENLARGEMENT:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * enlargement
@@ -701,11 +705,13 @@ class Binarize(ModelProcessor, ModelUser):
         params = tones.params
         gray = tones.ink_plane()
         ratio = step_input.scale * enlargement
+
         # Synthetic padding biases both global histograms and neighbourhood
         # thresholds. Give each method exactly the same boundary conditions
         # as when processing the original raster on its own.
         area = tones.area
         mask = InkMask(gray[area], params, window_factor=ratio, sigma_factor=enlargement)
+
         if isinstance(params, OtsuParams):
             selected = self._text_pixels(gray, step_input, ratio, picture) if params.text_threshold else None
             tones.threshold, ink = mask.otsu(None if selected is None else selected[area])
@@ -714,8 +720,10 @@ class Binarize(ModelProcessor, ModelUser):
             ink = mask.finish(predict(source[area], self.settings, params.probability))
         else:
             ink = mask.find()
+
         if ink.shape == gray.shape:
             return ink
+
         result = np.zeros(gray.shape, dtype=np.bool_)
         result[area] = ink
         return result
@@ -854,10 +862,12 @@ class Binarize(ModelProcessor, ModelUser):
         """
         edit = step_input.edit
         drawn = edit.geometry.zones if edit is not None and isinstance(edit.geometry, Regions) else ()
+
         found = self._picture_zones(scan, step_input)
         pictures = Regions(zones=tuple(found) + tuple(scan.raster.forward(zone) for zone in drawn))
         picture = PictureZones.paint(scan.gray.shape, pictures).astype(np.bool_)
         zones = [scan.raster.inverse(zone).to_data() for zone in found]
+
         text = self._paint(self._ink(scan, step_input, enlargement, picture))
         if not picture.any():
             return text, zones, pictures

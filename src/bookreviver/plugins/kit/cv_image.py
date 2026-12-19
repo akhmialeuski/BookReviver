@@ -143,11 +143,13 @@ def sheet_of(brightness: Samples, threshold: float, *, reconstruct: bool = False
     speck = cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(SHEET_OPEN_SHARE * long_side),) * 2)
     closed = cv2.morphologyEx(paper, cv2.MORPH_CLOSE, close)
     opened = np.asarray(cv2.morphologyEx(closed, cv2.MORPH_OPEN, speck), dtype=np.uint8)
+
     count, labels, stats, _ = cv2.connectedComponentsWithStats(opened, connectivity=8)
     if count <= BACKGROUND_ONLY_LABELS:
         return None
     largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     selected = labels == largest
+
     if reconstruct:
         # Opening by reconstruction. A rectangular opening clips narrow curls at
         # the corners. Recover the connected component under the pre-opening mask,
@@ -155,6 +157,7 @@ def sheet_of(brightness: Samples, threshold: float, *, reconstruct: bool = False
         row, column = divmod(int(np.argmax(selected)), selected.shape[1])
         cv2.floodFill(closed, None, (column, row), 1, flags=8)
         return np.asarray(closed == 1, dtype=np.uint8)
+
     return np.asarray(selected, dtype=np.uint8)
 
 
@@ -441,11 +444,13 @@ def _first_line_lag(correlation: Floats) -> int | None:
     below = np.flatnonzero(correlation < 0)
     if below.size == 0:
         return None
+
     inner = correlation[1:-1]
     peaks = np.flatnonzero((inner > correlation[:-2]) & (inner >= correlation[2:])) + 1
     peaks = peaks[peaks > below[0]]
     if peaks.size == 0:
         return None
+
     # A single title or rule can have only negative local maxima. No such
     # peak can pass the absolute correlation test, and a relative threshold
     # would exceed the maximum itself when multiplied by a fraction.

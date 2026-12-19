@@ -34,7 +34,9 @@ class TestSourcePoints:
         offsets[1, :, 0] = np.arange(10)
         offsets[0, :, 1] = np.arange(10)
         field = FlatteningField(np.array([0.0, 10.0]), offsets)
+
         u, v = field.source_points(x, y)
+
         np.testing.assert_allclose(u, x + x * y / 10)
         np.testing.assert_allclose(v, y + x * (1 - y / 10))
 
@@ -47,9 +49,12 @@ class TestMatchedLines:
         offsets = np.zeros((2, 10, 2))
         offsets[:, :, 1] = 10
         field = FlatteningField(np.array([0.0, 100.0]), offsets)
+
         before = [_line(30), _line(80)]
         after = [_line(20), _line(30), _line(70)]
+
         matched = matched_lines(before, after, field)
+
         assert len(matched) == len(before)
         assert matched[0] is after[0]
         assert matched[1] is after[-1]
@@ -80,12 +85,15 @@ class TestColumnLinesMeasure:
         for top in (60, 120, 180):
             scan[top : top + 5, 40:360] = 0
             scan[top : top + 5, 440:760] = 0
+
         original = ColumnLines.measure(scan, count=2, span=0)
         corrected = ColumnLines.measure(scan, count=2, span=21)
         field = FlatteningField(np.array([0.0, height - 1.0]), np.zeros((2, width, 2)))
+
         assert [len(lines) for lines in original.columns] == [3, 3]
         assert original.columns[1][0].left > width // 2
         assert len(original.match(corrected, field)) == len(original.rows)
+
         scan[:, width // 2 :] = 255
         missing = ColumnLines.measure(scan, count=2, span=0)
         assert not missing.rows
@@ -112,6 +120,7 @@ class TestColumnLinesScore:
         field = FlatteningField(np.array([0.0, 200.0]), np.zeros((2, 20, 2)))
         first = [_line(y) for y in (20, 50, 80, 110, 140)]
         second = [_line(y) for y in (20, 50)]
+
         left = [LineSample(x=row.x, y=row.y + np.sin(row.x)) for row in first]
         right = [LineSample(x=row.x + 10, y=row.y) for row in second]
         warped = [LineSample(x=row.x, y=row.y + np.sin(row.x)) for row in right]

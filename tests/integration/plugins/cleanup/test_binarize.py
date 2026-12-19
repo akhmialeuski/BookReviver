@@ -229,12 +229,14 @@ class TestStainSeparation:
         expected = np.full((320, 240), PAPER, dtype=np.uint8)
         expected[245:249, 118:122] = INK
         expected[253:285, 118:122] = INK
+
         # Each absorber multiplies reflectance independently in the regularised RGB space.
         scan = np.full((*expected.shape, 3), PAPER + 1, dtype=np.int32)
         scan[expected == INK] //= 2
         scan[240:260] //= [2, 4, 8]
         scan[:, 114:126] //= [8, 2, 4]
         source = save(image=Image.fromarray((scan - 1).astype(np.uint8)), path=tmp_path / PAGE_NAME)
+
         output = run_step(
             fx_binarize,
             source,
@@ -246,9 +248,10 @@ class TestStainSeparation:
                 INK_RGB: '#7F7F7F',
                 STAIN_RGB: '#7F3F1F',
                 SECOND_STAIN_RGB: '#1F7F3F',
-                'illumination_span': 41,
+                ILLUMINATION_SPAN: 41,
             },
         )
+
         assert output.image is not None
         np.testing.assert_array_equal(read_gray(output.image), expected)
 
@@ -822,6 +825,7 @@ class TestMixedLayout:
         factor = 2 if scale == 1 else 1
         assert out.data[VersionData.PICTURE_REGIONS] == full.scaled(factor).to_data()
         assert out.data[VersionData.ZONES] == inherited.to_data()[Regions.ZONES_KEY]
+
         assert out.image is not None
         with Image.open(out.image) as page:
             position = round(30 * factor * scale)
@@ -863,10 +867,12 @@ class TestOtsuOnText:
         """
         source = tmp_path / 'faint.png'
         scan = Image.new('L', (200, 200), 240)
+
         scan.paste(30, (0, 0, 100, 200))
         scan.paste(30, (100, 0, 200, 50))
         scan.paste(180, (110, 80, 190, 90))
         scan.paste(180, (110, 170, 190, 180))
+
         scan.resize((round(200 * scale), round(200 * scale)), Image.Resampling.NEAREST).save(source)
 
         plate = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=100, height=200), 1)
@@ -914,6 +920,7 @@ class TestPaperReference:
         scan.paste('#733213', (80, 60, 90, 250))
         scan.paste('#1c6526', (30, 100, 210, 110))
         scan.paste('#73654d', (116, 70, 120, 90))
+
         source = save(image=scan, path=tmp_path / PAGE_NAME)
         params = {
             METHOD: SAUVOLA,

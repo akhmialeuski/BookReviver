@@ -18,9 +18,11 @@ class TestColumnLinesScore:
         straight = np.asarray(text_page(1000, 1200), dtype=np.uint8)
         bent, shifts = bend_columns(straight, GUTTER_BEND_PX)
         blank = np.full_like(straight, np.max(straight))
+
         offsets = np.zeros((2, straight.shape[1], 2))
         offsets[:, :, 1] = shifts
         heights = np.array([0.0, straight.shape[0] - 1.0])
+
         correction = FlatteningField(heights, offsets)
         reverse = FlatteningField(heights, -offsets)
         identity = FlatteningField(heights, np.zeros_like(offsets))

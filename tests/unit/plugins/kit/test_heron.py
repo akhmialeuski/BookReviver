@@ -30,6 +30,7 @@ class TestReadingOrder:
         heading = Block(BlockKind.TITLE, Rect(left=0, top=0, width=columns * width, height=10), 1)
         plate = Block(BlockKind.PICTURE, Rect(left=0, top=60, width=columns * width, height=10), 1)
         foot = Block(BlockKind.FOOTNOTE, Rect(left=0, top=120, width=columns * width, height=10), 1)
+
         above, below = (
             [
                 Block(BlockKind.TEXT, Rect(left=c * width, top=y + offset, width=width - 10, height=10), 1)
@@ -38,6 +39,7 @@ class TestReadingOrder:
             ]
             for offset in (0, 60)
         )
+
         expected = [heading, *above, plate, *below, foot]
 
         assert reading_order(expected[::-1]) == expected

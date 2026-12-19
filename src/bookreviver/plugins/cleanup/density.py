@@ -42,10 +42,12 @@ def on_white(colour: str, paper: str, *, local: bool) -> str:
     """
     if paper.upper() == WHITE_PAPER_RGB:
         return colour
+
     substrate = np.frombuffer(bytes.fromhex(paper[1:]), dtype=np.uint8)
     if not substrate.all():
         message = 'All paper channels must have positive reflectance.'
         raise ValueError(message)
+
     sample = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)
     # A channel-wise ratio cancels the paper tint and lighting shared by the
     # swatches. Match the quantisation of flatten_light or level_light exactly.
@@ -53,6 +55,7 @@ def on_white(colour: str, paper: str, *, local: bool) -> str:
         result = cv2.divide(sample.reshape(1, 1, -1), substrate.reshape(1, 1, -1), scale=WHITE)
     else:
         result = np.minimum(sample.astype(np.float32) * WHITE / substrate, WHITE).astype(np.uint8)
+
     return '#' + result.tobytes().hex()
 
 
@@ -187,15 +190,18 @@ class ThreeDyes(Dyes):
         if rank != COLOR_PLANES:
             message = 'Choose ink and two stain colours with independent optical densities.'
             raise ValueError(message)
+
         # First leave the ink coefficient free. Eliminating it by orthogonal
         # projection leaves only a two-ray cone in the plane normal to the ink.
         axis = basis[:, 0]
         projection = axis / (axis @ axis)
         overlap = projection @ basis[:, 1:]
         a, b = (basis[:, 1:] - np.outer(axis, overlap)).T
+
         self._a_from_b = float((a @ b) / (a @ a))
         self._b_from_a = float((a @ b) / (b @ b))
         self._ink_cost = overlap * axis.mean()
+
         # A single transform gives the ink-only projection and the two
         # unrestricted stain concentrations (unchanged by elimination).
         solution[0] = projection * axis.mean()

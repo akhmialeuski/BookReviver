@@ -315,9 +315,11 @@ class FlatteningField:
         right = np.minimum(left + 1, self._offsets.shape[1] - 1)
         across = (x - left)[:, None]
         first, share = self._row_weights(y)
+
         upper = self._offsets[first, left] * (1 - across) + self._offsets[first, right] * across
         lower = self._offsets[first + 1, left] * (1 - across) + self._offsets[first + 1, right] * across
         offsets = upper * (1 - share[:, None]) + lower * share[:, None]
+
         return x + offsets[:, 0], y + offsets[:, 1]
 
     def _row_weights(self, rows: Floats) -> tuple[NDArray[np.intp], Floats]:

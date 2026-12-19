@@ -49,21 +49,26 @@ class TableGrid:
         gray = np.asarray(
             cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == COLOR_PLANES else image, dtype=np.uint8
         )
+
         if span:
             gray = flatten_light(gray, span)
+
         _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
         count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
         if count <= 1:
             return None
+
         largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
         # Complementary 8/4 connectivity prevents diagonal cracks leaking across
         # a ruling. Padding connects all exterior regions even at a clipped edge.
         background = np.pad(np.asarray(labels != largest, dtype=np.uint8), 1, constant_values=1)
         count, holes, boxes, centres = cv2.connectedComponentsWithStats(background, connectivity=4)
+
         indices = np.arange(1, count, dtype=np.intp)
         cells = indices[indices != holes[0, 0]]
         if len(cells) < MIN_CELLS:
             return None
+
         # Rectangularity is invariant to independent axis scales in the continuous
         # limit. Equal weights keep a large merged heading from dominating the score.
         area = boxes[cells, cv2.CC_STAT_WIDTH].astype(np.float64) * boxes[cells, cv2.CC_STAT_HEIGHT]

@@ -98,12 +98,15 @@ class TestOnePageSizeForTheBook:
         for index, size in enumerate((SHEET_SIZE_PX, (600, 800), (720, 960))):
             image = png_bytes(Image.new('L', size, PAPER))
             await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', image=image)
+
         for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
             await use_recipe(fx_cv_kit, actor, book_id, stage, key)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
         pages = await book_of(book_id, databases=fx_cv_kit.databases)
         versions = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
         reference = Rect.from_data(versions[0].data[VersionData.CONTENT_FRAME])
+
         for version in versions:
             frame = Rect.from_data(version.data[VersionData.CONTENT_FRAME])
             expect(size_of(version) == size_of(versions[0]))
@@ -115,13 +118,16 @@ class TestOnePageSizeForTheBook:
             )
             expect(VersionData.CONTENT_BOX not in version.data)
             expect(VersionData.DPI not in version.data)
+
         page = pages[-1]
         edit_key = await fx_cv_kit.edit_key(book_id, page, Stage.GEOMETRY, NORMALIZE)
         await fx_cv_kit.edits().save(
             fx_open_book(actor, book_id), edit_key, NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX), None
         )
+
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
         changed = await margins_of(fx_cv_kit, book_id, page)
+
         expect(VersionData.CONTENT_BOX in changed.data)
         expect(size_of(changed) == size_of(versions[0]))
         expect(changed.data[VersionData.CONTENT_FRAME] == versions[0].data[VersionData.CONTENT_FRAME])
