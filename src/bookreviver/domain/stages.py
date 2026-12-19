@@ -13,15 +13,20 @@ if TYPE_CHECKING:
 
 
 class Stage(LabeledStrEnum):
-    """A step of the digitisation pipeline, in pipeline order."""
+    """A step of the digitisation pipeline, in pipeline order.
+
+    The image of a page is read for its regions and its paper is evened before it is made black and white, so Layout
+    finds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and
+    Cleanup reads the corrected paper and the picture regions of Layout.
+    """
 
     IMPORT = 'import', 'Import'
     PAGE_SPLIT = 'page-split', 'Page split'
     PAGE_ORDER = 'page-order', 'Page order'
     GEOMETRY = 'geometry', 'Geometry'
-    CLEANUP = 'cleanup', 'Cleanup'
     LAYOUT = 'layout', 'Layout'
     BACKGROUND = 'background', 'Background'
+    CLEANUP = 'cleanup', 'Cleanup'
     RECOGNITION = 'recognition', 'Recognition'
     PROOFREADING = 'proofreading', 'Proofreading'
     TYPESETTING = 'typesetting', 'Typesetting'

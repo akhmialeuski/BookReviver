@@ -205,14 +205,17 @@ class SpeckFinder:
         _, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
         self._labels = np.asarray(labels, dtype=np.int32)
         self._areas = np.asarray(stats[:, cv2.CC_STAT_AREA], dtype=np.int32)
+
         heights = stats[1:, cv2.CC_STAT_HEIGHT]
         page_height = ink.shape[0]
         candidates = (heights >= LETTER_MIN_SHARE * page_height) & (heights <= LETTER_MAX_SHARE * page_height)
         areas = self._areas[1:]
+
         if pixel_limit is not None:
             # In calibrated mode the dust area is already known. Even a dense
             # field of specks must have no vote in the reach used to save dots.
             candidates &= areas > pixel_limit
+
         measured = ink_height(heights[candidates].astype(np.float64), areas[candidates])
         self.line_height = measured or FALLBACK_LINE_SHARE * page_height
         self._limit = (
@@ -370,6 +373,7 @@ class Despeckle(InkProcessor, ModelUser):
         """
         params = DespeckleParams.model_validate(step_input.params)
         limit = _pixel_limit(params.max_area_mm2, step_input)
+
         ink, _ = self.ink_of(image, step_input)
         # Generated margins are not evidence of font size. Both connected
         # components and OCR operate on the same measured scan, then the

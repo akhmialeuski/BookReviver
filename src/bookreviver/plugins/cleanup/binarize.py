@@ -10,10 +10,9 @@ of the ``mode`` the user chose:
   their tones, and a ``regions`` edit adds a zone the search missed or removes one it took for a picture.
 
 The threshold of a method that works from the neighbourhood of a pixel (Sauvola, Wolf, ISauvola, Su, Gatos, NICK,
-Bradley) uses Doxa. OpenCV supplies masked Otsu and box moments for the optional picture exclusions.
-The parameters a method
-has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the fields
-of the method chosen, and the parameters are checked by the model of that method.
+Bradley) uses Doxa. OpenCV supplies masked Otsu and box moments for the optional picture exclusions. The parameters a
+method has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the
+fields of the method chosen, and the parameters are checked by the model of that method.
 
 ``thickness`` moves the line between ink and paper to either side, so the strokes come out thinner or thicker, and
 ``smooth`` rounds the staircase of the edge. Both are done on the ink the method found: the ink is blurred by a
@@ -44,8 +43,8 @@ from bookreviver.domain.versions import PageSize, VersionData
 from bookreviver.plugins.cleanup.density import (
     FITTED_STAIN,
     WHITE_PAPER_RGB,
+    TwoDyes,
     ink_weights,
-    separate_ink,
     three_dyes,
 )
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
@@ -65,6 +64,7 @@ from bookreviver.plugins.kit.cv_image import (
     NO_IMAGE,
     WHITE,
     content_frame_of,
+    frame_slices,
     image_data,
     read_samples,
     settle_review,
@@ -122,11 +122,13 @@ class CommonParams(Params):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
+    :ivar illumination_span: Width in pixels of the shadow correction before the threshold, zero for none.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
     :ivar bound_stains: Bound the stain concentrations by the supplied references.
     :ivar two_stains: Separate a second absorber.
     :ivar second_stain_rgb: Colour of the second isolated stain.
+    :ivar use_layout_pictures: Whether a mixed page takes its pictures from Layout and Background instead of a search.
     :ivar ink_rgb: Colour of a clean stroke on the sampled paper.
     :ivar stain_rgb: Reference colour of the stain on the sampled paper.
     :ivar heron_pictures: Whether Docling Heron finds the pictures of a mixed page before the threshold.
@@ -292,7 +294,11 @@ class SensitiveParams(WindowParams):
 
 
 class OtsuParams(CommonParams):
-    """Otsu, one threshold for the page."""
+    """Otsu, one threshold for the page.
+
+    :ivar text_threshold: Whether the threshold is measured on the text alone, without the margins and the pictures.
+    :ivar method: Otsu.
+    """
 
     model_config = ConfigDict(title='Otsu')
 
@@ -425,7 +431,16 @@ class BinarizeParams(RootModel[BinarizeChoice]):
 
 
 class ScanTones:
-    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations."""
+    """Share the paper estimate within one page and keep a separate, unmodified source for illustrations.
+
+    :ivar raster: The enlarged scan and its place on the sheet.
+    :ivar page: The sheet at the resolution of the output, never changed, from which the pictures are taken.
+    :ivar area: The rows and the columns of the sheet the scan covers.
+    :ivar params: The parameters of the step.
+    :ivar threshold: The threshold Otsu found, or None for another method or before it runs.
+    :ivar corrected: The sheet with its shadows corrected, or the sheet itself when no correction is asked.
+    :ivar gray: The corrected sheet in one channel.
+    """
 
     def __init__(self, raster: OutputRaster, params: CommonParams) -> None:
         """Keep the input at output resolution.
@@ -515,19 +530,14 @@ class ScanTones:
         if self.params.stain_strength == KEEP_STAINS or self.page.ndim != COLOR_PLANES:
             return self.gray
         params = self.params
-        scan = self.page[self.area]
-        if params.two_stains:
-            dyes = three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
-            return self.raster.sheet(
-                dyes.separate(scan, params.stain_strength, background=self.background, bounded=params.bound_stains)
-            )
+        dyes = (
+            three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
+            if params.two_stains
+            else TwoDyes(params.ink_rgb, params.stain_rgb, params.paper_rgb)
+        )
         return self.raster.sheet(
-            separate_ink(
-                scan=scan,
-                background=self.background,
-                projections=ink_weights(sample=params.stain_rgb, ink_rgb=params.ink_rgb, paper=params.paper_rgb),
-                strength=params.stain_strength,
-                bounded=params.bound_stains,
+            dyes.separate(
+                self.page[self.area], params.stain_strength, background=self.background, bounded=params.bound_stains
             )
         )
 
@@ -590,6 +600,7 @@ class Binarize(ModelProcessor, ModelUser):
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
         data |= self._method_data(params, tones.threshold, zones)
+
         if pictures.zones:
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
@@ -624,11 +635,13 @@ class Binarize(ModelProcessor, ModelUser):
         params = tones.params
         gray = tones.ink_plane()
         ratio = step_input.scale * enlargement
+
         # Synthetic padding biases both global histograms and neighbourhood
         # thresholds. Give each method exactly the same boundary conditions
         # as when processing the original raster on its own.
         area = tones.area
         mask = InkMask(gray[area], params, window_factor=ratio, sigma_factor=enlargement)
+
         if isinstance(params, OtsuParams):
             selected = self._text_pixels(gray, step_input, ratio, picture) if params.text_threshold else None
             tones.threshold, ink = mask.otsu(None if selected is None else selected[area])
@@ -647,6 +660,7 @@ class Binarize(ModelProcessor, ModelUser):
             ink = mask.find(tones.artwork)
         if ink.shape == gray.shape:
             return ink
+
         result = np.zeros(gray.shape, dtype=np.bool_)
         result[area] = ink
         return result
@@ -671,9 +685,7 @@ class Binarize(ModelProcessor, ModelUser):
         frame = content_frame_of(step_input.input_data, step_input.scale)
         if frame is None:
             return np.asarray(~picture, dtype=np.uint8) if picture is not None else None
-        area = frame.scaled(ratio)
-        left, top, right, bottom = area.pixel_bounds(gray.shape[1], gray.shape[0])
-        rows, cols = slice(top, bottom), slice(left, right)
+        rows, cols = frame_slices(frame.scaled(ratio), gray.shape)
         selected = np.zeros_like(gray)
         selected[rows, cols] = 1 if picture is None else ~picture[rows, cols]
         return selected

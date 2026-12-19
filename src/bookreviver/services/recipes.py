@@ -419,23 +419,6 @@ class RecipeBook:
         """
         return self._book_steps.leaves_to_book(recipe, through_step_id=through_step_id)
 
-    async def measurement_recipes(self, book: Book, stage: Stage) -> list[Recipe]:
-        """Read optional stages without creating their defaults during an earlier measurement.
-
-        :param book: Open book.
-        :type book: Book
-        :param stage: Stage with at least one book-aware processor.
-        :type stage: Stage
-        :returns: Recipes eligible for measurement.
-        :rtype: list[Recipe]
-        """
-        readers = (self._processors.get(spec.key).book_step for spec in self._processors.specs() if spec.stage == stage)
-        if any(reader is not None and not reader.optional_measurement for reader in readers):
-            return await self.recipes(book, stage)
-        # Measuring geometry must not write a new, unused Background recipe. In particular,
-        # a concurrent edit must still be detected against the same recipe snapshot.
-        return await book.read(lambda repos: self._stored(repos, stage))
-
     def book_stages(self) -> list[Stage]:
         """List the stages an installed plugin that reads the book belongs to, in the order of the pipeline.
 

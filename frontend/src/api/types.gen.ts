@@ -2527,6 +2527,7 @@ export type ProcessorRefSchema = {
  * :ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.
  * :ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure
  * of the book beside them. Empty for a step that needs one page only.
+ * :ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws.
  */
 export type ProcessorSchema = {
     /**
@@ -2575,6 +2576,10 @@ export type ProcessorSchema = {
      * Book Fields
      */
     book_fields: Array<string>;
+    /**
+     * Reading Order
+     */
+    reading_order: boolean;
 };
 
 /**
@@ -3245,8 +3250,12 @@ export type SourceStatus = 'imported' | 'rejected' | 'skipped';
  * Stage
  *
  * A step of the digitisation pipeline, in pipeline order.
+ *
+ * The image of a page is read for its regions and its paper is evened before it is made black and white, so Layout
+ * finds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and
+ * Cleanup reads the corrected paper and the picture regions of Layout.
  */
-export type Stage = 'import' | 'page-split' | 'page-order' | 'geometry' | 'cleanup' | 'layout' | 'background' | 'recognition' | 'proofreading' | 'typesetting';
+export type Stage = 'import' | 'page-split' | 'page-order' | 'geometry' | 'layout' | 'background' | 'cleanup' | 'recognition' | 'proofreading' | 'typesetting';
 
 /**
  * StagePageSchema
@@ -5770,7 +5779,7 @@ export type PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses = {
 
 export type PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponse = PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses[keyof PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses];
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostData = {
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostData = {
     body?: never;
     path: {
         /**
@@ -5779,12 +5788,16 @@ export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostData = {
          * Identifier of the book
          */
         book_id: string;
+        /**
+         * Stage of the pipeline
+         */
+        stage: Stage;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/stages/geometry/measure';
+    url: '/api/v1/books/{book_id}/stages/{stage}/measure';
 };
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors = {
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors = {
     /**
      * Validation Error
      */
@@ -5799,16 +5812,16 @@ export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors = {
     '5XX': Problem;
 };
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostError = MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors[keyof MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostErrors];
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostError = MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors[keyof MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors];
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponses = {
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses = {
     /**
      * Successful Response
      */
     202: JobSchema;
 };
 
-export type MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponse = MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponses[keyof MeasureBookApiV1BooksBookIdStagesGeometryMeasurePostResponses];
+export type MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponse = MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses[keyof MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses];
 
 export type ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetData = {
     body?: never;

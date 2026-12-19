@@ -197,7 +197,11 @@ class TextLinesMethod:
 
 
 class GutterCurve:
-    """Least-squares edge with two independently signed curls and a straight centre."""
+    """Least-squares edge with two independently signed curls and a straight centre.
+
+    :ivar error: The root mean square distance of the edge from the fitted curve, in source pixels.
+    :ivar percent: The width of each curled end, in percent of the width of the paper.
+    """
 
     def __init__(self, edge: LineSample, percent: float | None, *, independent: bool = False) -> None:
         """Fit a specified width or refine the best whole percentage on the sampled edge.
@@ -228,6 +232,7 @@ class GutterCurve:
             self.error = 0.0
             self._fit = np.array([edge.y[0], 0.0, 0.0, 0.0])
             return
+
         self.error, self.percent, self._fit = (
             self._candidate(edge, percent) if percent is not None else self._measure(edge, half_band)
         )
@@ -328,8 +333,10 @@ class GutterFit:
         columns = np.arange(width, dtype=np.float64)
         profiles = np.column_stack([curve.at(columns) for curve in self._curves])
         residual = max(curve.error for curve in self._curves) * RESIDUAL_WIDTH_PX / width
+
         if np.any(profiles[:, 1] - profiles[:, 0] < MIN_ROW_GAP_PX) or residual > max_residual:
             return Unfound(lines=MIN_CURVES, reason=ReviewReason.HIGH_RESIDUAL)
+
         centre = np.array([(width - 1) / 2])
         targets = np.array([curve.at(centre)[0] for curve in self._curves])
         offsets = np.zeros((MIN_CURVES, width, 2))
@@ -469,11 +476,13 @@ def matched_lines(
     """
     if len(before) < MIN_CURVES or len(after) < len(before):
         return []
+
     mapped = [field.source_points(line.x, line.y) for line in after]
     # A projected row that doubles back cannot be interpolated as a function of x.
     candidates = [index for index, (x, _) in enumerate(mapped) if np.all(np.diff(x) > 0)]
     if len(candidates) < len(before):
         return []
+
     matches: list[int] = []
     for number, line in enumerate(before):
         # At each source column, half the distance to the closest other baseline
@@ -486,21 +495,25 @@ def matched_lines(
             ],
             axis=0,
         )
+
         distances = np.stack(
             [
                 np.abs(np.interp(line.x, mapped[i][0], mapped[i][1], left=np.inf, right=np.inf) - line.y)
                 for i in candidates
             ]
         )
+
         # A sample votes only for its unique nearest projected line. A strict majority
         # prevents newly resolved lines in a wide gap from displacing the original.
         closest, runner_up = np.partition(distances, 1, axis=0)[:2]
         valid = (closest < runner_up) & (2 * closest < spacing)
         votes = np.bincount(np.argmin(distances, axis=0)[valid], minlength=len(candidates))
         winner = candidates[int(np.argmax(votes))]
+
         if 2 * np.max(votes) <= line.x.size or (matches and winner <= matches[-1]):
             return []
         matches.append(winner)
+
     return [after[index] for index in matches]
 
 

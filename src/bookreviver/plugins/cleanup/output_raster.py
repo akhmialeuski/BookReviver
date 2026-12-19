@@ -38,7 +38,15 @@ def _place(start: int, extent: int, limit: int, factor: float) -> slice:
 
 
 class OutputRaster:
-    """Enlarge a scan independently of generated margins and account for the rounded origin."""
+    """Enlarge a scan independently of generated margins and account for the rounded origin.
+
+    :ivar factor: The enlargement asked for.
+    :ivar ratio: Scale from the coordinates of the source to the pixels of the page, the preview scale included.
+    :ivar dx: Columns by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar dy: Rows by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar area: The rows and the columns of the page the scan covers.
+    :ivar page: The enlarged sheet, with its margins left white.
+    """
 
     def __init__(self, scan: Samples, step_input: StepInput, factor: float) -> None:
         """Convert once, keeping a single coordinate map for the text and illustrations.
@@ -55,8 +63,10 @@ class OutputRaster:
         self.dx = self.dy = 0.0
         self.area = scan_area(step_input.input_data, scan.shape, step_input.scale)
         self.page = scan
+
         if factor <= NO_ENLARGEMENT:
             return
+
         # Cubic interpolation on the whole sheet mixes the artificial paper
         # into edge strokes. Resample only the source, with its own pixel origin.
         rows, columns = self.area
@@ -66,6 +76,7 @@ class OutputRaster:
             self.page = np.asarray(resized, dtype=np.uint8)
             self.area = slice(None), slice(None)
             return
+
         y = _place(rows.start, resized.shape[0], height, factor)
         x = _place(columns.start, resized.shape[1], width, factor)
         self.dx, self.dy = x.start - columns.start * factor, y.start - rows.start * factor

@@ -576,6 +576,7 @@ class TestGutterEdges:
         distance = place if left else 1 - place
         upper = 80 + 20 * place + top * np.maximum(0, 1 - distance / widths[0]) ** 2
         lower = 1120 - 12 * place + bottom * np.maximum(0, 1 - distance / widths[1]) ** 2
+
         y = np.arange(height)[:, None]
         paper = (x >= 50) & (x < 950) & (y >= upper) & (y <= lower)
         rule = np.abs(y - (upper + lower) / 2) < 3
@@ -634,12 +635,16 @@ class TestGutterEdges:
         sheet = self.sheet(top=offsets[0], bottom=offsets[1], left=side == 'left', widths=widths)
         source = save(image=sheet, path=tmp_path / PAGE_NAME)
         params = {METHOD: DewarpMethod.PAGE_EDGES, 'auto_gutter': True}
+
         result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+
         page = read_gray(output=result)[:, 55:945]
         expect(result.review is None)
+
         # The paper spans 900 columns. Rasterization can move the measured knot by one column.
         actual = np.asarray(result.data[VersionData.GUTTER_WIDTHS]) / 100
         expect(np.allclose(actual, widths, rtol=0, atol=1 / 900 + np.finfo(float).eps))
+
         expect(np.ptp(np.argmax(page > PAPER_LIMIT, axis=0)) <= 1)
         expect(np.ptp(np.argmax(page[::-1] > PAPER_LIMIT, axis=0)) <= 1)
         expect(np.ptp(np.argmax(page[540:660] < PAPER_LIMIT, axis=0)) <= 2)
@@ -657,7 +662,9 @@ class TestGutterEdges:
         image.paste(255, (50, 80, 950, 1120))
         source = save(image=image, path=tmp_path / PAGE_NAME)
         params = {METHOD: DewarpMethod.PAGE_EDGES, 'auto_gutter': True}
+
         result = run_on(processor=fx_dewarp, image=source, workdir=tmp_path, params=params)
+
         expect(result.data[VersionData.GUTTER_WIDTHS] == [0, 0])
         expect(result.data[VersionData.BEND] == 0)
         expect(result.data[VersionData.SKIPPED])
