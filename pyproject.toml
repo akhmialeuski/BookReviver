@@ -152,14 +152,13 @@ layers = [
     "bookreviver.domain",
 ]
 
+# Every package under plugins is held to it without being named, so a new group is covered the day it is added. The kit
+# is one of the packages, and only the imports into it are allowed, so it imports no group either
 [[tool.importlinter.contracts]]
 name = "Plugin groups import the kit and never each other"
-type = "layers"
-containers = ["bookreviver.plugins"]
-layers = [
-    "background | cleanup | geometry | layout | pages | split",
-    "kit",
-]
+type = "independence"
+modules = ["bookreviver.plugins.*"]
+ignore_imports = ["bookreviver.plugins.** -> bookreviver.plugins.kit.**"]
 
 [[tool.importlinter.contracts]]
 name = "Adapter families are independent of each other"
