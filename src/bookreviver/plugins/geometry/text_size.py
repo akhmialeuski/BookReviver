@@ -214,6 +214,29 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, regions: list[Block] | N
     return heights
 
 
+def _note_fields(regions: list[Block], selected: Rect, scale: float, reduction: float) -> dict[str, float]:
+    """Store layout evidence in the same full scan coordinates as the selected box.
+
+    :param regions: Detected layout in the current raster.
+    :type regions: list[Block]
+    :param selected: Clipped content frame.
+    :type selected: Rect
+    :param scale: Ratio of current to full resolution.
+    :type scale: float
+    :param reduction: Permitted loss of height in percent.
+    :type reduction: float
+    :returns: Sizing constraints only when a detached band exists.
+    :rtype: dict[str, float]
+    """
+    height = body_height(regions, selected)
+    if height is None:
+        return {}
+    return {
+        VersionData.BODY_HEIGHT_PX: height / scale,
+        VersionData.NOTE_MIN_SCALE: (PERCENT - reduction) / PERCENT,
+    }
+
+
 class TextSize(ModelProcessor, ModelUser):
     """Record a full-resolution measurement without interpolating the image a second time."""
 
@@ -272,9 +295,7 @@ class TextSize(ModelProcessor, ModelUser):
                 regions = detect(page, self.settings) if params.body_only or estimate else []
                 if estimate:
                     selected = Rect(left=left, top=top, width=right - left, height=bottom - top)
-                    if (height := body_height(regions, selected)) is not None:
-                        data[VersionData.BODY_HEIGHT_PX] = height / step_input.scale
-                        data[VersionData.NOTE_MIN_SCALE] = (PERCENT - params.max_note_reduction) / PERCENT
+                    data.update(_note_fields(regions, selected, step_input.scale, params.max_note_reduction))
                 groups = _heights(engine, params, regions if params.body_only else None, step_input.scale)
         data[VersionData.REFERENCE_GLYPHS] = {
             key: {'count': len(values), 'height': median(values)} for key, values in groups.characters.items()

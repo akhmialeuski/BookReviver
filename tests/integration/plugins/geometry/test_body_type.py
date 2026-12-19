@@ -173,3 +173,17 @@ def test_disabled_height_discards_old_measurement(tmp_path: Path) -> None:
         result = run_on(TextSize(), SCAN, tmp_path, PARAMS, facts=facts)
     detect.assert_not_called()
     assert VersionData.BODY_HEIGHT_PX not in result.data
+
+
+def test_ordinary_paragraph_needs_no_note_reserve(tmp_path: Path) -> None:
+    """A page without detached bands must remain an ordinary reference.
+
+    :param tmp_path: Geometry output directory.
+    :type tmp_path: Path
+    """
+    facts = {VersionData.CONTENT_FRAME.value: SELECTED.to_data()}
+    params = {**PARAMS, 'max_note_reduction': REDUCTION}
+    with patch(ENGINE), patch(DETECT, return_value=[DETECTIONS[0]]), patch(ITERATE, return_value=[_letter()]):
+        result = run_on(TextSize(), SCAN, tmp_path, params, facts=facts)
+    assert VersionData.BODY_HEIGHT_PX not in result.data
+    assert VersionData.NOTE_MIN_SCALE not in result.data
