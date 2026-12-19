@@ -45,7 +45,7 @@ class TestThreeDyes:
         with pytest.raises(ValueError, match='independent'):
             ThreeDyes(INK, FIRST, second)
 
-    @pytest.mark.parametrize('second', ['#1F7F3F', '#7F5F3F'])
+    @pytest.mark.parametrize('second', [SECOND, '#7F5F3F'])
     def test_projection_matches_explicit_faces(self, second: str) -> None:
         """Compare acute and obtuse projected cones against an independent active-set enumeration.
 

@@ -90,7 +90,7 @@ class TestPaper:
             Paper(),
             fx_page,
             tmp_path,
-            {'surface': 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
+            {SURFACE: 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
             facts={VersionData.CONTENT_FRAME: FRAME.to_data(), VersionData.BLOCKS: BLOCKS},
         )
 
@@ -118,7 +118,7 @@ class TestPaper:
         zone = Zone(
             mode=ZoneMode.ADD, points=(*(Point(x=x, y=y) for x, y in corners), Point(x=columns.start, y=rows.stop))
         )
-        output = run_on(Paper(), fx_page, tmp_path, {'surface': 'white'}, edit=Regions(zones=(zone,)))
+        output = run_on(Paper(), fx_page, tmp_path, {SURFACE: 'white'}, edit=Regions(zones=(zone,)))
 
         assert output.image is not None
         with Image.open(output.image) as image:
@@ -150,9 +150,7 @@ class TestPaper:
         expected[10:40, 20:23] = 0
         expected[15:55, 60:90] = image[15:55, 60:90]
 
-        output = run_on(
-            Paper(), source, tmp_path, {'surface': 'book', 'book_colour': BOOK_COLOUR, 'span': 7}, facts=facts
-        )
+        output = run_on(Paper(), source, tmp_path, {SURFACE: 'book', 'book_colour': BOOK_COLOUR, SPAN: 7}, facts=facts)
 
         assert output.image is not None
         with Image.open(output.image) as page:
@@ -172,7 +170,7 @@ class TestPaper:
             Paper(),
             source,
             tmp_path,
-            {'surface': 'book'},
+            {SURFACE: 'book'},
             facts={VersionData.CONTENT_FRAME: Rect(left=50, top=50, width=60, height=120).to_data()},
         )
 
@@ -202,7 +200,7 @@ class TestPaper:
         source = save(Image.fromarray(samples), tmp_path / 'gutter.png')
         expected = np.where(gray == 0, 0, 255).astype(np.uint8)
 
-        paper = run_on(Paper(), source, tmp_path, {'surface': 'white', 'span': 31})
+        paper = run_on(Paper(), source, tmp_path, {SURFACE: 'white', SPAN: 31})
 
         assert paper.image is not None
         with Image.open(paper.image) as restored:

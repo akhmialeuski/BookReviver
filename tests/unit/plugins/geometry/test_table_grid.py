@@ -91,11 +91,11 @@ class TestCheckGrid:
         assert [len(grid.cells) for grid in check.matched] == [CELLS, CELLS]
 
     def test_a_table_that_did_not_improve_is_refused(self) -> None:
-        """Verify a tie of the errors is no improvement."""
+        """Verify a tie of the errors is no improvement, so the page is left as it was."""
         flat = flat_table()
         _, offsets = bend(flat)
 
-        assert check_grid(flat, flat, field_of(offsets), 0).reason is ReviewReason.HIGH_RESIDUAL
+        assert check_grid(flat, flat, field_of(offsets), 0).reason is ReviewReason.NOT_APPLIED
 
     def test_a_lost_cell_and_an_unrelated_mapping_are_refused_without_grids(self) -> None:
         """Verify a correction that broke a ruling or moved the cells elsewhere matches no grid."""
