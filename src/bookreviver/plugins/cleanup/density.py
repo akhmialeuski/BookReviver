@@ -4,7 +4,8 @@ Beer-Lambert attenuation gives a linear model in optical density. Scanner RGB is
 reflectance, so use a sample from the same scan. The samples must have independent density vectors.
 """
 
-from typing import TYPE_CHECKING, Final
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Final, override
 
 import cv2
 import numpy as np
@@ -91,7 +92,83 @@ def ink_weights(sample: str, ink_rgb: str) -> tuple[Floats, Floats]:
     return solution[0] * ink.mean(), ink * ink.mean() / (ink @ ink)
 
 
-class ThreeDyes:
+class Dyes(ABC):
+    """A calibrated model of the ink and the stains on a page, which tells the density the ink alone leaves on a pixel.
+
+    The models differ only in how they part the ink from the stains, so the strips, the blend and the way back to
+    reflectance are here once.
+    """
+
+    @abstractmethod
+    def ink_density(self, density: Floats) -> Floats:
+        """Give the optical density the ink alone leaves on every pixel of a strip.
+
+        :param density: BGR optical densities for one strip.
+        :type density: Floats
+        :returns: Mean absorption due to the ink alone, never negative.
+        :rtype: Floats
+        """
+
+    def separate(self, balanced: Samples, strength: float) -> Samples:
+        """Remove the requested fraction of the stains, a strip at a time to bound the memory it takes.
+
+        :param balanced: BGR scan divided by its estimated paper colour.
+        :type balanced: Samples
+        :param strength: Fraction of the estimated stain density to remove: one removes the fitted stains, lesser
+                         values keep part of them.
+        :type strength: float
+        :returns: Grayscale reflectance including the retained ink.
+        :rtype: Samples
+        """
+        result = np.empty(balanced.shape[:2], dtype=np.uint8)
+        for top in range(0, len(result), _STRIP_ROWS):
+            rows = slice(top, top + _STRIP_ROWS)
+            density = np.asarray(cv2.LUT(balanced[rows], _DENSITY), dtype=np.float64)
+            remaining = self.ink_density(density)
+            if strength != FITTED_STAIN:
+                mean = density.mean(axis=2)
+                remaining = np.maximum(0, mean + strength * (remaining - mean))
+
+            result[rows] = np.rint((WHITE + DARK_COUNT) * np.exp(-remaining) - DARK_COUNT)
+
+        return result
+
+
+class TwoDyes(Dyes):
+    """A calibrated ink and one stain, solved by least squares with both concentrations kept nonnegative."""
+
+    def __init__(self, ink: str, stain: str) -> None:
+        """Solve once for the ink with the stain present and for the ink alone.
+
+        :param ink: Printing ink on corrected white paper.
+        :type ink: str
+        :param stain: Stain colour on corrected white paper.
+        :type stain: str
+        :raises ValueError: If the samples cannot be separated.
+        """
+        both, alone = ink_weights(sample=stain, ink_rgb=ink)
+        self._weights = np.asarray([both])
+        self._boundary = np.asarray([alone])
+        # Grey ink absorbs alone what the mean of the channels does, so its bound needs no transform of its own
+        self._neutral = np.array_equal(self._boundary, np.full_like(self._boundary, 1 / COLOR_PLANES))
+
+    @override
+    def ink_density(self, density: Floats) -> Floats:
+        """Clamp the ink of every pixel between none and what the ink alone would absorb.
+
+        :param density: BGR optical densities for one strip.
+        :type density: Floats
+        :returns: Mean absorption due to the ink alone.
+        :rtype: Floats
+        """
+        ink = np.asarray(cv2.transform(density, self._weights), dtype=np.float64)
+        upper = density.mean(axis=2) if self._neutral else np.asarray(cv2.transform(density, self._boundary))
+        # If the stain coefficient is negative, the constrained optimum is ink alone.
+        # If the ink coefficient is negative, the optimum has zero ink.
+        return np.clip(ink, 0, upper)
+
+
+class ThreeDyes(Dyes):
     """A calibrated three-channel ink and two-stain model with nonnegative concentrations."""
 
     def __init__(self, ink: str, first: str, second: str) -> None:
@@ -124,6 +201,7 @@ class ThreeDyes:
         solution[0] = projection * axis.mean()
         self._weights = solution
 
+    @override
     def ink_density(self, density: Floats) -> Floats:
         """Select the closest feasible optical-density projection for every pixel.
 
@@ -141,58 +219,3 @@ class ThreeDyes:
         # The loss minimised over nonnegative stains is convex in ink.
         # A negative minimiser therefore moves to zero when constrained.
         return np.maximum(0, ink - self._ink_cost[0] * first - self._ink_cost[1] * second)
-
-    def separate(self, balanced: Samples, strength: float) -> Samples:
-        """Remove the requested fraction of both stains with bounded temporary storage.
-
-        :param balanced: Corrected BGR image.
-        :type balanced: Samples
-        :param strength: Fraction of the estimated stain density to remove.
-        :type strength: float
-        :returns: Grayscale reflectance including the retained ink.
-        :rtype: Samples
-        """
-        result = np.empty(balanced.shape[:2], dtype=np.uint8)
-        for top in range(0, len(result), _STRIP_ROWS):
-            rows = slice(top, top + _STRIP_ROWS)
-            density = np.asarray(cv2.LUT(balanced[rows], _DENSITY), dtype=np.float64)
-            remaining = self.ink_density(density)
-            if strength != FITTED_STAIN:
-                mean = density.mean(axis=2)
-                remaining = np.maximum(0, mean + strength * (remaining - mean))
-            result[rows] = np.rint((WHITE + DARK_COUNT) * np.exp(-remaining) - DARK_COUNT)
-        return result
-
-
-def separate_ink(balanced: Samples, sample: str, ink_rgb: str, strength: float) -> Samples:
-    """Estimate ink by nonnegative least squares, processing strips to bound working memory.
-
-    :param balanced: BGR scan divided by its estimated paper colour.
-    :type balanced: Samples
-    :param sample: Colour of the stain on white.
-    :type sample: str
-    :param ink_rgb: Reference colour of the printing ink on white paper.
-    :type ink_rgb: str
-    :param strength: One removes the fitted stain, lesser values keep part of it.
-    :type strength: float
-    :returns: Grayscale reflectance of the remaining ink.
-    :rtype: Samples
-    """
-    both, alone = ink_weights(sample=sample, ink_rgb=ink_rgb)
-    weights = np.asarray([both], dtype=np.float32)
-    boundary = np.asarray([alone], dtype=np.float32)
-    average = np.full_like(weights, 1 / COLOR_PLANES)
-    neutral = np.array_equal(boundary, average)
-    result = np.empty(balanced.shape[:2], dtype=np.uint8)
-    for top in range(0, len(result), _STRIP_ROWS):
-        band = slice(top, top + _STRIP_ROWS)
-        density = cv2.LUT(balanced[band], _DENSITY)
-        ink = cv2.transform(density, weights)
-        mean = cv2.transform(density, average)
-        upper = mean if neutral else cv2.transform(density, boundary)
-        # If the stain coefficient is negative, the constrained optimum is ink alone.
-        # If the ink coefficient is negative, the optimum has zero ink. Clamp before blending.
-        removed = mean - np.clip(ink, 0, upper)
-        remaining = np.maximum(0, mean - strength * removed)
-        result[band] = np.rint((WHITE + DARK_COUNT) * np.exp(-remaining) - DARK_COUNT)
-    return result

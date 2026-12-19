@@ -46,9 +46,9 @@ from bookreviver.plugins.cleanup.density import (
     FITTED_STAIN,
     WHITE_PAPER_RGB,
     ThreeDyes,
+    TwoDyes,
     ink_weights,
     on_white,
-    separate_ink,
 )
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
 from bookreviver.plugins.cleanup.sbb import install_binarization_model, predict
@@ -590,17 +590,8 @@ class ScanTones:
         if self.params.stain_strength == KEEP_STAINS or self.page.ndim != COLOR_PLANES:
             return self.gray
         ink, first, second = self.params.swatches
-        if self.params.two_stains:
-            dyes = _three_dyes(ink, first, second)
-            return self.sheet(dyes.separate(self.balanced[self.area], self.params.stain_strength))
-        return self.sheet(
-            separate_ink(
-                balanced=self.balanced[self.area],
-                sample=first,
-                ink_rgb=ink,
-                strength=self.params.stain_strength,
-            )
-        )
+        dyes = _three_dyes(ink, first, second) if self.params.two_stains else TwoDyes(ink, first)
+        return self.sheet(dyes.separate(self.balanced[self.area], self.params.stain_strength))
 
 
 class Binarize(ModelProcessor, ModelUser):
