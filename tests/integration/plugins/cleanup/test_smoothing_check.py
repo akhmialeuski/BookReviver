@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from bookreviver.app.settings import ProcessingSettings
+from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.smoothing_check import Reading, SmoothingCheck, check_smoothing
@@ -17,7 +18,7 @@ from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 
 MODELS = ProcessingSettings().models_dir.resolve()
-LANGUAGE = 'rus'
+LANGUAGE = OcrLanguage.RUS
 MODEL = MODELS / 'tessdata' / f'{LANGUAGE}.traineddata'
 REFERENCE = Reading(confidence=62, characters=1705)
 BETTER = Reading(confidence=73, characters=REFERENCE.characters)

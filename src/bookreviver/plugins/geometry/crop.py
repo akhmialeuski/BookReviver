@@ -37,6 +37,7 @@ from pydantic import Field, model_validator
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.sides import SheetEdge
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -59,7 +60,7 @@ from bookreviver.plugins.kit.cv_image import (
     settle_review,
     source_size_data,
 )
-from bookreviver.plugins.kit.heron import BODY_KINDS, detect, projection_bands
+from bookreviver.plugins.kit.heron import detect, projection_bands
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -293,14 +294,17 @@ class FrameSearch:
         right = left + stats[:, cv2.CC_STAT_WIDTH] * self._to_page[0]
         top = stats[:, cv2.CC_STAT_TOP] * self._to_page[1]
         bottom = top + stats[:, cv2.CC_STAT_HEIGHT] * self._to_page[1]
+
         beside = np.zeros(len(stats), dtype=bool)
+
         # Test containment in the union of vertical projections. Splitting a
         # paragraph into adjoining detections cannot make a side stain eligible.
         # A genuine gap remains open for unclassified print.
-        body = [region for region in regions if region.kind in BODY_KINDS]
+        body = [region for region in regions if region.kind in BlockKind.body()]
         for band in projection_bands(body, columns=False, join_touching=True):
             end = max(item.rect.top + item.rect.height for item in band)
             beside |= (top >= band[0].rect.top) & (bottom <= end)
+
         supported = np.zeros_like(beside)
         for region in regions:
             box = region.rect
@@ -309,6 +313,7 @@ class FrameSearch:
             horizontal = (right > box.left) & (left < box.left + box.width)
             vertical = (bottom > box.top) & (top < box.top + box.height)
             supported |= horizontal & vertical
+
         return ~beside | supported
 
     def _strays(self, stats: Indices) -> NDArray[np.bool_]:

@@ -73,18 +73,18 @@ def wants_the_book(params: MetadataMap) -> bool:
     """Tell whether a field of the normalize step is 0, which the book fills in when the step runs.
 
     The parameters may be read as a recipe stores them: a field they lack takes the default of the processor, which is
-    0 for every field the book fills in, as it is for a missing one.
+    0 for every field the book fills in, as it is for a missing one. The page size and one height of the type settle
+    the book. A resolution of 0 after the measure means that no page had one, which the type target takes as no
+    conversion, so it leaves nothing to the book: a book of photographs would otherwise be measured on every run.
 
     :param params: The parameters of the step.
     :type params: MetadataMap
-    :returns: Whether the page size, type or physical scale still needs a book measurement.
+    :returns: Whether the page size or the height of the type is left to the book.
     :rtype: bool
     """
     dimensions = params.get(NormalizeParam.PAGE_WIDTH) and params.get(NormalizeParam.PAGE_HEIGHT)
-    # Fixed sheet dimensions and pitch do not establish a physical scale.
-    # Without a shared DPI the same millimetre margins change on every scan.
-    type_size = params.get(NormalizeParam.LETTER_HEIGHT) or params.get(NormalizeParam.LINE_HEIGHT)
-    return not (dimensions and type_size and params.get(NormalizeParam.BOOK_DPI))
+    type_target = params.get(NormalizeParam.LETTER_HEIGHT) or params.get(NormalizeParam.LINE_HEIGHT)
+    return not (dimensions and type_target)
 
 
 @frozen(kw_only=True)
@@ -95,9 +95,13 @@ class BlockMeasure:
     :ivar height: Height of the content box in the same pixels.
     :ivar line_height: Distance between the lines of the box in those pixels, or None when the step found none.
     :ivar dpi: Resolution of the pixels of the full image, or None when the page has none.
-    :ivar requested: Type targets from a fresh first pass, before automatic fields are filled.
+    :ivar letters: Height of the reference letter in those pixels, or zero when the step measured none.
+    :ivar keep_type: Whether the page keeps the physical size of its type.
+    :ivar match: Whether the letter is trusted over the resolution the scan recorded.
+    :ivar corrected: Whether the resolution of the page was corrected by hand.
     :ivar limit: The largest change of size the step of the page allowed, in percent, or None to take the one of the
                  step being measured.
+    :ivar requested: Type targets from a fresh first pass, before automatic fields are filled.
     """
 
     width: float
@@ -149,11 +153,13 @@ class BlockMeasure:
         box = version.data.get(VersionData.CONTENT_BOX)
         if version.data.get(VersionData.SKIPPED) is True or not isinstance(box, dict):
             return None
+
         rect = Rect.from_data(box)
         recorded = version.data.get(VersionData.LINE_HEIGHT_PX)
         factor = version.data.get(VersionData.BLOCK_SCALE)
         recorded_dpi = physical_dpi(version.data.get(VersionData.DPI))
         line_height = dpi = None
+
         # The step records the distance and the resolution after it scaled the box, so they are brought back to the
         # pixels of the page itself
         if isinstance(factor, int | float) and factor > 0:
@@ -161,6 +167,7 @@ class BlockMeasure:
                 line_height = float(recorded) / float(factor)
             if recorded_dpi is not None:
                 dpi = float(recorded_dpi) / float(factor)
+
         # Older versions only recorded the scaled resolution. With a book DPI the two scales are independent.
         if VersionData.SCAN_DPI in version.data:
             dpi = physical_dpi(version.data[VersionData.SCAN_DPI])
@@ -189,6 +196,8 @@ class PageSetting:
     :ivar line_height: Distance between the lines the page was brought to, in pixels.
     :ivar width: Width of the page in pixels.
     :ivar height: Height of the page in pixels.
+    :ivar dpi: Resolution the page was brought to, or zero when it was not brought to one.
+    :ivar letters: Height of the reference letter the page was brought to, in pixels, or zero.
     """
 
     line_height: float
@@ -210,8 +219,10 @@ class PageSetting:
             version.params.get(name)
             for name in (NormalizeParam.LINE_HEIGHT, NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
         )
+
         dpi = float(version.params.get(NormalizeParam.BOOK_DPI, 0))
         letters = float(version.params.get(NormalizeParam.LETTER_HEIGHT, 0))
+
         if not (
             isinstance(line_height, int | float)
             and isinstance(width, int)
@@ -220,6 +231,7 @@ class PageSetting:
             and height > 0
         ):
             return None
+
         return cls(line_height=float(line_height), width=width, height=height, dpi=dpi, letters=letters)
 
     @classmethod
@@ -378,11 +390,13 @@ class BookSize:
             minimum_area=bool(current.get(NormalizeParam.MINIMUM_AREA)),
         )
         along = {NormalizeParam.MARGIN_TOP: block.height, NormalizeParam.MARGIN_BOTTOM: block.height}
+
         # The margins are shares of the block, in the millimetres of the paper, to a tenth of a millimetre
         margins: dict[str, float] = {
             name: round(block.scale.millimetres(along.get(name, block.width) * share / PERCENT), 1)
             for name, share in self.MARGIN_SHARES.items()
         }
+
         # The margins the user set stay, and the page is the largest block with them
         if current.get(NormalizeParam.MARGINS_SOURCE) == MarginsSource.MANUAL:
             margins = {name: float(current[name]) for name in margins}
@@ -426,6 +440,7 @@ class BookSize:
         margins: dict[str, float] = {
             name: float(current.get(name, default)) for name, default in DEFAULT_MARGINS_MM.items()
         }
+
         # A partial run must not silently change the page format of only the pages it touches.
         page: dict[str, int] = (
             self._page(
@@ -444,6 +459,7 @@ class BookSize:
             if held is None
             else {NormalizeParam.PAGE_WIDTH: held.width, NormalizeParam.PAGE_HEIGHT: held.height}
         )
+
         sizes: dict[str, object] = {**page, **self._settings(target=target)}
         return {name: value for name, value in sizes.items() if not current.get(name)}
 

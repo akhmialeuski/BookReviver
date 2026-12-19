@@ -4,6 +4,7 @@ import pytest
 from attrs import evolve
 
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.plugins.geometry.body_height import body_height
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize
@@ -13,9 +14,9 @@ FRAME = Rect(left=0, top=0, width=600, height=900)
 BODY = Rect(left=0, top=100, width=300, height=600)
 NOTE = Rect(left=0, top=750, width=600, height=150)
 HEADER = Rect(left=0, top=0, width=300, height=50)
-PARAGRAPH = Block('text', BODY, None)
-FOOTNOTE = Block('footnote', NOTE, None)
-RUNNING_HEAD = Block('page_header', HEADER, None)
+PARAGRAPH = Block(BlockKind.TEXT, BODY, None)
+FOOTNOTE = Block(BlockKind.FOOTNOTE, NOTE, None)
+RUNNING_HEAD = Block(BlockKind.PAGE_HEADER, HEADER, None)
 ORDINARY = BlockMeasure(width=FRAME.width, height=BODY.height, line_height=20)
 ANNOTATED = evolve(ORDINARY, height=FRAME.height, body_height=BODY.height)
 FULL = evolve(ANNOTATED, body_height=None)
@@ -25,12 +26,12 @@ NARROW = 400
 SHORT = 500
 
 
-@pytest.mark.parametrize('kind', ['footnote', 'page_footer'])
-def test_peripheral_bands(kind: str) -> None:
+@pytest.mark.parametrize('kind', [BlockKind.FOOTNOTE, BlockKind.PAGE_FOOTER])
+def test_peripheral_bands(kind: BlockKind) -> None:
     """Keep the selected edges unless an external band justifies replacing them.
 
     :param kind: Label of the lowest band.
-    :type kind: str
+    :type kind: BlockKind
     """
     bottom = Block(kind, NOTE, None)
     assert body_height([bottom, RUNNING_HEAD, PARAGRAPH], FRAME) == BODY.height
@@ -40,12 +41,14 @@ def test_peripheral_bands(kind: str) -> None:
     assert body_height([PARAGRAPH, bottom], BODY) is None
 
 
-@pytest.mark.parametrize('kind', ['text', 'list_item', 'picture', 'table', 'section_header'])
-def test_adjacent_column_protects_the_band(kind: str) -> None:
+@pytest.mark.parametrize(
+    'kind', [BlockKind.TEXT, BlockKind.LIST_ITEM, BlockKind.PICTURE, BlockKind.TABLE, BlockKind.SECTION_HEADER]
+)
+def test_adjacent_column_protects_the_band(kind: BlockKind) -> None:
     """A note cannot hide another column or an illustration.
 
     :param kind: Protected class in another column.
-    :type kind: str
+    :type kind: BlockKind
     """
     second = Block(kind, evolve(BODY, left=BODY.width, height=FRAME.height), None)
     assert body_height([PARAGRAPH, FOOTNOTE, second], FRAME) is None

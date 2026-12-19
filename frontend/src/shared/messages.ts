@@ -1328,7 +1328,7 @@ export const MESSAGES = {
       outOfLimits: 'A value is outside its limits, so the recipe cannot be saved.',
       measure: {
         button: 'Measure the book',
-        hint: 'Read the content box and the line height Margins recorded on every page, and fill in the line height from their median and the page size from the largest box, and the margins too while they are measured. The pages of this recipe go out of date.',
+        hint: 'Read what this step recorded on every page and fill in the settings it leaves to the book. The pages of this recipe go out of date.',
         working: 'Measuring…',
         saveFirst: 'Save the recipe before measuring the book.',
         manualMargins:

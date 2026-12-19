@@ -8,6 +8,7 @@ from attrs import evolve
 from PIL import Image
 
 from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import Layout
@@ -36,17 +37,22 @@ def test_partial_correction_is_stable_across_detection_runs(tmp_path: Path, scal
     """
     image = tmp_path / 'scan.png'
     Image.new('RGB', [round(side * scale) for side in SCAN_SIZE], 'white').save(image)
+
     edit = Regions(blocks=(PAGE_NUMBER,), refresh_blocks=True)
     restored = Regions.from_data(edit.to_data())
     assert restored.scaled(scale).scaled(1 / scale) == edit
-    stale = Block('picture', OLD.scaled(scale), SCORE)
-    adjacent = Block('text', EDGE.scaled(scale), SCORE)
-    shifted = Block('picture', CORRECTION.scaled(scale), SCORE)
-    fresh = Block('picture', LOWER.scaled(scale), SCORE)
+
+    stale = Block(BlockKind.PICTURE, OLD.scaled(scale), SCORE)
+    adjacent = Block(BlockKind.TEXT, EDGE.scaled(scale), SCORE)
+    shifted = Block(BlockKind.PICTURE, CORRECTION.scaled(scale), SCORE)
+    fresh = Block(BlockKind.PICTURE, LOWER.scaled(scale), SCORE)
+
     with patch(DETECT, side_effect=[[stale, adjacent, shifted], [fresh, stale, adjacent]]) as model:
         before = run_on(Layout(), image, tmp_path, {'overlap': 0}, edit=restored, scale=scale)
         after = run_on(Layout(), image, tmp_path, edit=restored, scale=scale)
+
     assert model.call_count == 2
+
     text = {'kind': adjacent.kind, 'rect': EDGE.to_data(), 'score': SCORE}
     picture = {'kind': fresh.kind, 'rect': LOWER.to_data(), 'score': SCORE}
     assert before.data[VersionData.BLOCKS] == [text, PAGE_NUMBER.to_data()]
