@@ -138,3 +138,21 @@ describe('pinned layout corrections', () => {
     ).toBeNull();
   });
 });
+
+describe('page paper corrections', () => {
+  const at = { x: 20, y: 40 };
+  const mark = { points: [at], radius: 5, mode: ZoneMode.Add };
+  it('retains the point and ordered brushes while editing artwork', () => {
+    const page = {
+      zones: [],
+      paperPoint: at,
+      paperMarks: [mark, { ...mark, mode: ZoneMode.Remove }],
+    };
+    const changed = addZone(page, newZone(ZoneMode.Add, SIZE));
+    expect(readRegions(writeRegions(changed))).toEqual({ ...page, zones: changed.zones });
+  });
+  it('rejects unknown actions and incomplete points', () => {
+    expect(readRegions({ zones: [], paper_marks: [{ ...mark, mode: 'unknown' }] })).toBeNull();
+    expect(readRegions({ zones: [], paper_point: { x: at.x } })).toBeNull();
+  });
+});

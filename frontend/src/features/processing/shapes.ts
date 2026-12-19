@@ -110,10 +110,16 @@ export interface RegionsShape {
   /** Omitted for automatic order. An empty array explicitly removes every block. */
   blocks?: LayoutBlock[];
   refreshBlocks?: boolean;
+  paperPoint?: Point;
+  paperMarks?: PaperMark[];
   zones: ZoneShape[];
 }
 
 /** One stroke of the brush of the eraser: the path of its centre and the radius it paints round it, in image pixels. */
+export interface PaperMark extends StrokeShape {
+  mode: ZoneMode;
+}
+
 export interface StrokeShape {
   radius: number;
   points: Point[];
@@ -328,16 +334,36 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
   const zones = stored.map(readZone);
   if (!zones.every((zone) => zone !== null)) return null;
 
-  if (geometry?.blocks === undefined) return { zones };
+  const result: RegionsShape = { zones };
+  if (geometry?.paper_point !== undefined) {
+    const point = pointOf(geometry.paper_point);
+    if (!point) return null;
+    result.paperPoint = point;
+  }
+  if (geometry?.paper_marks !== undefined) {
+    const marks = geometry.paper_marks;
+    if (!Array.isArray(marks)) return null;
+    result.paperMarks = [];
+    for (const item of marks) {
+      const record = recordOf(item);
+      const mode = Object.values(ZoneMode).find((candidate) => candidate === record?.mode);
+      const stroke = readBrush({ strokes: [item] })?.strokes[0];
+      if (!mode || !stroke) return null;
+      result.paperMarks.push({ ...stroke, mode });
+    }
+  }
+  if (geometry?.blocks === undefined) return result;
   const blocks = readBlocks(geometry.blocks);
   if (blocks === null) return null;
-  if (geometry.refresh_blocks === true) return { zones, blocks, refreshBlocks: true };
-  return { zones, blocks };
+  if (geometry.refresh_blocks === true) return { ...result, blocks, refreshBlocks: true };
+  return { ...result, blocks };
 }
 
 /** Write the zones the way the server reads them. */
 export function writeRegions(regions: RegionsShape): Geometry {
   return {
+    ...(regions.paperPoint ? { paper_point: regions.paperPoint } : {}),
+    ...(regions.paperMarks?.length ? { paper_marks: regions.paperMarks } : {}),
     ...(regions.blocks === undefined
       ? {}
       : {
