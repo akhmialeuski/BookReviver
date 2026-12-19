@@ -36,7 +36,7 @@ from tests.harness.images.cleanup_pages import (
     with_picture,
 )
 from tests.harness.images.runner import run_on
-from tests.harness.images.samples import save
+from tests.harness.images.samples import framed_scan, save
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -76,6 +76,9 @@ SMOOTH: str = 'smooth'
 STRENGTH: str = 'strength'
 AMOUNT: str = 'amount'
 FORMAT: str = 'format'
+BOUND_STAINS: str = 'bound_stains'
+ISOLATE_PICTURES: str = 'isolate_pictures'
+EDGE_INK: str = 'edge_ink'
 # The yellowed paper the pages of the stain tests are drawn on
 YELLOWED_PAPER: tuple[int, int, int] = (245, 220, 160)
 OTSU: BinarizationMethod = BinarizationMethod.OTSU
@@ -91,20 +94,22 @@ CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
     'otsu': {TEXT_THRESHOLD},
-    'neural': {'probability'},
-    'sauvola': {WINDOW, K},
-    'wolf': {WINDOW, K},
+    'neural': {'probability', 'patch_batch', 'blend_tiles'},
+    'sauvola': {ISOLATE_PICTURES, WINDOW, K},
+    'wolf': {ISOLATE_PICTURES, WINDOW, K},
     'isauvola': {WINDOW, K},
     'gatos': {WINDOW, K},
-    'nick': {WINDOW, K},
+    'nick': {ISOLATE_PICTURES, WINDOW, K},
     'su': {WINDOW},
-    'bradley': {WINDOW},
+    'bradley': {ISOLATE_PICTURES, WINDOW},
 }
 COMMON_FIELDS: set[str] = {
     MODE,
     STAIN_STRENGTH,
     ILLUMINATION_SPAN,
+    EDGE_INK,
     STAIN_RGB,
+    BOUND_STAINS,
     TWO_STAINS,
     SECOND_STAIN_RGB,
     PAPER_RGB,
@@ -847,6 +852,54 @@ class TestMixedLayout:
 
         assert out.data[VersionData.ZONES] == []
 
+    @pytest.mark.parametrize('method', ['sauvola', 'wolf', 'nick', 'bradley'])
+    @pytest.mark.parametrize('span', [0, 31])
+    def test_local_picture_isolation(self, tmp_path: Path, method: str, span: int) -> None:
+        """Keep the same faded letters beside a dark or light artwork panel after smoothing.
+
+        :param tmp_path: Image folder.
+        :type tmp_path: Path
+        :param method: Local threshold algorithm.
+        :type method: str
+        :param span: Optional illumination correction window.
+        :type span: int
+        """
+        source = tmp_path / 'plate.png'
+        plate = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=90, height=320), None)
+        facts = {
+            VersionData.BLOCKS.value: [],
+            VersionData.PICTURE_REGIONS.value: Regions(zones=(plate.zone(),)).to_data(),
+        }
+
+        params = {
+            METHOD: method,
+            ISOLATE_PICTURES: True,
+            MODE: MIXED,
+            WINDOW: 41,
+            ORIGINAL_PICTURES: True,
+            ILLUMINATION_SPAN: span,
+        }
+
+        texts = []
+        for value in (10, 255):
+            scan = Image.new('L', (290, 320), 230)
+            scan.paste(value, (0, 0, 90, 320))
+            scan.paste(130, (90, 40, 95, 280))
+            scan.paste(130, (90, 26, 95, 31))
+            scan.save(source)
+
+            output = run_on(Binarize(), source, tmp_path, params, facts=facts)
+
+            assert output.image is not None
+            with Image.open(output.image) as page:
+                pixels = np.asarray(page.convert('L'))
+                np.testing.assert_array_equal(pixels[:, :90], value)
+                texts.append(pixels[:, 90:])
+
+        np.testing.assert_array_equal(texts[0], texts[1])
+        assert texts[0][28, 2] == 0
+        assert texts[0][160, 2] == 0
+
 
 class TestOtsuOnText:
     """Tests for the Otsu threshold measured on the text alone."""
@@ -939,6 +992,58 @@ class TestPaperReference:
         expected = np.full((320, 240), PAPER, dtype=np.uint8)
         expected[70:90, 116:120] = INK
         np.testing.assert_array_equal(read_gray(output.image), expected)
+
+    @pytest.mark.parametrize(
+        ('paper', 'bounded'),
+        [((251, 211, 123), False), ((235, 187, 90), False), ((230, 202, 155), False), ((255, 180, 120), True)],
+    )
+    def test_crossing_stains_on_yellow_paper(
+        self, fx_binarize: Processor, tmp_path: Path, paper: tuple[int, int, int], *, bounded: bool
+    ) -> None:
+        """Recover the exact foreground through crossing stains, including dark intersections.
+
+        :param fx_binarize: Processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Processing directory.
+        :type tmp_path: Path
+        :param paper: Unprinted paper RGB.
+        :type paper: tuple[int, int, int]
+        :param bounded: Whether both swatches specify the maximum stain densities.
+        :type bounded: bool
+        """
+        rows, cols = np.indices((320, 240))
+        ink = (abs(rows % 32 - 16) < 2) & (cols > 15) & (cols < 225)
+        layers = np.full((*ink.shape, 3), PAPER + 1, dtype=np.int32)
+        layers[ink] //= 2
+
+        inside = (rows >= 15) & (cols >= 15) & (rows < 305) & (cols < 225)
+        layers[inside & ((rows + cols) % 90 < 14)] //= [2, 4, 8]
+        layers[inside & ((cols - rows) % 90 < 16)] //= [8, 2, 4]
+
+        scan = np.rint((layers - 1) * np.array(paper) / PAPER).astype(np.uint8)
+        source = save(image=Image.fromarray(scan), path=tmp_path / 'cross.png')
+
+        samples = np.array([[127, 127, 127], [127, 63, 31], [31, 127, 63], [255, 255, 255]])
+        stroke, first, second, base = (
+            '#' + row.tobytes().hex() for row in np.rint(samples * np.array(paper) / PAPER).astype(np.uint8)
+        )
+
+        params = {
+            METHOD: SAUVOLA,
+            TWO_STAINS: True,
+            STAIN_STRENGTH: FITTED_STAIN,
+            ILLUMINATION_SPAN: 41,
+            PAPER_RGB: base,
+            BOUND_STAINS: bounded,
+            INK_RGB: stroke,
+            STAIN_RGB: first,
+            SECOND_STAIN_RGB: second,
+        }
+
+        output = run_step(fx_binarize, source, tmp_path, params)
+
+        assert output.image is not None
+        np.testing.assert_array_equal(read_gray(output.image) == INK, ink)
 
 
 class TestPlacedScan:
@@ -1047,3 +1152,24 @@ class TestPlacedScan:
             np.testing.assert_array_equal(output.convert('RGB'), expected)
         assert placed.transform.matrix == (ratio, 0, x - left * ratio, 0, ratio, y - 99 * ratio, 0, 0, 1)
         assert placed.data[VersionData.ZONES] == [moved.zone().to_data()]
+        assert (
+            placed.data[VersionData.SCAN_FRAME] == Rect(left=x, top=y, width=layer.width, height=layer.height).to_data()
+        )
+
+    @pytest.mark.parametrize('scale', [1.0, 0.5])
+    def test_edge_strokes_survive_tight_crops(self, tmp_path: Path, scale: float) -> None:
+        """Keep the four edges of a printed frame on a page placed within white padding.
+
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param scale: Full or preview scale.
+        :type scale: float
+        """
+        source, facts, expected = framed_scan(tmp_path, scale)
+        params: MetadataMap = {MODE: OutputMode.COLOR, ILLUMINATION_SPAN: 21, EDGE_INK: True}
+
+        output = run_on(Binarize(), source, tmp_path, params, facts=facts, scale=scale)
+
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(page.convert('RGB'), expected)

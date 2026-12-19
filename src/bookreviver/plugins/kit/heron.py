@@ -4,12 +4,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import cv2
 import numpy as np
-from attrs import frozen
+from attrs import evolve, frozen
 from PIL import Image
 
-from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Zone, ZoneMode
+from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.layout import BlockKind
 from bookreviver.plugins.kit.models import install_model, models_dir, onnx_session
+from bookreviver.plugins.kit.picture_contours import trace_pictures
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
@@ -112,7 +113,7 @@ class Block:
         )
 
 
-def _bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]:
+def projection_bands(blocks: list[Block], *, columns: bool) -> list[list[Block]]:
     """Find maximal overlapping intervals on a single axis of the page.
 
     :param blocks: Rectangles to project.
@@ -147,7 +148,7 @@ def _sections(rows: list[list[Block]]) -> list[list[Block]]:
     current = rows[0]
     for row in rows[1:]:
         combined = current + row
-        if len(_bands(combined, columns=True)) > 1:
+        if len(projection_bands(combined, columns=True)) > 1:
             current = combined
         else:
             sections.append(current)
@@ -165,9 +166,9 @@ def reading_order(blocks: list[Block]) -> list[Block]:
     """
     if len(blocks) <= 1:
         return blocks
-    groups = _bands(blocks, columns=True)
+    groups = projection_bands(blocks, columns=True)
     if len(groups) == 1:
-        rows = _bands(blocks, columns=False)
+        rows = projection_bands(blocks, columns=False)
         if len(rows) == 1:
             return sorted(blocks, key=lambda b: (b.rect.top, b.rect.left))
         # A spanning footer closes the vertical gutter. Taking the first horizontal
@@ -227,23 +228,59 @@ def detect(
     return [candidates[i] for i in indices]
 
 
-def picture_zones(page: Image.Image, block: Block, *, trace: bool) -> list[Zone]:
-    """Restrict continuous-tone tracing to the detected illustration.
+def _local_artwork(page: Image.Image, block: Block) -> list[Zone]:
+    """Trace a model crop in its own coordinates.
 
-    :param page: Input raster.
+    :param page: Original page.
     :type page: Image.Image
-    :param block: Clip rectangle.
+    :param block: Pixel-aligned detection.
     :type block: Block
-    :param trace: Trace concavities in continuous-tone pictures.
-    :type trace: bool
-    :returns: Contours or the model rectangle for line drawings without continuous tones.
+    :returns: Local contours or the full frame for line drawings.
     :rtype: list[Zone]
     """
-    if not trace:
-        return [block.zone()]
-    r = block.rect
-    crop = page.crop((r.left, r.top, r.left + r.width, r.top + r.height))
+    rect = block.rect
+    crop = page.crop((rect.left, rect.top, rect.left + rect.width, rect.top + rect.height))
     shapes = PictureZones(np.asarray(crop.convert('L'), dtype=np.uint8)).find(contours=True)
-    return [
-        Zone(mode=zone.mode, points=tuple(Point(x=p.x + r.left, y=p.y + r.top) for p in zone.points)) for zone in shapes
-    ] or [block.zone()]
+    if shapes:
+        return shapes
+    local = Rect(left=0, top=0, width=crop.width, height=crop.height)
+    return [evolve(block, rect=local).zone()]
+
+
+def picture_zones(page: Image.Image, blocks: list[Block], *, trace: bool) -> list[Zone]:
+    """Union independent detections before applying user edits in their own order.
+
+    :param page: Original page.
+    :type page: Image.Image
+    :param blocks: Model or manual layout in reading order.
+    :type blocks: list[Block]
+    :param trace: Whether to inspect continuous tones inside each picture.
+    :type trace: bool
+    :returns: Protection independent of the order of overlapping detections.
+    :rtype: list[Zone]
+    """
+    artwork = [block for block in blocks if block.kind in BlockKind.artwork()]
+    if not trace or not artwork:
+        return [block.zone() for block in artwork]
+
+    layers = [(block.rect, _local_artwork(page, block)) for block in artwork]
+
+    # Positive polygons commute. Only a local hole can erase a different
+    # detection, so keep the direct vector path for ordinary solid plates.
+    if len(layers) == 1 or all(zone.mode is ZoneMode.ADD for _, zones in layers for zone in zones):
+        return [
+            Zone(mode=zone.mode, points=tuple(Point(x=p.x + r.left, y=p.y + r.top) for p in zone.points))
+            for r, zones in layers
+            for zone in zones
+        ]
+
+    # A hole is local to its owning illustration. Set union is commutative
+    # and idempotent even for mutually overlapping or duplicate detections.
+    union = np.zeros((page.height, page.width), dtype=np.uint8)
+
+    for rect, zones in layers:
+        left, top, right, bottom = rect.pixel_bounds(page.width, page.height)
+        target = union[top:bottom, left:right]
+        target |= PictureZones.paint(target.shape, Regions(zones=tuple(zones)))
+
+    return trace_pictures(union, page.size)

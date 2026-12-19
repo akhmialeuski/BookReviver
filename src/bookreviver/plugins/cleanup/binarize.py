@@ -10,8 +10,8 @@ of the ``mode`` the user chose:
   their tones, and a ``regions`` edit adds a zone the search missed or removes one it took for a picture.
 
 The threshold of a method that works from the neighbourhood of a pixel (Sauvola, Wolf, ISauvola, Su, Gatos, NICK,
-Bradley) is worked out by the Doxa library, ``doxapy``, and OpenCV supplies the masked Otsu threshold. The parameters
-a method has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the
+Bradley) uses Doxa. OpenCV supplies masked Otsu and box moments for the optional picture exclusions. The parameters a
+method has are those of the form: ``window`` and ``k``. A JSON Schema ``oneOf`` over ``method`` shows a form only the
 fields of the method chosen, and the parameters are checked by the model of that method.
 
 ``thickness`` moves the line between ink and paper to either side, so the strokes come out thinner or thicker, and
@@ -23,12 +23,12 @@ the enlarged page, with the window enlarged in step. A page whose resolution is 
 is a preview, which is made to be fast.
 """
 
-from functools import cached_property, lru_cache
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal, Self, override
+from functools import cached_property
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, override
 
 import cv2
-import doxapy
 import numpy as np
+from attrs import asdict
 from PIL import Image
 from pydantic import ConfigDict, Field, RootModel, Tag, field_validator, model_validator
 
@@ -36,7 +36,6 @@ from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
@@ -44,15 +43,14 @@ from bookreviver.domain.versions import PageSize, VersionData
 from bookreviver.plugins.cleanup.density import (
     FITTED_STAIN,
     WHITE_PAPER_RGB,
-    ThreeDyes,
     TwoDyes,
     ink_weights,
-    on_white,
+    three_dyes,
 )
 from bookreviver.plugins.cleanup.output_raster import NO_ENLARGEMENT, OutputRaster
 from bookreviver.plugins.cleanup.sbb import install_binarization_model, predict
+from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT, InkMask
 from bookreviver.plugins.kit.base import (
-    METHOD_KEY,
     METHOD_TITLE,
     HexColour,
     ModelProcessor,
@@ -74,29 +72,20 @@ from bookreviver.plugins.kit.cv_image import (
     write_png,
 )
 from bookreviver.plugins.kit.heron import detect, install_layout_model, picture_zones
-from bookreviver.plugins.kit.illumination import flatten_light
-from bookreviver.plugins.kit.pictures import PictureZones, level_light
+from bookreviver.plugins.kit.illumination import paper_field
+from bookreviver.plugins.kit.pictures import PictureZones, fitted_light, level_light
 from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.geometry import Zone
+    from bookreviver.plugins.cleanup.output_raster import PictureGrid
     from bookreviver.plugins.kit.cv_image import Samples
+    from bookreviver.plugins.kit.pictures import Planes
     from bookreviver.ports.processing import StepInput
 
 BINARIZED_IMAGE_NAME: str = 'binarized.png'
-# What the thickness slider spans, each way, and how far the level the blurred ink is cut at moves across it
-THICKNESS_LIMIT: int = 50
-THICKNESS_REACH: float = 0.8
-# The level the blurred ink is cut at when the strokes are left as they are
-NEUTRAL_CUT: float = 0.5
-# The blur in pixels of the scan that rounds the edge, and the one that only moves it, which is gentler so a thin
-# stroke survives
-SMOOTH_SIGMA_PX: float = 1.0
-SHIFT_SIGMA_PX: float = 0.7
-# The least window of a method and the factor beyond which a page is not enlarged, which a mistaken resolution could ask
-MIN_WINDOW_PX: int = 3
 MAX_WINDOW_PX: int = 301
 MAX_ENLARGEMENT: float = 4.0
 # Zero keeps the resolution of the scan, and no scan is made below the least resolution
@@ -113,23 +102,9 @@ BLACK_INK_RGB: Final[str] = '#000000'
 FOXING_STAIN_RGB: Final[str] = '#BB5D38'
 BLUE_STAIN_RGB: Final[str] = '#3F7FDF'
 # The names the parameters of the form have, and the words of the form that several methods share
-WINDOW_PARAM: Final[str] = 'window'
-K_PARAM: Final[str] = 'k'
 METHOD_DESCRIPTION: Final[str] = 'How the ink is parted from the paper'
 K_TITLE: Final[str] = 'Coefficient k'
-DUMP_MODE: Final[str] = 'json'
 DEFAULT_METHOD: Final[BinarizationMethod] = BinarizationMethod.SAUVOLA
-
-# The algorithm of Doxa that each method offered by the step is
-ALGORITHMS: Final[dict[BinarizationMethod, doxapy.Binarization.Algorithms]] = {
-    BinarizationMethod.SAUVOLA: doxapy.Binarization.Algorithms.SAUVOLA,
-    BinarizationMethod.WOLF: doxapy.Binarization.Algorithms.WOLF,
-    BinarizationMethod.ISAUVOLA: doxapy.Binarization.Algorithms.ISAUVOLA,
-    BinarizationMethod.SU: doxapy.Binarization.Algorithms.SU,
-    BinarizationMethod.GATOS: doxapy.Binarization.Algorithms.GATOS,
-    BinarizationMethod.NICK: doxapy.Binarization.Algorithms.NICK,
-    BinarizationMethod.BRADLEY: doxapy.Binarization.Algorithms.BRADLEY,
-}
 
 
 def _method(method: BinarizationMethod) -> Any:
@@ -143,29 +118,15 @@ def _method(method: BinarizationMethod) -> Any:
     return Field(default=method, title=METHOD_TITLE, description=METHOD_DESCRIPTION)
 
 
-@lru_cache
-def _three_dyes(ink: str, first: str, second: str) -> ThreeDyes:
-    """Reuse the same read-only projection matrices across validation and book pages.
-
-    :param ink: Ink sample.
-    :type ink: str
-    :param first: First stain.
-    :type first: str
-    :param second: Second stain.
-    :type second: str
-    :returns: Calibrated projections.
-    :rtype: ThreeDyes
-    """
-    return ThreeDyes(ink, first, second)
-
-
 class CommonParams(Params):
     """What every method shares: what the page becomes, and how its strokes and its resolution come out.
 
     :ivar mode: What the page is made into.
     :ivar illumination_span: Width in pixels of the shadow correction before the threshold, zero for none.
+    :ivar edge_ink: Whether strokes that touch the edge of the scan are kept by the shadow correction.
     :ivar stain_strength: Amount of estimated stain removed from the optical density.
     :ivar paper_rgb: Unprinted substrate at the sampling location.
+    :ivar bound_stains: Bound the stain concentrations by the supplied references.
     :ivar two_stains: Separate a second absorber.
     :ivar second_stain_rgb: Colour of the second isolated stain.
     :ivar use_layout_pictures: Whether a mixed page takes its pictures from Layout and Background instead of a search.
@@ -187,6 +148,12 @@ class CommonParams(Params):
         ge=0,
         title='Correct shadows before thresholding, px',
         description='Zero keeps the current tone method. Set wider than the largest stroke to remove gutter shading.',
+    )
+    edge_ink: bool = Field(
+        default=False,
+        title='Preserve strokes touching the scan edge',
+        description='For tight crops, choose a window radius wider than the edge stroke. '
+        'Leave off for dark gutter shadows. Requires a positive shadow correction window.',
     )
     stain_strength: float = Field(
         default=KEEP_STAINS,
@@ -212,6 +179,12 @@ class CommonParams(Params):
         default=FOXING_STAIN_RGB,
         title='Stain colour',
         description='Sample a stain on the sampled paper. Choose a different hue from the ink.',
+    )
+    bound_stains: bool = Field(
+        default=False,
+        title='Use darkest stain samples as limits',
+        description='Sample each stain at its darkest isolated point. Limit each fitted stain to that density '
+        'to preserve darker overlapping text. Leave off if stronger stains occur elsewhere.',
     )
     two_stains: bool = Field(
         default=False,
@@ -260,20 +233,6 @@ class CommonParams(Params):
         description=f'Resolution of a black and white page, {KEEP_RESOLUTION} keeps the one of the scan',
     )
 
-    @property
-    def swatches(self) -> tuple[str, str, str]:
-        """Reflectance references for the selected illumination method.
-
-        :returns: Ink and both stains on white paper.
-        :rtype: tuple[str, str, str]
-        """
-        local = bool(self.illumination_span)
-        return (
-            on_white(self.ink_rgb, self.paper_rgb, local=local),
-            on_white(self.stain_rgb, self.paper_rgb, local=local),
-            on_white(self.second_stain_rgb, self.paper_rgb, local=local),
-        )
-
     @model_validator(mode='after')
     def check_colours(self) -> Self:
         """Reject inseparable samples before running a batch.
@@ -282,11 +241,10 @@ class CommonParams(Params):
         :rtype: Self
         :raises ValueError: If the colour basis is rank deficient.
         """
-        ink, first, second = self.swatches
         if self.two_stains:
-            _three_dyes(ink, first, second)
+            three_dyes(self.ink_rgb, self.stain_rgb, self.second_stain_rgb, self.paper_rgb)
         else:
-            ink_weights(sample=first, ink_rgb=ink)
+            ink_weights(sample=self.stain_rgb, ink_rgb=self.ink_rgb, paper=self.paper_rgb)
         return self
 
     @field_validator('output_dpi')
@@ -353,7 +311,20 @@ class OtsuParams(CommonParams):
     method: Literal[BinarizationMethod.OTSU] = _method(BinarizationMethod.OTSU)
 
 
-class SauvolaParams(SensitiveParams):
+class IsolatedWindow(WindowParams):
+    """Local statistics with optional protection against adjacent plates.
+
+    :ivar isolate_pictures: Whether the neighbourhood of a stroke of a mixed page takes the samples of the text alone.
+    """
+
+    isolate_pictures: bool = Field(
+        default=False,
+        title='Exclude pictures from local thresholds',
+        description='In Mixed output, use only text-layer samples around each stroke, even at picture edges.',
+    )
+
+
+class SauvolaParams(SensitiveParams, IsolatedWindow):
     """Sauvola, a threshold for each neighbourhood."""
 
     model_config = ConfigDict(title='Sauvola')
@@ -361,7 +332,7 @@ class SauvolaParams(SensitiveParams):
     method: Literal[BinarizationMethod.SAUVOLA] = _method(BinarizationMethod.SAUVOLA)
 
 
-class WolfParams(SensitiveParams):
+class WolfParams(SensitiveParams, IsolatedWindow):
     """Wolf, Sauvola with the contrast of the whole page."""
 
     model_config = ConfigDict(title='Wolf')
@@ -385,7 +356,7 @@ class GatosParams(SensitiveParams):
     method: Literal[BinarizationMethod.GATOS] = _method(BinarizationMethod.GATOS)
 
 
-class NickParams(SensitiveParams):
+class NickParams(SensitiveParams, IsolatedWindow):
     """NICK, for pages of pale ink, whose coefficient is below zero."""
 
     model_config = ConfigDict(title='NICK')
@@ -408,7 +379,7 @@ class SuParams(WindowParams):
     method: Literal[BinarizationMethod.SU] = _method(BinarizationMethod.SU)
 
 
-class BradleyParams(WindowParams):
+class BradleyParams(IsolatedWindow):
     """Bradley, the mean of the neighbourhood."""
 
     model_config = ConfigDict(title='Bradley')
@@ -420,11 +391,24 @@ class NeuralParams(CommonParams):
     """SBB ink probabilities on overlapping colour patches.
 
     :ivar method: The SBB network.
+    :ivar patch_batch: How many patches one call of the model takes.
+    :ivar blend_tiles: Whether overlapping patches average their probabilities across the seams.
     :ivar probability: Probability of ink above which a pixel is a stroke.
     """
 
     model_config = ConfigDict(title='SBB neural network')
     method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
+    patch_batch: int = Field(
+        default=1,
+        ge=1,
+        title='Patches per model call',
+        description='A larger batch uses more memory. One processes one patch at a time.',
+    )
+    blend_tiles: bool = Field(
+        default=False,
+        title='Blend overlapping patches',
+        description='Spread unused tile space over seams and average foreground probabilities before thresholding.',
+    )
     probability: float = Field(
         default=0.5,
         gt=0,
@@ -452,83 +436,6 @@ class BinarizeParams(RootModel[BinarizeChoice]):
     """The method of the binarization and its parameters, Sauvola when none is named."""
 
 
-class InkMask:
-    """Finds the ink of a gray page by a method of Doxa, and moves and rounds its edge."""
-
-    NEIGHBOURHOOD_KEYS: ClassVar[frozenset[str]] = frozenset({WINDOW_PARAM, K_PARAM})
-
-    def __init__(self, gray: Samples, params: CommonParams, *, window_factor: float, sigma_factor: float) -> None:
-        """Take the page and what the user asked of its ink.
-
-        :param gray: Single-plane samples of the page.
-        :type gray: Samples
-        :param params: The parameters of the method that was chosen.
-        :type params: CommonParams
-        :param window_factor: Size of the page over the size of the scan, by which the window is multiplied.
-        :type window_factor: float
-        :param sigma_factor: Size of the page over the size of the scan, at least 1, by which the blur is multiplied.
-        :type sigma_factor: float
-        """
-        self._gray = np.ascontiguousarray(gray)
-        self._params = params
-        self._window_factor = window_factor
-        self._sigma_factor = sigma_factor
-
-    def find(self) -> NDArray[np.bool_]:
-        """Find the ink.
-
-        :returns: True where the pixel is ink.
-        :rtype: NDArray[np.bool_]
-        """
-        method = BinarizationMethod(self._params.model_dump(mode=DUMP_MODE)[METHOD_KEY])
-        options = self._params.model_dump(mode=DUMP_MODE, include=set(self.NEIGHBOURHOOD_KEYS))
-
-        if WINDOW_PARAM in options:
-            options[WINDOW_PARAM] = max(MIN_WINDOW_PX, round(options[WINDOW_PARAM] * self._window_factor))
-
-        binarization = doxapy.Binarization(ALGORITHMS[method])
-        binarization.initialize(self._gray)
-        binary = np.empty_like(self._gray)
-        binarization.to_binary(binary, options)
-
-        return self.finish(binary == BLACK)
-
-    def otsu(self, selection: Samples | None) -> tuple[float, NDArray[np.bool_]]:
-        """Calculate a single threshold from the selected histogram and apply it across the page.
-
-        :param selection: Nonzero pixels vote in the histogram, or None for the whole scan.
-        :type selection: Samples | None
-        :returns: The actual threshold and the edge-treated text.
-        :rtype: tuple[float, NDArray[np.bool_]]
-        """
-        # Otsu maximises between-class variance. A large dark illustration can otherwise
-        # form that second class by itself and leave faint strokes in the paper class.
-        flags = cv2.THRESH_BINARY | cv2.THRESH_OTSU
-        if selection is None or not selection.any():
-            threshold, binary = cv2.threshold(self._gray, BLACK, WHITE, flags)
-            ink = binary == BLACK
-        else:
-            threshold, _ = cv2.thresholdWithMask(self._gray, np.empty_like(self._gray), selection, BLACK, WHITE, flags)
-            # The frame limits measurement only. Keep marginalia outside it.
-            ink = self._gray <= threshold
-        return float(threshold), self.finish(np.asarray(ink, dtype=np.bool_))
-
-    def finish(self, ink: NDArray[np.bool_]) -> NDArray[np.bool_]:
-        """Apply the same requested edge treatment to all classifiers.
-
-        :param ink: Predicted ink mask.
-        :type ink: NDArray[np.bool_]
-        :returns: Ink after optional edge shifts and smoothing.
-        :rtype: NDArray[np.bool_]
-        """
-        if self._params.thickness == 0 and not self._params.smooth:
-            return ink
-        sigma = (SMOOTH_SIGMA_PX if self._params.smooth else SHIFT_SIGMA_PX) * self._sigma_factor
-        soft = cv2.GaussianBlur(ink.astype(np.float32), (0, 0), sigma)
-        cut = NEUTRAL_CUT - NEUTRAL_CUT * THICKNESS_REACH * self._params.thickness / THICKNESS_LIMIT
-        return np.asarray(soft > cut, dtype=np.bool_)
-
-
 class ScanTones:
     """Share the paper estimate within one page and keep a separate, unmodified source for illustrations.
 
@@ -537,6 +444,10 @@ class ScanTones:
     :ivar area: The rows and the columns of the sheet the scan covers.
     :ivar params: The parameters of the step.
     :ivar threshold: The threshold Otsu found, or None for another method or before it runs.
+    :ivar picture_grid: The grid an enlarged mixed page maps its pictures by, or None when the pictures keep the cells
+                        of the scan.
+    :ivar artwork: The pictures kept out of the paper estimate and of the neighbourhoods of a local threshold, or None
+                   when nothing is kept out.
     :ivar corrected: The sheet with its shadows corrected, or the sheet itself when no correction is asked.
     :ivar gray: The corrected sheet in one channel.
     """
@@ -552,32 +463,53 @@ class ScanTones:
         # Never overwrite the colour original. Mixed mode and Heron still need the source
         # artwork even when the classifier reads corrected reflectance.
         self.raster = raster
-        self.page = page = raster.page
+        self.page = raster.page
         self.area = raster.area
         self.params = params
         self.threshold: float | None = None
+        self.picture_grid: PictureGrid | None = None
+        self.artwork: Samples | None = None
 
-        if params.illumination_span:
-            page = self.sheet(flatten_light(page[self.area], params.illumination_span * raster.ratio))
+    @cached_property
+    def background(self) -> Samples | Planes:
+        """Shared illumination for the density model and the colour illustration layer.
 
-        self.corrected = page
-        self.gray = np.asarray(
-            cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) if page.ndim == COLOR_PLANES else page, dtype=np.uint8
-        )
+        :returns: Estimated paper colour in scanner units.
+        :rtype: Samples | Planes
+        """
+        image = self.page[self.area]
+        if self.params.illumination_span:
+            return paper_field(
+                image,
+                self.params.illumination_span * self.raster.ratio,
+                edge_ink=self.params.edge_ink,
+                protected=self.artwork,
+            )
+        return fitted_light(image, protected=self.artwork)
 
-    def sheet(self, layer: Samples) -> Samples:
-        """Put a corrected scan back on the common white sheet.
+    @cached_property
+    def corrected(self) -> Samples:
+        """Page after optional morphological flat-field correction.
 
-        :param layer: Single or multiple corrected channels.
-        :type layer: Samples
-        :returns: The layer with the original sheet dimensions.
+        :returns: Corrected page or the original.
         :rtype: Samples
         """
-        if layer.shape[:2] == self.page.shape[:2]:
-            return layer
-        result = np.full((*self.page.shape[:2], *layer.shape[2:]), WHITE, dtype=np.uint8)
-        result[self.area] = layer
-        return result
+        if not self.params.illumination_span:
+            return self.page
+        values = cv2.divide(self.page[self.area], np.maximum(self.background, 1), scale=WHITE)
+        return self.raster.sheet(np.asarray(values, dtype=np.uint8))
+
+    @cached_property
+    def gray(self) -> Samples:
+        """Grayscale input for thresholding without stain separation.
+
+        :returns: Single channel image.
+        :rtype: Samples
+        """
+        page = self.corrected
+        if page.ndim == COLOR_PLANES:
+            return np.asarray(cv2.cvtColor(page, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
+        return page
 
     @cached_property
     def balanced_gray(self) -> Samples:
@@ -586,7 +518,7 @@ class ScanTones:
         :returns: White background with corrected gray samples.
         :rtype: Samples
         """
-        return self.gray if self.params.illumination_span else self.sheet(level_light(self.gray[self.area]))
+        return self.gray if self.params.illumination_span else self.raster.sheet(level_light(self.gray[self.area]))
 
     @cached_property
     def balanced(self) -> Samples:
@@ -595,7 +527,9 @@ class ScanTones:
         :returns: Paper-normalised samples.
         :rtype: Samples
         """
-        return self.corrected if self.params.illumination_span else self.sheet(level_light(image=self.page[self.area]))
+        if self.params.illumination_span:
+            return self.corrected
+        return self.raster.sheet(level_light(image=self.page[self.area], background=self.background))
 
     def ink_plane(self) -> Samples:
         """Apply stain separation before the selected threshold, only to the text layer.
@@ -605,9 +539,17 @@ class ScanTones:
         """
         if self.params.stain_strength == KEEP_STAINS or self.page.ndim != COLOR_PLANES:
             return self.gray
-        ink, first, second = self.params.swatches
-        dyes = _three_dyes(ink, first, second) if self.params.two_stains else TwoDyes(ink, first)
-        return self.sheet(dyes.separate(self.balanced[self.area], self.params.stain_strength))
+        params = self.params
+        dyes = (
+            three_dyes(params.ink_rgb, params.stain_rgb, params.second_stain_rgb, params.paper_rgb)
+            if params.two_stains
+            else TwoDyes(params.ink_rgb, params.stain_rgb, params.paper_rgb)
+        )
+        return self.raster.sheet(
+            dyes.separate(
+                self.page[self.area], params.stain_strength, background=self.background, bounded=params.bound_stains
+            )
+        )
 
 
 class Binarize(ModelProcessor, ModelUser):
@@ -616,7 +558,7 @@ class Binarize(ModelProcessor, ModelUser):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='12',
+        version='22',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -673,12 +615,10 @@ class Binarize(ModelProcessor, ModelUser):
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
-        if frame := content_frame_of(facts):
-            data[VersionData.CONTENT_FRAME] = frame.scaled(enlargement).to_data()
-
+        if tones.picture_grid is not None:
+            data[VersionData.PICTURE_GRID] = asdict(tones.picture_grid)
+        data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
-        if enlargement > NO_ENLARGEMENT:
-            data[VersionData.DPI] = float(facts[VersionData.DPI]) * enlargement
         write_png(result, target, facts=data)
 
         review = settle_review(data, None, facts)
@@ -717,10 +657,17 @@ class Binarize(ModelProcessor, ModelUser):
             tones.threshold, ink = mask.otsu(None if selected is None else selected[area])
         elif isinstance(params, NeuralParams):
             source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
-            ink = mask.finish(predict(source[area], self.settings, params.probability))
+            ink = mask.finish(
+                predict(
+                    source[area],
+                    self.settings,
+                    params.probability,
+                    batch_size=params.patch_batch,
+                    blend=params.blend_tiles,
+                )
+            )
         else:
-            ink = mask.find()
-
+            ink = mask.find(tones.artwork)
         if ink.shape == gray.shape:
             return ink
 
@@ -748,7 +695,7 @@ class Binarize(ModelProcessor, ModelUser):
         frame = content_frame_of(step_input.input_data, step_input.scale)
         if frame is None:
             return np.asarray(~picture, dtype=np.uint8) if picture is not None else None
-        rows, cols = frame_slices(frame.scaled(ratio))
+        rows, cols = frame_slices(frame.scaled(ratio), gray.shape)
         selected = np.zeros_like(gray)
         selected[rows, cols] = 1 if picture is None else ~picture[rows, cols]
         return selected
@@ -816,35 +763,31 @@ class Binarize(ModelProcessor, ModelUser):
             page = Image.fromarray(
                 cv2.cvtColor(scan.page, cv2.COLOR_BGR2RGB) if scan.page.ndim == COLOR_PLANES else scan.page
             )
-            return [
-                zone
-                for b in detect(page, self.settings)
-                if b.kind is BlockKind.PICTURE
-                for zone in picture_zones(page, b, trace=scan.params.picture_contours)
-            ]
+            return picture_zones(page, detect(page, self.settings), trace=scan.params.picture_contours)
         search = PictureZones(scan.balanced_gray)
         return search.find(contours=scan.params.picture_contours)
 
-    def _picture_zones(self, scan: ScanTones, step_input: StepInput) -> list[Zone]:
+    def _picture_zones(self, scan: ScanTones, step_input: StepInput) -> tuple[list[Zone], int]:
         """Choose picture zones in the raster coordinates of the mixed output.
 
         :param scan: Source of automatic detections when no layout exists.
         :type scan: ScanTones
         :param step_input: Upstream layout and paper corrections in full input pixels.
         :type step_input: StepInput
-        :returns: Ordered protection zones before this step's own additions and exclusions.
-        :rtype: list[Zone]
+        :returns: Ordered zones and the number detected at output resolution.
+        :rtype: tuple[list[Zone], int]
         """
         facts = step_input.input_data
         stored = facts.get(VersionData.PICTURE_REGIONS)
-        if not scan.params.use_layout_pictures or not isinstance(stored, dict):
-            return self._illustrations(scan)
-        inherited = [scan.raster.forward(zone) for zone in Regions.from_data(stored).zones]
-        # Layout supplies a complete selection, even if the user removed every picture.
-        # Background alone supplies edits to apply after the detector. Preserve their order.
-        if VersionData.BLOCKS in facts:
-            return inherited
-        return [*self._illustrations(scan), *inherited]
+        inherited: list[Zone] = []
+        if scan.params.use_layout_pictures and isinstance(stored, dict):
+            inherited = [scan.raster.forward(zone) for zone in Regions.from_data(stored).zones]
+            # Layout supplies a complete selection, even when empty. Background
+            # alone supplies ordered corrections to apply after native detections.
+            if VersionData.BLOCKS in facts:
+                return inherited, 0
+        detected = self._illustrations(scan)
+        return [*detected, *inherited], len(detected)
 
     def _mixed(
         self, scan: ScanTones, step_input: StepInput, enlargement: float
@@ -862,13 +805,20 @@ class Binarize(ModelProcessor, ModelUser):
         """
         edit = step_input.edit
         drawn = edit.geometry.zones if edit is not None and isinstance(edit.geometry, Regions) else ()
-
-        found = self._picture_zones(scan, step_input)
+        found, native = self._picture_zones(scan, step_input)
         pictures = Regions(zones=tuple(found) + tuple(scan.raster.forward(zone) for zone in drawn))
-        picture = PictureZones.paint(scan.gray.shape, pictures).astype(np.bool_)
-        zones = [scan.raster.inverse(zone).to_data() for zone in found]
-
-        text = self._paint(self._ink(scan, step_input, enlargement, picture))
+        grid = scan.raster.grid(native)
+        if enlargement > NO_ENLARGEMENT and native < len(pictures.zones):
+            scan.picture_grid = grid
+        picture = grid.paint(scan.gray.shape, pictures).astype(np.bool_)
+        zones = [grid.inverse(zone).to_data() for zone in found]
+        text_scan = scan
+        if isinstance(scan.params, IsolatedWindow) and scan.params.isolate_pictures and picture.any():
+            # Detection may already have used the unmasked light field. Keep
+            # that cache for artwork and estimate the text layer independently.
+            text_scan = ScanTones(scan.raster, scan.params)
+            text_scan.artwork = np.asarray(picture[scan.area], dtype=np.uint8)
+        text = self._paint(self._ink(text_scan, step_input, enlargement, picture))
         if not picture.any():
             return text, zones, pictures
 

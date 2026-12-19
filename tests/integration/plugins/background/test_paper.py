@@ -19,7 +19,7 @@ from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
-from tests.harness.images.samples import save
+from tests.harness.images.samples import framed_scan, save
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -41,6 +41,8 @@ BOOK_COLOUR: str = '#f0e0c8'
 # The paper inside the frame of a page whose margins are white
 MARGINED_PAPER: str = '#d0b090'
 SPAN: str = 'span'
+SURFACE: str = 'surface'
+EDGE_INK: str = 'edge_ink'
 # The parameter of Normalize that places a block shorter than its sheet
 ALIGN_VERTICAL: str = 'align_vertical'
 
@@ -86,7 +88,7 @@ class TestPaper:
             Paper(),
             fx_page,
             tmp_path,
-            {'surface': 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
+            {SURFACE: 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
             facts={VersionData.CONTENT_FRAME: FRAME.to_data(), VersionData.BLOCKS: BLOCKS},
         )
 
@@ -114,7 +116,7 @@ class TestPaper:
         zone = Zone(
             mode=ZoneMode.ADD, points=(*(Point(x=x, y=y) for x, y in corners), Point(x=columns.start, y=rows.stop))
         )
-        output = run_on(Paper(), fx_page, tmp_path, {'surface': 'white'}, edit=Regions(zones=(zone,)))
+        output = run_on(Paper(), fx_page, tmp_path, {SURFACE: 'white'}, edit=Regions(zones=(zone,)))
 
         assert output.image is not None
         with Image.open(output.image) as image:
@@ -146,9 +148,7 @@ class TestPaper:
         expected[10:40, 20:23] = 0
         expected[15:55, 60:90] = image[15:55, 60:90]
 
-        output = run_on(
-            Paper(), source, tmp_path, {'surface': 'book', 'book_colour': BOOK_COLOUR, SPAN: 7}, facts=facts
-        )
+        output = run_on(Paper(), source, tmp_path, {SURFACE: 'book', 'book_colour': BOOK_COLOUR, SPAN: 7}, facts=facts)
 
         assert output.image is not None
         with Image.open(output.image) as page:
@@ -168,7 +168,7 @@ class TestPaper:
             Paper(),
             source,
             tmp_path,
-            {'surface': 'book'},
+            {SURFACE: 'book'},
             facts={VersionData.CONTENT_FRAME: Rect(left=50, top=50, width=60, height=120).to_data()},
         )
 
@@ -198,7 +198,7 @@ class TestPaper:
         source = save(Image.fromarray(samples), tmp_path / 'gutter.png')
         expected = np.where(gray == 0, 0, 255).astype(np.uint8)
 
-        paper = run_on(Paper(), source, tmp_path, {'surface': 'white', SPAN: 31})
+        paper = run_on(Paper(), source, tmp_path, {SURFACE: 'white', SPAN: 31})
 
         assert paper.image is not None
         with Image.open(paper.image) as restored:
@@ -299,3 +299,21 @@ class TestPlacedScan:
         with Image.open(output.image) as page:
             np.testing.assert_array_equal(page.crop((50, 60, 150, 180)), restored)
             np.testing.assert_array_equal(page.crop((0, 0, 200, 20)), sheet.crop((0, 0, 200, 20)))
+
+    @pytest.mark.parametrize('scale', [1.0, 0.5])
+    def test_edge_strokes_survive_tight_crops(self, tmp_path: Path, scale: float) -> None:
+        """Keep the four edges of a printed frame on a page placed within white padding.
+
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        :param scale: Full or preview scale.
+        :type scale: float
+        """
+        source, facts, expected = framed_scan(tmp_path, scale)
+        params: MetadataMap = {SURFACE: PaperSurface.WHITE, SPAN: 21, EDGE_INK: True}
+
+        output = run_on(Paper(), source, tmp_path, params, facts=facts, scale=scale)
+
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(page.convert('RGB'), expected)

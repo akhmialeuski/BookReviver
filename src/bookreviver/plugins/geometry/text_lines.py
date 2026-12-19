@@ -93,9 +93,11 @@ class LineSample:
 class TextLineSearch:
     """Finds the lines of text of a page as the points along each of them."""
 
-    def __init__(self, image: Samples) -> None:
+    def __init__(self, image: Samples, *, mask: Samples | None = None) -> None:
         """Shrink the page and make it black and white.
 
+        :param mask: Optional text coverage, excluding unrelated material from Otsu.
+        :type mask: Samples | None
         :param image: The samples of the page.
         :type image: Samples
         """
@@ -107,16 +109,24 @@ class TextLineSearch:
         self._gray = np.asarray(gray, dtype=np.uint8)
         # The ratios that turn a place of the shrunk page into a place of the page
         self._to_page = np.array([width / size[0], height / size[1]])
-        self._split = OtsuSplit.of(self._gray)
-        is_ink = self._gray <= self._split.threshold
+        if mask is None:
+            self._split = OtsuSplit.of(self._gray)
+            is_ink = self._gray <= self._split.threshold
+        else:
+            included = cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST_EXACT) != 0
+            samples = self._gray[included]
+            self._split = OtsuSplit.of(samples) if samples.size else OtsuSplit(threshold=0, contrast=0, separability=0)
+            is_ink = included & (self._gray <= self._split.threshold)
         self._ink = np.asarray(is_ink, dtype=np.uint8) * WHITE
         # The ink weighs by how dark it is, so the grays at the edge of a letter place its middle to a fraction of a
         # pixel
         self._darkness = (WHITE - self._gray.astype(np.float64)) * is_ink
 
-    def find(self) -> list[LineSample]:
+    def find(self, *, separate_diagonals: bool = False) -> list[LineSample]:
         """Search the lines.
 
+        :param separate_diagonals: Require edge contact between foreground pixels.
+        :type separate_diagonals: bool
         :returns: The lines from the top of the page to its bottom, none for a page whose tones do not part into ink and
                   paper.
         :rtype: list[LineSample]
@@ -129,7 +139,10 @@ class TextLineSearch:
             cv2.MORPH_CLOSE,
             cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(SMEAR_WIDTH_SHARE * width), 1)),
         )
-        count, labels, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=8)
+        # Four-connectivity keeps a descender and the next row separate
+        # when closing or interpolation leaves only a corner contact.
+        connectivity = 4 if separate_diagonals else 8
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=connectivity)
         lines: list[LineSample] = []
         for label in range(1, count):
             left, top, block_width, block_height = (int(stats[label, column]) for column in range(4))
@@ -155,18 +168,18 @@ class TextLineSearch:
         :rtype: LineSample | None
         """
         rows = np.arange(block.shape[0], dtype=np.float64)
-        places: list[float] = []
-        middles: list[float] = []
-        for start in range(0, block.shape[1] - BAND_WIDTH_PX + 1, BAND_WIDTH_PX):
-            weights = block[:, start : start + BAND_WIDTH_PX].sum(axis=1)
-            total = float(weights.sum())
-            if total < MIN_BAND_INK:
-                continue
-            places.append(left + start + (BAND_WIDTH_PX - 1) / 2)
-            middles.append(top + float(weights @ rows) / total)
-        if len(places) < MIN_BANDS:
+        # Batch the zeroth and first vertical moments of all complete
+        # bands. The row-major view excludes the same partial trailing band.
+        bands = block.shape[1] // BAND_WIDTH_PX
+        view = block[:, : bands * BAND_WIDTH_PX].reshape(len(rows), bands, BAND_WIDTH_PX)
+        weights = view.sum(axis=2)
+        totals = weights.sum(axis=0)
+        valid = np.flatnonzero(totals >= MIN_BAND_INK)
+        if len(valid) < MIN_BANDS:
             return None
+        places = left + valid * BAND_WIDTH_PX + (BAND_WIDTH_PX - 1) / 2
+        middles = top + (rows @ weights)[valid] / totals[valid]
         # The centre of the shrunk pixel i is the centre of the stretch of the page that it covers, so the pixel centres
         # of the two pages are related by this half-pixel shift
-        points = (np.column_stack([places, middles]) + 0.5) * self._to_page - 0.5
+        points = np.asarray((np.column_stack([places, middles]) + 0.5) * self._to_page - 0.5, dtype=np.float64)
         return LineSample(x=points[:, 0], y=points[:, 1])
