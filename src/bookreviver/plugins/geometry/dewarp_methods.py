@@ -142,11 +142,13 @@ class CurveSet:
         :rtype: Flattening | Unfound
         """
         residual = self.residual
+
         try:
             field = FlatteningField.from_mesh(self.full(), self._width)
         except ConflictError:
             # An invalid automatic fit must leave other methods eligible.
             return Unfound(lines=len(self._lines), reason=ReviewReason.LOW_CONFIDENCE, mesh=self.summary())
+
         return Flattening(
             field=field,
             mesh=self.summary(),
@@ -216,15 +218,19 @@ class GutterCurve:
         half_band = float(np.median(np.diff(edge.x))) / 2
         self._left = edge.left - half_band
         self._span = edge.right + half_band - self._left
+
         self.widths: tuple[float, float] | None = None
         if independent:
             self.widths = corner_widths((edge.x - self._left) / self._span, edge.y)
             basis = self._basis(edge.x, *self.widths)
+
             # Refit the selected model by SVD on the original samples.
             self._fit = np.linalg.lstsq(basis, edge.y, rcond=None)[0]
             self.error = float(np.sqrt(np.mean((basis @ self._fit - edge.y) ** 2)))
+
             self.percent = 0.0
             return
+
         # A constant edge has an exact zero-error solution for every width. There is no
         # measurable curl, so do not let rounding noise select an arbitrary knot.
         if percent is None and np.ptp(edge.y) == 0:
@@ -376,9 +382,11 @@ class PageEdgesMethod:
         """
         self._independent = independent
         self._gutter_percent = None if independent else gutter_percent
+
         height, width = image.shape[:2]
         shrink = min(1.0, SEARCH_WIDTH_PX / width)
         size = (max(1, round(width * shrink)), max(1, round(height * shrink)))
+
         small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
         self._brightness = np.asarray(small.max(axis=2) if small.ndim == COLOR_PLANES else small, dtype=np.uint8)
 

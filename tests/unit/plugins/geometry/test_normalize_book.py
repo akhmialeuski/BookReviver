@@ -14,6 +14,7 @@ import pytest
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, NormalizeParam
+from bookreviver.plugins.geometry.block_fit import smallest_block
 from bookreviver.plugins.geometry.normalize_book import (
     BlockMeasure,
     BookSize,
@@ -55,6 +56,25 @@ BODY_LETTER_PX: int = 20
 SHEET_PX: tuple[int, int] = (600, 800)
 # A resolution two recipes cannot share with BOOK_DPI
 CONFLICTING_DPI: int = 600
+# Blocks of every shape, from short and wide to tall and narrow, and the sizing that asks for the smallest block
+SHORT_BLOCK_PX: tuple[int, int] = (400, 200)
+PORTRAIT_BLOCK_PX: tuple[int, int] = (400, 800)
+SQUARE_BLOCK_PX: tuple[int, int] = (600, 600)
+LANDSCAPE_BLOCK_PX: tuple[int, int] = (800, 400)
+WIDE_BLOCK_PX: tuple[int, int] = (900, 600)
+BLOCK_SHAPES: tuple[tuple[int, int], ...] = (
+    SHORT_BLOCK_PX,
+    PORTRAIT_BLOCK_PX,
+    SQUARE_BLOCK_PX,
+    LANDSCAPE_BLOCK_PX,
+    WIDE_BLOCK_PX,
+)
+SHAPE_LINE_PX: int = 30
+SHAPE_DPI: int = 254
+SMALLEST_AREA: dict[str, object] = {
+    NormalizeParam.HEIGHT_COVERAGE.value: COMPACT_COVERAGE,
+    NormalizeParam.MINIMUM_AREA.value: True,
+}
 
 
 class CapCase(NamedTuple):
@@ -224,10 +244,13 @@ class TestBookSizeTakesTheTextBlock:
             BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
             for height in FULL_HEIGHTS_PX
         ]
+
         width, height = WIDE_SCAN_PX
         pages.append(BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI))
+
         book = BookSize(measures=pages)
         expected = height * TEXT_WIDTH_PX / width
+
         for result in (book.by_the_book(current={}), book.measured(current={})):
             horizontal = result.get(NormalizeParam.MARGIN_INNER, 0) + result.get(NormalizeParam.MARGIN_OUTER, 0)
             vertical = result.get(NormalizeParam.MARGIN_TOP, 0) + result.get(NormalizeParam.MARGIN_BOTTOM, 0)
@@ -264,6 +287,29 @@ class TestBookSizeTakesTheTextBlock:
             BlockMeasure(width=width / 2, height=OUTLIER_HEIGHT_PX, line_height=None, keep_type=True),
         ]
         assert self.page_of(boxes) == pytest.approx((width, OUTLIER_HEIGHT_PX), abs=SIZE_TOLERANCE_PX)
+
+    def test_both_passes_apply_the_same_joint_constraint(self) -> None:
+        """Verify shared recipe inputs, template priority and manual dimension precedence."""
+        plugin = NormalizeBook(key=NORMALIZE_KEY)
+        assert plugin.common_inputs([{}, SMALLEST_AREA]) == SMALLEST_AREA
+
+        pages = [
+            BlockMeasure(width=width, height=height, line_height=SHAPE_LINE_PX, dpi=SHAPE_DPI)
+            for width, height in BLOCK_SHAPES
+        ]
+        book = BookSize(pages)
+        ordinary = book.by_the_book(current=SMALLEST_AREA)
+
+        template = BookSize(pages, reference=pages[-1])
+        assert template.by_the_book(current=SMALLEST_AREA) == template.by_the_book(current={})
+
+        fixed_width = {**SMALLEST_AREA, NormalizeParam.PAGE_WIDTH: WIDE_BLOCK_PX[0]}
+        assert NormalizeParam.PAGE_WIDTH not in book.by_the_book(current=fixed_width)
+
+        width, height = smallest_block(BLOCK_SHAPES, COMPACT_COVERAGE)
+        matching = BookSize([BlockMeasure(width=width, height=height, line_height=SHAPE_LINE_PX, dpi=SHAPE_DPI)])
+        assert ordinary == matching.by_the_book(current={})
+        assert book.measured(current=SMALLEST_AREA) == matching.measured(current={})
 
 
 class TestNormalizeBook:

@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 
 # The scale of a step that reads the full image, which a preview of a smaller image is below
 FULL_SCALE: float = 1.0
+# How many patches of a page a neural model reads in one call unless the machine is given more memory to use
+ONE_PATCH_PER_CALL: int = 1
 
 
 @frozen(kw_only=True)
@@ -102,9 +104,12 @@ class ProcessorSettings:
 
     :ivar models_dir: Directory the files of neural models are kept in, into which a processor downloads a model the
                       first time it needs it.
+    :ivar model_batch: How many patches of a page a neural model reads in one call, which uses more memory and gives the
+                       same pixels.
     """
 
     models_dir: Path
+    model_batch: int = ONE_PATCH_PER_CALL
 
 
 class StepExecutor(ABC):

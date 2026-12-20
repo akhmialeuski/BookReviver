@@ -1,4 +1,4 @@
-"""Verify pinned artifacts without relying on a remote host or installed language packs."""
+"""Tests for the download of a pinned model, checked against its digest without a remote host."""
 
 import hashlib
 from pathlib import Path
@@ -18,7 +18,7 @@ FILENAME = 'weights.onnx'
 
 
 class TestInstallModel:
-    """Check digest validation on both cache hits and fresh downloads."""
+    """Tests for install_model."""
 
     def test_publish_and_reuse(self, tmp_path: Path) -> None:
         """Only the first request may fetch bytes, and a file of another digest is fetched again.

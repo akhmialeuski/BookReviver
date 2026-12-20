@@ -43,22 +43,27 @@ def recover_print(
     # blocks first so overlapping rectangles cannot affect each other's test.
     empty: dict[int, Area] = {}
     areas = print_areas(blocks=blocks, shape=ink.shape, scale=raster.ratio, dx=raster.dx, dy=raster.dy)
+
     for index, area in areas.items():
         if picture is None:
             if not ink[area].any():
                 empty[index] = area
         elif not picture[area].all() and not np.any(ink[area], where=~picture[area]):
             empty[index] = area
+
     if not empty:
         return []
+
     # Global thresholds and local windows must see the same neighbours as
     # the first pass. Cropping out a block would change both statistics.
     baseline = reference()
     if picture is not None:
         baseline = np.logical_and(baseline, ~picture)
+
     recovered = [index for index, area in empty.items() if baseline[area].any()]
     if recovered:
         _restore_components(ink=ink, baseline=baseline, areas=[empty[index] for index in recovered])
+
     return recovered
 
 

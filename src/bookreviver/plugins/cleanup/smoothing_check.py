@@ -19,7 +19,11 @@ if TYPE_CHECKING:
 
 @frozen
 class Reading:
-    """Mean word confidence and alphanumeric character count, without retaining page text."""
+    """Mean word confidence and alphanumeric character count, without retaining page text.
+
+    :ivar confidence: Mean confidence of the words Tesseract read, in percent.
+    :ivar characters: How many letters and digits it read.
+    """
 
     confidence: int
     characters: int
@@ -46,7 +50,12 @@ class Reading:
 
 @frozen
 class SmoothingCheck:
-    """Auditable decision on the text layer before any local stain recovery."""
+    """Auditable decision on the text layer before any local stain recovery.
+
+    :ivar original: The reading of the ink before its edges were smoothed.
+    :ivar smoothed: The reading of the ink after its edges were smoothed.
+    :ivar accepted: Whether the smoothed ink is kept.
+    """
 
     original: Reading
     smoothed: Reading

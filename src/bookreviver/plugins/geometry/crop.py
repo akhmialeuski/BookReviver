@@ -26,7 +26,6 @@ The step also measures the distance between the lines of text of the frame, from
 and records it as the line height of the page for ``geometry.normalize`` and for the measuring of the book.
 """
 
-import math
 from typing import TYPE_CHECKING, override
 
 import cv2
@@ -53,6 +52,7 @@ from bookreviver.plugins.kit.cv_image import (
     WHITE,
     OtsuSplit,
     color_mode_of,
+    frame_slices,
     image_data,
     line_pitch,
     odd_size,
@@ -201,12 +201,16 @@ class FrameSearch:
         height, width = image.shape[:2]
         shrink = min(1.0, SEARCH_LONG_SIDE_PX / max(height, width))
         size = (max(1, round(width * shrink)), max(1, round(height * shrink)))
+
         self._small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+
         # The ratios that turn a place of the shrunk page into a place of the page
         self._to_page = np.array([width / size[0], height / size[1]])
         self._page_size = np.array([width, height])
+
         self._params = params
         self._cut_edges = cut_edges
+
         gray = cv2.cvtColor(self._small, cv2.COLOR_BGR2GRAY) if self._small.ndim == COLOR_PLANES else self._small
         self._gray = np.asarray(gray, dtype=np.uint8)
         self._split = OtsuSplit.of(self._gray)
@@ -222,18 +226,22 @@ class FrameSearch:
         """
         if self._split.contrast < MIN_TONE_CONTRAST:
             return None
+
         blocks = self._blocks(regions=regions)
         if blocks is None:
             return None
+
         boxes, confidence, excluded = blocks
         left, top = boxes[:, cv2.CC_STAT_LEFT].min(), boxes[:, cv2.CC_STAT_TOP].min()
         right = (boxes[:, cv2.CC_STAT_LEFT] + boxes[:, cv2.CC_STAT_WIDTH]).max()
         bottom = (boxes[:, cv2.CC_STAT_TOP] + boxes[:, cv2.CC_STAT_HEIGHT]).max()
+
         first = np.maximum((np.array([left, top]) - FRAME_ROOM_PX) * self._to_page, 0)
         last = np.minimum((np.array([right, bottom]) + FRAME_ROOM_PX) * self._to_page, self._page_size)
         rect = Rect(
             left=float(first[0]), top=float(first[1]), width=float(last[0] - first[0]), height=float(last[1] - first[1])
         )
+
         return Frame(rect=rect, confidence=confidence, excluded=excluded)
 
     def _blocks(self, regions: tuple[Block, ...]) -> tuple[Indices, float, bool] | None:
@@ -246,23 +254,29 @@ class FrameSearch:
         :rtype: tuple[Indices, float, bool] | None
         """
         ink = self._cleaned()
+
         height, width = ink.shape
         kernel = cv2.getStructuringElement(
             cv2.MORPH_RECT, (odd_size(SMEAR_WIDTH_SHARE * width), odd_size(SMEAR_HEIGHT_SHARE * height))
         )
+
         smeared = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel, iterations=SMEAR_ITERATIONS)
         count, found, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=8)
         labels = np.asarray(found, dtype=np.intp)
+
         ink_per_block = np.bincount(labels.ravel(), weights=(ink > 0).ravel(), minlength=count)
         kept = (ink_per_block >= MIN_BLOCK_INK_SHARE * width * height) & (
             ink_per_block >= MIN_BLOCK_FILL * stats[:, cv2.CC_STAT_AREA]
         )
         kept[0] = False  # Label 0 is the background
+
         if not kept.any():
             return None
+
         strays = self._strays(np.asarray(stats, dtype=np.int_)) & kept
         if (kept & ~strays).any():  # A stray block is dropped only while the text lies elsewhere
             kept &= ~strays
+
         excluded = False
         if regions:
             supported = self._supported(stats=np.asarray(stats, dtype=np.int_), regions=regions)
@@ -331,13 +345,16 @@ class FrameSearch:
         height, width = self._ink.shape
         left, top = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
         wide, tall = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
+
         zone = STRIP_ZONE_SHARE * width
         in_zone = (left + wide <= zone) | (left >= width - zone)
         strips = in_zone & (wide < STRIP_WIDTH_SHARE * width) & (tall >= STRIP_MIN_ASPECT * wide)
+
         reach_x, reach_y = EDGE_TOLERANCE_SHARE * width, EDGE_TOLERANCE_SHARE * height
         by_side = (left <= reach_x) | (left + wide >= width - reach_x)
         by_end = (top <= reach_y) | (top + tall >= height - reach_y)
         corners = by_side & by_end & (wide < CORNER_BLOCK_SHARE * width) & (tall < CORNER_BLOCK_SHARE * height)
+
         return strips | corners
 
     def _binarize(self) -> Samples:
@@ -376,11 +393,13 @@ class FrameSearch:
         glyphs[0] = False  # Label 0 is the background
         if not glyphs.any():
             return np.zeros(len(stats), dtype=np.bool_)
+
         glyph_height = float(np.median(tall[glyphs]))
         run, blob = EDGE_RUN_HEIGHTS * glyph_height, EDGE_BLOB_HEIGHTS * glyph_height
         along_side = ((touches[SheetEdge.LEFT] | touches[SheetEdge.RIGHT]) & (tall > run)) | (
             (touches[SheetEdge.TOP] | touches[SheetEdge.BOTTOM]) & (wide > run)
         )
+
         return on_edge & (along_side | ((wide > blob) & (tall > blob)))
 
     def _cleaned(self) -> Samples:
@@ -399,18 +418,22 @@ class FrameSearch:
         labels = np.asarray(found, dtype=np.intp)
         stats = np.asarray(measured, dtype=np.int_)
         left, top = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
+
         touches = {
             SheetEdge.TOP: top == 0,
             SheetEdge.LEFT: left == 0,
             SheetEdge.BOTTOM: top + stats[:, cv2.CC_STAT_HEIGHT] == height,
             SheetEdge.RIGHT: left + stats[:, cv2.CC_STAT_WIDTH] == width,
         }
+
         remove = stats[:, cv2.CC_STAT_AREA] < self._params.noise_min_area
         for edge, touching in touches.items():
             if edge not in self._cut_edges:
                 remove |= touching
+
         remove |= self._borders(stats, touches)
         remove[0] = False  # Label 0 is the background
+
         cleaned = self._ink.copy()
         cleaned[remove[labels]] = 0
         return cleaned
@@ -466,18 +489,22 @@ class Crop(ModelProcessor):
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
+
         params = CropParams.model_validate(step_input.params)
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
         cut_edges = cut_edges_of(step_input.input_data)
+
         frame = self._frame(step_input=step_input, image=image, params=params, cut_edges=cut_edges)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
+
         if frame is None:
             data |= {VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
             review = settle_review(data, ReviewReason.NOT_APPLIED, step_input.input_data)
             return StepResult(
                 outputs=[StepOutput(image=step_input.image, color_mode=color_mode, data=data, review=review)]
             )
+
         # The frame is in the pixels of the page, which the step does not change, so it is also the frame of its output
         found = frame.rect.scaled(1 / step_input.scale).to_data()
         data |= {
@@ -486,15 +513,15 @@ class Crop(ModelProcessor):
             VersionData.CONFIDENCE: frame.confidence,
             VersionData.SKIPPED: False,
         }
-        block = image[
-            max(0, math.floor(frame.rect.top)) : math.ceil(frame.rect.top + frame.rect.height),
-            max(0, math.floor(frame.rect.left)) : math.ceil(frame.rect.left + frame.rect.width),
-        ]
+
+        block = image[frame_slices(frame.rect, image.shape)]
         if (pitch := line_pitch(block)) is not None:
             data[VersionData.LINE_HEIGHT_PX] = pitch / step_input.scale
+
         own = ReviewReason.LOW_CONFIDENCE if frame.excluded else None
         if self._reaches_cut_edge(frame.rect, image, cut_edges):
             own = ReviewReason.CUT_BY_EDGE
+
         review = settle_review(data, own, step_input.input_data)
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=color_mode, data=data, review=review)])
 

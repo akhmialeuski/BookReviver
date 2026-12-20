@@ -79,10 +79,13 @@ class StageRunJob:
         """
         run, recipes_of_book, engine = self.run, self.runs.recipes, self.runs.engine
         book_record = await self.book.read(lambda repos: BookContent(repos).record)
+
         plan = RunPlan(recipes=recipes_of_book, book=self.book, run=run)
         pages = await plan.pages()
+
         executor = self.runs.recipe_run(self.book, book_record, control)
         recipes = await plan.recipes()
+
         # The work the mode takes away goes first, as one batch, so one undo gives it back on every page
         await plan.apply_mode()
         control.plan(
@@ -91,6 +94,7 @@ class StageRunJob:
                 for page in pages
             )
         )
+
         pages_run = PagesRun(self, executor, recipes)
         await pages_run.measure_book(
             [
@@ -99,6 +103,7 @@ class StageRunJob:
                 if recipes_of_book.leaves_to_book(recipes[page.id], through_step_id=run.through_step_id)
             ]
         )
+
         # A split puts the right half of a spread into the book right after the left, at a place it reads from the
         # pages round it, so the pages of the page split are cut one after the other
         workers = WorkerGroup(1 if run.stage is Stage.PAGE_SPLIT else engine.parallel_pages)
@@ -175,6 +180,7 @@ class PagesRun:
                 logger.exception('The stage %s failed on page %s', recipe.stage, page.id)
                 await self.job.book.change(partial(self._fail, page))
                 outcome = RunOutcome.FAILED
+
             span.set_attribute(SpanAttribute.RUN_OUTCOME, outcome)
             return outcome
 
