@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from bookreviver.plugins.cleanup.density import KEEP_STAINS, TwoDyes, three_dyes
-from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
+from bookreviver.plugins.kit.cv_image import COLOR_PLANES
 from bookreviver.plugins.kit.illumination import divide_light, paper_field
 from bookreviver.plugins.kit.pictures import fitted_light, level_light
 

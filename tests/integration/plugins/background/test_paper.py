@@ -10,12 +10,14 @@ from PIL import Image
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Point, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.images import ColorMode
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.margins import NormalizeParam
-from bookreviver.domain.step_settings import PaperParam, PaperSurface, VerticalAlign
+from bookreviver.domain.step_settings import BinarizationMethod, PaperParam, PaperSurface, VerticalAlign
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.geometry.normalize import Normalize
+from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
@@ -43,8 +45,25 @@ BOOK_COLOUR: str = '#f0e0c8'
 # The paper inside the frame of a page whose margins are white
 MARGINED_PAPER: str = '#d0b090'
 SPAN: str = 'span'
-SURFACE: str = 'surface'
 EDGE_INK: str = 'edge_ink'
+CLEAR_MARGINS: str = 'clear_margins'
+COLOUR: str = 'colour'
+# A page with a picture at its left edge, in three colours, and a stroke of ink on the paper beside it
+ARTWORK_PAPER: str = '#f7dda4'
+ARTWORK_STROKE: str = '#59462a'
+ARTWORK_COLOURS: tuple[str, ...] = ('black', 'white', '#fa1270')
+ARTWORK_WIDTH: int = 90
+ARTWORK_STROKE_BOX: tuple[int, int, int, int] = (90, 60, 95, 120)
+ARTWORK_SPAN: int = 31
+# A frame with fractional edges, and strokes that straddle its left and right edges
+FRACTIONAL_FRAME: Rect = Rect(left=10.75, top=20, width=78.5, height=60)
+STRADDLING_STROKES: tuple[tuple[int, int, int, int], ...] = ((9, 40, 12, 60), (88, 40, 91, 60))
+KEPT_STROKES: tuple[tuple[int, int, int, int], ...] = ((10, 40, 12, 60), (88, 40, 90, 60))
+FRACTIONAL_PAGE_SIZE: tuple[int, int] = (100, 100)
+# The parameters of Binarize that clean the same page after the paper
+METHOD: str = 'method'
+ILLUMINATION_SPAN: str = 'illumination_span'
+SMOOTH: str = 'smooth'
 # The parameter of Normalize that places a block shorter than its sheet
 ALIGN_VERTICAL: str = 'align_vertical'
 
@@ -90,7 +109,7 @@ class TestPaper:
             Paper(),
             fx_page,
             tmp_path,
-            {SURFACE: 'sample', 'colour': SAMPLE_COLOUR, 'clear_margins': True},
+            {PaperParam.SURFACE: PaperSurface.SAMPLE, COLOUR: SAMPLE_COLOUR, CLEAR_MARGINS: True},
             facts={VersionData.CONTENT_FRAME: FRAME.to_data(), VersionData.BLOCKS: BLOCKS},
         )
 
@@ -118,7 +137,7 @@ class TestPaper:
         zone = Zone(
             mode=ZoneMode.ADD, points=(*(Point(x=x, y=y) for x, y in corners), Point(x=columns.start, y=rows.stop))
         )
-        output = run_on(Paper(), fx_page, tmp_path, {SURFACE: 'white'}, edit=Regions(zones=(zone,)))
+        output = run_on(Paper(), fx_page, tmp_path, {PaperParam.SURFACE: PaperSurface.WHITE}, edit=Regions(zones=(zone,)))
 
         assert output.image is not None
         with Image.open(output.image) as image:
@@ -150,7 +169,7 @@ class TestPaper:
         expected[10:40, 20:23] = 0
         expected[15:55, 60:90] = image[15:55, 60:90]
 
-        output = run_on(Paper(), source, tmp_path, {SURFACE: 'book', 'book_colour': BOOK_COLOUR, SPAN: 7}, facts=facts)
+        output = run_on(Paper(), source, tmp_path, {PaperParam.SURFACE: PaperSurface.BOOK, PaperParam.BOOK_COLOUR: BOOK_COLOUR, SPAN: 7}, facts=facts)
 
         assert output.image is not None
         with Image.open(output.image) as page:
@@ -170,7 +189,7 @@ class TestPaper:
             Paper(),
             source,
             tmp_path,
-            {SURFACE: 'book'},
+            {PaperParam.SURFACE: PaperSurface.BOOK},
             facts={VersionData.CONTENT_FRAME: Rect(left=50, top=50, width=60, height=120).to_data()},
         )
 
@@ -200,18 +219,78 @@ class TestPaper:
         source = save(Image.fromarray(samples), tmp_path / 'gutter.png')
         expected = np.where(gray == 0, 0, 255).astype(np.uint8)
 
-        paper = run_on(Paper(), source, tmp_path, {SURFACE: 'white', SPAN: 31})
+        paper = run_on(Paper(), source, tmp_path, {PaperParam.SURFACE: PaperSurface.WHITE, SPAN: 31})
 
         assert paper.image is not None
         with Image.open(paper.image) as restored:
             np.testing.assert_array_equal(np.asarray(restored), np.repeat(expected[:, :, None], 3, axis=2))
 
-        cleaned = run_on(Binarize(), source, tmp_path, {'method': 'otsu', 'illumination_span': 31, 'smooth': False})
+        cleaned = run_on(Binarize(), source, tmp_path, {METHOD: BinarizationMethod.OTSU, ILLUMINATION_SPAN: 31, SMOOTH: False})
 
         assert cleaned.image is not None
         with Image.open(cleaned.image) as bw:
             np.testing.assert_array_equal(np.asarray(bw.convert('L')), expected)
 
+
+    @pytest.mark.parametrize('surface', list(PaperSurface))
+    @pytest.mark.parametrize('edge', [True, False])
+    def test_artwork_cannot_change_surrounding_paper(self, tmp_path: Path, surface: PaperSurface, *, edge: bool) -> None:
+        """Compare the entire exposed paper as the artwork changes from black to white.
+
+        :param tmp_path: Directory for files.
+        :type tmp_path: Path
+        :param surface: Target paper mode.
+        :type surface: PaperSurface
+        :param edge: Use finite-domain closing at the scan boundary.
+        :type edge: bool
+        """
+        source = tmp_path / 'page.png'
+        zone = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=ARTWORK_WIDTH, height=PAGE_SIZE_PX[1]), None).zone()
+        facts = {VersionData.PICTURE_REGIONS.value: Regions(zones=(zone,)).to_data()}
+        params = {PaperParam.SURFACE: surface, SPAN: ARTWORK_SPAN, EDGE_INK: edge}
+
+        results = []
+        for colour in ARTWORK_COLOURS:
+            scan = Image.new('RGB', PAGE_SIZE_PX, ARTWORK_PAPER)
+            scan.paste(colour, (0, 0, ARTWORK_WIDTH, PAGE_SIZE_PX[1]))
+            scan.paste(ARTWORK_STROKE, ARTWORK_STROKE_BOX)
+            scan.save(source)
+
+            output = run_on(Paper(), source, tmp_path, params, facts=facts)
+
+            assert output.image is not None
+            with Image.open(output.image) as page:
+                pixels = np.asarray(page)
+                np.testing.assert_array_equal(pixels[:, :ARTWORK_WIDTH], np.asarray(scan)[:, :ARTWORK_WIDTH])
+                results.append(pixels[:, ARTWORK_WIDTH:])
+                if surface in PaperSurface.measured():
+                    assert output.data[VersionData.PAPER_SAMPLE] == ARTWORK_PAPER
+                    np.testing.assert_array_equal(page, scan)
+
+        for candidate in results[1:]:
+            np.testing.assert_array_equal(candidate, results[0])
+
+    def test_cleared_margins_keep_fractional_frame(self, tmp_path: Path) -> None:
+        """Keep a stroke on both edges of a fractional manual frame.
+
+        :param tmp_path: Directory for files.
+        :type tmp_path: Path
+        """
+        source = tmp_path / 'fractional.png'
+        scan = Image.new('RGB', FRACTIONAL_PAGE_SIZE, 'white')
+        for stroke in STRADDLING_STROKES:
+            scan.paste('black', stroke)
+        scan.save(source)
+
+        facts = {VersionData.CONTENT_FRAME: FRACTIONAL_FRAME.to_data()}
+        output = run_on(Paper(), source, tmp_path, {CLEAR_MARGINS: True}, facts=facts)
+
+        assert output.image is not None
+        expected = Image.new('RGB', scan.size, 'white')
+        for stroke in KEPT_STROKES:
+            expected.paste('black', stroke)
+        with Image.open(output.image) as result:
+            np.testing.assert_array_equal(result, expected)
 
 class TestPlacedScan:
     """Tests for a scan placed on a larger sheet, whose paper is measured on the scan alone."""
@@ -312,7 +391,7 @@ class TestPlacedScan:
         :type scale: float
         """
         source, facts, expected = framed_scan(tmp_path, scale)
-        params: MetadataMap = {SURFACE: PaperSurface.WHITE, SPAN: 21, EDGE_INK: True}
+        params: MetadataMap = {PaperParam.SURFACE: PaperSurface.WHITE, SPAN: 21, EDGE_INK: True}
 
         output = run_on(Paper(), source, tmp_path, params, facts=facts, scale=scale)
 

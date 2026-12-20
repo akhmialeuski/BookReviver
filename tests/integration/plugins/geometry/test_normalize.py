@@ -10,7 +10,7 @@ from PIL import Image
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Point, Rect, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import MM_PER_INCH, MarginsBy, NormalizeParam
+from bookreviver.domain.margins import MM_PER_INCH, MarginsBy, MarginScale, NormalizeParam
 from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -84,16 +84,25 @@ BOOK_DPI: int = 300
 BODY_PX: int = 20
 SHEET: tuple[int, int] = (600, 800)
 FORMAT: dict[str, object] = {
-    'page_width': SHEET[0],
-    'page_height': SHEET[1],
-    'book_dpi': BOOK_DPI,
-    'letter_height': BODY_PX,
-    'margin_top': 12.7,
-    'margin_bottom': 12.7,
-    'margin_inner': 12.7,
-    'margin_outer': 6.35,
+    NormalizeParam.PAGE_WIDTH: SHEET[0],
+    NormalizeParam.PAGE_HEIGHT: SHEET[1],
+    NormalizeParam.BOOK_DPI: BOOK_DPI,
+    NormalizeParam.LETTER_HEIGHT: BODY_PX,
+    NormalizeParam.MARGIN_TOP: 12.7,
+    NormalizeParam.MARGIN_BOTTOM: 12.7,
+    NormalizeParam.MARGIN_INNER: 12.7,
+    NormalizeParam.MARGIN_OUTER: 6.35,
 }
 WORK_AREA = Rect(left=150, top=150, width=375, height=500)
+# A real page placed on both sides of a spread, at a resolution between its own and twice its own
+CLEAN_SCAN: Path = SCANS_DIR / 'book_clean_page.jpg'
+CLEAN_SCAN_DPI: int = 300
+SPREAD_DPI: float = 450.0
+SPREAD_SHEET: tuple[int, int] = (1300, 1700)
+CLEAN_BODY: Rect = Rect(left=61, top=81, width=518, height=728)
+# Odd extents become half-pixels at the common resolution.
+ODD_BODY: Rect = Rect(left=CLEAN_BODY.left, top=CLEAN_BODY.top, width=CLEAN_BODY.width - 1, height=CLEAN_BODY.height + 1)
+EDGE_MM: float = 12.0
 
 
 def text_block(scale: float = 1.0) -> Image.Image:
@@ -1327,7 +1336,7 @@ class TestBookFormat:
         """
         block = stems(height=32, spacing=60, lines=4)
         result = place(
-            processor=fx_normalize, path=tmp_path, block=block, dpi=600, params={**FORMAT, 'keep_type': True}
+            processor=fx_normalize, path=tmp_path, block=block, dpi=600, params={**FORMAT, NormalizeParam.KEEP_TYPE: True}
         )
         assert result.data[VersionData.BLOCK_SCALE] == pytest.approx(0.5)
         assert result.data[VersionData.CONTENT_FRAME] == WORK_AREA.to_data()
@@ -1398,7 +1407,7 @@ class TestBookFormat:
                 fx_normalize,
                 SCANS_DIR / 'book_clean_page.jpg',
                 tmp_path,
-                {'page_width': 900, 'page_height': 1200, 'letter_height': 9},
+                {NormalizeParam.PAGE_WIDTH: 900, NormalizeParam.PAGE_HEIGHT: 1200, NormalizeParam.LETTER_HEIGHT: 9},
                 facts={
                     VersionData.REFERENCE_HEIGHT: 9,
                     VersionData.MATCH_TYPE: True,
@@ -1412,3 +1421,47 @@ class TestBookFormat:
             assert placed.data[VersionData.SCAN_DPI] == tag
 
         assert frames[0] == frames[1] == frames[2]
+
+
+class TestNormalizeMirroredSides:
+    """Tests for Normalize.run on the two sides of a spread."""
+
+    @pytest.mark.parametrize('alignment', [HorizontalAlign.INNER, HorizontalAlign.OUTER, HorizontalAlign.CENTER])
+    def test_mirrored_fractional_placement(
+        self, fx_normalize: Processor, tmp_path: Path, alignment: HorizontalAlign
+    ) -> None:
+        """Anchor the raster to the same physical margin on either side of a spread.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Processor output folder.
+        :type tmp_path: Path
+        :param alignment: Horizontal edge or centre of the printable area.
+        :type alignment: HorizontalAlign
+        """
+        params: dict[str, object] = {
+            NormalizeParam.BOOK_DPI: SPREAD_DPI,
+            NormalizeParam.PAGE_WIDTH: SPREAD_SHEET[0],
+            NormalizeParam.PAGE_HEIGHT: SPREAD_SHEET[1],
+            NormalizeParam.MARGIN_INNER: EDGE_MM,
+            NormalizeParam.MARGIN_OUTER: EDGE_MM,
+            NormalizeParam.MARGIN_BOTTOM: EDGE_MM,
+            NormalizeParam.KEEP_TYPE: True,
+            ALIGN_X: alignment,
+            ALIGN_Y: VerticalAlign.BOTTOM,
+        }
+        facts = {VersionData.DPI.value: CLEAN_SCAN_DPI, VersionData.CONTENT_FRAME.value: ODD_BODY.to_data()}
+        edge = round(MarginScale.from_dpi(SPREAD_DPI).pixels(EDGE_MM))
+
+        frames = {}
+        for side in (PageSide.LEFT, PageSide.RIGHT):
+            output = run_on(fx_normalize, CLEAN_SCAN, tmp_path, params, facts=facts, side=side)
+            frames[side] = Rect.from_data(output.data[VersionData.SCAN_FRAME])
+
+        left, right = frames[PageSide.LEFT], frames[PageSide.RIGHT]
+        assert left.left + left.width + right.left == SPREAD_SHEET[0]
+        assert SPREAD_SHEET[1] - left.top - left.height == edge
+        if alignment is HorizontalAlign.INNER:
+            assert right.left == edge
+        if alignment is HorizontalAlign.OUTER:
+            assert left.left == edge

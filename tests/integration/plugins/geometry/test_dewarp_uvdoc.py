@@ -18,14 +18,14 @@ from PIL import Image
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.dewarp import Dewarp
+from bookreviver.plugins.geometry.dewarp import KEPT_SOURCE, Dewarp
 from bookreviver.plugins.geometry.mesh_warp import FlatteningField
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import save, text_page
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.images.synthetic import bend_columns
-from tests.harness.models import MODELS_DIR, UVDOC_GRAPH, UVDOC_MISSING
+from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR, UVDOC_GRAPH, UVDOC_MISSING
 
 if TYPE_CHECKING:
     from bookreviver.core.plugins import Processor
@@ -38,10 +38,27 @@ BEND_PX: float = 30.0
 GRID_SHAPE: tuple[int, int, int] = (45, 31, 2)
 PAGE_NAME: str = 'page.png'
 ENCODING: str = 'utf-8'
+METHOD: str = 'method'
+MIN_BEND: str = 'min_bend'
+VERIFY_TEXT: str = 'verify_text'
+NO_LEAST_BEND: int = 0
 # The parameters of the method, whose least bend is zero so that a page is remapped whatever the network found
-UVDOC_PARAMS: dict[str, object] = {'method': DewarpMethod.UVDOC, 'min_bend': 0}
+UVDOC_PARAMS: dict[str, object] = {METHOD: DewarpMethod.UVDOC, MIN_BEND: NO_LEAST_BEND}
 # The size of the flat page of text drawn for a test, in pixels
 FLAT_PAGE_PX: tuple[int, int] = (1000, 1200)
+COMPARE_METHODS: str = 'compare_methods'
+AUTO_GUTTER: str = 'auto_gutter'
+SEPARATE_DIAGONALS: str = 'separate_diagonals'
+VERIFICATION_COLUMNS: str = 'verification_columns'
+# No count of columns given, so the step takes the columns of the layout
+BY_THE_LAYOUT: int = 0
+GRID: str = 'grid'
+# A page photographed on its binding, and the rows of text the step verifies on it
+BINDING_SCAN: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
+BINDING_LINES: int = 31
+# A spread of the 1880s with one column on each page
+HISTORICAL_SPREAD: Path = SCANS_DIR / 'spread_1880s.jpg'
+SPREAD_COLUMNS: int = 2
 
 pytestmark = pytest.mark.skipif(not UVDOC_GRAPH.is_file(), reason=UVDOC_MISSING)
 
@@ -80,7 +97,7 @@ class TestDewarpUvDoc:
         assert output.mesh is not None
         with Image.open(output.image) as result:
             expect(result.size == (bent.shape[1], bent.shape[0]))
-        grid = np.array(json.loads(output.mesh.read_text(encoding=ENCODING))['grid'])
+        grid = np.array(json.loads(output.mesh.read_text(encoding=ENCODING))[GRID])
         expect(grid.shape == GRID_SHAPE)
         expect(output.data[VersionData.SKIPPED] is False)
         expect(output.data[VersionData.BEND] >= 0)
@@ -120,7 +137,7 @@ class TestDewarpUvDoc:
         :param scan: Page with nearly level lines.
         :type scan: Path
         """
-        output = run_on(fx_uvdoc, scan, tmp_path, {**UVDOC_PARAMS, 'verify_text': True})
+        output = run_on(fx_uvdoc, scan, tmp_path, {**UVDOC_PARAMS, VERIFY_TEXT: True})
         expect(output.image == scan)
         expect(output.review is not None)
         expect(output.data[VersionData.SKIPPED] is True)
@@ -139,7 +156,7 @@ class TestDewarpUvDoc:
         """
         path = save(text_page(*FLAT_PAGE_PX), tmp_path / PAGE_NAME)
 
-        output = run_on(fx_uvdoc, path, tmp_path, {'method': DewarpMethod.UVDOC, 'compare_methods': True})
+        output = run_on(fx_uvdoc, path, tmp_path, {METHOD: DewarpMethod.UVDOC, COMPARE_METHODS: True})
 
         expect(output.review is ReviewReason.NOT_APPLIED)
         expect(output.data[VersionData.SKIPPED] is True)
@@ -177,58 +194,62 @@ class TestDewarpUvDoc:
             return remap(field, image, color_mode)
 
         monkeypatch.setattr(FlatteningField, 'remap', record)
-        output = run_on(fx_uvdoc, CLEAN_PAGE, tmp_path, {**UVDOC_PARAMS, 'compare_methods': True})
+        output = run_on(fx_uvdoc, CLEAN_PAGE, tmp_path, {**UVDOC_PARAMS, COMPARE_METHODS: True})
         scores = output.data[VersionData.DEWARP_RMS]
         assert output.data[VersionData.DEWARP_CHOICE] == min(scores, key=scores.__getitem__) == DewarpMethod.TEXT_LINES
         assert rendered
         assert len(rendered) == len({id(field) for field in rendered})
 
 
-def test_verified_binding_rows(fx_uvdoc: Processor, tmp_path: Path) -> None:
-    """Require a verified improvement on the scan with a diagonal contact after rendering.
+    def test_verified_binding_rows(self, fx_uvdoc: Processor, tmp_path: Path) -> None:
+        """Require a verified improvement on the scan with a diagonal contact after rendering.
 
-    :param fx_uvdoc: Configured model comparison.
-    :type fx_uvdoc: Processor
-    :param tmp_path: Output folder.
-    :type tmp_path: Path
-    """
-    scan = SCANS_DIR / 'book_scan_on_binding.jpg'
-    params = {**UVDOC_PARAMS, 'compare_methods': True, 'auto_gutter': True, 'separate_diagonals': True}
-    output = run_on(fx_uvdoc, scan, tmp_path, params)
-    assert output.mesh is not None
-    assert output.data[VersionData.LINES] == 31
-    scores = output.data[VersionData.DEWARP_RMS]
-    assert scores[output.data[VersionData.DEWARP_CHOICE]] < scores['original']
+        :param fx_uvdoc: Configured model comparison.
+        :type fx_uvdoc: Processor
+        :param tmp_path: Output folder.
+        :type tmp_path: Path
+        """
+        params = {**UVDOC_PARAMS, COMPARE_METHODS: True, AUTO_GUTTER: True, SEPARATE_DIAGONALS: True}
 
+        output = run_on(fx_uvdoc, BINDING_SCAN, tmp_path, params)
 
-@pytest.mark.skipif(not (MODELS_DIR / 'heron.onnx').exists(), reason='Heron required')
-def test_heron_columns_on_historical_spread(fx_uvdoc: Processor, tmp_path: Path) -> None:
-    """Protect both sides of a real spread during automatic selection.
+        assert output.mesh is not None
+        assert output.data[VersionData.LINES] == BINDING_LINES
+        scores = output.data[VersionData.DEWARP_RMS]
+        assert scores[output.data[VersionData.DEWARP_CHOICE]] < scores[KEPT_SOURCE]
 
-    :param fx_uvdoc: Configured geometry processor.
-    :type fx_uvdoc: Processor
-    :param tmp_path: Page output directory.
-    :type tmp_path: Path
-    """
-    params = {
-        **UVDOC_PARAMS,
-        'verification_columns': 0,
-        'compare_methods': True,
-        'separate_diagonals': True,
-        'auto_gutter': True,
-    }
-    output = run_on(fx_uvdoc, SCANS_DIR / 'spread_1880s.jpg', tmp_path, params)
-    counts = output.data[VersionData.DEWARP_COLUMN_LINES]
-    assert len(counts) == 2
-    assert min(counts) > 0
-    scores = output.data[VersionData.DEWARP_RMS]
-    assert DewarpMethod.TEXT_LINES not in scores
-    assert output.data[VersionData.DEWARP_CHOICE] == DewarpMethod.UVDOC
-    assert scores[DewarpMethod.UVDOC] < scores['original']
-    assert output.mesh is not None
-    grid = np.array(json.loads(output.mesh.read_text(encoding=ENCODING))['grid'])
-    with Image.open(SCANS_DIR / 'spread_1880s.jpg') as source:
-        assert grid[:, 0, 0].max() <= 0
-        assert grid[:, -1, 0].min() >= source.width - 1
-        assert grid[0, :, 1].max() <= 0
-        assert grid[-1, :, 1].min() >= source.height - 1
+    @pytest.mark.skipif(not HERON_MODEL.is_file(), reason=HERON_MISSING)
+    def test_heron_columns_on_historical_spread(self, fx_uvdoc: Processor, tmp_path: Path) -> None:
+        """Protect both sides of a real spread during automatic selection.
+
+        :param fx_uvdoc: Configured geometry processor.
+        :type fx_uvdoc: Processor
+        :param tmp_path: Page output directory.
+        :type tmp_path: Path
+        """
+        params = {
+            **UVDOC_PARAMS,
+            VERIFICATION_COLUMNS: BY_THE_LAYOUT,
+            COMPARE_METHODS: True,
+            SEPARATE_DIAGONALS: True,
+            AUTO_GUTTER: True,
+        }
+
+        output = run_on(fx_uvdoc, HISTORICAL_SPREAD, tmp_path, params)
+
+        counts = output.data[VersionData.DEWARP_COLUMN_LINES]
+        assert len(counts) == SPREAD_COLUMNS
+        assert min(counts) > 0
+
+        scores = output.data[VersionData.DEWARP_RMS]
+        assert DewarpMethod.TEXT_LINES not in scores
+        assert output.data[VersionData.DEWARP_CHOICE] == DewarpMethod.UVDOC
+        assert scores[DewarpMethod.UVDOC] < scores[KEPT_SOURCE]
+
+        assert output.mesh is not None
+        grid = np.array(json.loads(output.mesh.read_text(encoding=ENCODING))[GRID])
+        with Image.open(HISTORICAL_SPREAD) as source:
+            assert grid[:, 0, 0].max() <= 0
+            assert grid[:, -1, 0].min() >= source.width - 1
+            assert grid[0, :, 1].max() <= 0
+            assert grid[-1, :, 1].min() >= source.height - 1

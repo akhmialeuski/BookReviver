@@ -97,6 +97,10 @@ GRID_ROWS: int = 45
 GRID_COLUMNS: int = 31
 # Colour tones of a page drawn in colour
 COLOUR_TINT: tuple[int, int, int] = (230, 215, 170)
+# A white sheet on black whose upper and lower edges are straight lines that may converge, and the tone between the two
+CONVERGING_PAGE_PX: tuple[int, int] = (780, 1050)
+CONVERGING_MARGIN_PX: int = 100
+PAPER_THRESHOLD: int = 127
 
 
 def line_tops() -> list[int]:
@@ -780,6 +784,40 @@ class TestDewarpPageEdges:
         expect(output.image == path)
         assert_expectations()
 
+
+    @pytest.mark.parametrize(('upper', 'lower'), [(46, -46), (-35, 25), (12, 65), (31, 31)])
+    def test_convergence_with_straight_edges(
+        self, fx_dewarp: Processor, tmp_path: Path, upper: int, lower: int
+    ) -> None:
+        """Correct opposing and unequal slopes while keeping a rigid tilt for Deskew.
+
+        :param fx_dewarp: The processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Working directory.
+        :type tmp_path: Path
+        :param upper: Rise of the upper paper edge across the page.
+        :type upper: int
+        :param lower: Rise of the lower paper edge across the page.
+        :type lower: int
+        """
+        width, height = CONVERGING_PAGE_PX
+        y, x = np.indices((height, width))
+        position = x / (width - 1) - 0.5
+        paper = (y >= CONVERGING_MARGIN_PX + upper * position) & (y < height - CONVERGING_MARGIN_PX + lower * position)
+        source = save(Image.fromarray(paper.astype(np.uint8) * 255), tmp_path / PAGE_NAME)
+
+        output = run_on(fx_dewarp, source, tmp_path, {METHOD: DewarpMethod.PAGE_EDGES})
+
+        assert output.data[VersionData.SKIPPED] == (upper == lower)
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            result = np.asarray(page) > PAPER_THRESHOLD
+        if upper == lower:
+            np.testing.assert_array_equal(result, paper)
+        else:
+            # A fitted edge on a sampled image can fall on either adjacent pixel.
+            for mask in (result, result[::-1]):
+                assert np.ptp(mask.argmax(axis=0)) <= 1
 
 class TestDewarpUvDoc:
     """Tests for Dewarp with the UVDoc network, whose model is downloaded and is not in the repository."""
