@@ -89,13 +89,13 @@ def flatten_light(image: Samples, span: float) -> Samples:
     return divide_light(image, paper_field(image, span))
 
 
-def divide_light(image: Samples, background: Samples) -> Samples:
+def divide_light(image: Samples, background: Samples | NDArray[np.float32]) -> Samples:
     """Divide a scan by the light of its paper, so the paper comes out white and the ink keeps its share of the light.
 
     :param image: Scan before thresholding.
     :type image: Samples
-    :param background: The light of the paper at each pixel, as ``paper_field`` estimates it.
-    :type background: Samples
+    :param background: The light of the paper at each pixel, as ``paper_field`` or a fit of the light estimates it.
+    :type background: Samples | NDArray[np.float32]
     :returns: Reflectance on white paper, preserving zero-valued ink.
     :rtype: Samples
     """
