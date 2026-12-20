@@ -10,10 +10,13 @@ from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
+from bookreviver.domain.geometry import Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.images import ColorMode
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ProcessorScope, VersionOutput
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.despeckle import (
     MAX_STRENGTH,
     NARROW_SIDE_REACH,
@@ -22,6 +25,7 @@ from bookreviver.plugins.cleanup.despeckle import (
     SpeckFinder,
     is_mark,
 )
+from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.models import NOT_CONFIGURED
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.cleanup_pages import INK, PAPER, marks_line, read_gray, run_step
@@ -32,6 +36,7 @@ from tests.harness.models import MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
 
 if TYPE_CHECKING:
     from bookreviver.core.plugins import Processor
+    from bookreviver.domain.metadata import MetadataMap
 
 PAGE_NAME: str = 'page.png'
 KEY_PATTERN: str = r'cleanup\.despeckle'
@@ -413,3 +418,86 @@ class TestPhysicalArea:
         page.save(source)
         with pytest.raises(ConflictError, match=re.escape(NOT_CONFIGURED)):
             run_on(Despeckle(), source, tmp_path, params, facts={VersionData.DPI: 254})
+
+
+class TestBinarizedSheet:
+    """Tests for a page the binarization enlarged or padded, whose picture grid and scan frame the step keeps."""
+
+    def test_enlarged_illustration_preserves_inclusive_bounds_and_holes(self, tmp_path: Path) -> None:
+        """Check every output pixel, then remove dust inside the hole and just outside the frame.
+
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        source = tmp_path / 'diagram.png'
+        Image.new('RGB', (200, 160), '#dbad92').save(source)
+
+        border = Block(BlockKind.PICTURE, Rect(left=20, top=20, width=160, height=120), 1).zone()
+        hole = Block(BlockKind.PICTURE, Rect(left=60, top=50, width=80, height=60), 1).zone()
+
+        params: MetadataMap = {'mode': 'mixed', 'method': 'otsu', 'original_pictures': True, 'output_dpi': 600}
+        facts: MetadataMap = {
+            VersionData.DPI: 300,
+            VersionData.WIDTH_PX: 200,
+            VersionData.HEIGHT_PX: 160,
+            VersionData.BLOCKS: [],
+            VersionData.PICTURE_REGIONS: Regions(zones=(border,)).to_data(),
+        }
+        edit = Regions(zones=(Zone(mode=ZoneMode.REMOVE, points=hole.points),))
+
+        out = run_on(Binarize(), source, tmp_path, params, facts=facts, edit=edit)
+
+        assert out.image is not None
+        expected = np.zeros((320, 400), dtype=np.bool_)
+        expected[40:280, 40:360] = True
+        expected[100:220, 120:280] = False
+        with Image.open(out.image) as image:
+            pixels = np.array(image)
+        np.testing.assert_array_equal(pixels[..., 0] != pixels[..., 1], expected)
+
+        dots = [(279, 359), (219, 279), (281, 361)]
+        for dot in dots:
+            pixels[dot] = 0
+        Image.fromarray(pixels).save(source)
+
+        result = run_on(Despeckle(), source, tmp_path, {MAX_AREA_MM2: 0.01, PROTECT: False}, facts=out.data)
+
+        assert result.mask is not None
+        assert result.data[VersionData.PICTURE_GRID] == out.data[VersionData.PICTURE_GRID]
+        with Image.open(result.mask) as mask:
+            assert [mask.getpixel((x, y)) != 0 for y, x in dots] == [False, True, True]
+
+    @pytest.mark.parametrize('height', [400, 4200])
+    def test_padding_preserves_dots_without_protecting_dust(self, tmp_path: Path, height: int) -> None:
+        """Keep dot protection and the editor mask aligned on short and padded sheets.
+
+        :param tmp_path: Working directory.
+        :type tmp_path: Path
+        :param height: Total sheet height including generated white space.
+        :type height: int
+        """
+        top = (height - 400) // 2
+        frame = Rect(left=0, top=top, width=260, height=400)
+        expected = np.full((height, 260), 255, dtype=np.uint8)
+        dust = np.zeros_like(expected)
+        for x in range(30, 250, 50):
+            for y in range(top + 40, top + 390, 50):
+                expected[y : y + 20, x : x + 4] = 0
+                expected[y - 6, x + 1 : x + 3] = 0
+                dust[y + 8, x + 21 : x + 23] = 255
+
+        path = tmp_path / 'sheet.png'
+        Image.fromarray(expected - dust).save(path)
+        params: MetadataMap = {'method': 'otsu', 'smooth': False}
+        source = run_on(Binarize(), path, tmp_path, params, facts={VersionData.SCAN_FRAME: frame.to_data()})
+        assert source.image is not None
+
+        clean = run_on(Despeckle(), source.image, tmp_path, {}, facts=source.data)
+
+        assert clean.data[VersionData.SPECKS] == 35
+        assert clean.data[VersionData.SCAN_FRAME] == frame.to_data()
+        assert clean.image is not None
+        assert clean.mask is not None
+        with Image.open(clean.image) as result, Image.open(clean.mask) as mask:
+            np.testing.assert_array_equal(result.convert('L'), expected)
+            np.testing.assert_array_equal(mask.convert('L'), dust)

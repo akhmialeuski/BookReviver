@@ -1,4 +1,4 @@
-"""Tests for what the steps share about a raster: the frames they cut out of it and the pitch of its lines."""
+"""Tests for what the steps share about a raster: the frames they cut out of it, bounded alike, and the pitch of its lines."""
 
 from typing import TYPE_CHECKING
 
@@ -21,12 +21,12 @@ SHAPE: tuple[int, int, int] = (100, 80, 3)
 class TestFrameSlices:
     """Tests for frame_slices."""
 
-    def test_the_edges_of_a_fractional_frame_are_rounded_and_kept_inside_the_raster(self) -> None:
-        """Verify each edge is rounded to the nearest cell, and one before the raster starts at its first cell."""
-        rows, columns = frame_slices(Rect(left=-3.2, top=10.4, width=20.0, height=30.6))
+    def test_a_fractional_frame_covers_every_pixel_it_touches_inside_the_raster(self) -> None:
+        """Verify each edge takes the whole cell it falls in, and the frame stops at the edges of the raster."""
+        rows, columns = frame_slices(Rect(left=-3.2, top=10.4, width=90.0, height=30.6), SHAPE)
 
         expect(rows == slice(10, 41))
-        expect(columns == slice(0, 17))
+        expect(columns == slice(0, 80))
         assert_expectations()
 
 

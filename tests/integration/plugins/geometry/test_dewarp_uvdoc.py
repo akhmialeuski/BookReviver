@@ -182,3 +182,53 @@ class TestDewarpUvDoc:
         assert output.data[VersionData.DEWARP_CHOICE] == min(scores, key=scores.__getitem__) == DewarpMethod.TEXT_LINES
         assert rendered
         assert len(rendered) == len({id(field) for field in rendered})
+
+
+def test_verified_binding_rows(fx_uvdoc: Processor, tmp_path: Path) -> None:
+    """Require a verified improvement on the scan with a diagonal contact after rendering.
+
+    :param fx_uvdoc: Configured model comparison.
+    :type fx_uvdoc: Processor
+    :param tmp_path: Output folder.
+    :type tmp_path: Path
+    """
+    scan = SCANS_DIR / 'book_scan_on_binding.jpg'
+    params = {**UVDOC_PARAMS, 'compare_methods': True, 'auto_gutter': True, 'separate_diagonals': True}
+    output = run_on(fx_uvdoc, scan, tmp_path, params)
+    assert output.mesh is not None
+    assert output.data[VersionData.LINES] == 31
+    scores = output.data[VersionData.DEWARP_RMS]
+    assert scores[output.data[VersionData.DEWARP_CHOICE]] < scores['original']
+
+
+@pytest.mark.skipif(not (MODELS_DIR / 'heron.onnx').exists(), reason='Heron required')
+def test_heron_columns_on_historical_spread(fx_uvdoc: Processor, tmp_path: Path) -> None:
+    """Protect both sides of a real spread during automatic selection.
+
+    :param fx_uvdoc: Configured geometry processor.
+    :type fx_uvdoc: Processor
+    :param tmp_path: Page output directory.
+    :type tmp_path: Path
+    """
+    params = {
+        **UVDOC_PARAMS,
+        'verification_columns': 0,
+        'compare_methods': True,
+        'separate_diagonals': True,
+        'auto_gutter': True,
+    }
+    output = run_on(fx_uvdoc, SCANS_DIR / 'spread_1880s.jpg', tmp_path, params)
+    counts = output.data[VersionData.DEWARP_COLUMN_LINES]
+    assert len(counts) == 2
+    assert min(counts) > 0
+    scores = output.data[VersionData.DEWARP_RMS]
+    assert DewarpMethod.TEXT_LINES not in scores
+    assert output.data[VersionData.DEWARP_CHOICE] == DewarpMethod.UVDOC
+    assert scores[DewarpMethod.UVDOC] < scores['original']
+    assert output.mesh is not None
+    grid = np.array(json.loads(output.mesh.read_text(encoding=ENCODING))['grid'])
+    with Image.open(SCANS_DIR / 'spread_1880s.jpg') as source:
+        assert grid[:, 0, 0].max() <= 0
+        assert grid[:, -1, 0].min() >= source.width - 1
+        assert grid[0, :, 1].max() <= 0
+        assert grid[-1, :, 1].min() >= source.height - 1

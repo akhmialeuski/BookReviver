@@ -23,7 +23,7 @@ import unicodedata
 from fractions import Fraction
 from functools import partial
 from math import isfinite
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Final, override
 
 import cv2
 import numpy as np
@@ -37,15 +37,23 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.ink import InkProcessor
-from bookreviver.plugins.kit.cv_image import WHITE, ink_height, write_png
-from bookreviver.plugins.kit.tess import SYMBOL_LEVEL, LanguageParams, install_languages, recognized_symbols, tesseract
+from bookreviver.plugins.kit.cv_image import WHITE, ink_height, scan_area, write_png
+from bookreviver.plugins.kit.tess import (
+    ANY_CONFIDENCE,
+    FULL_CONFIDENCE,
+    SYMBOL_LEVEL,
+    LanguageParams,
+    install_languages,
+    recognized_symbols,
+    tesseract,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from numpy.typing import NDArray
+    from tesserocr import PyResultIterator
 
-    from bookreviver.domain.step_settings import OcrLanguage
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput, StepResult
 
@@ -69,9 +77,23 @@ SIDE_REACH_LIMIT: float = 1.0
 NARROW_SIDE_REACH: float = 0.15
 
 
+# Unicode general categories distinguish printed symbols from marks.
+# Other_Number includes superscript digits and vulgar fractions.
+MARK_CATEGORIES = ('M', 'P')
+NOTATION_CATEGORIES = ('S', 'No')
+DOTTED_LETTERS = 'ij\N{CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I}\N{CYRILLIC SMALL LETTER JE}'
+CANONICAL_COMPOSITION: Final = 'NFC'
+CANONICAL_DECOMPOSITION: Final = 'NFD'
+NO_EXTRA_CHARACTERS = ''
+
+
 class DespeckleParams(LanguageParams):
     """How much is taken for dust, and whether the marks that belong to the letters are kept.
 
+    :ivar protect_symbols: Retain recognised marks and dotted letters.
+    :ivar protect_notation: Retain printed symbols and raised or lowered type.
+    :ivar protected_characters: Additional case-sensitive characters.
+    :ivar minimum_confidence: Minimum confidence for an OCR veto.
     :ivar max_area_mm2: Physical size limit, or zero for relative strength.
     :ivar strength: 1 removes the smallest specks, 3 the largest.
     :ivar side_reach: How far beside a letter a speck is kept, in letter heights.
@@ -105,11 +127,38 @@ class DespeckleParams(LanguageParams):
         title='Protect recognized punctuation and accents',
         description='Use Tesseract to preserve the ink of recognized punctuation and accents.',
     )
+    protect_notation: bool = Field(
+        default=False,
+        title='Protect symbols and indices',
+        description='Keep recognized Unicode symbols, fractions, superscripts and subscripts using Tesseract.',
+    )
+    protected_characters: str = Field(
+        default=NO_EXTRA_CHARACTERS,
+        title='Extra characters to protect',
+        description='Enter individual OCR characters to keep, for example x or v. Case matters.',
+    )
+    minimum_confidence: float = Field(
+        default=ANY_CONFIDENCE,
+        ge=ANY_CONFIDENCE,
+        le=FULL_CONFIDENCE,
+        allow_inf_nan=False,
+        title='Minimum OCR confidence (%)',
+        description='Only protect recognized characters at or above this confidence. Zero accepts all.',
+    )
     protect_diacritics: bool = Field(
         default=True,
         title='Protect dots and accents',
         description='Protect dots and accents up to half a letter height above or below the ink',
     )
+
+    @property
+    def uses_ocr(self) -> bool:
+        """Request recognition only if a protection rule can use it.
+
+        :returns: Whether a symbol can veto removal.
+        :rtype: bool
+        """
+        return self.protect_symbols or self.protect_notation or bool(self.protected_characters)
 
 
 def _pixel_limit(area: float, step_input: StepInput) -> int | None:
@@ -218,9 +267,44 @@ def is_mark(text: str) -> bool:
     """
     # Canonical decomposition exposes the accent on precomposed letters such as ё, ї and й.
     return any(
-        c in 'ij\N{CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I}\N{CYRILLIC SMALL LETTER JE}'
-        or unicodedata.category(c).startswith(('M', 'P'))
-        for c in unicodedata.normalize('NFD', text)
+        c in DOTTED_LETTERS or unicodedata.category(c).startswith(MARK_CATEGORIES)
+        for c in unicodedata.normalize(CANONICAL_DECOMPOSITION, text)
+    )
+
+
+def protects_symbol(item: PyResultIterator, params: DespeckleParams, extra: frozenset[str]) -> bool:
+    """Decide whether recognised ink must survive the area filter.
+
+    :param item: Tesseract iterator positioned at a symbol.
+    :type item: PyResultIterator
+    :param params: Enabled protection rules and minimum confidence.
+    :type params: DespeckleParams
+    :param extra: User-selected characters in canonical composition.
+    :type extra: frozenset[str]
+    :returns: Whether to protect components intersecting this symbol.
+    :rtype: bool
+    """
+    if item.Confidence(SYMBOL_LEVEL) < params.minimum_confidence:
+        return False
+
+    text = item.GetUTF8Text(SYMBOL_LEVEL)
+    if not text:
+        return False
+
+    if params.protect_symbols and is_mark(text):
+        return True
+
+    # NFC equates composed and decomposed letters without equating case,
+    # superscripts and ordinary digits as compatibility folding would.
+    if extra and not extra.isdisjoint(unicodedata.normalize(CANONICAL_COMPOSITION, text)):
+        return True
+
+    # Indices can be ordinary letters in the OCR stream. Use Tesseract's
+    # baseline classification instead of guessing a geometric threshold.
+    return params.protect_notation and (
+        item.SymbolIsSuperscript()
+        or item.SymbolIsSubscript()
+        or any(unicodedata.category(c).startswith(NOTATION_CATEGORIES) for c in text)
     )
 
 
@@ -230,7 +314,7 @@ class Despeckle(InkProcessor, ModelUser):
     params_model = DespeckleParams
     spec = ProcessorSpec(
         key='cleanup.despeckle',
-        version='4',
+        version='6',
         title='Despeckle',
         summary='Removes dust and specks from the page',
         stage=Stage.CLEANUP,
@@ -256,21 +340,22 @@ class Despeckle(InkProcessor, ModelUser):
         """
         install_languages(self.settings)
 
-    def _recognized(self, ink: NDArray[np.bool_], language: OcrLanguage) -> NDArray[np.bool_]:
+    def _recognized(self, ink: NDArray[np.bool_], params: DespeckleParams) -> NDArray[np.bool_]:
         """Locate disconnected marks on the binary text layer without pictures.
 
         :param ink: Text pixels.
         :type ink: NDArray[np.bool_]
-        :param language: Installed OCR language.
-        :type language: OcrLanguage
+        :param params: Recognition language and symbol rules.
+        :type params: DespeckleParams
         :returns: Mask of protected OCR symbols.
         :rtype: NDArray[np.bool_]
         """
         protected = np.zeros_like(ink)
-        with tesseract(self.settings, language) as engine:
+        extra = frozenset(unicodedata.normalize(CANONICAL_COMPOSITION, params.protected_characters))
+        with tesseract(self.settings, params.language) as engine:
             engine.SetImage(Image.fromarray(np.multiply(~ink, WHITE, dtype=np.uint8)))
             for item in recognized_symbols(engine=engine):
-                if is_mark(item.GetUTF8Text(SYMBOL_LEVEL) or ''):
+                if protects_symbol(item, params, extra):
                     left, top, right, bottom = item.BoundingBox(SYMBOL_LEVEL)
                     protected[top:bottom, left:right] = True
         return protected
@@ -290,9 +375,17 @@ class Despeckle(InkProcessor, ModelUser):
         limit = _pixel_limit(params.max_area_mm2, step_input)
 
         ink, _ = self.ink_of(image, step_input)
-        recognize = partial(self._recognized, ink, params.language) if params.protect_symbols else None
-        removed, count = SpeckFinder(ink, params, pixel_limit=limit).find(recognize)
-
+        # Generated margins are not evidence of font size. Both connected
+        # components and OCR operate on the same measured scan, then the
+        # mask is placed back in sheet coordinates for the editor.
+        area = scan_area(step_input.input_data, ink.shape, step_input.scale)
+        layer = ink[area]
+        recognize = partial(self._recognized, layer, params) if params.uses_ocr else None
+        local, count = SpeckFinder(layer, params, pixel_limit=limit).find(recognize)
+        removed = local
+        if local.shape != ink.shape:
+            removed = np.zeros_like(ink)
+            removed[area] = local
         cleaned = image.copy()
         cleaned[removed] = WHITE
 

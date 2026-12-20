@@ -23,7 +23,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.sources import COLOR_MODE_KEY
 from bookreviver.domain.stages import ReviewReason
-from bookreviver.domain.versions import PageSize, VersionData
+from bookreviver.domain.versions import PageSize, VersionData, physical_dpi
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -220,8 +220,8 @@ def write_png(image: Samples, path: Path, *, facts: MetadataMap | None = None) -
     :type facts: MetadataMap | None
     :raises ConflictError: If the file cannot be written.
     """
-    dpi = facts.get(VersionData.DPI) if facts else None
-    if isinstance(dpi, int | float) and dpi > 0:
+    dpi = physical_dpi(facts.get(VersionData.DPI)) if facts else None
+    if dpi is not None:
         # OpenCV drops physical resolution. Pillow writes the PNG pHYs chunk in the same encoding pass.
         pixels = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) if image.ndim == COLOR_PLANES else image
         try:
@@ -249,7 +249,7 @@ def image_data(image: Samples, facts: MetadataMap, color_mode: ColorMode) -> dic
     """
     height, width = image.shape[:2]
     dpi = facts.get(VersionData.DPI)
-    size = PageSize(width_px=width, height_px=height, dpi=dpi if isinstance(dpi, int | float) and dpi > 0 else None)
+    size = PageSize(width_px=width, height_px=height, dpi=physical_dpi(dpi))
     data: dict[str, object] = {**size.as_data(), COLOR_MODE_KEY: color_mode.value}
     data.update({key.value: facts[key] for key in CARRIED_DATA if key in facts})
     return data
@@ -270,29 +270,33 @@ def scan_area(facts: MetadataMap, shape: tuple[int, ...], scale: float) -> tuple
     stored = facts.get(VersionData.SCAN_FRAME)
     if not isinstance(stored, dict):
         return slice(None), slice(None)
-    framed = frame_slices(Rect.from_data(stored).scaled(scale))
-    rows, columns = (slice(*part.indices(length)[:2]) for part, length in zip(framed, shape[:2], strict=True))
-    if rows.start >= rows.stop or columns.start >= columns.stop:
+    area = Rect.from_data(stored).scaled(scale)
+    height, width = shape[:2]
+    # Round shared pixel-cell boundaries once, including at fractional preview scales.
+    left, top = max(0, round(area.left)), max(0, round(area.top))
+    right = min(width, round(area.left + area.width))
+    bottom = min(height, round(area.top + area.height))
+    if left >= right or top >= bottom:
         message = 'The placed scan lies outside the current page.'
         raise ConflictError(message)
+    return slice(top, bottom), slice(left, right)
 
-    return rows, columns
 
-
-def frame_slices(area: Rect) -> tuple[slice, slice]:
+def frame_slices(area: Rect, shape: tuple[int, ...]) -> tuple[slice, slice]:
     """Turn a frame in the pixels of a raster into the rows and the columns it covers.
 
-    Every step that cuts the same frame rounds its edges here, so the cells a frame covers are the same at any scale,
-    a fractional one of a preview included.
+    Every step that cuts the same frame takes here every pixel the frame touches, so the cells a frame covers are the
+    same at any scale, a fractional one of a preview included.
 
     :param area: The frame, scaled to the raster.
     :type area: Rect
-    :returns: The slices of the rows and the columns, which start at 0 at the least.
+    :param shape: The dimensions of the raster, which bound the slices.
+    :type shape: tuple[int, ...]
+    :returns: The slices of the rows and the columns.
     :rtype: tuple[slice, slice]
     """
-    rows = slice(max(0, round(area.top)), max(0, round(area.top + area.height)))
-    columns = slice(max(0, round(area.left)), max(0, round(area.left + area.width)))
-    return rows, columns
+    left, top, right, bottom = area.pixel_bounds(shape[1], shape[0])
+    return slice(top, bottom), slice(left, right)
 
 
 def content_frame_of(facts: MetadataMap, scale: float = 1.0) -> Rect | None:

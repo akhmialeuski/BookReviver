@@ -79,7 +79,7 @@ class Eraser(ModelProcessor):
     params_model = EraserParams
     spec = ProcessorSpec(
         key='cleanup.eraser',
-        version='2',
+        version='3',
         title='Fill zones',
         summary='Paints over the areas that were brushed',
         stage=Stage.CLEANUP,
@@ -129,8 +129,9 @@ class Eraser(ModelProcessor):
         frame = content_frame_of(facts)
 
         data = image_data(image, facts, color_mode) | source_size_data(image, step_input.scale)
-        if VersionData.PICTURE_REGIONS in facts:
-            data[VersionData.PICTURE_REGIONS] = facts[VersionData.PICTURE_REGIONS]
+        for key in (VersionData.PICTURE_REGIONS, VersionData.PICTURE_GRID, VersionData.SCAN_FRAME):
+            if key in facts:
+                data[key] = facts[key]
         if frame is not None:
             data[VersionData.CONTENT_FRAME] = frame.to_data()
 

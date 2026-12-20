@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from bookreviver.plugins.cleanup.density import ThreeDyes, TwoDyes, on_white
+from bookreviver.plugins.cleanup.density import ThreeDyes, TwoDyes
 
 INK = '#7F7F7F'
 FIRST = '#7F3F1F'
@@ -76,20 +76,42 @@ class TestThreeDyes:
         tolerance = np.finfo(float).eps * np.linalg.cond(basis) * np.linalg.norm(density, axis=0).max()
         np.testing.assert_allclose(actual[0], expected, atol=tolerance)
 
+    @pytest.mark.parametrize('dtype', [np.uint8, np.float32])
+    def test_dark_overlap_preserves_fractional_counts(self, dtype: type[np.uint8 | np.float32]) -> None:
+        """Compare a dark stroke against an independent double-precision solution.
 
-class TestOnWhite:
-    """Tests for on_white."""
-
-    @pytest.mark.parametrize(('local', 'expected'), [(True, '#889280'), (False, '#88917f')])
-    def test_paper_reference(self, *, local: bool, expected: str) -> None:
-        """Match each illumination method's quantisation, including a half count.
-
-        :param local: Select local closing.
-        :type local: bool
-        :param expected: Corrected RGB.
-        :type expected: str
+        :param dtype: The closing or fitted background representation.
+        :type dtype: type[np.uint8] | type[np.float32]
         """
-        assert on_white('#808040', '#f0e080', local=local) == expected
+        paper = np.array([251, 211, 123])
+        samples = np.array([[125, 105, 61], [125, 52, 15], [31, 105, 30]])
+        overlap = np.array([7, 12, 1])
+
+        basis = np.log(256 / (1 + samples * 255 / paper)).T
+        observed = np.log(256 / (1 + overlap * 255 / paper))
+        coefficients = np.linalg.solve(basis, observed)
+        assert np.all(coefficients > 0)
+
+        expected = np.rint(256 * np.exp(-coefficients[0] * basis[:, 0].mean()) - 1)
+
+        model = ThreeDyes('#7d693d', '#7d340f', '#1f691e', '#fbd37b')
+        scan = overlap[::-1].astype(np.uint8).reshape(1, 1, 3)
+        field = paper[::-1].reshape(1, 1, 3)
+        background = field.astype(np.uint8) if dtype is np.uint8 else field.astype(np.float32)
+
+        np.testing.assert_equal(model.separate(scan, strength=1, background=background)[0, 0], expected)
+
+    def test_one_saturated_stain_with_another_free(self) -> None:
+        """Recover ink when only the first stain reaches its upper bound."""
+        # The KKT residual is orthogonal to ink and the second stain and has
+        # positive dot product with the first, so increasing it would help.
+        basis = np.array([[1, 1, 1], [3, 2, 1], [2, 1, 3]])
+        density = (np.array([1, 1, 0.5]) @ basis + [2, -1, -1]) * np.log(2)
+        model = ThreeDyes(INK, FIRST, SECOND)
+
+        actual = model.ink_density(density[None, None, :], bounded=True)
+
+        np.testing.assert_allclose(actual, np.log(2))
 
 
 class TestTwoDyes:
@@ -109,3 +131,12 @@ class TestTwoDyes:
         grey = np.full((3, 4, 3), int(INK[1:3], 16), dtype=np.uint8)
 
         assert np.array_equal(TwoDyes(INK, FIRST).separate(grey, strength=1), grey[:, :, 0])
+
+    def test_bounded_stain_recovers_ink(self) -> None:
+        """Keep absorption beyond the measured stain even along its exact colour ray."""
+        scan = np.array([[[3, 15, 63]]], dtype=np.uint8)
+        paper = np.full_like(scan, 255)
+        dyes = TwoDyes(INK, FIRST)
+
+        np.testing.assert_array_equal(dyes.separate(scan, 1, background=paper), 255)
+        np.testing.assert_array_equal(dyes.separate(scan, 1, background=paper, bounded=True), 63)

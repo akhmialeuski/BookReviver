@@ -11,8 +11,13 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageChops, ImageDraw
 
+from bookreviver.domain.geometry import Rect
+from bookreviver.domain.versions import VersionData
+
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from bookreviver.domain.metadata import MetadataMap
 
 PAPER: int = 255
 INK: int = 0
@@ -210,3 +215,31 @@ def png_bytes(image: Image.Image) -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, format='PNG')
     return buffer.getvalue()
+
+
+def framed_scan(directory: Path, scale: float) -> tuple[Path, MetadataMap, Image.Image]:
+    """Draw a scan whose printed frame runs along its four edges, placed within white padding on a larger sheet.
+
+    :param directory: Directory of the file to make.
+    :type directory: Path
+    :param scale: Scale of the sheet, below one for a preview.
+    :type scale: float
+    :returns: The sheet, the data that places the scan on it, and the page a step that keeps the edges makes of it at
+              that scale, with the frame grey and the paper white.
+    :rtype: tuple[Path, MetadataMap, Image.Image]
+    """
+    paper = (240, 200, 160)
+    scan = Image.new('RGB', (120, 160), tuple(value // 2 for value in paper))
+    scan.paste(paper, (4, 4, 116, 156))
+
+    sheet = Image.new('RGB', (200, 240), 'white')
+    sheet.paste(scan, (40, 40))
+
+    size = (round(sheet.width * scale), round(sheet.height * scale))
+    source = save(sheet.resize(size, Image.Resampling.NEAREST), directory / 'tight.png')
+    facts: MetadataMap = {VersionData.SCAN_FRAME: Rect(left=40, top=40, width=120, height=160).to_data()}
+
+    expected = Image.new('RGB', sheet.size, 'white')
+    expected.paste((128, 128, 128), (40, 40, 160, 200))
+    expected.paste('white', (44, 44, 156, 196))
+    return source, facts, expected.resize(size, Image.Resampling.NEAREST)

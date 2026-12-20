@@ -90,6 +90,97 @@ def test_body_reference_excludes_the_footnote(tmp_path: Path) -> None:
     assert body.data[VersionData.REFERENCE_HEIGHT] == all_text.data[VersionData.REFERENCE_HEIGHT]
 
 
+@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+def test_rare_letter_requires_sufficient_evidence(tmp_path: Path) -> None:
+    """Check samples, review and repeated letters against the real OCR engine.
+
+    :param tmp_path: Processing directory.
+    :type tmp_path: Path
+    """
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+    src = SCANS_DIR / 'book_clean_page.jpg'
+    minimum = 15
+    params = {'letter': 'э', 'minimum_confidence': 80, 'minimum_count': minimum, 'trust_letter': True}
+    facts = {VersionData.CONTENT_FRAME.value: Rect(left=61, top=81, width=518, height=728).to_data()}
+
+    rare = run_on(processor, src, tmp_path, params, facts=facts)
+    assert 0 < rare.data[VersionData.REFERENCE_COUNT] < minimum
+    assert rare.review is not None
+    assert not rare.data[VersionData.MATCH_TYPE]
+    assert not rare.data[VersionData.REFERENCE_HEIGHT]
+
+    group = run_on(processor, src, tmp_path, {**params, 'additional_letters': 'оесооэ'}, facts=facts)
+    stats = group.data[VersionData.REFERENCE_GLYPHS]
+
+    assert set(stats) == set('эоес')
+    assert stats['э'] == rare.data[VersionData.REFERENCE_GLYPHS]['э']
+    assert group.data[VersionData.REFERENCE_COUNT] == sum(v['count'] for v in stats.values())
+    assert group.data[VersionData.MATCH_TYPE]
+    assert group.review is None
+    assert {v['height'] for v in stats.values()} == {group.data[VersionData.REFERENCE_HEIGHT]}
+
+
+@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+def test_fractional_frame_matches_placement_pixels(tmp_path: Path) -> None:
+    """Measure the same pixels as Margins and abstain for empty intersections."""
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
+    fractional, integral, outside = (
+        run_on(
+            processor,
+            SCANS_DIR / 'book_clean_page.jpg',
+            tmp_path,
+            {'additional_letters': 'есэ', 'trust_letter': True},
+            facts={VersionData.CONTENT_FRAME: frame.to_data()},
+        )
+        for frame in (
+            Rect(left=61.6, top=81.6, width=516.8, height=726.8),
+            Rect(left=61, top=81, width=518, height=728),
+            Rect(left=-10, top=0, width=10, height=200),
+        )
+    )
+
+    assert integral.data[VersionData.REFERENCE_COUNT] > 0
+    assert fractional.data[VersionData.REFERENCE_GLYPHS] == integral.data[VersionData.REFERENCE_GLYPHS]
+    assert outside.data[VersionData.REFERENCE_COUNT] == 0
+    assert not outside.data[VersionData.MATCH_TYPE]
+    assert outside.review is not None
+
+
+@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+def test_minimum_distinct_lines_controls_dpi_override(tmp_path: Path) -> None:
+    """Retain statistics for review when too few different lines have the requested characters.
+
+    :param tmp_path: Output directory.
+    :type tmp_path: Path
+    """
+    processor = TextSize()
+    processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+    source = SCANS_DIR / 'book_clean_page.jpg'
+
+    params: dict[str, object] = {
+        'additional_letters': '\N{CYRILLIC SMALL LETTER IE}\N{CYRILLIC SMALL LETTER ES}',
+        'trust_letter': True,
+        'balance_lines': True,
+    }
+
+    sample = run_on(processor, source, tmp_path, params)
+    lines = sample.data[VersionData.REFERENCE_LINES]
+    assert sample.data[VersionData.REFERENCE_COUNT] > lines > 1
+
+    accepted = run_on(processor, source, tmp_path, {**params, 'minimum_lines': lines})
+    rejected = run_on(processor, source, tmp_path, {**params, 'minimum_lines': lines + 1})
+
+    assert accepted.data[VersionData.MATCH_TYPE]
+    assert accepted.data[VersionData.REFERENCE_HEIGHT] == sample.data[VersionData.REFERENCE_HEIGHT]
+    assert not rejected.data[VersionData.MATCH_TYPE]
+    assert rejected.data[VersionData.REFERENCE_HEIGHT] == 0
+    assert rejected.data[VersionData.REFERENCE_GLYPHS] == sample.data[VersionData.REFERENCE_GLYPHS]
+    assert rejected.review is not None
+
+
 def test_a_step_without_an_image_is_refused(tmp_path: Path) -> None:
     """Verify the step refuses an input that has no image before it looks for a model.
 

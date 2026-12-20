@@ -27,6 +27,7 @@ the version the transform ``mesh(key)``.
 
 from typing import TYPE_CHECKING, Annotated, Literal, override
 
+from attrs import frozen
 from pydantic import ConfigDict, Field, RootModel, Tag
 
 from bookreviver.core.plugins import ModelUser
@@ -36,9 +37,9 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.column_lines import ColumnLines, row_error
+from bookreviver.plugins.geometry.column_lines import BodyColumns, ColumnLines, row_error
+from bookreviver.plugins.geometry.corner_fit import MAX_GUTTER_PERCENT
 from bookreviver.plugins.geometry.dewarp_methods import (
-    MAX_GUTTER_PERCENT,
     MIN_CURVES,
     PageEdgesMethod,
     TextLinesMethod,
@@ -73,6 +74,15 @@ KEPT_SOURCE: str = 'original'
 # The name of the count of the table cells the check of a corrected table matched
 MATCHED_CELLS: str = 'cells'
 NOT_CONFIGURED: str = 'The method uvdoc needs the models directory of the settings, which this processor was not given.'
+
+
+@frozen
+class VerificationContext:
+    """Shared page scale, model location and result metadata for the entire comparison."""
+
+    scale: float
+    settings: ProcessorSettings | None
+    data: dict[str, object]
 
 
 class BendParams(Params):
@@ -120,6 +130,11 @@ class TextLinesParams(ResidualParams):
         title=METHOD_TITLE,
         description='A curve is fitted through the middle of each line of text, and every line is made straight',
     )
+    separate_diagonals: bool = Field(
+        default=False,
+        title='Separate diagonally touching lines',
+        description='Use four-connectivity so corner contact alone keeps tightly spaced rows separate.',
+    )
     min_lines: int = Field(
         default=5,
         ge=2,
@@ -139,6 +154,11 @@ class PageEdgesParams(ResidualParams):
 
     model_config = ConfigDict(title='Top and bottom edges of the sheet')
 
+    independent_gutters: bool = Field(
+        default=False,
+        title='Measure all four corners',
+        description='Fit separate left and right curl widths on both edges. Overrides the other gutter widths.',
+    )
     auto_gutter: bool = Field(
         default=False,
         title='Measure gutter width',
@@ -157,6 +177,15 @@ class PageEdgesParams(ResidualParams):
         title=METHOD_TITLE,
         description='The top and the bottom edge of the sheet are made straight, for pages with few lines of text',
     )
+
+    @property
+    def local_mesh(self) -> bool:
+        """Select the piecewise mesh for edited local edge fits.
+
+        :returns: Whether the configured fit uses local hinges.
+        :rtype: bool
+        """
+        return self.independent_gutters or self.auto_gutter or self.gutter_percent > 0
 
 
 class UvDocParams(BendParams):
@@ -182,11 +211,16 @@ class UvDocParams(BendParams):
         description='For a single table with closed cells, including sideways tables. Overrides text comparison. '
         'Keep UVDoc only when cell matching succeeds and rectangularity improves.',
     )
+    separate_diagonals: bool = Field(
+        default=False,
+        title='Separate diagonally touching lines',
+        description='Use four-connectivity so corner contact alone keeps tightly spaced rows separate.',
+    )
     verification_columns: int = Field(
         default=1,
-        ge=1,
+        ge=0,
         title='Columns for text verification',
-        description='Split line measurements into equal-width columns. For multiple columns compare the original, '
+        description='Zero selects Heron body columns. Positive counts use equal widths. Multiple columns compare '
         'paper edges and UVDoc without fitting a single curve across unrelated lines.',
     )
     verification_span: int = Field(
@@ -199,6 +233,11 @@ class UvDocParams(BendParams):
         default=False,
         title='Select the straightest text',
         description='Compare the same source lines after mapping each candidate back to the scan.',
+    )
+    independent_gutters: bool = Field(
+        default=False,
+        title='Measure all four corners',
+        description='Fit separate left and right curl widths on both edges. Overrides the other gutter widths.',
     )
     auto_gutter: bool = Field(
         default=False,
@@ -224,14 +263,33 @@ class UvDocParams(BendParams):
         description='A neural network predicts how the page is bent; it is downloaded the first time it is used',
     )
 
+    def measure(
+        self, image: Samples, span: float, body: BodyColumns | None, field: FlatteningField | None = None
+    ) -> ColumnLines:
+        """Use the same source column assignment on both sides of the remap.
+
+        :param image: Scan or rendered candidate.
+        :type image: Samples
+        :param span: Light correction window.
+        :type span: float
+        :param body: Optional model segmentation.
+        :type body: BodyColumns | None
+        :param field: Backward map of a rendered candidate.
+        :type field: FlatteningField | None
+        :returns: Independent line measurements.
+        :rtype: ColumnLines
+        """
+        if body is not None:
+            return body.measure(image, span, separate_diagonals=self.separate_diagonals, field=field)
+        return ColumnLines.measure(image, self.verification_columns, span, separate_diagonals=self.separate_diagonals)
+
     def verify(
         self,
         image: Samples,
         flat: Samples,
         found: Flattening,
         *,
-        step_input: StepInput,
-        data: dict[str, object],
+        context: VerificationContext,
     ) -> ReviewReason | None:
         """Check the requested kind of visual evidence before saving the warp.
 
@@ -241,20 +299,24 @@ class UvDocParams(BendParams):
         :type flat: Samples
         :param found: Candidate mapping.
         :type found: Flattening
-        :param step_input: Source and preview scale.
-        :type step_input: StepInput
-        :param data: Result diagnostics.
-        :type data: dict[str, object]
+        :param context: Scale, models and diagnostics for this page.
+        :type context: VerificationContext
         :returns: Reason to retain the input or None on success.
         :rtype: ReviewReason | None
         """
+        data = context.data
         if self.verify_table:
-            return self._check_table(image, flat, found, step_input=step_input, data=data)
+            return self._check_table(image, flat, found, context)
 
         if self.verify_text and not self.compare_methods:
-            span = self.verification_span * step_input.scale
-            original = ColumnLines.measure(image, self.verification_columns, span)
-            candidate = ColumnLines.measure(flat, self.verification_columns, span)
+            span = self.verification_span * context.scale
+            body = BodyColumns.detect(image, context.settings) if not self.verification_columns else None
+            original = self.measure(image, span, body)
+
+            if body is not None:
+                data[VersionData.DEWARP_COLUMN_LINES] = [len(c) for c in original.columns]
+
+            candidate = self.measure(flat, span, body, found.field)
             score = original.score(candidate, found.field)
 
             data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE if isinstance(score, ReviewReason) else self.method.value
@@ -266,7 +328,7 @@ class UvDocParams(BendParams):
         return None
 
     def _check_table(
-        self, image: Samples, flat: Samples, found: Flattening, *, step_input: StepInput, data: dict[str, object]
+        self, image: Samples, flat: Samples, found: Flattening, context: VerificationContext
     ) -> ReviewReason | None:
         """Keep the correction only if the cells of the ruled table match and became more rectangular.
 
@@ -276,17 +338,16 @@ class UvDocParams(BendParams):
         :type flat: Samples
         :param found: Candidate mapping.
         :type found: Flattening
-        :param step_input: Source and preview scale.
-        :type step_input: StepInput
-        :param data: Result diagnostics, which get the errors of the two grids once their cells match.
-        :type data: dict[str, object]
+        :param context: Scale of the page, and the diagnostics that get the errors of the two grids once their
+            cells match.
+        :type context: VerificationContext
         :returns: Reason to retain the input or None on success.
         :rtype: ReviewReason | None
         """
-        check = check_grid(image, flat, found.field, self.verification_span * step_input.scale)
+        check = check_grid(image, flat, found.field, self.verification_span * context.scale)
         if check.matched is not None:
             before, after = check.matched
-            data[VersionData.GRID_ERRORS] = {
+            context.data[VersionData.GRID_ERRORS] = {
                 MATCHED_CELLS: len(before.cells),
                 KEPT_SOURCE: before.error,
                 self.method.value: after.error,
@@ -313,7 +374,7 @@ class Dewarp(ModelProcessor, ModelUser):
     params_model = DewarpParams
     spec = ProcessorSpec(
         key='geometry.dewarp',
-        version='8',
+        version='13',
         title='Dewarp',
         summary='Straightens lines bent into the gutter',
         stage=Stage.GEOMETRY,
@@ -380,14 +441,13 @@ class Dewarp(ModelProcessor, ModelUser):
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
-
+        context = VerificationContext(step_input.scale, self.settings, data)
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
 
         found: Flattening | Unfound
         flat: Samples | None = None
-        local = isinstance(params, PageEdgesParams) and (params.auto_gutter or params.gutter_percent > 0)
-
+        local = isinstance(params, PageEdgesParams) and params.local_mesh
         if manual is not None:
             found = Flattening(
                 field=FlatteningField.from_mesh(manual, image.shape[1], local=local),
@@ -396,8 +456,7 @@ class Dewarp(ModelProcessor, ModelUser):
                 confidence=MANUAL_CONFIDENCE,
             )
         elif isinstance(params, UvDocParams) and params.compare_methods and not params.verify_table:
-            found, flat = self._compare(params, image, color_mode, data, step_input.scale)
-            local = isinstance(found, Flattening) and found.gutter_widths is not None
+            found, flat = self._compare(params, image, color_mode, context)
         else:
             found = self._search(params, image)
 
@@ -405,8 +464,7 @@ class Dewarp(ModelProcessor, ModelUser):
             data |= {VersionData.LINES: found.lines, VersionData.CONFIDENCE: 0.0, VersionData.SKIPPED: True}
             self._record_mesh(data, found.mesh, step_input.scale)
             return self._unchanged(step_input, color_mode, data, found.reason)
-
-        bend = found.field.bend(convergence=local)
+        bend = found.field.bend()
         data |= {VersionData.BEND: bend, VersionData.LINES: found.lines}
         self._quality(data, found)
         self._record_mesh(data, found.mesh, step_input.scale)
@@ -419,7 +477,7 @@ class Dewarp(ModelProcessor, ModelUser):
         if flat is None:
             flat = found.field.remap(image, color_mode)
         verification = params if manual is None and isinstance(params, UvDocParams) else None
-        if verification and (reason := verification.verify(image, flat, found, step_input=step_input, data=data)):
+        if verification and (reason := verification.verify(image, flat, found, context=context)):
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, reason)
 
@@ -444,6 +502,8 @@ class Dewarp(ModelProcessor, ModelUser):
         :param found: Selected mapping.
         :type found: Flattening
         """
+        if found.corner_widths is not None:
+            data[VersionData.CORNER_WIDTHS] = [list(pair) for pair in found.corner_widths]
         if found.gutter_widths is not None:
             data[VersionData.GUTTER_WIDTHS] = list(found.gutter_widths)
         if found.residual is not None:
@@ -452,7 +512,7 @@ class Dewarp(ModelProcessor, ModelUser):
             data[VersionData.CONFIDENCE] = found.confidence
 
     def _compare(
-        self, params: UvDocParams, image: Samples, mode: ColorMode, data: dict[str, object], scale: float
+        self, params: UvDocParams, image: Samples, mode: ColorMode, context: VerificationContext
     ) -> tuple[Flattening | Unfound, Samples | None]:
         """Rank independent 2-D and line-based fits on the same source raster.
 
@@ -462,17 +522,21 @@ class Dewarp(ModelProcessor, ModelUser):
         :type image: Samples
         :param mode: Interpolation mode for this raster.
         :type mode: ColorMode
-        :param data: Destination for measured deviations and selected method.
-        :type data: dict[str, object]
-        :param scale: Raster scale relative to the input scan.
-        :type scale: float
+        :param context: Scale, models and diagnostics for this page.
+        :type context: VerificationContext
         :returns: Winning field and verified raster, or a review reason and no raster.
         :rtype: tuple[Flattening | Unfound, Samples | None]
         """
-        span = params.verification_span * scale
-        original = ColumnLines.measure(image, params.verification_columns, span)
+        data = context.data
+        span = params.verification_span * context.scale
+        body = BodyColumns.detect(image, context.settings) if not params.verification_columns else None
+        original = params.measure(image, span, body)
+        if body is not None:
+            data[VersionData.DEWARP_COLUMN_LINES] = [len(c) for c in original.columns]
+
         rows = original.rows
         data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE
+
         if len(rows) < MIN_CURVES:
             return Unfound(lines=len(rows), reason=ReviewReason.FEW_LINES), None
 
@@ -481,24 +545,30 @@ class Dewarp(ModelProcessor, ModelUser):
         best = row_error(rows)
         scores = {KEPT_SOURCE: best}
         data[VersionData.DEWARP_RMS] = scores
+
         winner: tuple[Flattening | Unfound, Samples | None] = (
             Unfound(lines=len(rows), reason=ReviewReason.NOT_APPLIED),
             None,
         )
 
-        edges = PageEdgesParams(gutter_percent=params.gutter_percent, auto_gutter=params.auto_gutter)
+        edges = PageEdgesParams(
+            gutter_percent=params.gutter_percent,
+            auto_gutter=params.auto_gutter,
+            independent_gutters=params.independent_gutters,
+        )
+
         # The cubic text fit extrapolates each line across the whole sheet. Two
         # unrelated columns would give crossing control curves at the same height.
-        choices = (TextLinesParams(), edges, params) if params.verification_columns == 1 else (edges, params)
+        choices = (TextLinesParams(), edges, params) if len(original.columns) == 1 else (edges, params)
+
         for choice in choices:
             # Reuse the exact samples that established the original RMS and line count.
             fit = self._search(choice, image, rows)
-            local = isinstance(choice, PageEdgesParams) and (choice.auto_gutter or choice.gutter_percent > 0)
-            if isinstance(fit, Unfound) or fit.field.bend(convergence=local) < params.min_bend:
+            if isinstance(fit, Unfound) or fit.field.bend() < params.min_bend:
                 continue
 
             raster = fit.field.remap(image, mode)
-            candidate = ColumnLines.measure(raster, params.verification_columns, span)
+            candidate = params.measure(raster, span, body, fit.field)
             score = original.score(candidate, fit.field, require_improvement=False)
             if not isinstance(score, ReviewReason):
                 scores[choice.method.value] = score
@@ -532,11 +602,14 @@ class Dewarp(ModelProcessor, ModelUser):
         """
         match params:
             case TextLinesParams():
-                return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find(rows)
+                return TextLinesMethod(image, min_lines=params.min_lines, max_residual=params.max_residual).find(
+                    rows, separate_diagonals=params.separate_diagonals
+                )
             case PageEdgesParams():
                 return PageEdgesMethod(
                     image,
                     max_residual=params.max_residual,
+                    independent=params.independent_gutters,
                     gutter_percent=None if params.auto_gutter else params.gutter_percent,
                 ).find()
             case _:

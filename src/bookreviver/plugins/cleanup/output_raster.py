@@ -4,9 +4,12 @@ from typing import TYPE_CHECKING, Final
 
 import cv2
 import numpy as np
+from attrs import frozen
 
-from bookreviver.domain.geometry import Point, Transform, TransformKind, Zone
-from bookreviver.plugins.kit.cv_image import WHITE, scan_area
+from bookreviver.domain.geometry import Point, Rect, Regions, Transform, TransformKind, Zone
+from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit.cv_image import WHITE, content_frame_of, scan_area
+from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Samples
@@ -81,6 +84,54 @@ class OutputRaster:
         self.page = np.full((height, width, *scan.shape[2:]), WHITE, dtype=np.uint8)
         self.page[self.area] = resized
 
+    def placement_data(self, step_input: StepInput) -> dict[str, object]:
+        """Keep the reserved frame, scan extent and physical scale in output coordinates.
+
+        :param step_input: Source metadata and preview scale.
+        :type step_input: StepInput
+        :returns: Placement metadata for later ink steps.
+        :rtype: dict[str, object]
+        """
+        facts = step_input.input_data
+        data: dict[str, object] = {}
+        if frame := content_frame_of(facts):
+            data[VersionData.CONTENT_FRAME] = frame.scaled(self.factor).to_data()
+        if VersionData.SCAN_FRAME in facts:
+            data[VersionData.SCAN_FRAME] = self.scan_frame(step_input.scale).to_data()
+        if self.factor > NO_ENLARGEMENT:
+            data[VersionData.DPI] = float(facts[VersionData.DPI]) * self.factor
+        return data
+
+    def scan_frame(self, scale: float) -> Rect:
+        """Report the actual placed sample extent in full output coordinates.
+
+        :param scale: Preview resolution relative to full output.
+        :type scale: float
+        :returns: Measured scan without synthetic padding.
+        :rtype: Rect
+        """
+        # Use the actual resized dimensions and placement. Independent
+        # rounding of left and right would lose the final pixel on ties.
+        rows, columns = self.area
+        height, width = self.page.shape[:2]
+        left, right, _ = columns.indices(width)
+        top, bottom, _ = rows.indices(height)
+        return Rect(left=left, top=top, width=right - left, height=bottom - top).scaled(1 / scale)
+
+    def sheet(self, layer: Samples) -> Samples:
+        """Put a corrected scan back on the common white sheet.
+
+        :param layer: Single or multiple corrected channels.
+        :type layer: Samples
+        :returns: The layer with the original sheet dimensions.
+        :rtype: Samples
+        """
+        if layer.shape[:2] == self.page.shape[:2]:
+            return layer
+        result = np.full((*self.page.shape[:2], *layer.shape[2:]), WHITE, dtype=np.uint8)
+        result[self.area] = layer
+        return result
+
     def transform(self) -> Transform:
         """Record the actual mapping including any fractional displacement.
 
@@ -107,6 +158,40 @@ class OutputRaster:
             points=tuple(Point(x=p.x * self.ratio + self.dx, y=p.y * self.ratio + self.dy) for p in zone.points),
         )
 
+    def grid(self, native: int) -> PictureGrid:
+        """Describe the sampling grid for edits made before enlargement.
+
+        :param native: Number of initial detections made directly on the output.
+        :type native: int
+        :returns: Mapping for reapplying the protection mask during cleanup.
+        :rtype: PictureGrid
+        """
+        return PictureGrid(self.ratio, self.dx, self.dy, native)
+
+
+# The third label leaves a native detection untouched. Zero explicitly removes it.
+_UNTOUCHED = WHITE
+
+
+@frozen
+class PictureGrid:
+    """Map source pixel cells and ordered corrections onto the output sheet."""
+
+    ratio: float
+    dx: float
+    dy: float
+    native: int
+
+    def scaled(self, factor: float) -> PictureGrid:
+        """Carry an existing selection into a preview of the output.
+
+        :param factor: Preview ratio relative to full output dimensions.
+        :type factor: float
+        :returns: Projection into preview pixels.
+        :rtype: PictureGrid
+        """
+        return PictureGrid(self.ratio * factor, self.dx * factor, self.dy * factor, self.native)
+
     def inverse(self, zone: Zone) -> Zone:
         """Bring an output polygon back to editor coordinates.
 
@@ -119,3 +204,30 @@ class OutputRaster:
             mode=zone.mode,
             points=tuple(Point(x=(p.x - self.dx) / self.ratio, y=(p.y - self.dy) / self.ratio) for p in zone.points),
         )
+
+    def paint(self, shape: tuple[int, ...], regions: Regions) -> Samples:
+        """Resample ordered source labels at output pixel centres without interpolating classes.
+
+        :param shape: Output shape.
+        :type shape: tuple[int, ...]
+        :param regions: Polygons in output coordinates, with native detections first.
+        :type regions: Regions
+        :returns: Protection mask for the final raster.
+        :rtype: Samples
+        """
+        if self.ratio <= NO_ENLARGEMENT or self.native == len(regions.zones):
+            return PictureZones.paint(shape, regions)
+        # A polygon vertex denotes a pixel centre. Scaling vertices alone
+        # drops the final row and column. Rasterise on the selection grid,
+        # then take the nearest source label using half-open pixel cells.
+        height, width = shape[:2]
+        rows, cols = round(height / self.ratio), round(width / self.ratio)
+        source = Regions(zones=tuple(self.inverse(zone) for zone in regions.zones[self.native :]))
+        labels = PictureZones.paint((rows, cols), source, initial=_UNTOUCHED if self.native else 0)
+        y = np.floor((np.arange(height) + 0.5 - self.dy) / self.ratio).astype(np.intp)
+        x = np.floor((np.arange(width) + 0.5 - self.dx) / self.ratio).astype(np.intp)
+        enlarged = labels[np.ix_(y.clip(0, rows - 1), x.clip(0, cols - 1))]
+        if self.native:
+            native = PictureZones.paint(shape, Regions(zones=regions.zones[: self.native]))
+            np.copyto(enlarged, native, where=enlarged == _UNTOUCHED)
+        return np.asarray(enlarged, dtype=np.uint8)

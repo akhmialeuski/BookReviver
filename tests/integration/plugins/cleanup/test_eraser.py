@@ -177,7 +177,9 @@ class TestEraser:
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         """
-        output = run_step(fx_eraser, _page(tmp_path), tmp_path, facts={VersionData.CONTENT_FRAME: FRAME})
+        facts = {VersionData.CONTENT_FRAME.value: FRAME, VersionData.SCAN_FRAME.value: FRAME}
+        output = run_step(fx_eraser, _page(tmp_path), tmp_path, facts=facts)
+        assert output.data[VersionData.SCAN_FRAME] == FRAME
         assert output.image is not None
         erased = read_gray(output.image)
         inside = erased[80:220, 100:300]

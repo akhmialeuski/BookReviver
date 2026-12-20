@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 from typing import TYPE_CHECKING, Any, Self
 
@@ -54,7 +55,9 @@ class VersionData(LabeledStrEnum):
     LINES = 'lines', 'Number of lines of text or edges of the sheet a dewarping followed'
     DEWARP_CHOICE = 'dewarp_choice', 'Method with the smallest verified horizontal line error'
     GRID_ERRORS = 'grid_errors', 'Matched table cells and mean rectangularity errors before and after UVDoc'
+    DEWARP_COLUMN_LINES = 'dewarp_column_lines', 'Source line counts by detected body column'
     DEWARP_RMS = 'dewarp_rms', 'Median row RMS for the same matched source lines across candidates'
+    CORNER_WIDTHS = 'corner_widths', 'Curl widths in percent, left and right for top then bottom'
     GUTTER_WIDTHS = 'gutter_widths', 'Fitted curl widths in percent of the paper, top then bottom'
     BEND = 'bend', 'How far the lines of the page were bent, in pixels for each thousand of its width'
     RESIDUAL = 'residual', 'How far the lines still deviate from straight after dewarping, in pixels per thousand'
@@ -66,15 +69,19 @@ class VersionData(LabeledStrEnum):
     THRESHOLD = 'threshold', 'Threshold of the page when the method has one for the whole page'
     BLOCKS = 'layout_blocks', 'Typed page blocks in reading order, in full page coordinates'
     PAPER_SAMPLE = 'paper_sample', 'Median paper colour of a page in RGB'
+    PICTURE_GRID = 'picture_grid', 'Sampling grid for picture masks enlarged after selection'
     PICTURE_REGIONS = 'picture_regions', 'Ordered picture polygons in full output pixels, including manual edits'
     ZONES = 'zones', 'Picture zones of the page in the pixels of the full image the step read'
     SPECKS = 'specks', 'Number of specks the step removed'
     CONTENT_TYPE = 'content_type', 'What the page shows: text, a colour picture or a black-and-white one'
     PICTURE_SHARE = 'picture_share', 'Share of the page that pictures cover, from 0 to 1'
     CONTENT_BOX = 'content_box', 'Content box the step placed on the page, in the pixels of the full image it read'
+    DPI_CORRECTED = 'dpi_corrected', 'Scan resolution calibrated manually before type matching'
     SCAN_DPI = 'scan_dpi', 'Input DPI before placement, zero if unknown'
     REFERENCE_HEIGHT = 'reference_height', 'Median height of the reference character'
-    REFERENCE_COUNT = 'reference_count', 'Occurrences of the reference character'
+    REFERENCE_COUNT = 'reference_count', 'Occurrences of the reference characters'
+    REFERENCE_LINES = 'reference_lines', 'Distinct OCR lines containing accepted reference symbols'
+    REFERENCE_GLYPHS = 'reference_glyphs', 'Median height and count by accepted character'
     MATCH_TYPE = 'match_type', 'Use the reference character even for an inconsistent scan resolution'
     GLYPH_HEIGHT = 'glyph_height', 'Median body glyph height in input pixels'
     BLOCK_SCALE = 'block_scale', 'Factor the step scaled the content box by when it placed it on the page'
@@ -131,6 +138,19 @@ class ProcessorRef:
     version: str = field(validator=validators.min_len(1))
 
 
+def physical_dpi(value: object) -> float | None:
+    """Read a usable resolution without treating a boolean flag as one dot per inch.
+
+    :param value: Untrusted scan metadata.
+    :type value: object
+    :returns: Positive finite resolution or None if the scale is unknown.
+    :rtype: float | None
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
 @frozen(kw_only=True)
 class PageSize:
     """The size of a page image in pixels and the resolution it was made at, as a base version records them.
@@ -159,7 +179,7 @@ class PageSize:
         width, height, dpi = (data.get(key) for key in (VersionData.WIDTH_PX, VersionData.HEIGHT_PX, VersionData.DPI))
         if not (isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0):
             return None
-        return cls(width_px=width, height_px=height, dpi=dpi if isinstance(dpi, int | float) and dpi > 0 else None)
+        return cls(width_px=width, height_px=height, dpi=physical_dpi(dpi))
 
     def as_data(self) -> dict[str, Any]:
         """Return the size as the data of a base version, which leaves out an unknown resolution.
