@@ -414,11 +414,13 @@ def letter_height(block: Samples, scale: float, pitch: float | None) -> float:
     :rtype: float
     """
     gray = cv2.cvtColor(block, cv2.COLOR_BGR2GRAY) if block.ndim == COLOR_PLANES else block
+
     # Otsu adapts to the paper brightness. Eight-connectivity keeps diagonals together.
     _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
     heights = np.asarray(stats[1:, cv2.CC_STAT_HEIGHT], dtype=np.float64) / scale
     areas = np.asarray(stats[1:, cv2.CC_STAT_AREA], dtype=np.int32)
+
     # A component spanning multiple lines cannot represent a single body glyph. An isolated line has no pitch.
     if pitch:
         within = heights < pitch

@@ -80,6 +80,39 @@ RETAINED_PITCH_PX: float = 24.0
 CHAPTER_PITCH_PX: float = 32.0
 BODY_SHEET_PX: tuple[int, int] = (FIXED_WIDTH_PX, FIXED_HEIGHT_PX)
 TURNED_SHEET_PX: tuple[int, int] = (FIXED_HEIGHT_PX, FIXED_WIDTH_PX)
+# A page of the book whose selection holds the running text and a band of notes under it, and pages without notes
+NOTES_PAGE_WIDTH_PX: int = 600
+NOTES_FRAME_HEIGHT_PX: int = 900
+NOTES_BODY_HEIGHT_PX: int = 600
+NOTES_LINE_PX: int = 20
+NOTES_BOOK_LENGTH: int = 24
+ANNOTATED_COUNT: int = 7
+NOTES_NARROW_WIDTH_PX: int = 400
+NOTES_SHORT_HEIGHT_PX: int = 500
+# The share of the complete height a page with notes keeps when its reduction is limited to 8 percent
+NOTE_RETAINED_SHARE: float = 0.92
+# An annotated page wider than the block the other pages give, so the sheet reduces it to the width of the block
+WIDE_NOTES_WIDTH_PX: int = 700
+NOTES_COVERAGE: float = 95.0
+ORDINARY_BLOCK: BlockMeasure = BlockMeasure(
+    width=NOTES_PAGE_WIDTH_PX, height=NOTES_BODY_HEIGHT_PX, line_height=NOTES_LINE_PX
+)
+ANNOTATED_BLOCK: BlockMeasure = BlockMeasure(
+    width=NOTES_PAGE_WIDTH_PX,
+    height=NOTES_FRAME_HEIGHT_PX,
+    line_height=NOTES_LINE_PX,
+    body_height=NOTES_BODY_HEIGHT_PX,
+)
+COMPLETE_BLOCK: BlockMeasure = evolve(ANNOTATED_BLOCK, body_height=None)
+NO_MARGINS: dict[str, object] = dict.fromkeys(
+    (
+        NormalizeParam.MARGIN_TOP,
+        NormalizeParam.MARGIN_BOTTOM,
+        NormalizeParam.MARGIN_INNER,
+        NormalizeParam.MARGIN_OUTER,
+    ),
+    0,
+)
 SMALLEST_AREA: dict[str, object] = {
     NormalizeParam.HEIGHT_COVERAGE.value: COMPACT_COVERAGE,
     NormalizeParam.MINIMUM_AREA.value: True,
@@ -533,3 +566,86 @@ class TestPageSettingRetained:
             width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, line_height=RETAINED_PITCH_PX
         )
         assert PageSetting.retained([version]) is None
+
+
+class TestBookSizeSetsNotesAside:
+    """Tests for BookSize.by_the_book on pages whose selection holds detached notes."""
+
+    @pytest.mark.parametrize('minimum_area', [True, False])
+    @pytest.mark.parametrize('width', [0, NOTES_NARROW_WIDTH_PX])
+    def test_repeated_footnotes_leave_book_height_alone(self, width: int, *, minimum_area: bool) -> None:
+        """Verify a mixed book with identical body print sizes the same before and after classification.
+
+        :param width: Optional fixed sheet width.
+        :type width: int
+        :param minimum_area: Request joint coverage.
+        :type minimum_area: bool
+        """
+        params: MetadataMap = {NormalizeParam.PAGE_WIDTH: width, NormalizeParam.MINIMUM_AREA: minimum_area}
+        regular = [ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - ANNOTATED_COUNT)
+
+        expected = BookSize(regular).by_the_book(params)
+        before = BookSize(regular + [COMPLETE_BLOCK] * ANNOTATED_COUNT).by_the_book(params)
+        after = BookSize(regular + [ANNOTATED_BLOCK] * ANNOTATED_COUNT)
+
+        assert before[NormalizeParam.PAGE_HEIGHT] > expected[NormalizeParam.PAGE_HEIGHT]
+        assert after.by_the_book(params) == expected
+        assert after.measured(params) == BookSize(regular).measured(params)
+
+    def test_preserve_complete_frame_without_a_peer_or_with_explicit_template(self) -> None:
+        """Verify a selection remains authoritative when a separate body estimate is unsuitable."""
+        expected = BookSize([COMPLETE_BLOCK]).by_the_book({})
+
+        assert BookSize([ANNOTATED_BLOCK]).by_the_book({}) == expected
+        assert BookSize([ANNOTATED_BLOCK, evolve(ORDINARY_BLOCK, keep_type=True)]).by_the_book({}) == expected
+        assert BookSize([ORDINARY_BLOCK, ANNOTATED_BLOCK], reference=ANNOTATED_BLOCK).by_the_book({}) == expected
+
+        fixed: MetadataMap = {NormalizeParam.PAGE_HEIGHT: NOTES_SHORT_HEIGHT_PX}
+        assert BookSize([ORDINARY_BLOCK, ANNOTATED_BLOCK]).by_the_book(fixed) == BookSize(
+            [ORDINARY_BLOCK, COMPLETE_BLOCK]
+        ).by_the_book(fixed)
+
+    @pytest.mark.parametrize('count', [1, ANNOTATED_COUNT])
+    @pytest.mark.parametrize('minimum_area', [False, True])
+    def test_rare_notes_keep_their_reserve_after_statistical_selection(self, count: int, *, minimum_area: bool) -> None:
+        """Verify an excluded outlier still sets a lower bound when the reader limits reduction.
+
+        :param count: Number of tall pages.
+        :type count: int
+        :param minimum_area: Whether joint area optimisation runs.
+        :type minimum_area: bool
+        """
+        protected = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
+        ordinary = [ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - count)
+        book = BookSize(ordinary + [protected] * count)
+        params: MetadataMap = {
+            NormalizeParam.MINIMUM_AREA: minimum_area,
+            NormalizeParam.MARGIN_TOP: 0,
+            NormalizeParam.MARGIN_BOTTOM: 0,
+        }
+
+        assert book.by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE
+        assert BookSize([protected]).by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_FRAME_HEIGHT_PX
+
+        template = BookSize([*ordinary, protected], reference=ORDINARY_BLOCK)
+        assert template.by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
+
+    @pytest.mark.parametrize('minimum_area', [False, True])
+    def test_note_reserve_follows_the_width_fit(self, *, minimum_area: bool) -> None:
+        """Verify a wide annotated page reserves its share of the height it keeps after the width fit.
+
+        :param minimum_area: Whether the width and the height are chosen jointly.
+        :type minimum_area: bool
+        """
+        wide = evolve(ANNOTATED_BLOCK, width=WIDE_NOTES_WIDTH_PX, note_min_scale=NOTE_RETAINED_SHARE)
+        book = BookSize([ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - 1) + [wide])
+        params: MetadataMap = {
+            **NO_MARGINS,
+            NormalizeParam.HEIGHT_COVERAGE: NOTES_COVERAGE,
+            NormalizeParam.MINIMUM_AREA: minimum_area,
+        }
+
+        automatic = book.by_the_book(params)
+        fixed = book.by_the_book({**params, NormalizeParam.PAGE_WIDTH: automatic[NormalizeParam.PAGE_WIDTH]})
+
+        assert automatic[NormalizeParam.PAGE_HEIGHT] == fixed[NormalizeParam.PAGE_HEIGHT]

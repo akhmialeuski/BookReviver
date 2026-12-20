@@ -439,6 +439,20 @@ class TestTextSize:
         detect.assert_not_called()
         assert VersionData.BODY_HEIGHT_PX not in result.data
 
+    def test_reduction_without_a_selection_runs_no_layout(self, tmp_path: Path) -> None:
+        """Verify a page without a content frame keeps its complete height and costs no Heron run.
+
+        :param tmp_path: Geometry output directory.
+        :type tmp_path: Path
+        """
+        params = {**MOCKED_PARAMS, MAX_NOTE_REDUCTION: NOTE_REDUCTION}
+
+        with patch(ENGINE), patch(DETECT) as detect, patch(ITERATE, return_value=[_letter()]):
+            result = run_on(TextSize(), CLEAN_PAGE, tmp_path, params)
+
+        detect.assert_not_called()
+        assert VersionData.BODY_HEIGHT_PX not in result.data
+
     def test_ordinary_paragraph_needs_no_note_reserve(self, tmp_path: Path) -> None:
         """A page without detached bands must remain an ordinary reference.
 

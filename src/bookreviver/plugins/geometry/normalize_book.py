@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
+    from bookreviver.plugins.geometry.block_fit import Dimensions
 
 NOTHING_TO_MEASURE: str = (
     'Margins has not placed any page of the book yet, so there is nothing to measure. Run the Geometry stage first.'
@@ -102,6 +103,9 @@ class BlockMeasure:
     :ivar limit: The largest change of size the step of the page allowed, in percent, or None to take the one of the
                  step being measured.
     :ivar requested: Type targets from a fresh first pass, before automatic fields are filled.
+    :ivar body_height: Height of the main text without detached notes and running heads, in the pixels of the box,
+                       or None to size the book by the complete box.
+    :ivar note_min_scale: Smallest share of the complete box the sheet keeps for this page, zero for no reserve.
     """
 
     width: float
@@ -117,13 +121,13 @@ class BlockMeasure:
     body_height: float | None = None
     note_min_scale: float = 0.0
 
-    def for_height(self, fitted: tuple[float, float]) -> tuple[float, float]:
+    def for_height(self, fitted: Dimensions) -> Dimensions:
         """Scale the layout height by the same similarity as the complete page.
 
         :param fitted: Full block after physical and width constraints.
-        :type fitted: tuple[float, float]
+        :type fitted: Dimensions
         :returns: Unchanged width and the height used only for sizing.
-        :rtype: tuple[float, float]
+        :rtype: Dimensions
         """
         if self.body_height is None:
             return fitted
@@ -523,7 +527,7 @@ class BookSize:
 
     def _scaled_boxes(
         self, target: TypeTarget, current: MetadataMap | None, constraint: SheetConstraint | None
-    ) -> tuple[list[tuple[float, float]], list[tuple[float, float]], float]:
+    ) -> tuple[list[Dimensions], list[Dimensions], list[tuple[Dimensions, float]]]:
         """Project complete and ordinary text extents into book pixels.
 
         :param target: Shared type and resolution.
@@ -532,13 +536,14 @@ class BookSize:
         :type current: MetadataMap | None
         :param constraint: Fixed axis when estimating the other dimension.
         :type constraint: SheetConstraint | None
-        :returns: Fallback boxes, eligible text boxes and the minimum height for notes.
-        :rtype: tuple[list[tuple[float, float]], list[tuple[float, float]], float]
+        :returns: Fallback boxes, eligible text boxes, and each box with detached notes with the share of its height
+                  the sheet keeps for it.
+        :rtype: tuple[list[Dimensions], list[Dimensions], list[tuple[Dimensions, float]]]
         """
-        boxes: list[tuple[float, float]] = []
-        text: list[tuple[float, float]] = []
-        complete: list[tuple[float, float]] = []
-        reserve = 0.0
+        boxes: list[Dimensions] = []
+        text: list[Dimensions] = []
+        complete: list[Dimensions] = []
+        notes: list[tuple[Dimensions, float]] = []
         has_ordinary = False
 
         for measure in self._extent_sources:
@@ -570,7 +575,7 @@ class BookSize:
                 else:
                     # Apply the lower bound after the empirical quantile. A rare note
                     # may be outside the Tukey fence and still needs its reserved space.
-                    reserve = max(reserve, box[1] * measure.note_min_scale)
+                    notes.append((box, measure.note_min_scale))
                 text.append(measure.for_height(box))
 
         # A sheet based only on abbreviated frames would reduce every page.
@@ -578,7 +583,7 @@ class BookSize:
         if not has_ordinary or (constraint and constraint.height):
             text = complete
 
-        return boxes, text, reserve
+        return boxes, text, notes
 
     def _block(
         self,
@@ -607,7 +612,7 @@ class BookSize:
         :returns: Dimensions and the scale of the common margins.
         :rtype: BookBlock
         """
-        boxes, text, reserve = self._scaled_boxes(target, current, constraint)
+        boxes, text, notes = self._scaled_boxes(target, current, constraint)
 
         if text and constraint is not None:
             # The fixed axis has already imposed its uniform reduction. Estimate
@@ -623,6 +628,11 @@ class BookSize:
         else:
             width = max((box[0] for box in boxes), default=0.0)
             height = max((box[1] for box in boxes), default=0.0)
+
+        # A page wider than the block is reduced to its width first, as the heights above are. A fixed side has
+        # already fitted every box, so its notes are not fitted twice.
+        fitted = width if constraint is None else math.inf
+        reserve = max((tall * min(1.0, fitted / wide) * share for (wide, tall), share in notes), default=0.0)
 
         scale = MarginScale.from_dpi(target.dpi) if target.dpi else MarginScale.from_block(width)
         return BookBlock(width=width, height=max(height, reserve), scale=scale)
