@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from bookreviver.domain.step_settings import BinarizationMethod
-from bookreviver.plugins.cleanup.thresholds import ALGORITHMS, MIN_WINDOW_PX, MaskedWindow
+from bookreviver.plugins.cleanup.binarize_params import MIN_WINDOW_PX
+from bookreviver.plugins.cleanup.thresholds import ALGORITHMS, MaskedWindow
 from bookreviver.plugins.kit.cv_image import WHITE
 
 LOCAL = (BinarizationMethod.SAUVOLA, BinarizationMethod.WOLF, BinarizationMethod.NICK, BinarizationMethod.BRADLEY)
