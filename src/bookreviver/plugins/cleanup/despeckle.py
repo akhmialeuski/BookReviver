@@ -191,12 +191,12 @@ class SpeckFinder:
     def __init__(self, ink: NDArray[np.bool_], params: DespeckleParams, *, pixel_limit: int | None = None) -> None:
         """Join the ink into components and work out the line height of the page.
 
-        :param pixel_limit: Calibrated maximum area, excluded from the reference letters.
-        :type pixel_limit: int | None
         :param ink: True where the pixel is black.
         :type ink: NDArray[np.bool_]
         :param params: The parameters of the step.
         :type params: DespeckleParams
+        :param pixel_limit: Calibrated maximum area, excluded from the reference letters.
+        :type pixel_limit: int | None
         """
         self._params = params
         # Eight-connected labelling keeps diagonal strokes intact when testing the area of a component.

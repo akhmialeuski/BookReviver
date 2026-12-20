@@ -75,12 +75,12 @@ class ColumnLines:
 
         :param image: Original or corrected raster.
         :type image: Samples
-        :param separate_diagonals: Require edge contact in the closed mask.
-        :type separate_diagonals: bool
         :param count: Requested number of equal-width columns.
         :type count: int
         :param span: Width of the illumination window in raster pixels, zero to leave the light intact.
         :type span: float
+        :param separate_diagonals: Require edge contact in the closed mask.
+        :type separate_diagonals: bool
         :returns: Independently measured rows with full-page coordinates.
         :rtype: Self
         """
@@ -138,12 +138,12 @@ class ColumnLines:
     def score(self, result: Self, field: FlatteningField, *, require_improvement: bool = True) -> float | ReviewReason:
         """Score a proposed correction only on corresponding source baselines.
 
-        :param require_improvement: Reject a tie or regression unless the caller ranks several scores.
-        :type require_improvement: bool
         :param result: Rows on the candidate page.
         :type result: Self
         :param field: Mapping from candidate samples back to the original page.
         :type field: FlatteningField
+        :param require_improvement: Reject a tie or regression unless the caller ranks several scores.
+        :type require_improvement: bool
         :returns: Comparable RMS or the reason to retain the original.
         :rtype: float | ReviewReason
         """
@@ -176,7 +176,11 @@ class ColumnLines:
 
 @frozen
 class BodyColumns:
-    """One source segmentation shared by every candidate, including models that shift text sideways."""
+    """One source segmentation shared by every candidate, including models that shift text sideways.
+
+    :ivar labels: The column of each pixel of the scan, counted from one, and zero outside the paragraphs of the body.
+    :ivar count: How many columns the body has.
+    """
 
     labels: Maps
     count: int

@@ -83,10 +83,10 @@ def _paper_surface(grid: Planes, tone: Planes, support: Planes) -> Planes:
 
     :param grid: The cells of the shrunk page, with or without colour planes.
     :type grid: Planes
-    :param support: Fraction of each cell covered by observed paper.
-    :type support: Planes
     :param tone: The brightness of each cell.
     :type tone: Planes
+    :param support: Fraction of each cell covered by observed paper.
+    :type support: Planes
     :returns: The surface, of the shape of the grid.
     :rtype: Planes
     """
@@ -176,10 +176,10 @@ def _paper_average(image: Samples | Planes, support: Planes, size: tuple[int, in
 def fitted_light(image: Samples, *, protected: Samples | None = None) -> Planes:
     """Fit the paper surface without quantising the corrected image.
 
-    :param protected: Optional artwork excluded from every reduction and fit.
-    :type protected: Samples | None
     :param image: Grayscale or colour input.
     :type image: Samples
+    :param protected: Optional artwork excluded from every reduction and fit.
+    :type protected: Samples | None
     :returns: Estimated illumination in scanner units.
     :rtype: Planes
     """
@@ -347,10 +347,10 @@ class PictureZones:
 
         :param shape: Page height and width, optionally followed by the channel count.
         :type shape: tuple[int, ...]
-        :param initial: Label outside the selection, distinct from explicit exclusions for overlay masks.
-        :type initial: int
         :param regions: Picture polygons in the coordinates of the current raster.
         :type regions: Regions
+        :param initial: Label outside the selection, distinct from explicit exclusions for overlay masks.
+        :type initial: int
         :returns: A binary plane with one inside the protected pictures.
         :rtype: Samples
         """

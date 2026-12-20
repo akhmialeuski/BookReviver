@@ -566,10 +566,10 @@ class TestGutterEdges:
         :type top: int
         :param bottom: Local displacement of the lower edge.
         :type bottom: int
-        :param widths: Fractions of the sheet affected at the top and bottom.
-        :type widths: tuple[float, float]
         :param left: Mirror the curl to the left.
         :type left: bool
+        :param widths: Fractions of the sheet affected at the top and bottom.
+        :type widths: tuple[float, float]
         :returns: A sheet with a dark horizontal rule halfway down.
         :rtype: Image.Image
         """

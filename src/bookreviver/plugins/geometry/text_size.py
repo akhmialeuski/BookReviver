@@ -47,7 +47,11 @@ type LineBox = tuple[int, int, int, int]
 
 @define
 class GlyphEvidence:
-    """Accepted heights indexed by character and by the parent Tesseract text line."""
+    """Accepted heights indexed by character and by the parent Tesseract text line.
+
+    :ivar characters: Heights of the accepted symbols, by their character.
+    :ivar lines: Heights of the accepted symbols, by the box of the line of text they stand on.
+    """
 
     characters: dict[str, list[float]] = field(factory=dict)
     lines: dict[LineBox, list[float]] = field(factory=dict)
@@ -89,6 +93,11 @@ class TypeParams(LanguageParams):
     """Compare like characters, regardless of leading or the proportion of capitals.
 
     :ivar letter: The character whose height is measured.
+    :ivar additional_letters: Characters printed at the height of the letter in this typeface, measured with it.
+    :ivar minimum_count: Fewest matching symbols that may set the size.
+    :ivar minimum_lines: Fewest distinct lines of text the matching symbols must stand on.
+    :ivar balance_lines: Whether each line of text weighs the same, by the median of the medians of the lines.
+    :ivar minimum_confidence: Least confidence of Tesseract, in percent, at which a symbol is measured.
     :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
     :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
     :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.

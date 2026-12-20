@@ -244,10 +244,10 @@ class BookSize:
     def __init__(self, measures: Sequence[BlockMeasure], *, reference: BlockMeasure | None = None) -> None:
         """Take the line height of the book and bring every box to it.
 
-        :param reference: Optional reference block for automatic sizing or explicit measurement.
-        :type reference: BlockMeasure | None
         :param measures: The measured extents, empty when keeping an existing sheet.
         :type measures: Sequence[BlockMeasure]
+        :param reference: Optional reference block for automatic sizing or explicit measurement.
+        :type reference: BlockMeasure | None
         """
         self._measures = measures
         self._extent_sources = measures if reference is None else (reference,)
@@ -417,12 +417,12 @@ class BookSize:
 
         :param block: The box of the book.
         :type block: BookBlock
+        :param margins: The four margins in millimetres, by the name of the parameter that holds each.
+        :type margins: Mapping[str, float]
         :param dpi: Calibrated book resolution, zero if unavailable.
         :type dpi: float
         :param fixed_width: Explicit sheet width, zero for automatic sizing.
         :type fixed_width: int
-        :param margins: The four margins in millimetres, by the name of the parameter that holds each.
-        :type margins: Mapping[str, float]
         :returns: The width and the height of the page in pixels, by the name of the parameter that holds each.
         :rtype: dict[str, int]
         """
@@ -462,10 +462,10 @@ class BookSize:
     def _text_extent(extents: Sequence[float], coverage: float = PERCENT) -> float:
         """Choose the smallest observed extent covering the requested share of ordinary text pages.
 
-        :param coverage: Required percentage of inliers.
-        :type coverage: float
         :param extents: Widths or heights of the scaled boxes of the pages of text, at least one.
         :type extents: Sequence[float]
+        :param coverage: Required percentage of inliers.
+        :type coverage: float
         :returns: The extent of the text block of the book.
         :rtype: float
         """
@@ -492,16 +492,16 @@ class BookSize:
         A page of text is one whose type the step scales to the target without asking for a review. Without such a
         page the block holds every box.
 
-        :param current: Recipe for legacy measurements, omitted when remeasuring all targets.
-        :type current: MetadataMap | None
-        :param minimum_area: Cover the same text pages in both dimensions when width is automatic.
-        :type minimum_area: bool
-        :param coverage: Required percentage of text pages.
-        :type coverage: float
-        :param fit_width: Available width of a fixed sheet.
-        :type fit_width: float | None
         :param target: Output resolution and type measurements.
         :type target: TypeTarget
+        :param coverage: Required percentage of text pages.
+        :type coverage: float
+        :param minimum_area: Cover the same text pages in both dimensions when width is automatic.
+        :type minimum_area: bool
+        :param fit_width: Available width of a fixed sheet.
+        :type fit_width: float | None
+        :param current: Recipe for legacy measurements, omitted when remeasuring all targets.
+        :type current: MetadataMap | None
         :returns: Dimensions and the scale of the common margins.
         :rtype: BookBlock
         """

@@ -44,7 +44,10 @@ ALGORITHMS: Final[dict[BinarizationMethod, doxapy.Binarization.Algorithms]] = {
 
 
 class InkMask:
-    """Finds the ink of a gray page by a method of Doxa, and moves and rounds its edge."""
+    """Finds the ink of a gray page by a method of Doxa, and moves and rounds its edge.
+
+    :ivar unsmoothed: The ink before its edges were smoothed, or None while they were not.
+    """
 
     NEIGHBOURHOOD_KEYS: ClassVar[frozenset[str]] = frozenset({WINDOW_PARAM, K_PARAM})
 
@@ -101,10 +104,10 @@ class InkMask:
     def otsu(self, selection: Samples | None, *, artwork: Samples | None = None) -> tuple[float, NDArray[np.bool_]]:
         """Calculate a single threshold from the selected histogram and apply it across the page.
 
-        :param artwork: Picture mask excluded from stroke smoothing and thickness adjustment.
-        :type artwork: Samples | None
         :param selection: Nonzero pixels vote in the histogram, or None for the whole scan.
         :type selection: Samples | None
+        :param artwork: Picture mask excluded from stroke smoothing and thickness adjustment.
+        :type artwork: Samples | None
         :returns: The actual threshold and the edge-treated text.
         :rtype: tuple[float, NDArray[np.bool_]]
         """
@@ -134,10 +137,10 @@ class InkMask:
     def finish(self, ink: NDArray[np.bool_], artwork: Samples | None = None) -> NDArray[np.bool_]:
         """Apply the same requested edge treatment to all classifiers.
 
-        :param artwork: Pixels excluded from edge smoothing.
-        :type artwork: Samples | None
         :param ink: Predicted ink mask.
         :type ink: NDArray[np.bool_]
+        :param artwork: Pixels excluded from edge smoothing.
+        :type artwork: Samples | None
         :returns: Ink after optional edge shifts and smoothing.
         :rtype: NDArray[np.bool_]
         """
@@ -186,7 +189,12 @@ STRIP_ROWS = 256
 
 
 class MaskedWindow:
-    """Local thresholds using OpenCV box sums over observed text pixels only."""
+    """Local thresholds using OpenCV box sums over observed text pixels only.
+
+    :ivar gray: Gray samples of the page.
+    :ivar valid: One where a sample is text and may enter a window, zero under protected artwork.
+    :ivar window: Side of the neighbourhood of each threshold, in pixels.
+    """
 
     def __init__(self, gray: Samples, artwork: Samples, window: int) -> None:
         """Keep the scan and the validity mask in the same pixel grid.

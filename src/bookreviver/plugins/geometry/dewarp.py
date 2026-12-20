@@ -111,6 +111,8 @@ class TextLinesParams(ResidualParams):
     """The bend found by the curves of the lines of text.
 
     :ivar method: The lines of text.
+    :ivar separate_diagonals: Whether lines that touch only at a corner are kept apart, by reading the ink in
+                              four-connectivity.
     :ivar min_lines: Fewest lines the bend is taken from.
     """
 
@@ -138,6 +140,8 @@ class TextLinesParams(ResidualParams):
 class PageEdgesParams(ResidualParams):
     """The bend found by the top and the bottom edge of the sheet.
 
+    :ivar independent_gutters: Whether each of the four corners of the sheet has a curled end of its own width, over the
+                               other gutter widths.
     :ivar auto_gutter: Whether the width of each curled end is measured on its edge, over the width given by hand.
     :ivar gutter_percent: Share of each end of an edge fitted on its own, zero for one curve across the sheet.
     :ivar method: The edges of the sheet.
@@ -183,10 +187,15 @@ class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
     :ivar verify_table: Whether a ruled table must keep its cells and come out more rectangular.
-    :ivar verification_columns: The columns of equal width the rows of text are measured in, each on its own.
+    :ivar separate_diagonals: Whether lines that touch only at a corner are kept apart, by reading the ink in
+                              four-connectivity.
+    :ivar verification_columns: The columns of equal width the rows of text are measured in, each on its own, or zero
+                                for the columns of the body that Heron finds.
     :ivar verification_span: Width in pixels of the light correction the rows and the grids are measured on, zero for
                              none.
     :ivar compare_methods: Whether the method that leaves the straightest rows of text is kept.
+    :ivar independent_gutters: Whether each of the four corners of the sheet has a curled end of its own width, over the
+                               other gutter widths.
     :ivar auto_gutter: Whether the width of each curled end is measured on its edge when the methods are compared.
     :ivar gutter_percent: Share of each end of an edge fitted on its own when the methods are compared, zero for one
                           curve across the sheet.

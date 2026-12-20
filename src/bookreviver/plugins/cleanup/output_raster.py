@@ -55,6 +55,7 @@ class OutputRaster:
     :ivar dx: Columns by which the enlarged scan lies off the place its rounded origin gives it.
     :ivar dy: Rows by which the enlarged scan lies off the place its rounded origin gives it.
     :ivar area: The rows and the columns of the page the scan covers.
+    :ivar source: The part of the scan the page covers, before it is enlarged.
     :ivar page: The enlarged sheet, with its margins left white.
     """
 
@@ -239,7 +240,14 @@ _UNTOUCHED = WHITE
 
 @frozen
 class PictureGrid:
-    """Map source pixel cells and ordered corrections onto the output sheet."""
+    """Map source pixel cells and ordered corrections onto the output sheet.
+
+    :ivar ratio: Scale from the coordinates of the editor to the pixels of the output sheet.
+    :ivar dx: Columns by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar dy: Rows by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar native: How many of the first zones were detected on the output itself, so they are painted without mapping
+                  back.
+    """
 
     ratio: float
     dx: float

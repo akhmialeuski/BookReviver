@@ -51,7 +51,11 @@ class PaperParams(Params):
     :ivar book_colour: The one colour of the book, or empty to measure it across the book.
     :ivar colour: The colour the paper becomes when the surface is a sample.
     :ivar span: Side in pixels of the scan of the window whose closing wipes the strokes out of the paper estimate.
+    :ivar edge_ink: Whether a stroke touching the edge of a tight crop stays ink, the closing reading only the samples
+                    of the scan instead of padding past its edge.
     :ivar clear_margins: Whether the space outside the frame of the text is painted with the paper.
+    :ivar keep_margin_text: Whether the text blocks of the Layout outside the frame, such as headers, footnotes and page
+                            numbers, keep their print when the margins are cleared.
     """
 
     surface: Annotated[PaperSurface, labelled(PaperSurface)] = Field(
@@ -177,14 +181,14 @@ def restore(
 
     :param image: BGR input scan.
     :type image: Samples
-    :param excluded: Additional frame exclusion for the page median only.
-    :type excluded: Samples | None
     :param protected: Mask of artwork.
     :type protected: Samples
     :param params: Paper and closing settings.
     :type params: PaperParams
     :param scale: Preview scale.
     :type scale: float
+    :param excluded: Additional frame exclusion for the page median only.
+    :type excluded: Samples | None
     :returns: Restored page, BGR paper value and RGB sample.
     :rtype: tuple[Samples,Samples,str]
     """

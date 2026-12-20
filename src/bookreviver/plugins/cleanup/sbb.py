@@ -131,7 +131,15 @@ def predict(
 
 
 class TileOutput:
-    """Combine reliable predictions, keeping only a binary raster in non-overlapping mode."""
+    """Combine reliable predictions, keeping only a binary raster in non-overlapping mode.
+
+    :ivar ink: The ink of the page, written tile by tile or thresholded once from the blended evidence.
+    :ivar core: Side of the reliable interior of a tile, in pixels.
+    :ivar threshold: Probability of ink above which a pixel is a stroke.
+    :ivar evidence: The weighted sum of the probabilities less the threshold, or None while the tiles do not overlap.
+    :ivar vertical: Weight of each row of a tile, by its first row, where the tiles overlap.
+    :ivar horizontal: Weight of each column of a tile, by its first column, where the tiles overlap.
+    """
 
     def __init__(self, shape: tuple[int, int], core: int, threshold: float) -> None:
         """Prepare a page-sized result.

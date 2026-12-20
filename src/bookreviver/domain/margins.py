@@ -139,7 +139,12 @@ class MarginScale:
 
 @frozen(kw_only=True)
 class AxisPlacement:
-    """One dimension of a block measured from the chosen sheet edge."""
+    """One dimension of a block measured from the chosen sheet edge.
+
+    :ivar extent: Length of the block along the axis.
+    :ivar gap: Distance of the block from the edge of the sheet it is measured from.
+    :ivar reverse: Whether that edge is the right or the bottom one, so the gap is taken from the far end.
+    """
 
     extent: float
     gap: float

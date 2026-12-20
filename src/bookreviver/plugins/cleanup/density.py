@@ -76,12 +76,12 @@ def _absorption(image: Samples, background: Samples | Planes | None, rows: slice
 def ink_weights(sample: str, ink_rgb: str, paper: str = WHITE_PAPER_RGB) -> tuple[Floats, Floats, float]:
     """Solve for ink with both absorbers present and with ink alone.
 
-    :param paper: Paper colour at the samples.
-    :type paper: str
     :param sample: Stain colour as #RRGGBB.
     :type sample: str
     :param ink_rgb: A clean stroke on white paper as #RRGGBB.
     :type ink_rgb: str
+    :param paper: Paper colour at the samples.
+    :type paper: str
     :returns: Linear forms for both components, ink alone and projected density of one stain sample.
     :rtype: tuple[Floats, Floats, float]
     :raises ValueError: If the samples cannot be separated.
@@ -198,14 +198,14 @@ class ThreeDyes(Dyes):
     def __init__(self, ink: str, first: str, second: str, paper: str = WHITE_PAPER_RGB) -> None:
         """Factor the basis once and project the two stains orthogonally to the ink.
 
-        :param paper: Paper colour at the samples.
-        :type paper: str
         :param ink: Printing ink on that paper.
         :type ink: str
         :param first: First stain colour.
         :type first: str
         :param second: Second stain colour.
         :type second: str
+        :param paper: Paper colour at the samples.
+        :type paper: str
         :raises ValueError: For linearly dependent optical densities.
         """
         basis = np.column_stack([_density_vector(rgb, paper) for rgb in (ink, first, second)])
@@ -234,10 +234,10 @@ class ThreeDyes(Dyes):
     def ink_density(self, density: Floats, *, bounded: bool = False) -> Floats:
         """Select the closest feasible optical-density projection for every pixel.
 
-        :param bounded: Limit each stain to one measured sample.
-        :type bounded: bool
         :param density: BGR optical densities for one strip.
         :type density: Floats
+        :param bounded: Limit each stain to one measured sample.
+        :type bounded: bool
         :returns: Mean absorption due to the ink alone.
         :rtype: Floats
         """
@@ -263,14 +263,14 @@ class ThreeDyes(Dyes):
 def three_dyes(ink: str, first: str, second: str, paper: str) -> ThreeDyes:
     """Reuse the same read-only projection matrices across validation and book pages.
 
-    :param paper: Colour of the substrate.
-    :type paper: str
     :param ink: Ink sample.
     :type ink: str
     :param first: First stain.
     :type first: str
     :param second: Second stain.
     :type second: str
+    :param paper: Colour of the substrate.
+    :type paper: str
     :returns: Calibrated projections.
     :rtype: ThreeDyes
     """

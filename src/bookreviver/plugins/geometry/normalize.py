@@ -299,10 +299,11 @@ class Content:
 class PagePlan:
     """Where a box stands on a page of the book, worked out in the pixels of the full page.
 
-    :ivar size: Width and height of the page, as the parameters give them or else as the box and its margins make.
-    :ivar area: The room the margins leave on the page.
+    :ivar pixels_per_mm: Pixels of the full page in a millimetre of its margins.
     :ivar margins: Left, top, right and bottom margin of the page in pixels, by the side of the book the page lies on.
     :ivar margin_names: The parameter that holds the margin of each side of the page, by the name of the side.
+    :ivar size: Width and height of the page, as the parameters give them or else as the box and its margins make.
+    :ivar area: The room the margins leave on the page.
     """
 
     def __init__(

@@ -452,10 +452,10 @@ class RecipeRun(StageWork):
 
         :param recipe: Recipe of the stage the pages are run by.
         :type recipe: Recipe
-        :param inputs: Active settings grouped by book processor.
-        :type inputs: Mapping[str, Sequence[MetadataMap]]
         :param measurements: Fresh versions from every recipe, grouped by the processor that made them.
         :type measurements: Mapping[str, Mapping[PageId, PageVersion]]
+        :param inputs: Active settings grouped by book processor.
+        :type inputs: Mapping[str, Sequence[MetadataMap]]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
         """

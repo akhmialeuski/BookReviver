@@ -176,7 +176,11 @@ class TestTextSize:
 
     @pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
     def test_fractional_frame_matches_placement_pixels(self, tmp_path: Path) -> None:
-        """Measure the same pixels as Margins and abstain for empty intersections."""
+        """Measure the same pixels as Margins and abstain for empty intersections.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        """
         processor = TextSize()
         processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
 

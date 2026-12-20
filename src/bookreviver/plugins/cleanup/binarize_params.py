@@ -301,7 +301,10 @@ class IsolatedWindow(WindowParams):
 
 
 class SauvolaParams(SensitiveParams, IsolatedWindow):
-    """Sauvola, a threshold for each neighbourhood."""
+    """Sauvola, a threshold for each neighbourhood.
+
+    :ivar method: Sauvola.
+    """
 
     model_config = ConfigDict(title='Sauvola')
 
@@ -309,7 +312,10 @@ class SauvolaParams(SensitiveParams, IsolatedWindow):
 
 
 class WolfParams(SensitiveParams, IsolatedWindow):
-    """Wolf, Sauvola with the contrast of the whole page."""
+    """Wolf, Sauvola with the contrast of the whole page.
+
+    :ivar method: Wolf.
+    """
 
     model_config = ConfigDict(title='Wolf')
 
@@ -317,7 +323,10 @@ class WolfParams(SensitiveParams, IsolatedWindow):
 
 
 class ISauvolaParams(SensitiveParams):
-    """ISauvola, Sauvola for a stained page."""
+    """ISauvola, Sauvola for a stained page.
+
+    :ivar method: ISauvola.
+    """
 
     model_config = ConfigDict(title='ISauvola')
 
@@ -325,7 +334,10 @@ class ISauvolaParams(SensitiveParams):
 
 
 class GatosParams(SensitiveParams):
-    """Gatos, a surface of the background under the ink."""
+    """Gatos, a surface of the background under the ink.
+
+    :ivar method: Gatos.
+    """
 
     model_config = ConfigDict(title='Gatos')
 
@@ -333,7 +345,11 @@ class GatosParams(SensitiveParams):
 
 
 class NickParams(SensitiveParams, IsolatedWindow):
-    """NICK, for pages of pale ink, whose coefficient is below zero."""
+    """NICK, for pages of pale ink, whose coefficient is below zero.
+
+    :ivar method: NICK.
+    :ivar k: How far under the mean of the neighbourhood the threshold lies, more so the further below zero.
+    """
 
     model_config = ConfigDict(title='NICK')
 
@@ -348,7 +364,10 @@ class NickParams(SensitiveParams, IsolatedWindow):
 
 
 class SuParams(WindowParams):
-    """Su, which follows the edges of the strokes."""
+    """Su, which follows the edges of the strokes.
+
+    :ivar method: Su.
+    """
 
     model_config = ConfigDict(title='Su')
 
@@ -356,7 +375,10 @@ class SuParams(WindowParams):
 
 
 class BradleyParams(IsolatedWindow):
-    """Bradley, the mean of the neighbourhood."""
+    """Bradley, the mean of the neighbourhood.
+
+    :ivar method: Bradley.
+    """
 
     model_config = ConfigDict(title='Bradley')
 
