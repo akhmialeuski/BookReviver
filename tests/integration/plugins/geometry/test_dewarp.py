@@ -784,7 +784,6 @@ class TestDewarpPageEdges:
         expect(output.image == path)
         assert_expectations()
 
-
     @pytest.mark.parametrize(('upper', 'lower'), [(46, -46), (-35, 25), (12, 65), (31, 31)])
     def test_convergence_with_straight_edges(
         self, fx_dewarp: Processor, tmp_path: Path, upper: int, lower: int
@@ -818,6 +817,7 @@ class TestDewarpPageEdges:
             # A fitted edge on a sampled image can fall on either adjacent pixel.
             for mask in (result, result[::-1]):
                 assert np.ptp(mask.argmax(axis=0)) <= 1
+
 
 class TestDewarpUvDoc:
     """Tests for Dewarp with the UVDoc network, whose model is downloaded and is not in the repository."""

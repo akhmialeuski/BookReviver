@@ -200,7 +200,6 @@ class TestDewarpUvDoc:
         assert rendered
         assert len(rendered) == len({id(field) for field in rendered})
 
-
     def test_verified_binding_rows(self, fx_uvdoc: Processor, tmp_path: Path) -> None:
         """Require a verified improvement on the scan with a diagonal contact after rendering.
 

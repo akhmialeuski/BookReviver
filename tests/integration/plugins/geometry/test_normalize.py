@@ -101,7 +101,9 @@ SPREAD_DPI: float = 450.0
 SPREAD_SHEET: tuple[int, int] = (1300, 1700)
 CLEAN_BODY: Rect = Rect(left=61, top=81, width=518, height=728)
 # Odd extents become half-pixels at the common resolution.
-ODD_BODY: Rect = Rect(left=CLEAN_BODY.left, top=CLEAN_BODY.top, width=CLEAN_BODY.width - 1, height=CLEAN_BODY.height + 1)
+ODD_BODY: Rect = Rect(
+    left=CLEAN_BODY.left, top=CLEAN_BODY.top, width=CLEAN_BODY.width - 1, height=CLEAN_BODY.height + 1
+)
 EDGE_MM: float = 12.0
 
 
@@ -1336,7 +1338,11 @@ class TestBookFormat:
         """
         block = stems(height=32, spacing=60, lines=4)
         result = place(
-            processor=fx_normalize, path=tmp_path, block=block, dpi=600, params={**FORMAT, NormalizeParam.KEEP_TYPE: True}
+            processor=fx_normalize,
+            path=tmp_path,
+            block=block,
+            dpi=600,
+            params={**FORMAT, NormalizeParam.KEEP_TYPE: True},
         )
         assert result.data[VersionData.BLOCK_SCALE] == pytest.approx(0.5)
         assert result.data[VersionData.CONTENT_FRAME] == WORK_AREA.to_data()

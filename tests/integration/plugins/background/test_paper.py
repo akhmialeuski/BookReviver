@@ -137,7 +137,9 @@ class TestPaper:
         zone = Zone(
             mode=ZoneMode.ADD, points=(*(Point(x=x, y=y) for x, y in corners), Point(x=columns.start, y=rows.stop))
         )
-        output = run_on(Paper(), fx_page, tmp_path, {PaperParam.SURFACE: PaperSurface.WHITE}, edit=Regions(zones=(zone,)))
+        output = run_on(
+            Paper(), fx_page, tmp_path, {PaperParam.SURFACE: PaperSurface.WHITE}, edit=Regions(zones=(zone,))
+        )
 
         assert output.image is not None
         with Image.open(output.image) as image:
@@ -169,7 +171,13 @@ class TestPaper:
         expected[10:40, 20:23] = 0
         expected[15:55, 60:90] = image[15:55, 60:90]
 
-        output = run_on(Paper(), source, tmp_path, {PaperParam.SURFACE: PaperSurface.BOOK, PaperParam.BOOK_COLOUR: BOOK_COLOUR, SPAN: 7}, facts=facts)
+        output = run_on(
+            Paper(),
+            source,
+            tmp_path,
+            {PaperParam.SURFACE: PaperSurface.BOOK, PaperParam.BOOK_COLOUR: BOOK_COLOUR, SPAN: 7},
+            facts=facts,
+        )
 
         assert output.image is not None
         with Image.open(output.image) as page:
@@ -225,16 +233,19 @@ class TestPaper:
         with Image.open(paper.image) as restored:
             np.testing.assert_array_equal(np.asarray(restored), np.repeat(expected[:, :, None], 3, axis=2))
 
-        cleaned = run_on(Binarize(), source, tmp_path, {METHOD: BinarizationMethod.OTSU, ILLUMINATION_SPAN: 31, SMOOTH: False})
+        cleaned = run_on(
+            Binarize(), source, tmp_path, {METHOD: BinarizationMethod.OTSU, ILLUMINATION_SPAN: 31, SMOOTH: False}
+        )
 
         assert cleaned.image is not None
         with Image.open(cleaned.image) as bw:
             np.testing.assert_array_equal(np.asarray(bw.convert('L')), expected)
 
-
     @pytest.mark.parametrize('surface', list(PaperSurface))
     @pytest.mark.parametrize('edge', [True, False])
-    def test_artwork_cannot_change_surrounding_paper(self, tmp_path: Path, surface: PaperSurface, *, edge: bool) -> None:
+    def test_artwork_cannot_change_surrounding_paper(
+        self, tmp_path: Path, surface: PaperSurface, *, edge: bool
+    ) -> None:
         """Compare the entire exposed paper as the artwork changes from black to white.
 
         :param tmp_path: Directory for files.
@@ -291,6 +302,7 @@ class TestPaper:
             expected.paste('black', stroke)
         with Image.open(output.image) as result:
             np.testing.assert_array_equal(result, expected)
+
 
 class TestPlacedScan:
     """Tests for a scan placed on a larger sheet, whose paper is measured on the scan alone."""
