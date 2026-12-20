@@ -22,6 +22,7 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import DewarpMethod
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.corner_fit import PERCENT
 from bookreviver.plugins.geometry.dewarp_methods import oriented_grid
 from bookreviver.plugins.geometry.uvdoc import INPUT_SIZE_PX, SAMPLE_MAX, model_input
 from bookreviver.ports.processing import ProcessorSettings, StepInput
@@ -56,6 +57,7 @@ MAX_RESIDUAL: str = 'max_residual'
 MIN_LINES: str = 'min_lines'
 PROPERTIES: str = 'properties'
 UNKNOWN_CASE: str = 'unknown'
+SEPARATE_DIAGONALS: str = 'separate_diagonals'
 # The share of the shift of the right edge that a bend measures at the least, as its inverse
 BEND_SHARE_OF_SHIFT: float = 5.0
 # The confidence a page that is straightened well has at least, the number of lines of a page of three, the fewest
@@ -97,6 +99,37 @@ GRID_ROWS: int = 45
 GRID_COLUMNS: int = 31
 # Colour tones of a page drawn in colour
 COLOUR_TINT: tuple[int, int, int] = (230, 215, 170)
+# A white sheet on black whose upper and lower edges are straight lines that may converge, and the tone between the two
+CONVERGING_PAGE_PX: tuple[int, int] = (780, 1050)
+CONVERGING_MARGIN_PX: int = 100
+PAPER_THRESHOLD: int = 127
+# A sheet whose four corners curl each by its own width, with ruled lines across it that the fit never sees
+CORNER_PAGE_PX: tuple[int, int] = (1000, 1200)
+CORNER_PAPER_LEFT: int = 50
+CORNER_PAPER_WIDTH: int = 900
+CORNER_PIXEL_CENTRE: float = 0.5
+CORNER_TOP: int = 95
+CORNER_BOTTOM: int = 1090
+CORNER_TOP_SLOPE: int = 20
+CORNER_BOTTOM_SLOPE: int = -12
+CORNER_TOP_BENDS: tuple[int, int] = (72, -55)
+CORNER_BOTTOM_BENDS: tuple[int, int] = (-51, -74)
+CORNER_TOP_WIDTHS: tuple[int, int] = (12, 39)
+CORNER_BOTTOM_WIDTHS: tuple[int, int] = (33, 16)
+CORNER_RULE_INTERVALS: int = 10
+CORNER_RULE_RADIUS: int = 3
+CORNER_PAPER_TONE: int = 240
+CORNER_DARK_TONE: int = 15
+CORNER_THRESHOLD: float = (CORNER_PAPER_TONE + CORNER_DARK_TONE) / 2
+CORNER_EDGE_INSET: int = 5
+CORNER_INTERIOR: slice = slice(
+    CORNER_PAPER_LEFT + CORNER_EDGE_INSET, CORNER_PAPER_LEFT + CORNER_PAPER_WIDTH - CORNER_EDGE_INSET
+)
+CORNER_MIDDLE_RULE: slice = slice(550, 650)
+CORNER_EDGE_ERROR_PX: int = 1
+CORNER_RULE_ERROR_PX: int = 2
+CORNER_KNOT_ERROR_PERCENT: float = PERCENT / CORNER_PAPER_WIDTH
+INDEPENDENT_GUTTERS: str = 'independent_gutters'
 
 
 def line_tops() -> list[int]:
@@ -562,10 +595,10 @@ class TestGutterEdges:
         :type top: int
         :param bottom: Local displacement of the lower edge.
         :type bottom: int
-        :param widths: Fractions of the sheet affected at the top and bottom.
-        :type widths: tuple[float, float]
         :param left: Mirror the curl to the left.
         :type left: bool
+        :param widths: Fractions of the sheet affected at the top and bottom.
+        :type widths: tuple[float, float]
         :returns: A sheet with a dark horizontal rule halfway down.
         :rtype: Image.Image
         """
@@ -780,6 +813,86 @@ class TestDewarpPageEdges:
         expect(output.image == path)
         assert_expectations()
 
+    @pytest.mark.parametrize(('upper', 'lower'), [(46, -46), (-35, 25), (12, 65), (31, 31)])
+    def test_convergence_with_straight_edges(
+        self, fx_dewarp: Processor, tmp_path: Path, upper: int, lower: int
+    ) -> None:
+        """Correct opposing and unequal slopes while keeping a rigid tilt for Deskew.
+
+        :param fx_dewarp: The processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Working directory.
+        :type tmp_path: Path
+        :param upper: Rise of the upper paper edge across the page.
+        :type upper: int
+        :param lower: Rise of the lower paper edge across the page.
+        :type lower: int
+        """
+        width, height = CONVERGING_PAGE_PX
+        y, x = np.indices((height, width))
+        position = x / (width - 1) - 0.5
+        paper = (y >= CONVERGING_MARGIN_PX + upper * position) & (y < height - CONVERGING_MARGIN_PX + lower * position)
+        source = save(Image.fromarray(paper.astype(np.uint8) * 255), tmp_path / PAGE_NAME)
+
+        output = run_on(fx_dewarp, source, tmp_path, {METHOD: DewarpMethod.PAGE_EDGES})
+
+        assert output.data[VersionData.SKIPPED] == (upper == lower)
+        assert output.image is not None
+        with Image.open(output.image) as page:
+            result = np.asarray(page) > PAPER_THRESHOLD
+        if upper == lower:
+            np.testing.assert_array_equal(result, paper)
+        else:
+            # A fitted edge on a sampled image can fall on either adjacent pixel.
+            for mask in (result, result[::-1]):
+                assert np.ptp(mask.argmax(axis=0)) <= 1
+
+    def test_four_independent_corners(self, fx_dewarp: Processor, tmp_path: Path) -> None:
+        """Flatten both boundaries and an internal line that was never part of the fit.
+
+        :param fx_dewarp: The processor under test.
+        :type fx_dewarp: Processor
+        :param tmp_path: Working directory.
+        :type tmp_path: Path
+        """
+        width, height = CORNER_PAGE_PX
+        x = np.arange(width)
+        place = (x - CORNER_PAPER_LEFT + CORNER_PIXEL_CENTRE) / CORNER_PAPER_WIDTH
+        top = CORNER_TOP + CORNER_TOP_SLOPE * place
+        bottom = CORNER_BOTTOM + CORNER_BOTTOM_SLOPE * place
+
+        for side, distance in enumerate((place, 1 - place)):
+            top += CORNER_TOP_BENDS[side] * np.maximum(0, 1 - distance * PERCENT / CORNER_TOP_WIDTHS[side]) ** 2
+            bottom += (
+                CORNER_BOTTOM_BENDS[side] * np.maximum(0, 1 - distance * PERCENT / CORNER_BOTTOM_WIDTHS[side]) ** 2
+            )
+
+        y = np.arange(height)[:, None]
+        paper = (x >= CORNER_PAPER_LEFT) & (x < CORNER_PAPER_LEFT + CORNER_PAPER_WIDTH) & (y >= top) & (y <= bottom)
+
+        for fraction in np.arange(1, CORNER_RULE_INTERVALS) / CORNER_RULE_INTERVALS:
+            paper &= np.abs(y - (top + fraction * (bottom - top))) > CORNER_RULE_RADIUS
+
+        page = np.where(paper, CORNER_PAPER_TONE, CORNER_DARK_TONE).astype(np.uint8)
+        source = save(Image.fromarray(page), tmp_path / PAGE_NAME)
+
+        result = run_on(fx_dewarp, source, tmp_path, {METHOD: DewarpMethod.PAGE_EDGES, INDEPENDENT_GUTTERS: True})
+
+        assert result.review is None
+        assert result.image is not None
+        np.testing.assert_allclose(
+            result.data[VersionData.CORNER_WIDTHS],
+            (CORNER_TOP_WIDTHS, CORNER_BOTTOM_WIDTHS),
+            atol=CORNER_KNOT_ERROR_PERCENT,
+        )
+
+        with Image.open(result.image) as output:
+            flat = np.asarray(output.convert('L'))[:, CORNER_INTERIOR]
+
+        assert np.ptp(np.argmax(flat > CORNER_THRESHOLD, axis=0)) <= CORNER_EDGE_ERROR_PX
+        assert np.ptp(np.argmax(flat[::-1] > CORNER_THRESHOLD, axis=0)) <= CORNER_EDGE_ERROR_PX
+        assert np.ptp(np.argmax(flat[CORNER_MIDDLE_RULE] < CORNER_THRESHOLD, axis=0)) <= CORNER_RULE_ERROR_PX
+
 
 class TestDewarpUvDoc:
     """Tests for Dewarp with the UVDoc network, whose model is downloaded and is not in the repository."""
@@ -884,9 +997,10 @@ class TestDewarpParameters:
                 MIN_BEND: 2.0,
                 MAX_RESIDUAL: 3.0,
                 MIN_LINES: 5,
-                'separate_diagonals': False,
+                SEPARATE_DIAGONALS: False,
             }
         )
+
         expect((spec.key, spec.stage, spec.scope) == ('geometry.dewarp', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.MESH)
         assert_expectations()

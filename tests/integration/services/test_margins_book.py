@@ -174,11 +174,10 @@ class TestOnePageSizeForTheBook:
     ) -> None:
         """Verify a plate can determine the sheet by measurement or explicit format on the first run.
 
-        :param fixed_plate: Whether the plate has a complete format and skips the measuring pass.
-        :type fixed_plate: bool
-
         :param fx_cv_kit: The processing kit with the real OpenCV plugins.
         :type fx_cv_kit: ProcessingKit
+        :param fixed_plate: Whether the plate has a complete format and skips the measuring pass.
+        :type fixed_plate: bool
         """
         actor, book_id = await fx_cv_kit.seed_book()
 
@@ -543,13 +542,12 @@ class TestPlatesBesideText:
     ) -> None:
         """The plate recipe selects the first page as a template or requests an automatic fit for one of two pages.
 
-        :param joint: Select by minimum area instead of position.
-        :type joint: bool
-
-        :param fx_open_book: Open the isolated book.
-        :type fx_open_book: BookOpener
         :param fx_cv_kit: Isolated book with real OpenCV processing.
         :type fx_cv_kit: ProcessingKit
+        :param fx_open_book: Open the isolated book.
+        :type fx_open_book: BookOpener
+        :param joint: Select by minimum area instead of position.
+        :type joint: bool
         """
         actor, book_id = await fx_cv_kit.seed_book()
         for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):

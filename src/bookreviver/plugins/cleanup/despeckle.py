@@ -191,12 +191,12 @@ class SpeckFinder:
     def __init__(self, ink: NDArray[np.bool_], params: DespeckleParams, *, pixel_limit: int | None = None) -> None:
         """Join the ink into components and work out the line height of the page.
 
-        :param pixel_limit: Calibrated maximum area, excluded from the reference letters.
-        :type pixel_limit: int | None
         :param ink: True where the pixel is black.
         :type ink: NDArray[np.bool_]
         :param params: The parameters of the step.
         :type params: DespeckleParams
+        :param pixel_limit: Calibrated maximum area, excluded from the reference letters.
+        :type pixel_limit: int | None
         """
         self._params = params
         # Eight-connected labelling keeps diagonal strokes intact when testing the area of a component.
@@ -238,10 +238,12 @@ class SpeckFinder:
             letters[0] = False
             reach = 2 * round(PROTECT_REACH_SHARE * self.line_height) + 1
             across = 2 * round(self._params.side_reach * self.line_height) + 1
+
             # Rectangular dilation tests horizontal and vertical distance separately. Reducing side reach
             # removes dust between stems while keeping the vertical allowance for dots and accents.
             kernel = np.ones((reach, across), dtype=np.uint8)
             near = cv2.dilate(letters.astype(np.uint8)[self._labels], kernel)
+
             # Protect the entire component even if only one pixel touches a letter's neighbourhood.
             touching = specks[self._labels] & (near != 0)
             specks[self._labels[touching]] = False
@@ -368,6 +370,7 @@ class Despeckle(InkProcessor, ModelUser):
         limit = _pixel_limit(params.max_area_mm2, step_input)
 
         ink, _ = self.ink_of(image, step_input)
+
         # Generated margins are not evidence of font size. Both connected
         # components and OCR operate on the same measured scan, then the
         # mask is placed back in sheet coordinates for the editor.
@@ -375,10 +378,12 @@ class Despeckle(InkProcessor, ModelUser):
         layer = ink[area]
         recognize = partial(self._recognized, layer, params) if params.uses_ocr else None
         local, count = SpeckFinder(layer, params, pixel_limit=limit).find(recognize)
+
         removed = local
         if local.shape != ink.shape:
             removed = np.zeros_like(ink)
             removed[area] = local
+
         cleaned = image.copy()
         cleaned[removed] = WHITE
 

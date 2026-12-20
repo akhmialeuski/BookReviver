@@ -235,12 +235,14 @@ class TestRecipes:
         actor, book_id = await fx_cv_kit.seed_book()
         recipes = await recipes_of(fx_cv_kit, actor, book_id, Stage.CLEANUP)
         text, picture = recipes[RecipeKind.TEXT], recipes[RecipeKind.BW_PICTURE]
+
         expect([step.processor_key for step in text.steps] == list(TEXT_CLEANUP_STEPS))
         expect(
             [(step.params.get(MODE_PARAMETER), step.params.get(METHOD_PARAMETER)) for step in text.steps[:1]]
             == [(OutputMode.MIXED, BinarizationMethod.SAUVOLA)]
         )
         expect(text.steps[1].params[STRENGTH_PARAMETER] == TEXT_STRENGTH)
+
         expect([step.processor_key for step in picture.steps] == [CLEANUP_STEPS[0], CLEANUP_STEPS[2]])
         expect(picture.steps[0].params[MODE_PARAMETER] == 'gray')
         expect([step.processor_key for step in recipes[RecipeKind.BLANK].steps] == list(TEXT_CLEANUP_STEPS))

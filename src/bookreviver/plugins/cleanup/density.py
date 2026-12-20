@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
+from bookreviver.plugins.kit.illumination import LEAST_LIGHT
 
 if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Floats, Samples
@@ -28,8 +29,6 @@ WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
 # The strength that removes the whole fitted stain, at which the density left is that of the ink alone
 KEEP_STAINS: Final[float] = 0.0
 FITTED_STAIN: Final[float] = 1.0
-# The least count of the paper a scan is divided by, which keeps the division finite where the estimate is black
-LEAST_PAPER_COUNT: Final[int] = 1
 
 
 def _density_vector(colour: str, paper: str) -> Floats:
@@ -68,7 +67,7 @@ def _absorption(image: Samples, background: Samples | Planes | None, rows: slice
         return np.asarray(cv2.LUT(image[rows], _DENSITY), dtype=np.float32)
     # Division before logarithms must retain fractional counts: a one-count
     # error in a dark channel can move the NNLS solution onto a different face.
-    field = np.maximum(background[rows], LEAST_PAPER_COUNT)
+    field = np.maximum(background[rows], LEAST_LIGHT)
     values = cv2.divide(image[rows], field, scale=WHITE, dtype=cv2.CV_32F)
     np.minimum(values, WHITE, out=values)
     return np.asarray(np.log((WHITE + DARK_COUNT) / (values + DARK_COUNT)), dtype=np.float32)
@@ -77,21 +76,21 @@ def _absorption(image: Samples, background: Samples | Planes | None, rows: slice
 def ink_weights(sample: str, ink_rgb: str, paper: str = WHITE_PAPER_RGB) -> tuple[Floats, Floats, float]:
     """Solve for ink with both absorbers present and with ink alone.
 
-    :param paper: Paper colour at the samples.
-    :type paper: str
     :param sample: Stain colour as #RRGGBB.
     :type sample: str
     :param ink_rgb: A clean stroke on white paper as #RRGGBB.
     :type ink_rgb: str
+    :param paper: Paper colour at the samples.
+    :type paper: str
     :returns: Linear forms for both components, ink alone and projected density of one stain sample.
     :rtype: tuple[Floats, Floats, float]
     :raises ValueError: If the samples cannot be separated.
     """
     ink = _density_vector(ink_rgb, paper)
     stain = _density_vector(sample, paper)
+
     # Solve once for all three colour channels. The SVD rank test rejects white samples and
     # proportional densities, including two greys, without a hand-picked colour distance.
-
     basis = np.column_stack((ink, stain))
     solution, _, rank, _ = np.linalg.lstsq(basis, np.eye(COLOR_PLANES), rcond=None)
     if rank < basis.shape[1]:
@@ -199,14 +198,14 @@ class ThreeDyes(Dyes):
     def __init__(self, ink: str, first: str, second: str, paper: str = WHITE_PAPER_RGB) -> None:
         """Factor the basis once and project the two stains orthogonally to the ink.
 
-        :param paper: Paper colour at the samples.
-        :type paper: str
         :param ink: Printing ink on that paper.
         :type ink: str
         :param first: First stain colour.
         :type first: str
         :param second: Second stain colour.
         :type second: str
+        :param paper: Paper colour at the samples.
+        :type paper: str
         :raises ValueError: For linearly dependent optical densities.
         """
         basis = np.column_stack([_density_vector(rgb, paper) for rgb in (ink, first, second)])
@@ -235,10 +234,10 @@ class ThreeDyes(Dyes):
     def ink_density(self, density: Floats, *, bounded: bool = False) -> Floats:
         """Select the closest feasible optical-density projection for every pixel.
 
-        :param bounded: Limit each stain to one measured sample.
-        :type bounded: bool
         :param density: BGR optical densities for one strip.
         :type density: Floats
+        :param bounded: Limit each stain to one measured sample.
+        :type bounded: bool
         :returns: Mean absorption due to the ink alone.
         :rtype: Floats
         """
@@ -264,14 +263,14 @@ class ThreeDyes(Dyes):
 def three_dyes(ink: str, first: str, second: str, paper: str) -> ThreeDyes:
     """Reuse the same read-only projection matrices across validation and book pages.
 
-    :param paper: Colour of the substrate.
-    :type paper: str
     :param ink: Ink sample.
     :type ink: str
     :param first: First stain.
     :type first: str
     :param second: Second stain.
     :type second: str
+    :param paper: Colour of the substrate.
+    :type paper: str
     :returns: Calibrated projections.
     :rtype: ThreeDyes
     """

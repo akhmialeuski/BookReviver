@@ -148,11 +148,14 @@ class Binarize(ModelProcessor, ModelUser):
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
         if tones.picture_grid is not None:
             data[VersionData.PICTURE_GRID] = asdict(tones.picture_grid)
+
         data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
+
         write_png(result, target, facts=data)
         data.update(self._evidence(tones=tones))
         review = settle_review(data, ReviewReason.LOW_CONFIDENCE if tones.recovered else None, facts)
+
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
         )
@@ -193,10 +196,12 @@ class Binarize(ModelProcessor, ModelUser):
         """
         ink, candidate = self._threshold(tones, step_input, enlargement, picture)
         params = tones.params
+
         separated = params.stain_strength and tones.page.ndim == COLOR_PLANES
         removed = tones.reconstruction is not None and tones.reconstruction.excluded_components
         if not params.guard_text or not (separated or removed):
             return ink
+
         blocks = step_input.input_data.get(VersionData.BLOCKS)
         if not isinstance(blocks, list) or not blocks:
             return ink
@@ -252,11 +257,13 @@ class Binarize(ModelProcessor, ModelUser):
         # as when processing the original raster on its own.
         area = tones.area
         mask = InkMask(gray[area], params, window_factor=ratio, sigma_factor=enlargement)
+
         selection = None
         if params.suppress_showthrough or (isinstance(params, OtsuParams) and params.text_threshold):
             selected = tones.raster.text_pixels(step_input=step_input, picture=picture)
             if selected is not None:
                 selection = selected[area]
+
         if isinstance(params, OtsuParams):
             tones.threshold, ink = mask.otsu(selection if params.text_threshold else None, artwork=tones.artwork)
         elif isinstance(params, NeuralParams):
@@ -266,12 +273,12 @@ class Binarize(ModelProcessor, ModelUser):
                     source[area],
                     self.settings,
                     params.probability,
-                    batch_size=params.patch_batch,
                     blend=params.blend_tiles,
                 )
             )
         else:
             ink = mask.find(tones.artwork)
+
         if mask.unsmoothed is not None:
             tones.check = check_smoothing(
                 original=mask.unsmoothed,
@@ -282,6 +289,7 @@ class Binarize(ModelProcessor, ModelUser):
             )
             if tones.check is not None and not tones.check.accepted:
                 ink = mask.unsmoothed
+
         candidate = ink
         if params.suppress_showthrough:
             ink, tones.reconstruction = reconstruct(
@@ -292,6 +300,7 @@ class Binarize(ModelProcessor, ModelUser):
                 if params.protect_faint_symbols
                 else None,
             )
+
         return tones.restore_canvas(ink), candidate
 
     @staticmethod
@@ -390,11 +399,14 @@ class Binarize(ModelProcessor, ModelUser):
         drawn = edit.geometry.zones if edit is not None and isinstance(edit.geometry, Regions) else ()
         found, native = self._picture_zones(scan, step_input)
         pictures = Regions(zones=tuple(found) + tuple(scan.raster.forward(zone) for zone in drawn))
+
         grid = scan.raster.grid(native)
         if enlargement > NO_ENLARGEMENT and native < len(pictures.zones):
             scan.picture_grid = grid
+
         picture = grid.paint(scan.gray.shape, pictures).astype(np.bool_)
         zones = [grid.inverse(zone).to_data() for zone in found]
+
         text_scan = scan
         if isolates_pictures(scan.params) and picture.any():
             # Detection may already have used the unmasked light field. Keep
@@ -402,11 +414,13 @@ class Binarize(ModelProcessor, ModelUser):
             text_scan = ScanTones(scan.raster, scan.params)
             text_scan.artwork = np.asarray(picture[scan.area], dtype=np.uint8)
             text_scan.page = scan.raster.isolated_page(artwork=text_scan.artwork)
+
         text = InkMask.paint(ink=self._ink(text_scan, step_input, enlargement, picture))
         scan.threshold = text_scan.threshold
         scan.recovered = text_scan.recovered
         scan.check = text_scan.check
         scan.reconstruction = text_scan.reconstruction
+
         if not picture.any():
             return text, zones, pictures
 

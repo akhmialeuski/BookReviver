@@ -42,14 +42,18 @@ def print_areas(
     """
     if not isinstance(blocks, list):
         return {}
+
     height, width = shape[:2]
     areas: dict[int, Area] = {}
     for index, block in enumerate(blocks):
         if not isinstance(block, dict) or block.get(KIND_KEY) not in PRINT_KINDS:
             continue
+
         rect = Rect.from_data(block[RECT_KEY]).scaled(scale)
         placed = Rect(left=rect.left + dx, top=rect.top + dy, width=rect.width, height=rect.height)
         left, top, right, bottom = placed.pixel_bounds(width=width, height=height)
+
         if left < right and top < bottom:
             areas[index] = slice(top, bottom), slice(left, right)
+
     return areas

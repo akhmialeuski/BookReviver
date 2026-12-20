@@ -1,10 +1,12 @@
-"""Tests for matching the printed lines of a page across its deformation."""
+"""Tests for matching the printed lines of a page across its deformation and fitting a mesh through them."""
 
 import numpy as np
 import pytest
 
-from bookreviver.plugins.geometry.dewarp_methods import matched_lines
-from bookreviver.plugins.geometry.mesh_warp import FlatteningField
+from bookreviver.domain.stages import ReviewReason
+from bookreviver.plugins.geometry.dewarp_methods import CurveSet, matched_lines
+from bookreviver.plugins.geometry.mesh_warp import FlatteningField, Unfound
+from bookreviver.plugins.geometry.text_lines import LineSample
 from tests.harness.images.synthetic import horizontal_line
 
 
@@ -42,3 +44,18 @@ class TestMatchedLines:
         assert not matched_lines(
             [horizontal_line(20), horizontal_line(70)], [horizontal_line(20, 5), horizontal_line(70)], field
         )
+
+
+class TestCurveSetFlattening:
+    """Tests for CurveSet.flattening."""
+
+    def test_automatic_crossing_declines_the_candidate(self) -> None:
+        """An automatic fold must remain reviewable without rendering or aborting a batch."""
+        x = np.linspace(0, 390, 40)
+        rows = [LineSample(x=x, y=200 + slope * x) for slope in (0.25, -0.25)]
+
+        found = CurveSet(rows, 391).flattening(max_residual=3)
+
+        assert isinstance(found, Unfound)
+        assert found.reason is ReviewReason.LOW_CONFIDENCE
+        assert found.mesh is not None

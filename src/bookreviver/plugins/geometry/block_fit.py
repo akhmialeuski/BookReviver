@@ -33,6 +33,7 @@ def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:
     # Compute the ceiling on the decimal percentage. A binary rounding error at
     # an integer boundary must never require one extra page.
     required = math.ceil(Fraction(str(coverage)) * len(boxes) / Fraction(PERCENT))
+
     # An optimum has the width of a real page. At each width the smallest feasible
     # height is the k-th smallest seen so far. A bounded max heap maintains that
     # order statistic as widths increase, giving O(n log n) including the sort.
@@ -45,6 +46,7 @@ def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:
             heappushpop_max(heights, height)
         if len(heights) == required:
             best = min(best, (width * heights[0], width, heights[0]))
+
     _, width, height = best
     return width, height
 

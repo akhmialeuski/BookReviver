@@ -127,9 +127,11 @@ def projection_bands(blocks: list[Block], *, columns: bool, join_touching: bool 
     """
     bands: list[list[Block]] = []
     end = 0.0
+
     for block in sorted(blocks, key=lambda b: b.rect.left if columns else b.rect.top):
         rect = block.rect
         start, extent = (rect.left, rect.width) if columns else (rect.top, rect.height)
+
         # Detection rectangles are half open. Touching edges admit a cut through neither interior.
         # Such a cut separates columns for reading order but leaves no gap
         # in their union when testing coverage along an axis.
@@ -137,6 +139,7 @@ def projection_bands(blocks: list[Block], *, columns: bool, join_touching: bool 
             bands.append([])
         bands[-1].append(block)
         end = max(end, start + extent)
+
     return bands
 
 
