@@ -1,4 +1,8 @@
-"""The parameters of ``cleanup.binarize``: one model for each method, chosen by the ``method`` the form names."""
+"""The parameters of ``cleanup.binarize``: one model for each method, chosen by the ``method`` the form names.
+
+They and the limits of the form lie below both the step and its thresholds, which read them, so neither of the two
+imports the other for them.
+"""
 
 from typing import Annotated, Any, Final, Literal, Self
 
@@ -12,7 +16,6 @@ from bookreviver.plugins.cleanup.density import (
     ink_weights,
     three_dyes,
 )
-from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT
 from bookreviver.plugins.kit.base import (
     METHOD_TITLE,
     HexColour,
@@ -21,6 +24,10 @@ from bookreviver.plugins.kit.base import (
 )
 from bookreviver.plugins.kit.tess import LanguageParams
 
+# What the thickness slider spans, each way
+THICKNESS_LIMIT: int = 50
+# The least window of a method
+MIN_WINDOW_PX: int = 3
 MAX_WINDOW_PX: int = 301
 MAX_ENLARGEMENT: float = 4.0
 # Zero keeps the resolution of the scan, and no scan is made below the least resolution
@@ -360,19 +367,12 @@ class NeuralParams(CommonParams):
     """SBB ink probabilities on overlapping colour patches.
 
     :ivar method: The SBB network.
-    :ivar patch_batch: How many patches one call of the model takes.
     :ivar blend_tiles: Whether overlapping patches average their probabilities across the seams.
     :ivar probability: Probability of ink above which a pixel is a stroke.
     """
 
     model_config = ConfigDict(title='SBB neural network')
     method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
-    patch_batch: int = Field(
-        default=1,
-        ge=1,
-        title='Patches per model call',
-        description='A larger batch uses more memory. One processes one patch at a time.',
-    )
     blend_tiles: bool = Field(
         default=False,
         title='Blend overlapping patches',

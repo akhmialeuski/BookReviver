@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
-from bookreviver.plugins.kit.models import install_model, models_dir, onnx_session
+from bookreviver.plugins.kit.models import configured, install_model, models_dir, onnx_session
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -81,25 +81,24 @@ def tile_weights(length: int, core: int, origins: tuple[int, ...]) -> dict[int, 
 
 
 def predict(
-    image: Samples, settings: ProcessorSettings | None, threshold: float, *, batch_size: int = 1, blend: bool = False
+    image: Samples, settings: ProcessorSettings | None, threshold: float, *, blend: bool = False
 ) -> NDArray[np.bool_]:
     """Classify each pixel using the dynamic batch dimension of the pinned model.
 
     :param image: BGR or stain-separated scan.
     :type image: Samples
-    :param settings: Local model folder.
+    :param settings: The folder of the model and how many patches one call of it reads.
     :type settings: ProcessorSettings | None
     :param threshold: Posterior ink probability cutoff.
     :type threshold: float
-    :param batch_size: Maximum patches per ONNX call.
-    :type batch_size: int
     :param blend: Combine overlapping reliable cores before thresholding.
     :type blend: bool
     :returns: Binary ink mask.
     :rtype: NDArray[np.bool_]
     :raises ConflictError: When no model folder was configured.
     """
-    model = onnx_session(models_dir(settings) / MODEL_NAME, URL, DIGEST)
+    machine = configured(settings)
+    model = onnx_session(machine.models_dir / MODEL_NAME, URL, DIGEST)
     size = int(model.get_inputs()[0].shape[1])
     margin = int(size * MARGIN_SHARE)
     core = size - 2 * margin
@@ -119,7 +118,7 @@ def predict(
     if blend:
         result.enable_blending(ys, xs)
 
-    for group in batched(product(ys, xs), min(batch_size, len(ys) * len(xs)), strict=False):
+    for group in batched(product(ys, xs), min(machine.model_batch, len(ys) * len(xs)), strict=False):
         patches = np.empty((len(group), size, size, COLOR_PLANES), dtype=np.float32)
         for patch, (y, x) in zip(patches, group, strict=True):
             patch[:] = padded[y : y + size, x : x + size]

@@ -11,7 +11,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
-from bookreviver.plugins.geometry.text_size import TextSize
+from bookreviver.plugins.geometry.text_size import GLYPH_COUNT, TextSize
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
@@ -116,7 +116,7 @@ def test_rare_letter_requires_sufficient_evidence(tmp_path: Path) -> None:
 
     assert set(stats) == set('эоес')
     assert stats['э'] == rare.data[VersionData.REFERENCE_GLYPHS]['э']
-    assert group.data[VersionData.REFERENCE_COUNT] == sum(v['count'] for v in stats.values())
+    assert group.data[VersionData.REFERENCE_COUNT] == sum(v[GLYPH_COUNT] for v in stats.values())
     assert group.data[VersionData.MATCH_TYPE]
     assert group.review is None
     assert {v['height'] for v in stats.values()} == {group.data[VersionData.REFERENCE_HEIGHT]}

@@ -26,7 +26,6 @@ The step also measures the distance between the lines of text of the frame, from
 and records it as the line height of the page for ``geometry.normalize`` and for the measuring of the book.
 """
 
-import math
 from typing import TYPE_CHECKING, override
 
 import cv2
@@ -53,6 +52,7 @@ from bookreviver.plugins.kit.cv_image import (
     WHITE,
     OtsuSplit,
     color_mode_of,
+    frame_slices,
     image_data,
     line_pitch,
     odd_size,
@@ -486,10 +486,7 @@ class Crop(ModelProcessor):
             VersionData.CONFIDENCE: frame.confidence,
             VersionData.SKIPPED: False,
         }
-        block = image[
-            max(0, math.floor(frame.rect.top)) : math.ceil(frame.rect.top + frame.rect.height),
-            max(0, math.floor(frame.rect.left)) : math.ceil(frame.rect.left + frame.rect.width),
-        ]
+        block = image[frame_slices(frame.rect, image.shape)]
         if (pitch := line_pitch(block)) is not None:
             data[VersionData.LINE_HEIGHT_PX] = pitch / step_input.scale
         own = ReviewReason.LOW_CONFIDENCE if frame.excluded else None

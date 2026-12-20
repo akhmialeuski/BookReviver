@@ -266,7 +266,6 @@ class Binarize(ModelProcessor, ModelUser):
                     source[area],
                     self.settings,
                     params.probability,
-                    batch_size=params.patch_batch,
                     blend=params.blend_tiles,
                 )
             )

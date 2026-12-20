@@ -21,6 +21,12 @@ if TYPE_CHECKING:
 NO_ENLARGEMENT: Final[float] = 1.0
 PIXEL_CENTRE: Final[float] = 0.5
 SCAN_INTERPOLATION: Final[int] = cv2.INTER_CUBIC
+# What Binarize records about its raster that every later step of the cleanup carries unchanged
+RASTER_DATA: Final[tuple[VersionData, ...]] = (
+    VersionData.PICTURE_REGIONS,
+    VersionData.PICTURE_GRID,
+    VersionData.SCAN_FRAME,
+)
 
 
 def _place(start: int, extent: int, limit: int, factor: float) -> slice:

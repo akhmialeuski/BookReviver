@@ -22,7 +22,7 @@ import numpy as np
 
 from bookreviver.domain.geometry import Point, Regions, Zone, ZoneMode
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE, OtsuSplit, odd_size
-from bookreviver.plugins.kit.illumination import close_paper
+from bookreviver.plugins.kit.illumination import LEAST_LIGHT, close_paper
 from bookreviver.plugins.kit.picture_contours import BACKGROUND_LABEL, PICTURE_CONNECTIVITY, ZONE_VALUE, trace_pictures
 
 if TYPE_CHECKING:
@@ -32,8 +32,6 @@ if TYPE_CHECKING:
 
 type Planes = NDArray[np.float32]
 
-# One scanner level is the smallest nonzero denominator for reflected light.
-MIN_LIGHT: float = 1.0
 # The longer side in pixels the page is shrunk to for the estimate of the light of the paper
 LIGHT_LONG_SIDE_PX: int = 800
 # Size of the closing that removes the text from the estimate, as a share of the longer side of the shrunk page
@@ -112,9 +110,9 @@ def _paper_surface(grid: Planes, tone: Planes, support: Planes) -> Planes:
             # A narrow exposed strip cannot identify a quadratic across
             # the page. The constant least-squares fit is still identifiable.
             fitted = np.average(values[keep], axis=0, weights=support.ravel()[keep])
-            fitted = np.maximum(np.broadcast_to(fitted, values.shape), MIN_LIGHT)
+            fitted = np.maximum(np.broadcast_to(fitted, values.shape), LEAST_LIGHT)
             break
-        fitted = np.maximum(design @ coefficients, MIN_LIGHT)
+        fitted = np.maximum(design @ coefficients, LEAST_LIGHT)
         keep = observed & (tone.ravel() / fitted.mean(axis=1) >= PAPER_SHARE)
         if keep.sum() < design.shape[1]:
             break
@@ -133,7 +131,7 @@ def level_light(image: Samples, *, background: Planes | Samples | None = None) -
     """
     if background is None:
         background = fitted_light(image)
-    leveled = image.astype(np.float32) * WHITE / np.maximum(background, MIN_LIGHT)
+    leveled = image.astype(np.float32) * WHITE / np.maximum(background, LEAST_LIGHT)
     return np.asarray(np.clip(leveled, 0, WHITE), dtype=np.uint8)
 
 

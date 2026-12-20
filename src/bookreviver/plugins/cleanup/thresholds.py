@@ -7,6 +7,7 @@ import doxapy
 import numpy as np
 
 from bookreviver.domain.step_settings import BinarizationMethod
+from bookreviver.plugins.cleanup.binarize_params import MIN_WINDOW_PX, THICKNESS_LIMIT
 from bookreviver.plugins.cleanup.stroke_topology import preserve_strokes
 from bookreviver.plugins.kit.base import METHOD_KEY
 from bookreviver.plugins.kit.cv_image import BLACK, WHITE
@@ -19,8 +20,7 @@ if TYPE_CHECKING:
     from bookreviver.plugins.cleanup.binarize_params import CommonParams
     from bookreviver.plugins.kit.cv_image import Floats, Samples
 
-# What the thickness slider spans, each way, and how far the level the blurred ink is cut at moves across it
-THICKNESS_LIMIT: int = 50
+# How far the level the blurred ink is cut at moves across the span of the thickness slider
 THICKNESS_REACH: float = 0.8
 # The level the blurred ink is cut at when the strokes are left as they are
 NEUTRAL_CUT: float = 0.5
@@ -28,8 +28,6 @@ NEUTRAL_CUT: float = 0.5
 # stroke survives
 SMOOTH_SIGMA_PX: float = 1.0
 SHIFT_SIGMA_PX: float = 0.7
-# The least window of a method and the factor beyond which a page is not enlarged, which a mistaken resolution could ask
-MIN_WINDOW_PX: int = 3
 WINDOW_PARAM: Final[str] = 'window'
 K_PARAM: Final[str] = 'k'
 DUMP_MODE: Final[str] = 'json'
