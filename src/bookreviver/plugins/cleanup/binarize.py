@@ -72,7 +72,7 @@ from bookreviver.plugins.kit.cv_image import (
     write_png,
 )
 from bookreviver.plugins.kit.heron import detect, install_layout_model, picture_zones
-from bookreviver.plugins.kit.illumination import paper_field
+from bookreviver.plugins.kit.illumination import divide_light, paper_field
 from bookreviver.plugins.kit.pictures import PictureZones, fitted_light, level_light
 from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
 
@@ -496,8 +496,7 @@ class ScanTones:
         """
         if not self.params.illumination_span:
             return self.page
-        values = cv2.divide(self.page[self.area], np.maximum(self.background, 1), scale=WHITE)
-        return self.raster.sheet(np.asarray(values, dtype=np.uint8))
+        return self.raster.sheet(divide_light(self.page[self.area], self.background))
 
     @cached_property
     def gray(self) -> Samples:

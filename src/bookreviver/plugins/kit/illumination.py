@@ -1,6 +1,6 @@
 """Morphological flat-field correction on grayscale and colour originals."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import cv2
 import numpy as np
@@ -11,6 +11,9 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.plugins.kit.cv_image import Samples
+
+# One scanner level, the least light a pixel of paper is taken to reflect, so a black estimate never divides by zero
+LEAST_LIGHT: Final[int] = 1
 
 
 def close_paper(
@@ -39,14 +42,14 @@ def close_paper(
 def paper_field(image: Samples, span: float, *, edge_ink: bool = False, protected: Samples | None = None) -> Samples:
     """Estimate the local paper colour without brightening the estimated edge of a gutter.
 
-    :param protected: Optional artwork mask, excluded from both extrema.
-    :type protected: Samples | None
-    :param edge_ink: Restrict both morphological passes to observed samples on tightly cropped pages.
-    :type edge_ink: bool
     :param image: Original grayscale or BGR samples.
     :type image: Samples
     :param span: Width covering an ink stroke in raster pixels.
     :type span: float
+    :param edge_ink: Restrict both morphological passes to observed samples on tightly cropped pages.
+    :type edge_ink: bool
+    :param protected: Optional artwork mask, excluded from both extrema.
+    :type protected: Samples | None
     :returns: Per-channel illumination envelope.
     :rtype: Samples
     """
@@ -83,5 +86,17 @@ def flatten_light(image: Samples, span: float) -> Samples:
     :returns: Reflectance on white paper, preserving zero-valued ink.
     :rtype: Samples
     """
-    background = paper_field(image, span)
-    return np.asarray(cv2.divide(image, np.maximum(background, 1), scale=WHITE), dtype=np.uint8)
+    return divide_light(image, paper_field(image, span))
+
+
+def divide_light(image: Samples, background: Samples) -> Samples:
+    """Divide a scan by the light of its paper, so the paper comes out white and the ink keeps its share of the light.
+
+    :param image: Scan before thresholding.
+    :type image: Samples
+    :param background: The light of the paper at each pixel, as ``paper_field`` estimates it.
+    :type background: Samples
+    :returns: Reflectance on white paper, preserving zero-valued ink.
+    :rtype: Samples
+    """
+    return np.asarray(cv2.divide(image, np.maximum(background, LEAST_LIGHT), scale=WHITE), dtype=np.uint8)

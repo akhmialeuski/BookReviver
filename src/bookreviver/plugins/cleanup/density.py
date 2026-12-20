@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
+from bookreviver.plugins.kit.illumination import LEAST_LIGHT
 
 if TYPE_CHECKING:
     from bookreviver.plugins.kit.cv_image import Floats, Samples
@@ -27,8 +28,6 @@ _STRIP_ROWS: Final[int] = 256
 WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
 # The strength that removes the whole fitted stain, at which the density left is that of the ink alone
 FITTED_STAIN: Final[float] = 1.0
-# The least count of the paper a scan is divided by, which keeps the division finite where the estimate is black
-LEAST_PAPER_COUNT: Final[int] = 1
 
 
 def _density_vector(colour: str, paper: str) -> Floats:
@@ -67,7 +66,7 @@ def _absorption(image: Samples, background: Samples | Planes | None, rows: slice
         return np.asarray(cv2.LUT(image[rows], _DENSITY), dtype=np.float32)
     # Division before logarithms must retain fractional counts: a one-count
     # error in a dark channel can move the NNLS solution onto a different face.
-    field = np.maximum(background[rows], LEAST_PAPER_COUNT)
+    field = np.maximum(background[rows], LEAST_LIGHT)
     values = cv2.divide(image[rows], field, scale=WHITE, dtype=cv2.CV_32F)
     np.minimum(values, WHITE, out=values)
     return np.asarray(np.log((WHITE + DARK_COUNT) / (values + DARK_COUNT)), dtype=np.float32)
@@ -88,9 +87,9 @@ def ink_weights(sample: str, ink_rgb: str, paper: str = WHITE_PAPER_RGB) -> tupl
     """
     ink = _density_vector(ink_rgb, paper)
     stain = _density_vector(sample, paper)
+
     # Solve once for all three colour channels. The SVD rank test rejects white samples and
     # proportional densities, including two greys, without a hand-picked colour distance.
-
     basis = np.column_stack((ink, stain))
     solution, _, rank, _ = np.linalg.lstsq(basis, np.eye(COLOR_PLANES), rcond=None)
     if rank < basis.shape[1]:
