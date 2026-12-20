@@ -133,39 +133,49 @@ test('a step off its usual place is marked and put back, a place where it cannot
 
   await test.step('Margins is dragged above Select content, which is refused with the reason, and the step stays', async () => {
     await liftAndMoveUp(page, NORMALIZE, TO_CROP, 'This place is not allowed.');
+
     const notice = page.getByTestId('order-refusal');
     await expect(notice).toHaveAttribute('data-mode', 'usual');
     await expect(notice).toContainText('This place is not allowed.');
     await expect(notice).toContainText('cannot come before Select content');
     await expect(windowStepOf(page, CROP)).toHaveClass(/border-destructive/);
+
     await snap(page, 'place-refused-with-its-reason');
+
     await page.keyboard.press('Space');
     await announced(page, drag.cancelled);
     await expect(notice).toHaveCount(0);
+
     expect(await processorsInWindow(page)).toEqual(BUILT_IN);
   });
 
   await test.step('in the free order the same drop is allowed with a warning, and the recipe is saved with it', async () => {
     await window.getByTestId('order-free').click();
     await liftAndMoveUp(page, NORMALIZE, TO_CROP);
+
     const notice = page.getByTestId('order-refusal');
     await expect(notice).toHaveAttribute('data-mode', 'free');
     await expect(notice).toContainText('Allowed in the free order.');
+
     await page.keyboard.press('Space');
     await announced(page, drag.dropped('Margins'));
+
     const placed = [...BUILT_IN];
     placed.splice(MARGINS_PLACE, 1);
     placed.splice(CROP_PLACE, 0, NORMALIZE);
+
     expect(await processorsInWindow(page)).toEqual(placed);
     await expect(windowStepOf(page, NORMALIZE).getByTestId('step-order-mark')).toHaveAttribute(
       'data-kind',
       'required',
     );
+
     await window.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
 
     const recipe = await recipeOf(page, 'geometry');
     expect(recipe.steps.map((step) => step.processor_key)).toEqual(placed);
+
     // Moving Margins above Select content crosses both the required crop
     // dependency and the recommended type measurement.
     expect(recipe.order_issues).toHaveLength(TO_CROP);
@@ -179,6 +189,7 @@ test('a step off its usual place is marked and put back, a place where it cannot
         expect.objectContaining({ kind: 'required', processor_key: NORMALIZE, other_key: CROP }),
       ]),
     );
+
     // A recipe saved in the free order is opened in it, so the next save is not refused
     await expect(window.getByTestId('order-free')).toHaveAttribute('data-state', 'checked');
   });

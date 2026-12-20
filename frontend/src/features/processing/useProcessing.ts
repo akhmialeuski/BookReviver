@@ -191,12 +191,14 @@ export function useProcessing(
 
   const invalidSteps = useInvalidSteps(steps, catalogue);
   const dirty = recipe !== undefined && !sameAsSaved(recipe, steps);
+
   // A recipe that was saved in the free order, with a step where it cannot work, is opened in the free order, since the
   // usual one would refuse the next save of it
   const [modeChoice, setModeChoice] = useState<{
     owner: string | undefined;
     mode: OrderMode;
   } | null>(null);
+
   const savedFree = recipe?.order_issues?.some((issue) => issue.kind === 'required') ?? false;
   const orderMode: OrderMode =
     modeChoice !== null && modeChoice.owner === recipe?.id
@@ -204,8 +206,10 @@ export function useProcessing(
       : savedFree
         ? 'free'
         : 'usual';
+
   const issues = useMemo(() => orderIssues(steps, catalogue), [steps, catalogue]);
   const issuesOf = useMemo(() => issuesByStep(issues), [issues]);
+
   const refused = orderMode === 'free' ? [] : issues.filter((issue) => issue.kind === 'required');
 
   const write = (next: StepDraft[]): void => setEdit({ owner: draftOwner, steps: next });
