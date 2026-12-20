@@ -541,10 +541,7 @@ class BookSize:
         :rtype: tuple[list[Dimensions], list[Dimensions], list[tuple[Dimensions, float]]]
         """
         boxes: list[Dimensions] = []
-        text: list[Dimensions] = []
-        complete: list[Dimensions] = []
-        notes: list[tuple[Dimensions, float]] = []
-        has_ordinary = False
+        pages: list[tuple[Dimensions, float, float]] = []
 
         for measure in self._extent_sources:
             # A page of another recipe is placed by the limit of its own step, so it is counted at that size
@@ -569,19 +566,25 @@ class BookSize:
             boxes.append(box)
 
             if review is None and not measure.keep_type and (measure.letters or measure.line_height):
-                complete.append(box)
-                if measure.body_height is None:
-                    has_ordinary = True
-                else:
-                    # Apply the lower bound after the empirical quantile. A rare note
-                    # may be outside the Tukey fence and still needs its reserved space.
-                    notes.append((box, measure.note_min_scale))
-                text.append(measure.for_height(box))
+                pages.append((box, measure.for_height(box)[1], measure.note_min_scale))
 
-        # A sheet based only on abbreviated frames would reduce every page.
         # A fixed height also requires the complete aspect ratio to derive width.
-        if not has_ordinary or (constraint and constraint.height):
-            text = complete
+        if not pages or (constraint and constraint.height):
+            return boxes, [box for box, _, _ in pages], []
+
+        # A band at least half the pages set aside, such as a running head, belongs to the ordinary page, and the lower
+        # median keeps a value one page has. A page that sets aside more is sized by its main text with that band, and
+        # its complete height gives the reserve, which also holds a rare note the empirical quantile leaves out.
+        usual = statistics.median_low([tall - body for (_, tall), body, _ in pages])
+        text: list[Dimensions] = []
+        notes: list[tuple[Dimensions, float]] = []
+
+        for (wide, tall), body, share in pages:
+            if tall - body > usual:
+                notes.append(((wide, tall), share))
+                text.append((wide, body + usual))
+            else:
+                text.append((wide, tall))
 
         return boxes, text, notes
 

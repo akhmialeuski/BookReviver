@@ -94,6 +94,9 @@ NOTE_RETAINED_SHARE: float = 0.92
 # An annotated page wider than the block the other pages give, so the sheet reduces it to the width of the block
 WIDE_NOTES_WIDTH_PX: int = 700
 NOTES_COVERAGE: float = 95.0
+# A selection with a running head over the running text, and a chapter opening that has none
+HEADED_FRAME_HEIGHT_PX: int = 700
+OPENING_HEIGHT_PX: int = 650
 ORDINARY_BLOCK: BlockMeasure = BlockMeasure(
     width=NOTES_PAGE_WIDTH_PX, height=NOTES_BODY_HEIGHT_PX, line_height=NOTES_LINE_PX
 )
@@ -116,6 +119,35 @@ NO_MARGINS: dict[str, object] = dict.fromkeys(
 SMALLEST_AREA: dict[str, object] = {
     NormalizeParam.HEIGHT_COVERAGE.value: COMPACT_COVERAGE,
     NormalizeParam.MINIMUM_AREA.value: True,
+}
+
+
+class CompleteFrameCase(NamedTuple):
+    """A book whose annotated pages must be sized by their complete selection.
+
+    :ivar pages: The pages of the book.
+    :ivar reference: The page whose format the book takes, or None.
+    :ivar params: The parameters of the step.
+    """
+
+    pages: list[BlockMeasure]
+    reference: BlockMeasure | None
+    params: MetadataMap
+
+
+COMPLETE_FRAME_CASES: dict[str, CompleteFrameCase] = {
+    'no-ordinary-peer': CompleteFrameCase(pages=[ANNOTATED_BLOCK], reference=None, params={}),
+    'peer-keeps-its-type': CompleteFrameCase(
+        pages=[ANNOTATED_BLOCK, evolve(ORDINARY_BLOCK, keep_type=True)], reference=None, params={}
+    ),
+    'annotated-template': CompleteFrameCase(
+        pages=[ORDINARY_BLOCK, ANNOTATED_BLOCK], reference=ANNOTATED_BLOCK, params={}
+    ),
+    'fixed-height': CompleteFrameCase(
+        pages=[ORDINARY_BLOCK, ANNOTATED_BLOCK],
+        reference=None,
+        params={NormalizeParam.PAGE_HEIGHT: NOTES_SHORT_HEIGHT_PX},
+    ),
 }
 
 
@@ -592,18 +624,42 @@ class TestBookSizeSetsNotesAside:
         assert after.by_the_book(params) == expected
         assert after.measured(params) == BookSize(regular).measured(params)
 
-    def test_preserve_complete_frame_without_a_peer_or_with_explicit_template(self) -> None:
-        """Verify a selection remains authoritative when a separate body estimate is unsuitable."""
-        expected = BookSize([COMPLETE_BLOCK]).by_the_book({})
+    @pytest.mark.parametrize('case', COMPLETE_FRAME_CASES.values(), ids=COMPLETE_FRAME_CASES.keys())
+    def test_complete_frame_sizes_the_book_when_a_body_estimate_is_unsuitable(self, case: CompleteFrameCase) -> None:
+        """Verify the book is sized as if every annotated page had no body estimate.
 
-        assert BookSize([ANNOTATED_BLOCK]).by_the_book({}) == expected
-        assert BookSize([ANNOTATED_BLOCK, evolve(ORDINARY_BLOCK, keep_type=True)]).by_the_book({}) == expected
-        assert BookSize([ORDINARY_BLOCK, ANNOTATED_BLOCK], reference=ANNOTATED_BLOCK).by_the_book({}) == expected
+        :param case: The pages, the template and the parameters of the book.
+        :type case: CompleteFrameCase
+        """
+        complete = [COMPLETE_BLOCK if page is ANNOTATED_BLOCK else page for page in case.pages]
+        reference = COMPLETE_BLOCK if case.reference is ANNOTATED_BLOCK else case.reference
 
-        fixed: MetadataMap = {NormalizeParam.PAGE_HEIGHT: NOTES_SHORT_HEIGHT_PX}
-        assert BookSize([ORDINARY_BLOCK, ANNOTATED_BLOCK]).by_the_book(fixed) == BookSize(
-            [ORDINARY_BLOCK, COMPLETE_BLOCK]
-        ).by_the_book(fixed)
+        sized = BookSize(case.pages, reference=case.reference).by_the_book(case.params)
+
+        assert sized == BookSize(complete, reference=reference).by_the_book(case.params)
+
+    @pytest.mark.parametrize(
+        ('openings', 'annotated', 'height'),
+        [(0, ANNOTATED_COUNT, NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE), (1, 0, HEADED_FRAME_HEIGHT_PX)],
+    )
+    def test_running_head_on_every_page_belongs_to_the_ordinary_page(
+        self, openings: int, annotated: int, height: float
+    ) -> None:
+        """Verify a band every page sets aside neither disables the reserve nor reduces every page.
+
+        :param openings: Pages without a running head.
+        :type openings: int
+        :param annotated: Pages that also set aside notes.
+        :type annotated: int
+        :param height: Expected sheet height.
+        :type height: float
+        """
+        headed = evolve(ANNOTATED_BLOCK, height=HEADED_FRAME_HEIGHT_PX, note_min_scale=NOTE_RETAINED_SHARE)
+        noted = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
+        opening = evolve(ORDINARY_BLOCK, height=OPENING_HEIGHT_PX)
+        pages = [headed] * (NOTES_BOOK_LENGTH - annotated - openings) + [noted] * annotated + [opening] * openings
+
+        assert BookSize(pages).by_the_book(NO_MARGINS)[NormalizeParam.PAGE_HEIGHT] == height
 
     @pytest.mark.parametrize('count', [1, ANNOTATED_COUNT])
     @pytest.mark.parametrize('minimum_area', [False, True])
