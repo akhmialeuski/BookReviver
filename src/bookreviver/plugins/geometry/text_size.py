@@ -39,6 +39,9 @@ if TYPE_CHECKING:
 
 MINIMUM_EVIDENCE = 1
 NO_MEASUREMENT = 0.0
+# The keys of the statistics of one character under REFERENCE_GLYPHS: how many glyphs were read and their median height
+GLYPH_COUNT: str = 'count'
+GLYPH_HEIGHT: str = 'height'
 type LineBox = tuple[int, int, int, int]
 
 
@@ -254,7 +257,7 @@ class TextSize(ModelProcessor, ModelUser):
                 groups = _heights(engine, params, body, step_input.scale)
 
         data[VersionData.REFERENCE_GLYPHS] = {
-            key: {'count': len(values), 'height': median(values)} for key, values in groups.characters.items()
+            key: {GLYPH_COUNT: len(values), GLYPH_HEIGHT: median(values)} for key, values in groups.characters.items()
         }
 
         count = groups.count
