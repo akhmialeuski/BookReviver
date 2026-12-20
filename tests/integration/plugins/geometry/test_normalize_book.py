@@ -23,6 +23,8 @@ from tests.harness.models import MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from bookreviver.domain.metadata import MetadataMap
+
 SCAN: Path = SCANS_DIR / 'book_clean_page.jpg'
 BODY: Rect = Rect(left=61, top=81, width=518, height=728)
 # The parameters of the text size step that give it the resolution of a scan and trust the letter it measures
@@ -68,7 +70,10 @@ class TestBookSizeByTheBook:
             with Image.open(SCAN) as page:
                 page.resize((page.width * factor, page.height * factor), Image.Resampling.NEAREST).save(path)
 
-            facts = {VersionData.CONTENT_FRAME: BODY.scaled(factor).to_data(), VersionData.DPI: SCANNER_TAG}
+            facts: MetadataMap = {
+                VersionData.CONTENT_FRAME: BODY.scaled(factor).to_data(),
+                VersionData.DPI: SCANNER_TAG,
+            }
             measured = run_on(processor, path, tmp_path, {SOURCE_DPI: override, TRUST_LETTER: True}, facts=facts)
             pages.append((path, measured.data))
 
