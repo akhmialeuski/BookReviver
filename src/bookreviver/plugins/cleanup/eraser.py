@@ -26,6 +26,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import EraserFill
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.cleanup.output_raster import RASTER_DATA
 from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
 from bookreviver.plugins.kit.cv_image import (
     BILEVEL_THRESHOLD,
@@ -129,7 +130,7 @@ class Eraser(ModelProcessor):
         frame = content_frame_of(facts)
 
         data = image_data(image, facts, color_mode) | source_size_data(image, step_input.scale)
-        for key in (VersionData.PICTURE_REGIONS, VersionData.PICTURE_GRID, VersionData.SCAN_FRAME):
+        for key in RASTER_DATA:
             if key in facts:
                 data[key] = facts[key]
         if frame is not None:

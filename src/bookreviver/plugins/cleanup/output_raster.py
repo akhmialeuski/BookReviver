@@ -17,6 +17,12 @@ if TYPE_CHECKING:
 
 # The factor of a page made at the size of its scan
 NO_ENLARGEMENT: Final[float] = 1.0
+# What Binarize records about its raster that every later step of the cleanup carries unchanged
+RASTER_DATA: Final[tuple[VersionData, ...]] = (
+    VersionData.PICTURE_REGIONS,
+    VersionData.PICTURE_GRID,
+    VersionData.SCAN_FRAME,
+)
 
 
 def _place(start: int, extent: int, limit: int, factor: float) -> slice:

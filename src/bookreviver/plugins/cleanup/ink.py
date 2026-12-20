@@ -15,7 +15,7 @@ import numpy as np
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Regions
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.cleanup.output_raster import PictureGrid
+from bookreviver.plugins.cleanup.output_raster import RASTER_DATA, PictureGrid
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import (
     BLACK,
@@ -121,7 +121,7 @@ class InkProcessor(ModelProcessor, ABC):
         color_mode = color_mode_of(samples, facts)
         carried = image_data(samples, facts, color_mode)
         carried |= data
-        for key in (VersionData.PICTURE_REGIONS, VersionData.PICTURE_GRID, VersionData.SCAN_FRAME):
+        for key in RASTER_DATA:
             if key in facts:
                 carried[key] = facts[key]
         if frame := content_frame_of(facts):
