@@ -331,19 +331,12 @@ class NeuralParams(CommonParams):
     """SBB ink probabilities on overlapping colour patches.
 
     :ivar method: The SBB network.
-    :ivar patch_batch: How many patches one call of the model takes.
     :ivar blend_tiles: Whether overlapping patches average their probabilities across the seams.
     :ivar probability: Probability of ink above which a pixel is a stroke.
     """
 
     model_config = ConfigDict(title='SBB neural network')
     method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
-    patch_batch: int = Field(
-        default=1,
-        ge=1,
-        title='Patches per model call',
-        description='A larger batch uses more memory. One processes one patch at a time.',
-    )
     blend_tiles: bool = Field(
         default=False,
         title='Blend overlapping patches',

@@ -53,7 +53,9 @@ class ProcessingProvider(Provider):
         """
         return EntryPointCatalogSource(
             pools=settings.processing.worker_pools,
-            settings=ProcessorSettings(models_dir=settings.processing.models_dir.resolve()),
+            settings=ProcessorSettings(
+                models_dir=settings.processing.models_dir.resolve(), model_batch=settings.processing.model_batch
+            ),
         )
 
     @provide(scope=Scope.APP)

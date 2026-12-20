@@ -94,7 +94,7 @@ CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
     'otsu': {TEXT_THRESHOLD},
-    'neural': {'probability', 'patch_batch', 'blend_tiles'},
+    'neural': {'probability', 'blend_tiles'},
     'sauvola': {ISOLATE_PICTURES, WINDOW, K},
     'wolf': {ISOLATE_PICTURES, WINDOW, K},
     'isauvola': {WINDOW, K},
