@@ -53,7 +53,14 @@ def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:
 
 @frozen(kw_only=True)
 class SheetConstraint:
-    """A single fixed sheet axis, with the same millimetre scale as final placement."""
+    """A single fixed sheet axis, with the same millimetre scale as final placement.
+
+    :ivar width: Fixed sheet width in pixels, or zero when the height is the fixed axis.
+    :ivar height: Fixed sheet height in pixels, or zero when the width is the fixed axis.
+    :ivar sides: Inner and outer margins together, in millimetres.
+    :ivar vertical: Top and bottom margins together, in millimetres.
+    :ivar dpi: Physical print scale, or zero for a nominal block.
+    """
 
     width: int
     height: int
@@ -105,12 +112,19 @@ class SheetConstraint:
             scale = MarginScale.from_block(width)
             ratio = self.height / (height + scale.pixels(self.vertical))
         else:
-            available = (
-                self.width - scale.pixels(self.sides) if self.width else self.height - scale.pixels(self.vertical)
+            axis, size, margin = (
+                (NormalizeParam.PAGE_WIDTH, self.width, self.sides)
+                if self.width
+                else (NormalizeParam.PAGE_HEIGHT, self.height, self.vertical)
             )
+            available = size - scale.pixels(margin)
             if available <= 0:
-                message = 'The fixed sheet dimension leaves no room for content after applying the margins.'
+                message = (
+                    f'The fixed {axis} of {size} px leaves no room for content after '
+                    f'{margin:g} mm of margins ({scale.pixels(margin):.0f} px).'
+                )
                 raise ConflictError(message)
+
             ratio = available / (width if self.width else height)
 
         factor = min(1.0, ratio)

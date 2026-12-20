@@ -229,6 +229,7 @@ class PageSetting:
         """
         sheets: Counter[tuple[int, int, float]] = Counter()
         body: dict[tuple[int, int, float], Counter[Self]] = {}
+
         for version in versions:
             setting = cls.of(version)
             if setting is None:
@@ -238,11 +239,14 @@ class PageSetting:
             sheets[sheet] += 1
             if not version.params.get(NormalizeParam.KEEP_TYPE) and (setting.letters or setting.line_height):
                 body.setdefault(sheet, Counter())[setting] += 1
+
         if not sheets:
             return None
+
         chosen = sheets.most_common(1)[0][0]
         if chosen in body:
             return body[chosen].most_common(1)[0][0]
+
         width, height, dpi = chosen
         return cls(width=width, height=height, dpi=dpi, line_height=0.0)
 
@@ -328,6 +332,7 @@ class BookSize:
         :rtype: TypeTarget
         """
         dpi = float(current.get(NormalizeParam.BOOK_DPI, 0)) or (held.dpi if held else self._dpi)
+
         # A retained plate can establish the sheet and DPI but its recipe
         # cannot supply letter heights or leading for the selected text pages.
         if held and (held.letters or held.line_height):
@@ -335,6 +340,7 @@ class BookSize:
         else:
             letters = self._median(dpi, pitch=False)
             pitch = self._median(dpi, pitch=True, letters=letters)
+
         return TypeTarget(
             dpi=dpi,
             pitch=round(pitch, 1),
@@ -706,6 +712,7 @@ class BookBlocks:
         # A fixed plate skipped measurement but is being rendered now. Its old
         # settings must never pin the type size of a new full-book run.
         others = self._versions(stage, participating)
+
         if fresh and (previous := PageSetting.retained(others)):
             selected = (
                 self.measures(list(fresh.values()), fresh=fresh)
@@ -714,10 +721,12 @@ class BookBlocks:
             )
             sizes = BookSize(selected)
             return [sizes.by_the_book(params, previous) for params in steps]
+
         versions = [*others, *fresh.values()]
         measures = self.measures(versions=versions, fresh=fresh)
         if not measures:
             return [{} for _ in steps]
+
         # Only an automatic extent needs a template. A fully specified format
         # can be rendered even if its original template page was removed.
         automatic = next(
@@ -729,6 +738,7 @@ class BookBlocks:
             None,
         )
         reference = self._reference(automatic, versions, fresh=fresh) if automatic is not None else None
+
         sizes = BookSize(measures, reference=reference)
         return [sizes.by_the_book(params) if wants_the_book(params) else {} for params in steps]
 
@@ -839,7 +849,21 @@ class NormalizeBook(BookStep):
         fresh: Mapping[PageId, PageVersion],
         participating: Collection[PageId],
     ) -> Sequence[MetadataMap]:
-        """Resolve all page kinds against one set of source measurements."""
+        """Resolve all page kinds against one set of source measurements.
+
+        :param content: Book snapshot shared by all participating page kinds.
+        :type content: BookContent
+        :param stage: Stage being rendered.
+        :type stage: Stage
+        :param steps: Automatic recipes with shared constraints resolved.
+        :type steps: Sequence[MetadataMap]
+        :param fresh: Successful measurements from this run.
+        :type fresh: Mapping[PageId, PageVersion]
+        :param participating: Pages scheduled for this processor, including fully configured recipes.
+        :type participating: Collection[PageId]
+        :returns: Overrides in recipe order.
+        :rtype: Sequence[MetadataMap]
+        """
         return BookBlocks(content, self.key).for_run(stage, steps, fresh, participating)
 
     @override

@@ -1,6 +1,6 @@
 # One sheet for text and illustrations
 
-In Geometry → Margins, leave **Page width** and **Page height** at zero for automatic sizing.
+In Geometry > Margins, leave **Page width** and **Page height** at zero for automatic sizing.
 Run Geometry on the whole book after changing its format. The participating recipes use the same
 measurements and share automatic sheet dimensions. Use the same margins in each recipe to give
 the text block the same space. Inner and outer margins follow the page side.
