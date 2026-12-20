@@ -572,9 +572,9 @@ class BookSize:
         if not pages or (constraint and constraint.height):
             return boxes, [box for box, _, _ in pages], []
 
-        # A band at least half the pages set aside, such as a running head, belongs to the ordinary page, and the lower
-        # median keeps a value one page has. A page that sets aside more is sized by its main text with that band, and
-        # its complete height gives the reserve, which also holds a rare note the empirical quantile leaves out.
+        # A band more than half the pages set aside, such as a running head, belongs to the ordinary page, and the
+        # lower median keeps a value one page has. A page that sets aside more is sized by its main text with that band,
+        # and its complete height gives the reserve, which also holds a rare note the empirical quantile leaves out.
         usual = statistics.median_low([tall - body for (_, tall), body, _ in pages])
         text: list[Dimensions] = []
         notes: list[tuple[Dimensions, float]] = []

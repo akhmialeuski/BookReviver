@@ -661,12 +661,12 @@ class TestBookSizeSetsNotesAside:
 
         assert BookSize(pages).by_the_book(NO_MARGINS)[NormalizeParam.PAGE_HEIGHT] == height
 
-    @pytest.mark.parametrize('count', [1, ANNOTATED_COUNT])
+    @pytest.mark.parametrize('count', [1, ANNOTATED_COUNT, NOTES_BOOK_LENGTH // 2])
     @pytest.mark.parametrize('minimum_area', [False, True])
     def test_rare_notes_keep_their_reserve_after_statistical_selection(self, count: int, *, minimum_area: bool) -> None:
         """Verify an excluded outlier still sets a lower bound when the reader limits reduction.
 
-        :param count: Number of tall pages.
+        :param count: Number of tall pages, exactly half of the book among them, which still keeps the reserve.
         :type count: int
         :param minimum_area: Whether joint area optimisation runs.
         :type minimum_area: bool
@@ -681,10 +681,23 @@ class TestBookSizeSetsNotesAside:
         }
 
         assert book.by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE
-        assert BookSize([protected]).by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_FRAME_HEIGHT_PX
 
-        template = BookSize([*ordinary, protected], reference=ORDINARY_BLOCK)
-        assert template.by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
+    @pytest.mark.parametrize('minimum_area', [False, True])
+    def test_ordinary_template_sets_no_note_reserve(self, *, minimum_area: bool) -> None:
+        """Verify an ordinary template sizes the book by itself even when annotated pages ask for a reserve.
+
+        :param minimum_area: Whether joint area optimisation runs.
+        :type minimum_area: bool
+        """
+        protected = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
+        book = BookSize([*[ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - 1), protected], reference=ORDINARY_BLOCK)
+        params: MetadataMap = {
+            NormalizeParam.MINIMUM_AREA: minimum_area,
+            NormalizeParam.MARGIN_TOP: 0,
+            NormalizeParam.MARGIN_BOTTOM: 0,
+        }
+
+        assert book.by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
 
     @pytest.mark.parametrize('minimum_area', [False, True])
     def test_note_reserve_follows_the_width_fit(self, *, minimum_area: bool) -> None:

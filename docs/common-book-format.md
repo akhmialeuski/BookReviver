@@ -33,9 +33,10 @@ Tesseract measures. When both options are enabled they share one layout detectio
 Heron labels are predictions. The geometric test clips them to the selection and groups overlapping
 vertical intervals across all columns. Only outer bands consisting entirely of footnotes, page
 headers or page footers can be set aside. Overlapping text, tables, captions and pictures stay in
-the estimate. A band that at least half of the text pages set aside, such as a running head, counts
+the estimate. A band that more than half of the text pages set aside, such as a running head, counts
 as part of the ordinary page, so only a page that sets aside more than that is sized by its main
-text. A manually redrawn Margins frame replaces the estimate.
+text. A band on exactly half of the pages is not part of it. A manually redrawn Margins frame
+replaces the estimate.
 
 The complete frame is always rendered. For a reduction limit of 8%, the automatic height reserves
 at least 92% of each eligible annotated frame after type and resolution adjustment and after the
