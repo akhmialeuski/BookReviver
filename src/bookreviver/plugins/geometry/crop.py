@@ -34,6 +34,7 @@ from attrs import frozen
 from PIL import Image
 from pydantic import Field, model_validator
 
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind
@@ -60,7 +61,7 @@ from bookreviver.plugins.kit.cv_image import (
     settle_review,
     source_size_data,
 )
-from bookreviver.plugins.kit.heron import detect, projection_bands
+from bookreviver.plugins.kit.heron import detect, install_layout_model, projection_bands
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -439,7 +440,7 @@ class FrameSearch:
         return cleaned
 
 
-class Crop(ModelProcessor):
+class Crop(ModelProcessor, ModelUser):
     """Records the frame of the content of a page and leaves the page as it is."""
 
     params_model = CropParams
@@ -475,6 +476,14 @@ class Crop(ModelProcessor):
             ),
         ),
     )
+
+    @override
+    def install_models(self) -> None:
+        """Download the Heron model the Layout method of the step reads.
+
+        :raises ConflictError: If the processor was given no settings, or the model cannot be downloaded or verified.
+        """
+        install_layout_model(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:

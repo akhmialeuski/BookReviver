@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from attrs import evolve
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
@@ -39,7 +40,7 @@ FRAME: Rect = Rect(left=20, top=20, width=160, height=120)
 SAMPLE_COLOUR: str = '#e0d0c0'
 SAMPLE_BGR: tuple[int, int, int] = (0xC0, 0xD0, 0xE0)
 BLOCKS: list[dict[str, object]] = [
-    {'kind': 'text', 'score': 1.0, 'rect': Rect(left=40, top=40, width=100, height=60).to_data()}
+    Block(BlockKind.TEXT, Rect(left=40, top=40, width=100, height=60), 1.0).to_data(FULL_SCALE)
 ]
 # The one colour of a book whose paper the step brings a page to
 BOOK_COLOUR: str = '#f0e0c8'
@@ -432,13 +433,16 @@ class TestPaperPrintedMargins:
 
     @pytest.mark.parametrize('scale', [FULL_SCALE, PREVIEW_SCALE])
     @pytest.mark.parametrize('keep', [True, False])
-    def test_printed_margins(self, tmp_path: Path, scale: float, *, keep: bool) -> None:
+    @pytest.mark.parametrize('kind', [BlockKind.PAGE_FOOTER, BlockKind.PAGE_NUMBER])
+    def test_printed_margins(self, tmp_path: Path, scale: float, kind: BlockKind, *, keep: bool) -> None:
         """Keep printed rules without admitting a same-size speck to the paper estimate.
 
         :param tmp_path: Files of the three processors.
         :type tmp_path: Path
         :param scale: Preview or full output.
         :type scale: float
+        :param kind: Footer or a hand-labelled page number.
+        :type kind: BlockKind
         :param keep: Retain explicitly classified print outside the content frame.
         :type keep: bool
         """
@@ -450,7 +454,8 @@ class TestPaperPrintedMargins:
         scan.save(source)
 
         facts = {VersionData.CONTENT_FRAME.value: TEXT_FRAME.to_data()}
-        layout = run_on(Layout(), source, tmp_path, facts=facts, edit=Regions(blocks=(HEADER, FOOTER)), scale=scale)
+        edit = Regions(blocks=(HEADER, evolve(FOOTER, kind=kind)))
+        layout = run_on(Layout(), source, tmp_path, facts=facts, edit=edit, scale=scale)
 
         params = {CLEAR_MARGINS: True, KEEP_MARGIN_TEXT: keep}
         paper = run_on(Paper(), source, tmp_path, params, facts=layout.data, scale=scale)

@@ -116,6 +116,27 @@ class MarginScale:
         """
         return cls(page_width / (NOMINAL_BLOCK_MM + side_margins_mm))
 
+    @classmethod
+    def of_sheet(cls, *, dpi: float | None, page_width: float, side_margins_mm: float) -> Self | None:
+        """Take the scale the sheet of a page gives: its resolution when it has one, else the width of the book page.
+
+        :param dpi: Resolution of the page after its box is scaled, or None or zero when the page has none.
+        :type dpi: float | None
+        :param page_width: Width in pixels of the page of the book, or zero when the box decides it.
+        :type page_width: float
+        :param side_margins_mm: The two side margins together, in millimetres.
+        :type side_margins_mm: float
+        :returns: The scale, or None when the sheet gives neither, and the content box alone can give one.
+        :rtype: Self | None
+        """
+        if dpi:
+            return cls.from_dpi(dpi)
+
+        if page_width:
+            return cls.from_page(page_width, side_margins_mm)
+
+        return None
+
     def pixels(self, millimetres: float) -> float:
         """Give the pixels a length of the paper takes.
 

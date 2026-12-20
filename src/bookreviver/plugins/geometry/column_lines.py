@@ -12,7 +12,7 @@ from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.dewarp_methods import MIN_CURVES, matched_lines
 from bookreviver.plugins.geometry.text_lines import BAND_WIDTH_PX, MIN_BANDS, LineSample, TextLineSearch
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES
-from bookreviver.plugins.kit.heron import detect, projection_bands
+from bookreviver.plugins.kit.heron import body_mask, detect, projection_bands
 from bookreviver.plugins.kit.illumination import flatten_light
 
 if TYPE_CHECKING:
@@ -222,12 +222,8 @@ class BodyColumns:
                 left, top, right, bottom = block.rect.pixel_bounds(width, height)
                 labels[top:bottom, left:right] = index
 
-        # Match Text size's body-minus-exclusions policy. Subtract after
-        # painting all columns so the detector order cannot restore a note.
-        for block in blocks:
-            if block.kind not in BlockKind.body():
-                left, top, right, bottom = block.rect.pixel_bounds(width, height)
-                labels[top:bottom, left:right] = 0
+        # The lines Text size measures the type on, so a note nested in a column is left out of both
+        labels *= body_mask(blocks, size)
 
         return cls(labels, len(columns))
 
