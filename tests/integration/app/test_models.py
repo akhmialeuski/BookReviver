@@ -21,6 +21,7 @@ from bookreviver.plugins.cleanup import sbb
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.despeckle import Despeckle
 from bookreviver.plugins.geometry import uvdoc
+from bookreviver.plugins.geometry.crop import Crop
 from bookreviver.plugins.geometry.dewarp import Dewarp
 from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.plugins.kit import heron, tess
@@ -187,8 +188,8 @@ def test_a_model_with_another_digest_is_refused(tmp_path: Path, monkeypatch: pyt
 
 @pytest.mark.parametrize(
     'processor',
-    [Binarize(), Despeckle(), Dewarp(), Layout(), TextSize()],
-    ids=['binarize', 'despeckle', 'dewarp', 'layout', 'text_size'],
+    [Binarize(), Crop(), Despeckle(), Dewarp(), Layout(), TextSize()],
+    ids=['binarize', 'crop', 'despeckle', 'dewarp', 'layout', 'text_size'],
 )
 def test_a_processor_given_no_settings_refuses_to_download(processor: ModelUser) -> None:
     """Verify a processor that was not told where the models are refuses to download them with a message.
