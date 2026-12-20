@@ -155,14 +155,7 @@ class PagesRun:
             if version is not None:
                 made.setdefault(version.processor.key, {})[page.id] = version
 
-        # A fully specified recipe skips the measuring pass, but its physical
-        # resolution still determines the unit in which other pages are sized.
-        participating = {recipe.id: recipe for recipe in recipes.values()}
-        inputs = self.executor.book_inputs(list(participating.values()), through_step_id)
-        for recipe in {recipes[page.id].id: recipes[page.id] for page in pages}.values():
-            await self.executor.settle_book(recipe, made, inputs=inputs, through_step_id=through_step_id)
-
-        self.executor.share_extents(list(participating.values()), through_step_id)
+        await self.executor.settle_book(recipes, made, through_step_id=through_step_id)
 
     async def page(self, page: Page) -> RunOutcome:
         """Run the recipe on one page, so that whatever goes wrong on it fails the page and not the job.

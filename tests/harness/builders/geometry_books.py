@@ -20,9 +20,12 @@ from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeProcessor
 from tests.harness.images.samples import PAPER, png_bytes, text_page
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.ids import BookId, StepId
-    from bookreviver.domain.pages import Page
+    from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.domain.pages import Page, PageKind
     from bookreviver.domain.step_values import ValueScope
     from bookreviver.domain.versions import PageVersion
     from tests.harness.builders.processing import ProcessingKit
@@ -190,4 +193,37 @@ async def seed_sheet_book(kit: ProcessingKit) -> tuple[Actor, BookId, list[Page]
     await use_recipe(kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_NONE)
     await run_stage(kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
     await use_recipe(kit, actor, book_id, Stage.GEOMETRY, NORMALIZE)
+    return actor, book_id, await book_of(book_id, databases=kit.databases)
+
+
+async def seed_kinds_book(
+    kit: ProcessingKit,
+    *,
+    pages: Sequence[tuple[PageKind, Image.Image]],
+    params: Mapping[RecipeKind, MetadataMap],
+) -> tuple[Actor, BookId, list[Page]]:
+    """Seed a book of pages of some kinds, split whole, with Margins as the one Geometry step of every recipe kind.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param pages: The kind and the scan of each page, in book order.
+    :type pages: Sequence[tuple[PageKind, Image.Image]]
+    :param params: The parameters of Margins in the recipe of a kind, which is left empty for a kind not given.
+    :type params: Mapping[RecipeKind, MetadataMap]
+    :returns: The actor, the book and the pages in book order.
+    :rtype: tuple[Actor, BookId, list[Page]]
+    """
+    actor, book_id = await kit.seed_book()
+    for index, (kind, image) in enumerate(pages):
+        await kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(image))
+
+    for recipe in RecipeKind:
+        split = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
+        await kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, split, kind=recipe)
+
+        margins = RecipeDraft(steps=[Step(processor_key=NORMALIZE, params=dict(params.get(recipe, {})))])
+        await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, margins, kind=recipe)
+
+    await run_stage(kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+
     return actor, book_id, await book_of(book_id, databases=kit.databases)

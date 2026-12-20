@@ -163,8 +163,8 @@ class NormalizeParams(Params):
         ge=0,
         le=MAX_PAGE_PX,
         title='Page width',
-        description='Width of the page, in pixels; 0 uses the book text width and the side margins. '
-        'Measure the book fills it in',
+        description='Page width in pixels. Zero inherits a fixed width from another page kind in the run '
+        'or fits the book block and side margins after applying any fixed height.',
     )
     reference_page: int = Field(
         default=0,
@@ -195,8 +195,8 @@ class NormalizeParams(Params):
         ge=0,
         le=MAX_PAGE_PX,
         title='Page height',
-        description='Height of the page, in pixels; 0 uses text block height coverage and the top and '
-        'bottom margins. Measure the book fills it in',
+        description='Page height in pixels. Zero inherits a fixed height from another page kind in the run '
+        'or uses text block coverage and vertical margins after applying any fixed width.',
     )
     margin_top: float = Field(
         default=margins.DEFAULT_MARGINS_MM[NormalizeParam.MARGIN_TOP],
@@ -680,7 +680,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='17',
+        version='18',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
