@@ -44,15 +44,15 @@ def test_batching_preserves_partial_tiles(tmp_path: Path) -> None:
     :param tmp_path: Output directory.
     :type tmp_path: Path
     """
-    processor = Binarize()
-    processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
     source = tmp_path / 'strip.png'
     with Image.open(SCANS_DIR / 'book_scan_on_binding.jpg') as page:
         page.crop((120, 0, 410, page.height)).save(source)
 
     masks = []
     for batch in (1, 2):
-        output = run_on(processor, source, tmp_path, {'method': 'neural', 'smooth': False, 'patch_batch': batch})
+        processor = Binarize()
+        processor.configure(ProcessorSettings(models_dir=MODELS_DIR, model_batch=batch))
+        output = run_on(processor, source, tmp_path, {'method': 'neural', 'smooth': False})
         assert output.image is not None
         with Image.open(output.image) as binary:
             masks.append(np.asarray(binary.convert('L')))

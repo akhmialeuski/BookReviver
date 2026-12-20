@@ -1,6 +1,5 @@
 """Docling Heron segmentation in reading order, with editable picture boundaries."""
 
-import math
 from typing import TYPE_CHECKING, override
 
 import numpy as np
@@ -71,14 +70,12 @@ def _manual(region: LayoutRegion, page: Image.Image, scale: float) -> Block:
     :rtype: Block
     :raises ConflictError: When a frame misses the page.
     """
-    rect = region.rect.scaled(scale)
-    # The image is a grid of pixel cells. Floor and ceil include every cell intersecting the frame.
-    x, y = max(0, math.floor(rect.left)), max(0, math.floor(rect.top))
-    right = min(page.width, math.ceil(rect.left + rect.width))
-    bottom = min(page.height, math.ceil(rect.top + rect.height))
+    x, y, right, bottom = region.rect.scaled(scale).pixel_bounds(page.width, page.height)
+
     if x >= right or y >= bottom:
         message = 'A layout block falls outside the page. Review the reading order.'
         raise ConflictError(message)
+
     return Block(region.kind, Rect(left=x, top=y, width=right - x, height=bottom - y), None)
 
 

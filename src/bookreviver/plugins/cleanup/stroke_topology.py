@@ -43,11 +43,13 @@ def _simple(bits: tuple[bool, ...]) -> bool:
     """
     if sum(bits) <= ENDPOINT_NEIGHBOURS:
         return False
+
     ink = np.zeros_like(RING)
     ink[RING] = bits
     count, _ = cv2.connectedComponents(ink.astype(np.uint8), connectivity=INK_CONNECTIVITY)
     if count - 1 != SINGLE_COMPONENT:
         return False
+
     # Only four-connected white components incident on the centre can be
     # joined or split. A white corner alone cannot reach the centre.
     paper = (RING & ~ink).astype(np.uint8)

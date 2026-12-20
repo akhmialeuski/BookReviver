@@ -148,26 +148,32 @@ def full_scan_grid(grid: Floats, width: int, height: int) -> tuple[Floats, float
     extent = np.array([width - 1, height - 1], dtype=np.float64)
     before = np.maximum([grid[:, 0, 0].max(), grid[0, :, 1].max()], 0.0)
     after = np.maximum(extent - [grid[:, -1, 0].min(), grid[-1, :, 1].min()], 0.0)
+
     padding = before + after
     if not padding.any():
         return grid, 1.0
+
     # A single scale keeps letter proportions. Centre the surplus on the
     # other axis. Resample only the small displacement grid, never the scan.
     scale = 1.0 + float(np.max(padding / extent))
     origin = -before - ((scale - 1) * extent - padding) / 2
+
     rows, cols = grid.shape[:2]
     x = np.linspace(0, width - 1, cols)
     y = np.linspace(0, height - 1, rows)
     target_x, target_y = origin[0] + scale * x, origin[1] + scale * y
+
     offsets = grid - np.stack(np.meshgrid(x, y), axis=-1)
     across = _sample_axis(offsets.swapaxes(0, 1), x, target_x).swapaxes(0, 1)
     result = np.stack(np.meshgrid(target_x, target_y), axis=-1) + _sample_axis(across, y, target_y)
+
     # Project the outer nodes onto the closed coverage constraints so
     # rounding at a tight edge cannot put it inside the scan.
     result[:, 0, 0] = np.minimum(result[:, 0, 0], 0)
     result[0, :, 1] = np.minimum(result[0, :, 1], 0)
     result[:, -1, 0] = np.maximum(result[:, -1, 0], width - 1)
     result[-1, :, 1] = np.maximum(result[-1, :, 1], height - 1)
+
     return result, scale
 
 
@@ -300,10 +306,12 @@ class FlatteningField:
         columns = np.arange(width, dtype=np.float64)
         node_columns = np.linspace(0, width - 1, nodes)
         targets = np.linspace(0, height - 1, rows)
+
         offsets = np.empty((rows, width, 2))
         for row in range(rows):
             offsets[row, :, 0] = np.interp(columns, node_columns, grid[row, :, 0]) - columns
             offsets[row, :, 1] = np.interp(columns, node_columns, grid[row, :, 1]) - targets[row]
+
         return cls(targets, offsets, scan_scale=scan_scale)
 
     def bend(self) -> float:
@@ -334,9 +342,11 @@ class FlatteningField:
         """
         height = image.shape[0]
         flat = np.empty_like(image)
+
         for top in range(0, height, STRIP_ROWS):
             rows = np.arange(top, min(top + STRIP_ROWS, height), dtype=np.float64)
             map_x, map_y = self._maps(rows)
+
             flat[top : top + len(rows)] = cv2.remap(
                 image,
                 map_x,
@@ -345,6 +355,7 @@ class FlatteningField:
                 borderMode=cv2.BORDER_CONSTANT if self.scan_scale > 1 else cv2.BORDER_REPLICATE,
                 borderValue=(WHITE, WHITE, WHITE),
             )
+
         return to_bilevel(flat) if color_mode is ColorMode.BILEVEL else flat
 
     def remap_labels(self, labels: Maps) -> Maps:

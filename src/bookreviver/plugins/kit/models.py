@@ -81,6 +81,21 @@ def _install(target: Path, url: str, digest: str) -> None:
         part.replace(target)
 
 
+def configured(settings: ProcessorSettings | None) -> ProcessorSettings:
+    """Take the settings a processor was configured with, which a processor that runs a model cannot run without.
+
+    :param settings: Processor installation settings.
+    :type settings: ProcessorSettings | None
+    :returns: The settings.
+    :rtype: ProcessorSettings
+    :raises ConflictError: If the processor was given no settings.
+    """
+    if settings is None:
+        raise ConflictError(NOT_CONFIGURED)
+
+    return settings
+
+
 def models_dir(settings: ProcessorSettings | None) -> Path:
     """Find the models directory of the settings a processor was configured with.
 
@@ -90,9 +105,7 @@ def models_dir(settings: ProcessorSettings | None) -> Path:
     :rtype: Path
     :raises ConflictError: If the processor was given no settings.
     """
-    if settings is None:
-        raise ConflictError(NOT_CONFIGURED)
-    return settings.models_dir
+    return configured(settings).models_dir
 
 
 @lru_cache

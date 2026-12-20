@@ -610,12 +610,15 @@ class PreviewRun(StageWork):
         source = await page_work.source(VersionScale.PREVIEW)
         if source is None:
             raise ConflictError(NO_PREVIEW_INPUT)
+
         enabled = [step for step in steps[: step_index + 1] if step.enabled]
         self.control.plan(self.engine.task_count(enabled))
         chain = StepChain(page_work, enabled)
+
         version = await chain.make(await chain.with_book(source))
         if version is None:
             raise ConflictError(NO_STEP_TO_PREVIEW)
+
         if version.state is not VersionState.READY:
             raise ConflictError(version.data[VersionData.ERROR])
         return version

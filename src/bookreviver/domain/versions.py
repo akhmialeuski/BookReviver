@@ -288,6 +288,7 @@ class VersionInputs:
         :rtype: PageVersionId
         """
         produced_by = [str(self.page_id), self.processor.key, self.processor.version, self.params, self.input_id]
+
         if self.edit_hash:
             produced_by.append({'edit': self.edit_hash})
         if self.scale is not VersionScale.FULL:
@@ -296,6 +297,7 @@ class VersionInputs:
             produced_by.append({'side': self.side.value})
         if self.skipped:
             produced_by.append({'skipped': True})
+
         digest = hashlib.sha256(json.dumps(produced_by, sort_keys=True, separators=(',', ':')).encode())
         return PageVersionId(digest.hexdigest()[:VERSION_ID_LENGTH])
 

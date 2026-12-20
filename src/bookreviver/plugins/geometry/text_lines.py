@@ -78,6 +78,7 @@ class LineSample:
         keep = np.ones(len(self.x), dtype=bool)
         places = self.x / width
         coefficients = np.polyfit(places, self.y, degree)
+
         for _ in range(FIT_PASSES):
             deviation = np.abs(self.y - np.polyval(coefficients, places))
             limit = max(OUTLIER_DEVIATIONS * MAD_TO_SIGMA * float(np.median(deviation[keep])), MIN_OUTLIER_PX)
@@ -86,6 +87,7 @@ class LineSample:
                 break
             keep = kept
             coefficients = np.polyfit(places[keep], self.y[keep], degree)
+
         residual = self.y[keep] - np.polyval(coefficients, places[keep])
         return np.asarray(coefficients, dtype=np.float64), float(np.sqrt(np.mean(residual**2)))
 
@@ -107,8 +109,10 @@ class TextLineSearch:
         small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == COLOR_PLANES else small
         self._gray = np.asarray(gray, dtype=np.uint8)
+
         # The ratios that turn a place of the shrunk page into a place of the page
         self._to_page = np.array([width / size[0], height / size[1]])
+
         if mask is None:
             self._split = OtsuSplit.of(self._gray)
             is_ink = self._gray <= self._split.threshold
@@ -117,6 +121,7 @@ class TextLineSearch:
             samples = self._gray[included]
             self._split = OtsuSplit.of(samples) if samples.size else OtsuSplit(threshold=0, contrast=0, separability=0)
             is_ink = included & (self._gray <= self._split.threshold)
+
         self._ink = np.asarray(is_ink, dtype=np.uint8) * WHITE
         # The ink weighs by how dark it is, so the grays at the edge of a letter place its middle to a fraction of a
         # pixel
@@ -133,26 +138,31 @@ class TextLineSearch:
         """
         if self._split.contrast < MIN_TONE_CONTRAST:
             return []
+
         height, width = self._gray.shape
         smeared = cv2.morphologyEx(
             self._ink,
             cv2.MORPH_CLOSE,
             cv2.getStructuringElement(cv2.MORPH_RECT, (odd_size(SMEAR_WIDTH_SHARE * width), 1)),
         )
+
         # Four-connectivity keeps a descender and the next row separate
         # when closing or interpolation leaves only a corner contact.
         connectivity = 4 if separate_diagonals else 8
         count, labels, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=connectivity)
+
         lines: list[LineSample] = []
         for label in range(1, count):
             left, top, block_width, block_height = (int(stats[label, column]) for column in range(4))
             if block_width < MIN_LINE_WIDTH_SHARE * width or block_height > MAX_LINE_HEIGHT_SHARE * height:
                 continue
+
             block = (labels[top : top + block_height, left : left + block_width] == label) * self._darkness[
                 top : top + block_height, left : left + block_width
             ]
             if (points := self._points(block, left, top)) is not None:
                 lines.append(points)
+
         return sorted(lines, key=lambda line: float(np.median(line.y)))
 
     def _points(self, block: Floats, left: int, top: int) -> LineSample | None:
@@ -168,17 +178,21 @@ class TextLineSearch:
         :rtype: LineSample | None
         """
         rows = np.arange(block.shape[0], dtype=np.float64)
+
         # Batch the zeroth and first vertical moments of all complete
         # bands. The row-major view excludes the same partial trailing band.
         bands = block.shape[1] // BAND_WIDTH_PX
         view = block[:, : bands * BAND_WIDTH_PX].reshape(len(rows), bands, BAND_WIDTH_PX)
         weights = view.sum(axis=2)
         totals = weights.sum(axis=0)
+
         valid = np.flatnonzero(totals >= MIN_BAND_INK)
         if len(valid) < MIN_BANDS:
             return None
+
         places = left + valid * BAND_WIDTH_PX + (BAND_WIDTH_PX - 1) / 2
         middles = top + (rows @ weights)[valid] / totals[valid]
+
         # The centre of the shrunk pixel i is the centre of the stretch of the page that it covers, so the pixel centres
         # of the two pages are related by this half-pixel shift
         points = np.asarray((np.column_stack([places, middles]) + 0.5) * self._to_page - 0.5, dtype=np.float64)

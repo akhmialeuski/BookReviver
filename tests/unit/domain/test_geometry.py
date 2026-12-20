@@ -331,8 +331,11 @@ class TestSplitChoice:
             geometry_from_data(kind, {})
 
 
-def test_pixel_bounds_cover_intersecting_cells_only() -> None:
-    """Include subpixel slivers and clip at both edges without inventing pixels."""
-    assert Rect(left=1.75, top=-2, width=0.5, height=3).pixel_bounds(3, 2) == (1, 0, 3, 1)
-    assert Rect(left=-5, top=2, width=4, height=1).pixel_bounds(3, 2) == (0, 2, 0, 2)
-    assert Rect(left=3, top=0, width=1, height=4).pixel_bounds(3, 2) == (3, 0, 3, 2)
+class TestRectPixelBounds:
+    """Tests for Rect.pixel_bounds."""
+
+    def test_pixel_bounds_cover_intersecting_cells_only(self) -> None:
+        """Include subpixel slivers and clip at both edges without inventing pixels."""
+        assert Rect(left=1.75, top=-2, width=0.5, height=3).pixel_bounds(3, 2) == (1, 0, 3, 1)
+        assert Rect(left=-5, top=2, width=4, height=1).pixel_bounds(3, 2) == (0, 2, 0, 2)
+        assert Rect(left=3, top=0, width=1, height=4).pixel_bounds(3, 2) == (3, 0, 3, 2)

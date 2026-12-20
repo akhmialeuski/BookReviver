@@ -98,13 +98,16 @@ class OtsuSplit:
         :rtype: OtsuSplit
         """
         threshold, _ = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+
         bright = gray > threshold
         if not bright.any() or bright.all():
             return cls(threshold=float(threshold), contrast=0.0, separability=0.0)
+
         share = float(bright.mean())
         contrast = float(gray[bright].mean()) - float(gray[~bright].mean())
         total = float(gray.var())
         between = share * (1 - share) * contrast**2
+
         return cls(threshold=float(threshold), contrast=contrast, separability=between / total if total > 0 else 0.0)
 
 
@@ -270,15 +273,19 @@ def scan_area(facts: MetadataMap, shape: tuple[int, ...], scale: float) -> tuple
     stored = facts.get(VersionData.SCAN_FRAME)
     if not isinstance(stored, dict):
         return slice(None), slice(None)
+
     area = Rect.from_data(stored).scaled(scale)
     height, width = shape[:2]
+
     # Round shared pixel-cell boundaries once, including at fractional preview scales.
     left, top = max(0, round(area.left)), max(0, round(area.top))
     right = min(width, round(area.left + area.width))
     bottom = min(height, round(area.top + area.height))
+
     if left >= right or top >= bottom:
         message = 'The placed scan lies outside the current page.'
         raise ConflictError(message)
+
     return slice(top, bottom), slice(left, right)
 
 
@@ -323,10 +330,12 @@ def content_frame_of(facts: MetadataMap, scale: float = 1.0) -> Rect | None:
     carried = facts.get(VersionData.CONTENT_FRAME)
     if isinstance(carried, dict):
         return Rect.from_data(carried)
+
     found = facts.get(VersionData.FRAME)
     size = PageSize.from_data(facts)
     if not isinstance(found, dict) or size is None:
         return None
+
     frame = Rect.from_data(found)
     return Rect(
         left=(size.width_px / scale - frame.width) / 2,
@@ -451,12 +460,15 @@ def line_pitch(image: Samples) -> float | None:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == COLOR_PLANES else image
     profile = np.asarray(gray, dtype=np.float64).mean(axis=1)
     centred = profile - profile.mean()
+
     size = centred.size
     if size < MIN_PITCH_ROWS or not centred.any():
         return None
+
     spectrum = np.fft.rfft(centred, 2 * size)
     correlation = np.fft.irfft(spectrum * np.conj(spectrum))[: size // 2]
     correlation /= correlation[0]
+
     first = _first_line_lag(correlation)
     return None if first is None else _fit_line_pitch(correlation, first)
 
@@ -503,16 +515,21 @@ def _fit_line_pitch(correlation: Floats, first: int) -> float:
     multiples: list[int] = []
     lags: list[float] = []
     reach = first // 2
+
     for multiple in range(1, MAX_PITCH_MULTIPLE + 1):
         low, high = multiple * first - reach // 2, multiple * first + reach // 2
         if high >= correlation.size - 1:
             break
+
         best = low + int(np.argmax(correlation[low : high + 1]))
         before, here, after = correlation[best - 1], correlation[best], correlation[best + 1]
         curve = before - 2 * here + after
+
         multiples.append(multiple)
         lags.append(best + (0.5 * (before - after) / curve if curve < 0 else 0.0))
+
     if not multiples:
         return float(first)
+
     counted = np.array(multiples, dtype=np.float64)
     return float((counted * np.array(lags)).sum() / (counted**2).sum())

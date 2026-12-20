@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from bookreviver.domain.processors import WorkerPool
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
+from bookreviver.ports.processing import ONE_PATCH_PER_CALL
 
 TRACING_NEEDS_PATH: str = 'Tracing is enabled, so tracing.export_path must name the file the spans are written to.'
 TRACING_PATH_WITHOUT_TRACING: str = (
@@ -135,6 +136,8 @@ class ProcessingSettings(BaseModel):
     :ivar preview_step_processes: Processes of ``step_processes`` that run previews only, so a preview never waits
                                   behind the full runs of other books. The full runs get the rest, which is why it
                                   must be smaller than ``step_processes``.
+    :ivar model_batch: How many patches of a page a neural model reads in one call. A larger batch uses more memory of
+                       the machine and gives the same pixels, so it is a setting of the machine and not of a recipe.
     :ivar recipes_file: JSON file of the recipes every stage of a new book starts with, the file packaged with the
                         application by default. A file of your own replaces it as a whole.
     """
@@ -144,6 +147,7 @@ class ProcessingSettings(BaseModel):
     models_dir: Path = Path('data/models')
     step_processes: PositiveInt = Field(default_factory=default_step_processes)
     preview_step_processes: PositiveInt = 1
+    model_batch: PositiveInt = ONE_PATCH_PER_CALL
     recipes_file: Path = Path(__file__).with_name('recipes.json')
 
     # A literal mode: the pydantic plugin of mypy reads the mode only from a literal, even a Final constant fails it
