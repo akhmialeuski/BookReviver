@@ -618,11 +618,13 @@ class Placing:
         if content is not None:
             left, top, right, bottom = self.bounds
             found = Rect(left=left, top=top, width=right - left, height=bottom - top).scaled(1 / self._scale)
+
             # A manual placement replaces the frame on which Heron measured the body.
             measured = facts.get(VersionData.BODY_HEIGHT_PX)
             if content.from_input and isinstance(measured, int | float) and 0 < measured < found.height:
                 data[VersionData.BODY_HEIGHT_PX] = measured
                 data[VersionData.NOTE_MIN_SCALE] = facts.get(VersionData.NOTE_MIN_SCALE, 0.0)
+
             margin_left, margin_top, margin_right, margin_bottom = self._plan.margins
 
             data |= {

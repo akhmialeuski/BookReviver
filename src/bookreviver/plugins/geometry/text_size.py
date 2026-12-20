@@ -317,6 +317,7 @@ class TextSize(ModelProcessor, ModelUser):
 
         lines = len(groups.lines)
         sufficient = groups.count >= params.minimum_count and lines >= params.minimum_lines
+
         data[VersionData.REFERENCE_HEIGHT] = (
             groups.height(balance_lines=params.balance_lines) if sufficient else NO_MEASUREMENT
         )
