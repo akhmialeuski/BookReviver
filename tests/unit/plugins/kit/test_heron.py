@@ -6,7 +6,6 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.plugins.kit.heron import Block, body_mask, reading_order
 
-
 # A paragraph with a footnote nested in its foot, on a page of 100 by 80 pixels
 PAGE_SIZE: tuple[int, int] = (100, 80)
 PARAGRAPH: Rect = Rect(left=10, top=10, width=80, height=60)
