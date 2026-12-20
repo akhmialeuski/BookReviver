@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from bookreviver.core.book import Book
+    from bookreviver.core.plugins import BookStep
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import PageId, RecipeId, StepId
     from bookreviver.domain.jobs import StepPreview
@@ -458,21 +459,23 @@ class RecipeRun(StageWork):
         """
         active = {recipe.id: recipe for recipe in recipes.values()}
         steps_by_key: dict[str, dict[RecipeId, Step]] = {}
+        plugins: dict[str, BookStep] = {}
         for recipe in active.values():
             if (found := self.engine.book_steps.first(recipe, through_step_id=through_step_id)) is not None:
-                step, _ = found
+                step, plugins[step.processor_key] = found
                 steps_by_key.setdefault(step.processor_key, {})[recipe.id] = step
 
         for key, group in steps_by_key.items():
             participants = [page for page, recipe in recipes.items() if recipe.id in group]
             stage = active[next(iter(group))].stage
-            await self._settle_group(stage, group, measurements.get(key, {}), participants)
+            await self._settle_group(stage, plugins[key], group, measurements.get(key, {}), participants)
 
         self.share_extents(list(active.values()), through_step_id)
 
     async def _settle_group(
         self,
         stage: Stage,
+        plugin: BookStep,
         group: Mapping[RecipeId, Step],
         fresh: Mapping[PageId, PageVersion],
         participants: Sequence[PageId],
@@ -481,6 +484,8 @@ class RecipeRun(StageWork):
 
         :param stage: Stage being rendered.
         :type stage: Stage
+        :param plugin: The half of the processor that reads the book, as the first book step of the group gave it.
+        :type plugin: BookStep
         :param group: First book step of each recipe for this processor.
         :type group: Mapping[RecipeId, Step]
         :param fresh: Successful measurements for this processor.
@@ -490,19 +495,19 @@ class RecipeRun(StageWork):
         """
         key = next(iter(group.values())).processor_key
         processor = self.engine.processors.get(key)
-        plugin = processor.book_step
-        if plugin is None:
-            return
+
         # Fixed recipes supply physical constraints even when they skip the first pass.
         settings = {uid: processor.validate_params(step.params) for uid, step in group.items()}
         automatic = {uid: params for uid, params in settings.items() if plugin.leaves_to_book(params)}
         if not automatic:
             return
+
         shared = self.engine.book_steps.shared_inputs(key, plugin, list(settings.values()))
         inputs = [{**params, **shared} for params in automatic.values()]
         measured = await self.book.read(
             lambda repos: plugin.for_run(BookContent(repos), stage, inputs, fresh, participants)
         )
+
         # Only declared book fields are rendering overrides. Coverage and template
         # selection affect the estimate but must not invalidate unrelated recipes.
         inherited = {name: shared[name] for name in processor.spec.book_fields if name in shared}
@@ -510,43 +515,33 @@ class RecipeRun(StageWork):
             self.books[uid] = {**fields, **inherited}
 
     def share_extents(self, recipes: Sequence[Recipe], through_step_id: StepId | None) -> None:
-        """Give every recipe of the run that leaves a dimension of the sheet to the book one value of it.
+        """Give every recipe of the run that leaves a dimension of the sheet to the book the largest value of it.
 
-        The pages of a book share one sheet whatever recipe their kind runs, so each dimension is settled on its own: a
-        recipe that sets it by hand gives its value to the recipes that leave it to the book, and without one the
-        largest the book gave any of them holds every block with its own margins. A recipe set in full measures nothing
-        and still fixes the sheet of the others.
+        The pages of a book share one sheet whatever recipe their kind runs, so each dimension is settled on its own:
+        the largest value the book gave any recipe that leaves the dimension holds every block with its own margins. A
+        value a recipe sets by hand already reached the others through ``BookSteps.shared_inputs`` when the book was
+        settled, which also refuses two different ones.
 
         :param recipes: The distinct recipes of the run, those that leave nothing to the book among them.
         :type recipes: Sequence[Recipe]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
-        :raises ConflictError: If two recipes set a dimension the others leave to the book to different values.
         """
-        fixed, left = self._extents(recipes, through_step_id)
-        for (processor, name), group in left.items():
-            values = fixed.get((processor, name), set())
-            if len(values) > 1:
-                message = f'Conflicting {name} values for {processor} across page kinds: {sorted(values)}.'
-                raise ConflictError(message)
-
-            extent = next(iter(values)) if values else max(self.books[recipe_id][name] for recipe_id in group)
+        for (_, name), group in self._extents(recipes, through_step_id).items():
+            extent = max(self.books[recipe_id][name] for recipe_id in group)
             for recipe_id in group:
                 self.books[recipe_id] = {**self.books[recipe_id], name: extent}
 
-    def _extents(
-        self, recipes: Sequence[Recipe], through_step_id: StepId | None
-    ) -> tuple[dict[ExtentKey, set[int | float]], dict[ExtentKey, list[RecipeId]]]:
-        """Sort the dimensions of the sheet the recipes share into those set by hand and those left to the book.
+    def _extents(self, recipes: Sequence[Recipe], through_step_id: StepId | None) -> dict[ExtentKey, list[RecipeId]]:
+        """Find the recipes the book gave each dimension of the sheet they leave to it.
 
         :param recipes: The distinct recipes of the run.
         :type recipes: Sequence[Recipe]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
-        :returns: The values set by hand, and the recipes the book gave a value, by processor and dimension.
-        :rtype: tuple[dict[ExtentKey, set[int | float]], dict[ExtentKey, list[RecipeId]]]
+        :returns: The recipes the book gave a value, by processor and dimension.
+        :rtype: dict[ExtentKey, list[RecipeId]]
         """
-        fixed: dict[ExtentKey, set[int | float]] = {}
         left: dict[ExtentKey, list[RecipeId]] = {}
         for recipe in recipes:
             if (found := self.engine.book_steps.first(recipe, through_step_id=through_step_id)) is None:
@@ -554,13 +549,10 @@ class RecipeRun(StageWork):
 
             step, book_step = found
             for name in book_step.shared_extents:
-                key, value = (step.processor_key, name), step.params.get(name)
-                if isinstance(value, int | float) and value > 0:
-                    fixed.setdefault(key, set()).add(value)
-                elif name in self.books.get(recipe.id, {}):
-                    left.setdefault(key, []).append(recipe.id)
+                if not step.params.get(name) and name in self.books.get(recipe.id, {}):
+                    left.setdefault((step.processor_key, name), []).append(recipe.id)
 
-        return fixed, left
+        return left
 
     @override
     async def refresh(self, page: Page, stage: Stage) -> None:
