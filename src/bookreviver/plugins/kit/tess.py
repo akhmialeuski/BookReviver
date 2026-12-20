@@ -35,7 +35,6 @@ DIGESTS: dict[OcrLanguage, str] = {
 TESSDATA_DIR: str = 'tessdata'
 # The ending of the name of the file of a language, after the code of the language
 TRAINED_DATA_SUFFIX: str = '.traineddata'
-SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
 
 
 class LanguageParams(Params):
