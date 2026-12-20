@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
@@ -24,6 +25,11 @@ const JOBS_TIMEOUT_MS = 90_000;
 const PAGES_PER_BATCH = 1000;
 // Hex digits of the random suffix of a title, enough that two titles of one run never share it
 const SUFFIX_LENGTH = 8;
+// The checkout the frontend lies in, which holds the downloaded models and the scans of the tests of the backend
+const REPOSITORY = path.resolve(process.cwd(), '..');
+// The pinned Docling Heron graph that `bookreviver-models` downloads, and a real page of an old book
+const HERON_MODEL = path.join(REPOSITORY, 'data/models/heron.onnx');
+const CLEAN_PAGE_SCAN = path.join(REPOSITORY, 'tests/harness/data/book_clean_page.jpg');
 
 /**
  * Wait for a mail to the given address in the server log and return the link of the given page that it holds.
@@ -270,6 +276,19 @@ export async function writeScansFolder(wideScans: number): Promise<string> {
     path.join(root, 'tall.png'),
     solidPng(TALL_SCAN_SIZE.width, TALL_SCAN_SIZE.height, [10, 200, 30]),
   );
+  return root;
+}
+
+/** Skip the running test unless the Heron graph is downloaded, since its blocks are what a scenario on a real scan reads. */
+export function skipWithoutHeron(): void {
+  test.skip(!existsSync(HERON_MODEL), 'Needs the pinned Heron graph.');
+}
+
+/** Write a folder that holds one real scan of a page of an old book, `page.jpg`, and return its path. */
+export async function writeCleanPageFolder(): Promise<string> {
+  const root = path.join(await mkdtemp(path.join(tmpdir(), 'bookreviver-')), 'clean');
+  await mkdir(root, { recursive: true });
+  await copyFile(CLEAN_PAGE_SCAN, path.join(root, 'page.jpg'));
   return root;
 }
 

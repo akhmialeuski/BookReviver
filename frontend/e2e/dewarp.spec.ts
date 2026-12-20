@@ -94,23 +94,27 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
 }) => {
   test.setTimeout(SCENARIO_TIMEOUT_MS);
   const folder = await writeBentSheetsFolder(PAGES, BEND_PX);
+
   const layer = page.getByTestId('editor-layer');
   const facts = page.getByTestId('this-page-facts');
   const barSteps = page.getByTestId('bar-step');
   const curvesStep = barSteps.filter({ hasText: CURVES });
   const moreControl = page.getByTestId('mesh-more-control');
+
   // An edit starts a run of the stage on the page, and the next change waits until that run is over
   const settled = async (): Promise<void> => {
     await expect(page.getByTestId('editor-busy')).toHaveCount(0);
     await waitForIdleJobs(page, openBookId(page));
   };
   const factsText = async (): Promise<string> => (await facts.textContent()) ?? '';
+
   const saves: string[] = [];
   page.on('request', (request) => {
     if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
       saves.push(request.url().replace(/^.*\/edits\/geometry\//, ''));
     }
   });
+
   let automaticFacts = '';
   let node = { x: 0, y: 0 };
 
@@ -120,9 +124,11 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await uploadFolder(page, folder, PAGES);
     await waitForIdleJobs(page, openBookId(page));
     await markPagesAsText(page);
+
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
+
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
     await expect(page.getByTestId('bar-step').nth(2)).toContainText('Dewarp');
@@ -134,14 +140,17 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     await expect(facts).toContainText('Bend of the lines', { timeout: RUN_TIMEOUT_MS });
     await expect(facts).toContainText('Lines followed');
+
     automaticFacts = await factsText();
     const version = await dewarpVersion(page);
+
     expect(version.transform.kind).toBe('mesh');
     expect(version.transform.mesh_key).toMatch(/mesh\.json$/);
     expect(Number(version.data.bend)).toBeGreaterThan(2);
     expect(Number(version.data.lines)).toBeGreaterThan(5);
     expect(version.data.mesh).toBeDefined();
     expect(version.edit_hash).toBe('');
+
     // The synthetic curves have no letters. Check the dewarp result separately
     // from the later Text size warning on the complete Geometry chain.
     expect(version.data.review).toBeUndefined();

@@ -60,12 +60,16 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
 
   await test.step('the recipe is drawn from the processor and its schema', async () => {
     await expect(page.getByTestId('recipe-select')).toContainText('Text');
+
     const barSteps = page.getByTestId('bar-step');
     await expect(barSteps).toHaveCount(TEXT_GEOMETRY.length);
+
     for (const [index, step] of TEXT_GEOMETRY.entries()) {
       await expect(barSteps.nth(index)).toContainText(step.title);
     }
+
     await expect(page.getByTestId('recipe-steps')).toHaveCount(0);
+
     // The settings of a step are in its panel, with the titles of the schema and no name of the code
     await barSteps.nth(0).click();
     await expect(

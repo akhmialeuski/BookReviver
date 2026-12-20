@@ -16,6 +16,8 @@ from bookreviver.plugins.kit.pictures import PictureZones
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from numpy.typing import NDArray
+
     from bookreviver.ports.processing import ProcessorSettings
 
 # Model card, config.json and preprocessor_config.json at this revision specify the class
@@ -111,6 +113,32 @@ class Block:
             mode=ZoneMode.ADD,
             points=tuple(Point(x=a, y=b) for a, b in ((x, y), (right, y), (right, bottom), (x, bottom))),
         )
+
+
+def body_mask(blocks: list[Block], size: tuple[int, int]) -> NDArray[np.bool_]:
+    """Mark the pixels of the running text of a page, which lie in a body block and in no block of another kind.
+
+    A nested footnote can survive non-maximum suppression inside a larger paragraph, so every other kind is cleared
+    after all the body blocks are painted, and neither the order nor the number of overlapping blocks gives a vote.
+    The measure of the type and the verification of a flattened page both read the lines of this mask.
+
+    :param blocks: The blocks of the page, in the pixels of the image the model read.
+    :type blocks: list[Block]
+    :param size: Width and height of that image.
+    :type size: tuple[int, int]
+    :returns: A plane of the image that is true on the running text.
+    :rtype: NDArray[np.bool_]
+    """
+    width, height = size
+    mask = np.zeros((height, width), dtype=np.bool_)
+
+    for body in (True, False):
+        for block in blocks:
+            if (block.kind in BlockKind.body()) is body:
+                left, top, right, bottom = block.rect.pixel_bounds(width, height)
+                mask[top:bottom, left:right] = body
+
+    return mask
 
 
 def projection_bands(blocks: list[Block], *, columns: bool, join_touching: bool = False) -> list[list[Block]]:

@@ -26,8 +26,9 @@ _DENSITY: Final[Floats] = np.log((WHITE + DARK_COUNT) / (np.arange(WHITE + 1, dt
 _STRIP_ROWS: Final[int] = 256
 # Paper that is already white, beside which a swatch needs no correction
 WHITE_PAPER_RGB: Final[str] = '#FFFFFF'
-# The strength that removes the whole fitted stain, at which the density left is that of the ink alone
+# The strength that leaves the stains in the density of the page, which turns the separation off
 KEEP_STAINS: Final[float] = 0.0
+# The strength that removes the whole fitted stain, at which the density left is that of the ink alone
 FITTED_STAIN: Final[float] = 1.0
 
 

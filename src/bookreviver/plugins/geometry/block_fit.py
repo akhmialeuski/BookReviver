@@ -96,8 +96,15 @@ class SheetConstraint:
         :raises ConflictError: If the specified dimension cannot contain the margins.
         """
         width, height = box
-        if self.dpi:
-            scale = MarginScale.from_dpi(self.dpi)
+        scale = MarginScale.of_sheet(dpi=self.dpi, page_width=self.width, side_margins_mm=self.sides)
+
+        if scale is None:
+            # With no DPI, each millimetre is the fitted width divided by the
+            # nominal block width. The vertical margins therefore scale with
+            # the same factor as the image. Solve the height equation directly.
+            scale = MarginScale.from_block(width)
+            ratio = self.height / (height + scale.pixels(self.vertical))
+        else:
             available = (
                 self.width - scale.pixels(self.sides) if self.width else self.height - scale.pixels(self.vertical)
             )
@@ -105,14 +112,6 @@ class SheetConstraint:
                 message = 'The fixed sheet dimension leaves no room for content after applying the margins.'
                 raise ConflictError(message)
             ratio = available / (width if self.width else height)
-        elif self.width:
-            scale = MarginScale.from_page(self.width, self.sides)
-            ratio = (self.width - scale.pixels(self.sides)) / width
-        else:
-            # With no DPI, each millimetre is the fitted width divided by the
-            # nominal block width. The vertical margins therefore scale with
-            # the same factor as the image. Solve the height equation directly.
-            scale = MarginScale.from_block(width)
-            ratio = self.height / (height + scale.pixels(self.vertical))
+
         factor = min(1.0, ratio)
         return width * factor, height * factor

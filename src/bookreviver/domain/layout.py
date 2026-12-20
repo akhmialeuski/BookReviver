@@ -48,3 +48,12 @@ class BlockKind(LabeledStrEnum):
         :rtype: frozenset[BlockKind]
         """
         return frozenset({cls.PICTURE, cls.ORNAMENT})
+
+    @classmethod
+    def printed(cls) -> frozenset[BlockKind]:
+        """Name the kinds printed as type or rules, whose ink no cleanup may lose.
+
+        :returns: Every kind but the artwork, a page number a person labels by hand among them.
+        :rtype: frozenset[BlockKind]
+        """
+        return frozenset(cls) - cls.artwork()

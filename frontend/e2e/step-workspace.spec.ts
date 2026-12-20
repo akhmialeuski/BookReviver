@@ -180,15 +180,19 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
 
     await expect(recipes).toContainText('Text · 1 page');
     await expect(recipes).toContainText('Colour picture · 2 pages');
+
     // The page now stands in the recipe of pictures, which has the steps the plate has
     await expect(barSteps).toHaveCount(PLATE_STEPS.length);
     await expect(page.getByTestId('strip-page').nth(TEXT_POSITION)).toContainText('Out of date');
     await expect(page.getByTestId('run-summary')).toContainText('1 page out of date');
+
     const rowsAfter = await readStageRows(page);
     expect(rowsAfter[TEXT_POSITION]?.status).toBe('stale');
     expect(rowsAfter[TEXT_POSITION]?.kind).toBe('color-picture');
+
     await waitForIdleJobs(page, openBookId(page));
     expect(await countRunJobs(page)).toBe(runsBefore);
+
     await snap(page, 'page-changed-to-a-colour-picture');
   });
 
