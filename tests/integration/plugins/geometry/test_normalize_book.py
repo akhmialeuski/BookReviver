@@ -7,15 +7,18 @@ import pytest
 from attrs import evolve
 from PIL import Image
 
+from bookreviver.core.content import BookContent
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.ids import PageId
 from bookreviver.domain.margins import MM_PER_INCH, NormalizeParam
+from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
-from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, wants_the_book
+from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, NormalizeBook, wants_the_book
 from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.builders.domain import make_page_version
+from tests.harness.builders.geometry_books import NORMALIZE
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.models import MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
@@ -24,6 +27,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from bookreviver.domain.metadata import MetadataMap
+    from tests.harness.builders.processing import ProcessingKit
 
 SCAN: Path = SCANS_DIR / 'book_clean_page.jpg'
 BODY: Rect = Rect(left=61, top=81, width=518, height=728)
@@ -159,3 +163,39 @@ class TestBookSizeByTheBook:
         assert output.review is None
         assert output.data[VersionData.BLOCK_SCALE] == 1
         assert Rect.from_data(output.data[VersionData.SCAN_FRAME]).height == BODY.height
+
+
+@pytest.mark.anyio
+class TestFromBook:
+    """Tests for NormalizeBook.from_book."""
+
+    @pytest.mark.parametrize('manual', [False, True])
+    async def test_preview_without_measured_pages(self, fx_kit: ProcessingKit, *, manual: bool) -> None:
+        """Verify an empty preview gets no invented format and an explicit one is not replaced.
+
+        :param fx_kit: Test book repositories.
+        :type fx_kit: ProcessingKit
+        :param manual: Whether the recipe already contains a complete format.
+        :type manual: bool
+        """
+        _, book_id = await fx_kit.seed_book()
+
+        width, height = SHEET
+        params: MetadataMap = (
+            {
+                NormalizeParam.PAGE_WIDTH: width,
+                NormalizeParam.PAGE_HEIGHT: height,
+                NormalizeParam.BOOK_DPI: BASE_DPI,
+                NormalizeParam.LINE_HEIGHT: BASE_PITCH,
+            }
+            if manual
+            else {}
+        )
+
+        plugin = NormalizeBook(NORMALIZE)
+
+        fields = await fx_kit.databases.open(book_id).read(
+            lambda repos: plugin.from_book(BookContent(repos), Stage.GEOMETRY, params, {})
+        )
+
+        assert fields == {}

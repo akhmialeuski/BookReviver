@@ -11,9 +11,10 @@ import math
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
+from attrs import evolve
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, NormalizeParam
+from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, MarginScale, NormalizeParam
 from bookreviver.plugins.geometry.block_fit import smallest_block
 from bookreviver.plugins.geometry.normalize_book import (
     BlockMeasure,
@@ -22,6 +23,7 @@ from bookreviver.plugins.geometry.normalize_book import (
     PageSetting,
     wants_the_book,
 )
+from tests.harness.builders.domain import make_page, make_page_version
 
 if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
@@ -71,6 +73,13 @@ BLOCK_SHAPES: tuple[tuple[int, int], ...] = (
 )
 SHAPE_LINE_PX: int = 30
 SHAPE_DPI: int = 254
+PLATE_SIDE_MM: float = 20.0
+PLATE_TOP_MM: float = 30.0
+# Line pitches of the ordinary pages of the sheet a book keeps and of a chapter set in another type
+RETAINED_PITCH_PX: float = 24.0
+CHAPTER_PITCH_PX: float = 32.0
+BODY_SHEET_PX: tuple[int, int] = (FIXED_WIDTH_PX, FIXED_HEIGHT_PX)
+TURNED_SHEET_PX: tuple[int, int] = (FIXED_HEIGHT_PX, FIXED_WIDTH_PX)
 SMALLEST_AREA: dict[str, object] = {
     NormalizeParam.HEIGHT_COVERAGE.value: COMPACT_COVERAGE,
     NormalizeParam.MINIMUM_AREA.value: True,
@@ -465,3 +474,62 @@ class TestCommonInputs:
         assert plugin.common_inputs([explicit, {}]) == explicit
         with pytest.raises(ConflictError, match=NormalizeParam.BOOK_DPI.value):
             plugin.common_inputs([explicit, other, {}])
+
+
+class TestBookSizeByTheBook:
+    """Tests for BookSize.by_the_book."""
+
+    def test_illustration_only_book_fits_the_projected_block(self) -> None:
+        """Verify every box is kept when no page supplies a body font, fitting before adding margins."""
+        plate = BlockMeasure(
+            width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, line_height=None, keep_type=True, dpi=SHAPE_DPI
+        )
+        book = BookSize([plate])
+
+        fitted = book.by_the_book(
+            {
+                NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX,
+                NormalizeParam.MARGIN_INNER: PLATE_SIDE_MM,
+                NormalizeParam.MARGIN_OUTER: 0,
+                NormalizeParam.MARGIN_TOP: PLATE_TOP_MM,
+                NormalizeParam.MARGIN_BOTTOM: 0,
+            }
+        )
+
+        scale = MarginScale.from_dpi(SHAPE_DPI)
+        expected = FIXED_HEIGHT_PX * (FIXED_WIDTH_PX - scale.pixels(PLATE_SIDE_MM)) / FIXED_WIDTH_PX + scale.pixels(
+            PLATE_TOP_MM
+        )
+        assert fitted[NormalizeParam.PAGE_HEIGHT] == expected
+
+
+class TestPageSettingRetained:
+    """Tests for PageSetting.retained."""
+
+    def test_fonts_do_not_split_votes_for_the_existing_sheet(self) -> None:
+        """Verify the majority sheet is chosen before the line pitches of its ordinary pages are compared."""
+        version = make_page_version(page_id=make_page().id)
+
+        placed = [
+            evolve(
+                version,
+                params={
+                    NormalizeParam.PAGE_WIDTH: width,
+                    NormalizeParam.PAGE_HEIGHT: height,
+                    NormalizeParam.LINE_HEIGHT: pitch,
+                    NormalizeParam.KEEP_TYPE: keep,
+                },
+            )
+            for (width, height), pitch, keep in (
+                (TURNED_SHEET_PX, CHAPTER_PITCH_PX, False),
+                (TURNED_SHEET_PX, CHAPTER_PITCH_PX, False),
+                (BODY_SHEET_PX, RETAINED_PITCH_PX, False),
+                (BODY_SHEET_PX, CHAPTER_PITCH_PX, True),
+                (BODY_SHEET_PX, CHAPTER_PITCH_PX, True),
+            )
+        ]
+
+        assert PageSetting.retained([version, *placed]) == PageSetting(
+            width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, line_height=RETAINED_PITCH_PX
+        )
+        assert PageSetting.retained([version]) is None
