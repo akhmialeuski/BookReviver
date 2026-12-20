@@ -328,11 +328,8 @@ class PagePlan:
         left_mm = params.margin_inner if self._inner_left else params.margin_outer
         right_mm = params.margin_outer if self._inner_left else params.margin_inner
 
-        if dpi is not None:
-            scale = MarginScale.from_dpi(dpi)
-        elif params.page_width:
-            scale = MarginScale.from_page(params.page_width, left_mm + right_mm)
-        else:
+        scale = MarginScale.of_sheet(dpi=dpi, page_width=params.page_width, side_margins_mm=left_mm + right_mm)
+        if scale is None:
             scale = MarginScale.from_block(block[0])
 
         self.pixels_per_mm = scale.pixels_per_mm

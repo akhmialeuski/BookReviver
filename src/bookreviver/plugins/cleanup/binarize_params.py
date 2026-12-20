@@ -46,6 +46,9 @@ BLUE_STAIN_RGB: Final[str] = '#3F7FDF'
 METHOD_DESCRIPTION: Final[str] = 'How the ink is parted from the paper'
 K_TITLE: Final[str] = 'Coefficient k'
 DEFAULT_METHOD: Final[BinarizationMethod] = BinarizationMethod.SAUVOLA
+# The parameter of the versions of the SBB method before its batch became a setting of the machine, which a stored
+# recipe may still hold
+LEGACY_BATCH_PARAM: Final[str] = 'patch_batch'
 
 
 def _method(method: BinarizationMethod) -> Any:
@@ -407,6 +410,20 @@ class NeuralParams(CommonParams):
         title='Minimum ink probability',
         description='Equal odds at 0.5. Lower to retain faint strokes. The model downloads once and runs locally.',
     )
+
+    @model_validator(mode='before')
+    @classmethod
+    def drop_legacy_batch(cls, raw: object) -> object:
+        """Leave out the batch that a recipe saved before the batch became a setting of the machine.
+
+        :param raw: The parameters as a recipe or a form gives them.
+        :type raw: object
+        :returns: The parameters without the legacy batch, or the value as it came when it is not a mapping.
+        :rtype: object
+        """
+        if isinstance(raw, dict):
+            return {name: value for name, value in raw.items() if name != LEGACY_BATCH_PARAM}
+        return raw
 
 
 BinarizeChoice = Annotated[
