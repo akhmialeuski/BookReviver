@@ -140,21 +140,21 @@ class Binarize(ModelProcessor, ModelUser):
         color_mode = color_mode_of(image=result, facts={})
         target = step_input.workdir / BINARIZED_IMAGE_NAME
         data = image_data(result, facts, color_mode) | source_size_data(scan, step_input.scale)
-        data |= self._method_data(params, tones.threshold, zones)
+        data |= self._method_data(params, tones.evidence.threshold, zones)
 
         if pictures.zones:
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
-        if tones.picture_grid is not None:
-            data[VersionData.PICTURE_GRID] = asdict(tones.picture_grid)
+        if tones.evidence.picture_grid is not None:
+            data[VersionData.PICTURE_GRID] = asdict(tones.evidence.picture_grid)
 
         data |= tones.raster.placement_data(step_input)
         transform = tones.raster.transform()
 
         write_png(result, target, facts=data)
         data.update(self._evidence(tones=tones))
-        review = settle_review(data, ReviewReason.LOW_CONFIDENCE if tones.recovered else None, facts)
+        review = settle_review(data, ReviewReason.LOW_CONFIDENCE if tones.evidence.recovered else None, facts)
 
         return StepResult(
             outputs=[StepOutput(image=target, color_mode=color_mode, transform=transform, data=data, review=review)]
@@ -170,12 +170,12 @@ class Binarize(ModelProcessor, ModelUser):
         :rtype: dict[str, object]
         """
         data: dict[str, object] = {}
-        if tones.check is not None:
-            data[VersionData.SMOOTHING_CHECK] = asdict(tones.check)
-        if tones.reconstruction is not None:
-            data[VersionData.INK_RECONSTRUCTION] = asdict(tones.reconstruction)
-        if tones.recovered:
-            data[VersionData.RECOVERED_BLOCKS] = tones.recovered
+        if tones.evidence.check is not None:
+            data[VersionData.SMOOTHING_CHECK] = asdict(tones.evidence.check)
+        if tones.evidence.reconstruction is not None:
+            data[VersionData.INK_RECONSTRUCTION] = asdict(tones.evidence.reconstruction)
+        if tones.evidence.recovered:
+            data[VersionData.RECOVERED_BLOCKS] = tones.evidence.recovered
         return data
 
     def _ink(
@@ -198,7 +198,7 @@ class Binarize(ModelProcessor, ModelUser):
         params = tones.params
 
         separated = params.stain_strength and tones.page.ndim == COLOR_PLANES
-        removed = tones.reconstruction is not None and tones.reconstruction.excluded_components
+        removed = tones.evidence.reconstruction is not None and tones.evidence.reconstruction.excluded_components
         if not params.guard_text or not (separated or removed):
             return ink
 
@@ -216,14 +216,11 @@ class Binarize(ModelProcessor, ModelUser):
             # candidate already is the exact baseline, even for a tiled SBB run.
             if not separated:
                 return tones.restore_canvas(candidate)
-            reference = ScanTones(
-                tones.raster, params.model_copy(update={'stain_strength': KEEP_STAINS, 'suppress_showthrough': False})
-            )
-            reference.page = tones.page
-            reference.artwork = tones.artwork
+            unseparated = params.model_copy(update={'stain_strength': KEEP_STAINS, 'suppress_showthrough': False})
+            reference = ScanTones(tones.raster, unseparated, page=tones.page, artwork=tones.artwork)
             return self._threshold(reference, step_input, enlargement, picture)[0]
 
-        tones.recovered = recover_print(
+        tones.evidence.recovered = recover_print(
             ink=ink,
             blocks=blocks,
             raster=tones.raster,
@@ -265,7 +262,9 @@ class Binarize(ModelProcessor, ModelUser):
                 selection = selected[area]
 
         if isinstance(params, OtsuParams):
-            tones.threshold, ink = mask.otsu(selection if params.text_threshold else None, artwork=tones.artwork)
+            tones.evidence.threshold, ink = mask.otsu(
+                selection if params.text_threshold else None, artwork=tones.artwork
+            )
         elif isinstance(params, NeuralParams):
             source = gray if params.stain_strength != KEEP_STAINS else tones.corrected
             ink = mask.finish(
@@ -280,19 +279,19 @@ class Binarize(ModelProcessor, ModelUser):
             ink = mask.find(tones.artwork)
 
         if mask.unsmoothed is not None:
-            tones.check = check_smoothing(
+            tones.evidence.check = check_smoothing(
                 original=mask.unsmoothed,
                 smoothed=ink,
                 picture=None if picture is None else picture[area],
                 settings=self.settings,
                 language=params.language,
             )
-            if tones.check is not None and not tones.check.accepted:
+            if tones.evidence.check is not None and not tones.evidence.check.accepted:
                 ink = mask.unsmoothed
 
         candidate = ink
         if params.suppress_showthrough:
-            ink, tones.reconstruction = reconstruct(
+            ink, tones.evidence.reconstruction = reconstruct(
                 gray=gray[area],
                 ink=ink,
                 selection=selection,
@@ -402,7 +401,7 @@ class Binarize(ModelProcessor, ModelUser):
 
         grid = scan.raster.grid(native)
         if enlargement > NO_ENLARGEMENT and native < len(pictures.zones):
-            scan.picture_grid = grid
+            scan.evidence.picture_grid = grid
 
         picture = grid.paint(scan.gray.shape, pictures).astype(np.bool_)
         zones = [grid.inverse(zone).to_data() for zone in found]
@@ -411,15 +410,16 @@ class Binarize(ModelProcessor, ModelUser):
         if isolates_pictures(scan.params) and picture.any():
             # Detection may already have used the unmasked light field. Keep
             # that cache for artwork and estimate the text layer independently.
-            text_scan = ScanTones(scan.raster, scan.params)
-            text_scan.artwork = np.asarray(picture[scan.area], dtype=np.uint8)
-            text_scan.page = scan.raster.isolated_page(artwork=text_scan.artwork)
+            artwork = np.asarray(picture[scan.area], dtype=np.uint8)
+            text_scan = ScanTones(
+                scan.raster,
+                scan.params,
+                page=scan.raster.isolated_page(artwork=artwork),
+                artwork=artwork,
+                evidence=scan.evidence,
+            )
 
         text = InkMask.paint(ink=self._ink(text_scan, step_input, enlargement, picture))
-        scan.threshold = text_scan.threshold
-        scan.recovered = text_scan.recovered
-        scan.check = text_scan.check
-        scan.reconstruction = text_scan.reconstruction
 
         if not picture.any():
             return text, zones, pictures
