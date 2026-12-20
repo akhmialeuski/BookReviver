@@ -103,6 +103,8 @@ class TypeParams(LanguageParams):
     :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
     :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
     :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.
+    :ivar max_note_reduction: How far, in percent, a page with detached notes may be reduced so that the book is
+                              sized by its main text, zero to size it by the complete selection.
     """
 
     letter: str = Field(
@@ -294,6 +296,7 @@ class TextSize(ModelProcessor, ModelUser):
                 engine.SetImage(page)
                 if frame:
                     engine.SetRectangle(left, top, right - left, bottom - top)
+
                 estimate = params.max_note_reduction > 0 and frame is not None
                 regions = detect(page, self.settings) if params.body_only or estimate else []
                 if estimate:
