@@ -445,7 +445,7 @@ class BookSize:
 
     @staticmethod
     def _available_width(current: MetadataMap, margins: Mapping[str, float], dpi: float) -> float | None:
-        """Use the same side margins as PagePlan when only the height is automatic.
+        """Give the width a fixed sheet leaves the text, by the scale of its margins that PagePlan takes too.
 
         :param current: Recipe parameters.
         :type current: MetadataMap
@@ -457,10 +457,13 @@ class BookSize:
         :rtype: float | None
         """
         width = int(current.get(NormalizeParam.PAGE_WIDTH, 0))
-        if not width:
-            return None
         side = margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER]
-        scale = MarginScale.from_dpi(dpi) if dpi else MarginScale.from_page(width, side)
+        scale = MarginScale.of_sheet(dpi=dpi, page_width=width, side_margins_mm=side)
+
+        # Without a fixed width the text block decides the width of the page, and a fixed width always gives a scale
+        if not width or scale is None:
+            return None
+
         return width - scale.pixels(side)
 
     @staticmethod
