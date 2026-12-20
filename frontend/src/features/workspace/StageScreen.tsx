@@ -44,7 +44,7 @@ import {
 } from '@/features/processing/strip';
 import { useProcessing } from '@/features/processing/useProcessing';
 import { useStepWorkspace } from '@/features/processing/useStepWorkspace';
-import { stageBefore } from '@/features/stages/stages';
+import { stageBefore, stageNumber } from '@/features/stages/stages';
 import { PageCanvas, type PageCanvasHandle } from '@/features/viewer/PageCanvas';
 import { FitMode, type StagePage } from '@/features/viewer/stage';
 import { usePageNavigation } from '@/features/viewer/usePageNavigation';
@@ -52,6 +52,7 @@ import { CanvasToolbar } from '@/features/workspace/CanvasToolbar';
 import { GridOverlay } from '@/features/workspace/GridOverlay';
 import { useGrid, useGridKey } from '@/features/workspace/grid';
 import { ProcessingPanel } from '@/features/workspace/ProcessingPanel';
+import { guideVersionOf, SheetGuides } from '@/features/workspace/SheetGuides';
 import { StageGrid } from '@/features/workspace/StageGrid';
 import { StageStrip } from '@/features/workspace/StageStrip';
 import { StageWorkspace } from '@/features/workspace/StageWorkspace';
@@ -299,9 +300,8 @@ export function StageScreen({
     serverFigure: workspace.page?.state ?? null,
   });
 
-  // The grid over the page of every step of Geometry and of the result of the stage, one choice for the book that is off
-  // until the reader makes it; it is not the grid of pages, which is a way to lay out the strip
-  const hasLevelGrid = stage === 'geometry';
+  const downstream = stageNumber(stage) > stageNumber('geometry');
+  const hasLevelGrid = stage === 'geometry' || downstream;
   const [levelGridOn, toggleLevelGrid] = useGrid(bookId);
   useGridKey(toggleLevelGrid, hasLevelGrid && !grid);
 
@@ -335,6 +335,7 @@ export function StageScreen({
 
   // The compare draws the picture before beside the picture after, which is the result of the open step or of the stage
   const processed = processing.available;
+
   // While an editor is open the canvas shows the one picture it lies on, so nothing is compared. The editor of an open
   // step is always open, so it gives way to the compare once the reader asks for one, and comes back when it is off
   const editorOpen = editor?.active === true;
@@ -348,21 +349,37 @@ export function StageScreen({
   const compareMode = compareBlocked === null ? compareChoice : CompareMode.Off;
   const editing =
     editor?.active && (!editor.focused || compareMode === CompareMode.Off) ? editor : null;
+
   // A step that moves and scales its input, such as the margins, makes a picture that stands inside the other, or the other
   // way round
   const placesPictures = editing === null && openStep !== null && compareMode !== CompareMode.Off;
   const placement = placesPictures
     ? placementOf(workspace.page?.version, workspace.page?.input_version)
     : null;
+
   // The place comes from the rows of the open step, and until they are read the canvas waits rather than draw both
   // pictures as tall as each other and move them once the rows arrive. The step of the address is not open while its
   // recipe is still being read, and the canvas waits then as well. When the read fails the rows never arrive, and the
   // canvas draws the pair without a place
   const placementPending =
     editing === null && compareMode !== CompareMode.Off && workspace.rowsPending;
+
   const stepLabels = MESSAGES.workspace.steps.canvas;
   const stageName = MESSAGES.stages.names[stage];
   const stageBeforeThis = stageBefore(stage);
+
+  // With the compare off the canvas draws one picture: the picture of the strip, which is the picture before, while a
+  // step is open, and the result of the stage when none is, or the picture before until it has one
+  const singlePicture = openStep === null ? (pair.after ?? pair.before) : pair.before;
+  // Match the version to the image on the canvas, including editors that show step output.
+  const row = currentItem?.row;
+  const shownPicture = editing !== null ? editing.picture : singlePicture;
+  const guideVersion = guideVersionOf(
+    downstream && levelGridOn && compareMode === CompareMode.Off,
+    shownPicture,
+    [row?.picture, row?.step?.version, row?.version],
+  );
+
   const canvasArea =
     count === 0 ? (
       <p className="p-4 text-sm text-muted-foreground">{MESSAGES.workspace.canvas.empty}</p>
@@ -375,14 +392,7 @@ export function StageScreen({
                 ? { before: null, after: editing.picture }
                 : {
                     before: pair.before,
-                    // With the compare off the canvas draws one picture: the picture of the strip, which is the picture before,
-                    // while a step is open, and the result of the stage when none is, or the picture before until it has one
-                    after:
-                      compareMode !== CompareMode.Off
-                        ? pair.after
-                        : openStep === null
-                          ? (pair.after ?? pair.before)
-                          : pair.before,
+                    after: compareMode !== CompareMode.Off ? pair.after : singlePicture,
                   }
             }
             mode={compareMode}
@@ -402,7 +412,12 @@ export function StageScreen({
             }
             pageIds={shown.map((item) => item.page.id)}
             handle={canvas}
-            overlay={editing === null ? undefined : (scene) => editing.renderCanvas(scene)}
+            overlay={(scene) => (
+              <>
+                {editing?.renderCanvas(scene)}
+                {guideVersion && <SheetGuides scene={scene} version={guideVersion} />}
+              </>
+            )}
             roomShare={editing === null ? 0 : EDITOR_ROOM_SHARE}
             reach={editing?.reach ?? null}
             placement={placement}

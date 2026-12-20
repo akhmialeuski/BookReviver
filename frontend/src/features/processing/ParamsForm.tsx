@@ -6,7 +6,12 @@ import { useMemo } from 'react';
 import type { ProcessorSchema } from '@/api';
 import { FORM_WIDGETS } from '@/features/processing/BoundedNumberWidget';
 import { type StepFormValues, ValuesFieldTemplate } from '@/features/processing/FieldValues';
-import { formSchemaOf, hasSettings, uiSchemaOf } from '@/features/processing/schema';
+import {
+  errorsOfChosenMethod,
+  formSchemaOf,
+  hasSettings,
+  uiSchemaOf,
+} from '@/features/processing/schema';
 import { MESSAGES } from '@/shared/messages';
 
 /**
@@ -97,6 +102,7 @@ export function ParamsForm({
       formData={params}
       idPrefix={idPrefix}
       liveValidate
+      transformErrors={(errors) => errorsOfChosenMethod(schema, params, errors)}
       showErrorList={false}
       noHtml5Validate
       className="grid gap-4"

@@ -17,6 +17,8 @@ from bookreviver.plugins.geometry.deskew import Deskew
 from bookreviver.plugins.geometry.dewarp import Dewarp
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.perspective import Perspective
+from bookreviver.plugins.geometry.text_size import TextSize
+from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.plugins.split.split_auto import SplitAuto
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.plugins.split.split_spread import SplitSpread
@@ -153,8 +155,8 @@ def fx_cv_kit(
     :type fx_database: SqlDatabase
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
-    :returns: The kit whose catalogue has ``split.none``, ``split.spread``, ``split.auto``, the five geometry
-              processors, four cleanup processors and the Background paper step.
+    :returns: The kit whose catalogue has ``split.none``, ``split.spread``, ``split.auto``, the six geometry
+              processors, Layout, four cleanup processors and the Background paper step.
     :rtype: ProcessingKit
     """
     return ProcessingKit(
@@ -168,7 +170,9 @@ def fx_cv_kit(
             Deskew(),
             Dewarp(),
             Crop(),
+            TextSize(),
             Normalize(),
+            Layout(),
             Binarize(),
             Despeckle(),
             Thickness(),

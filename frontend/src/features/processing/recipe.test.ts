@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { row } from '@/features/pages/fixtures';
-import { deskew, recipe, step } from '@/features/processing/fixtures';
+import { deskew, deskewMethods, processor, recipe, step } from '@/features/processing/fixtures';
 import {
   addStep,
   bodyOf,
@@ -8,6 +8,7 @@ import {
   moveStep,
   pagesToGoStale,
   removeStep,
+  resetStep,
   sameAsSaved,
   setStepParams,
   toggleStep,
@@ -96,6 +97,50 @@ describe('toggleStep, removeStep and setStepParams', () => {
 
     expect(changed[0]?.params).toEqual({ max_angle: 5 });
     expect(changed[1]?.params).toEqual({ margin: 3 });
+  });
+});
+
+describe('resetStep', () => {
+  it('gives the step the settings of a new step, the first method included, and keeps the other steps', () => {
+    const draft = setStepParams(draftOf(TWO_STEPS), 'step-0', {
+      method: 'hough',
+      max_angle: 20,
+      min_line_share: 2,
+    });
+
+    const reset = resetStep(draft, 'step-0', deskewMethods());
+
+    expect(reset[0]).toMatchObject({
+      id: 'step-0',
+      stepId: 'id-geometry.deskew',
+      params: { method: 'projection', max_angle: 5, min_confidence: 0.3 },
+      enabled: true,
+    });
+    expect(reset[1]).toBe(draft[1]);
+  });
+
+  it('takes the margins as the defaults give them, without marking them as set by hand', () => {
+    const normalize = processor('geometry.normalize', {
+      parameters: {
+        type: 'object',
+        properties: {
+          margin_top: { type: 'integer', default: 0 },
+          margins_source: { type: 'string', default: 'measured' },
+        },
+      },
+    });
+    const draft = draftOf(
+      recipe('r1', {
+        steps: [
+          step('geometry.normalize', { params: { margin_top: 40, margins_source: 'measured' } }),
+        ],
+      }),
+    );
+
+    expect(resetStep(draft, 'step-0', normalize)[0]?.params).toEqual({
+      margin_top: 0,
+      margins_source: 'measured',
+    });
   });
 });
 

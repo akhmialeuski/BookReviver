@@ -445,6 +445,7 @@ class RecipeRun(StageWork):
         recipe: Recipe,
         measurements: Mapping[str, Mapping[PageId, PageVersion]],
         *,
+        inputs: Mapping[str, Sequence[MetadataMap]],
         through_step_id: StepId | None = None,
     ) -> None:
         """Work out what the book gives the step that reads it, for every page run by the recipe.
@@ -453,6 +454,8 @@ class RecipeRun(StageWork):
         :type recipe: Recipe
         :param measurements: Fresh versions from every recipe, grouped by the processor that made them.
         :type measurements: Mapping[str, Mapping[PageId, PageVersion]]
+        :param inputs: Active settings grouped by book processor.
+        :type inputs: Mapping[str, Sequence[MetadataMap]]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
         """
@@ -463,9 +466,39 @@ class RecipeRun(StageWork):
             processor = steps[fields.position].processor_key
             fresh = measurements.get(processor, {})
 
-            self.books[recipe.id] = await self.book.read(
-                lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, fields.params, fresh),
+            shared = fields.book_step.common_inputs(inputs[processor])
+            # Converting the DPI after measurement would relabel pixels without
+            # scaling glyphs, margin distances or sheet extents.
+            params = {**fields.params, **shared}
+            measured = await self.book.read(
+                lambda repos: fields.book_step.from_book(BookContent(repos), recipe.stage, params, fresh),
             )
+
+            # Only declared book fields (e.g. DPI) override the rendering recipe.
+            # Measurement inputs such as coverage and template position affect the
+            # computed dimensions. Copying them into unrelated recipes would make
+            # their saved version disagree with the inputs checked by StageFreshness.
+            outputs = self.engine.processors.get(processor).spec.book_fields
+            inherited = {name: shared[name] for name in outputs if name in shared}
+            self.books[recipe.id] = {**measured, **inherited}
+
+    def book_inputs(self, recipes: Sequence[Recipe], through_step_id: StepId | None) -> dict[str, list[MetadataMap]]:
+        """Gather the settings of the first step of every recipe that reads the book, by the plugin of the step.
+
+        :param recipes: The distinct recipes of the run, those that measure nothing among them.
+        :type recipes: Sequence[Recipe]
+        :param through_step_id: The last step the run goes over, or None for every step that is on.
+        :type through_step_id: StepId | None
+        :returns: The settings of those steps, by the key of their plugin.
+        :rtype: dict[str, list[MetadataMap]]
+        """
+        inputs: dict[str, list[MetadataMap]] = {}
+        for recipe in recipes:
+            if (found := self.engine.book_steps.first(recipe, through_step_id=through_step_id)) is not None:
+                step, _ = found
+                inputs.setdefault(step.processor_key, []).append(step.params)
+
+        return inputs
 
     def share_extents(self, recipes: Sequence[Recipe], through_step_id: StepId | None) -> None:
         """Give every recipe of the run that leaves a dimension of the sheet to the book one value of it.
@@ -568,12 +601,15 @@ class PreviewRun(StageWork):
         source = await page_work.source(VersionScale.PREVIEW)
         if source is None:
             raise ConflictError(NO_PREVIEW_INPUT)
+
         enabled = [step for step in steps[: step_index + 1] if step.enabled]
         self.control.plan(self.engine.task_count(enabled))
         chain = StepChain(page_work, enabled)
+
         version = await chain.make(await chain.with_book(source))
         if version is None:
             raise ConflictError(NO_STEP_TO_PREVIEW)
+
         if version.state is not VersionState.READY:
             raise ConflictError(version.data[VersionData.ERROR])
         return version

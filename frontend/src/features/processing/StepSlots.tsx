@@ -5,7 +5,8 @@ import { CarryOver } from '@/features/processing/CarryOver';
 import { MeasureBook } from '@/features/processing/MeasureBook';
 import { ParamsForm } from '@/features/processing/ParamsForm';
 import type { PageValues } from '@/features/processing/pageSettings';
-import type { StepDraft } from '@/features/processing/recipe';
+import { defaultParamsOf, type StepDraft, sameValue } from '@/features/processing/recipe';
+import { formSchemaOf, hasSettings } from '@/features/processing/schema';
 import type { Processing } from '@/features/processing/useProcessing';
 import { cn } from '@/shared/lib/utils';
 import { MESSAGES } from '@/shared/messages';
@@ -87,6 +88,9 @@ export function StepSettings({
   /** The open page and what it and the parts of the pages have for the steps, or undefined when the book has no page. */
   values: PageValues | undefined;
 }): React.JSX.Element {
+  const defaults = defaultParamsOf(processor);
+  const resettable = hasSettings(formSchemaOf(processor.parameters));
+
   return (
     <>
       <ParamsForm
@@ -100,6 +104,19 @@ export function StepSettings({
         }
         onChange={(params) => processing.change(draft.id, params)}
       />
+      {resettable ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-fit"
+          title={labels.resetHint}
+          disabled={sameValue(draft.params, defaults)}
+          data-testid="step-reset"
+          onClick={() => processing.reset(draft.id, processor)}
+        >
+          {labels.reset}
+        </Button>
+      ) : null}
       {processor.book_fields.length > 0 ? (
         <MeasureBook processing={processing} step={draft} />
       ) : null}

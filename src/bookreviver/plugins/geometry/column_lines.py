@@ -12,7 +12,7 @@ from bookreviver.domain.stages import ReviewReason
 from bookreviver.plugins.geometry.dewarp_methods import MIN_CURVES, matched_lines
 from bookreviver.plugins.geometry.text_lines import BAND_WIDTH_PX, MIN_BANDS, LineSample, TextLineSearch
 from bookreviver.plugins.kit.cv_image import COLOR_PLANES
-from bookreviver.plugins.kit.heron import detect, projection_bands
+from bookreviver.plugins.kit.heron import body_mask, detect, projection_bands
 from bookreviver.plugins.kit.illumination import flatten_light
 
 if TYPE_CHECKING:
@@ -35,6 +35,31 @@ def row_error(rows: list[LineSample]) -> float:
     return float(np.median([np.std(line.y) for line in rows]))
 
 
+def _shared_errors(source: list[LineSample], matched: list[LineSample], field: FlatteningField) -> tuple[float, float]:
+    """Compare horizontal residuals at identical scan abscissae.
+
+    :param source: Original rows in reading order.
+    :type source: list[LineSample]
+    :param matched: Corresponding detected rows on the corrected raster.
+    :type matched: list[LineSample]
+    :param field: Inverse mapping from the corrected raster to the scan.
+    :type field: FlatteningField
+    :returns: Original and corrected median row RMS on common support, in scan pixels.
+    :rtype: tuple[float, float]
+    """
+    before, after = [], []
+    for line, candidate in zip(source, matched, strict=True):
+        # The ordered match guarantees strictly increasing projected x and
+        # majority coverage. Interpolate only inside that interval: extending
+        # a short straight row through a missing gutter would invent evidence.
+        projected, _ = field.source_points(candidate.x, candidate.y)
+        shared = (line.x >= projected[0]) & (line.x <= projected[-1])
+        y = np.interp(line.x[shared], projected, candidate.y)
+        before.append(np.std(line.y[shared]))
+        after.append(np.std(y))
+    return float(np.median(before)), float(np.median(after)) * field.scan_scale
+
+
 @frozen
 class ColumnLines:
     """Rows in page coordinates, grouped to prevent matches across a column boundary.
@@ -50,12 +75,12 @@ class ColumnLines:
 
         :param image: Original or corrected raster.
         :type image: Samples
-        :param separate_diagonals: Require edge contact in the closed mask.
-        :type separate_diagonals: bool
         :param count: Requested number of equal-width columns.
         :type count: int
         :param span: Width of the illumination window in raster pixels, zero to leave the light intact.
         :type span: float
+        :param separate_diagonals: Require edge contact in the closed mask.
+        :type separate_diagonals: bool
         :returns: Independently measured rows with full-page coordinates.
         :rtype: Self
         """
@@ -113,12 +138,12 @@ class ColumnLines:
     def score(self, result: Self, field: FlatteningField, *, require_improvement: bool = True) -> float | ReviewReason:
         """Score a proposed correction only on corresponding source baselines.
 
-        :param require_improvement: Reject a tie or regression unless the caller ranks several scores.
-        :type require_improvement: bool
         :param result: Rows on the candidate page.
         :type result: Self
         :param field: Mapping from candidate samples back to the original page.
         :type field: FlatteningField
+        :param require_improvement: Reject a tie or regression unless the caller ranks several scores.
+        :type require_improvement: bool
         :returns: Comparable RMS or the reason to retain the original.
         :rtype: float | ReviewReason
         """
@@ -138,15 +163,26 @@ class ColumnLines:
                 if row_error(matched[start:stop]) * field.scan_scale > row_error(column):
                     return ReviewReason.NOT_APPLIED
                 start = stop
+
         # Normalise away the uniform reduction for fitting all source edges.
         # A smaller font alone must not win the geometric comparison.
         score = row_error(matched) * field.scan_scale
-        return score if not require_improvement or score < row_error(self.rows) else ReviewReason.NOT_APPLIED
+        if score >= row_error(self.rows):
+            return ReviewReason.NOT_APPLIED if require_improvement else score
+
+        # A global gain counts only when it survives comparison of the same
+        # parts of each baseline, both in automatic ranking and direct checks.
+        before, after = _shared_errors(self.rows, matched, field)
+        return score if after < before else ReviewReason.NOT_APPLIED
 
 
 @frozen
 class BodyColumns:
-    """One source segmentation shared by every candidate, including models that shift text sideways."""
+    """One source segmentation shared by every candidate, including models that shift text sideways.
+
+    :ivar labels: The column of each pixel of the scan, counted from one, and zero outside the paragraphs of the body.
+    :ivar count: How many columns the body has.
+    """
 
     labels: Maps
     count: int
@@ -179,11 +215,16 @@ class BodyColumns:
         width, height = size
         body = [b for b in blocks if b.kind in BlockKind.body()]
         columns = projection_bands(body, columns=True)
+
         labels = np.zeros((height, width), dtype=np.float32)
         for index, column in enumerate(columns, start=1):
             for block in column:
                 left, top, right, bottom = block.rect.pixel_bounds(width, height)
                 labels[top:bottom, left:right] = index
+
+        # The lines Text size measures the type on, so a note nested in a column is left out of both
+        labels *= body_mask(blocks, size)
+
         return cls(labels, len(columns))
 
     def measure(
@@ -205,18 +246,22 @@ class BodyColumns:
         labels = self.labels if field is None else field.remap_labels(self.labels)
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == COLOR_PLANES else image
         raster = np.asarray(gray, dtype=np.uint8)
+
         if span:
             raster = flatten_light(raster, span)
+
         columns: list[list[LineSample]] = []
         for index in range(1, self.count + 1):
             mask = np.asarray(labels == index, dtype=np.uint8)
             left, _, width, _ = cv2.boundingRect(mask)
             if width < MIN_BANDS * BAND_WIDTH_PX:
                 return ColumnLines([])
+
             # Keep full page height so a one-paragraph column uses the same
             # vertical scale as a tall column, even for sparse final pages.
             area = slice(left, left + width)
             search = TextLineSearch(raster[:, area], mask=mask[:, area])
             rows = search.find(separate_diagonals=separate_diagonals)
             columns.append([LineSample(x=row.x + left, y=row.y) for row in rows])
+
         return ColumnLines(columns)

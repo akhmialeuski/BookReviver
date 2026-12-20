@@ -12,6 +12,7 @@ import {
   draftOf,
   moveStep,
   removeStep,
+  resetStep,
   type StepDraft,
   sameAsSaved,
   setStepParams,
@@ -51,6 +52,8 @@ export interface Processing {
   dirty: boolean;
   /** Whether every value of the draft fits the schema of its processor. */
   valid: boolean;
+  /** Steps with rejected settings, shared by the save bar and every rendering of a step card. */
+  invalidSteps: ReadonlySet<string>;
   /** The order the draft is saved in: the usual one refuses a step where it cannot work, the free one only warns. */
   orderMode: OrderMode;
   setOrderMode: (mode: OrderMode) => void;
@@ -68,6 +71,8 @@ export interface Processing {
   toggle: (id: string) => void;
   remove: (id: string) => void;
   change: (id: string, params: Record<string, unknown>) => void;
+  /** Put the settings of a step back to those of a new step of its processor, a change saved like any other. */
+  reset: (id: string, processor: ProcessorSchema) => void;
   discard: () => void;
 }
 
@@ -118,6 +123,30 @@ export function shownRecipe(
   return chosen ?? ofKind ?? owner ?? recipes[0];
 }
 
+/** Compile schemas per catalogue and validate only when the draft or catalogue changes. */
+export function useInvalidSteps(
+  steps: readonly StepDraft[],
+  catalogue: readonly ProcessorSchema[],
+): ReadonlySet<string> {
+  const schemas = useMemo(
+    () =>
+      new Map(catalogue.map((processor) => [processor.key, formSchemaOf(processor.parameters)])),
+    [catalogue],
+  );
+  // Sorting, canvas updates and page navigation re-render the cards. Reusing the
+  // schema object also lets AJV retain its compiled validator across edits.
+  return useMemo(() => {
+    const rejected = new Set<string>();
+    for (const step of steps) {
+      const schema = schemas.get(step.processorKey);
+      if (schema !== undefined && !fitsSchema(schema, step.params)) {
+        rejected.add(step.id);
+      }
+    }
+    return rejected;
+  }, [schemas, steps]);
+}
+
 /**
  * Read the processing state of a stage.
  *
@@ -160,22 +189,16 @@ export function useProcessing(
   // steps keep their places, so the reader sees the new numbers in the form they were looking at
   const openId = openChoice?.owner === recipe?.id ? openChoice?.id : steps[0]?.id;
 
-  const schemas = useMemo(
-    () =>
-      new Map(catalogue.map((processor) => [processor.key, formSchemaOf(processor.parameters)])),
-    [catalogue],
-  );
-  const valid = steps.every((step) => {
-    const schema = schemas.get(step.processorKey);
-    return schema === undefined || fitsSchema(schema, step.params);
-  });
+  const invalidSteps = useInvalidSteps(steps, catalogue);
   const dirty = recipe !== undefined && !sameAsSaved(recipe, steps);
+
   // A recipe that was saved in the free order, with a step where it cannot work, is opened in the free order, since the
   // usual one would refuse the next save of it
   const [modeChoice, setModeChoice] = useState<{
     owner: string | undefined;
     mode: OrderMode;
   } | null>(null);
+
   const savedFree = recipe?.order_issues?.some((issue) => issue.kind === 'required') ?? false;
   const orderMode: OrderMode =
     modeChoice !== null && modeChoice.owner === recipe?.id
@@ -183,8 +206,10 @@ export function useProcessing(
       : savedFree
         ? 'free'
         : 'usual';
+
   const issues = useMemo(() => orderIssues(steps, catalogue), [steps, catalogue]);
   const issuesOf = useMemo(() => issuesByStep(issues), [issues]);
+
   const refused = orderMode === 'free' ? [] : issues.filter((issue) => issue.kind === 'required');
 
   const write = (next: StepDraft[]): void => setEdit({ owner: draftOwner, steps: next });
@@ -203,7 +228,8 @@ export function useProcessing(
     openId,
     open: (id) => setOpenChoice({ owner: recipe?.id, id }),
     dirty,
-    valid,
+    valid: invalidSteps.size === 0,
+    invalidSteps,
     orderMode,
     setOrderMode: (mode) => setModeChoice({ owner: recipe?.id, mode }),
     orderIssues: issuesOf,
@@ -218,6 +244,7 @@ export function useProcessing(
     toggle: (id) => write(toggleStep(steps, id)),
     remove: (id) => write(removeStep(steps, id)),
     change: (id, params) => write(setStepParams(steps, id, params)),
+    reset: (id, processor) => write(resetStep(steps, id, processor)),
     discard: () => setEdit(null),
   };
 }

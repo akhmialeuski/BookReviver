@@ -13,6 +13,7 @@ import {
   writeSheetsFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, numbersOf, pairOf } from './support/layer';
 import { runPages } from './support/page-work';
 
@@ -29,8 +30,8 @@ import { runPages } from './support/page-work';
 const SCENARIO_TIMEOUT_MS = 240_000;
 const RUN_TIMEOUT_MS = 90_000;
 const PAGES = 2;
-// The steps of the default recipe: the sheet, the angle, the curves, the frame and the block on the page
-const STEPS = 5;
+// The steps of the default recipe: the sheet, the angle, the curves, the frame, the type and the block on the page
+const STEPS = TEXT_GEOMETRY.length;
 // Outward, into the margin of the scan: a drag inward by screen pixels cuts into the text at a smaller zoom, and the frame
 // the later step finds would then touch the edge of the page
 const SHEET_DRAG = { x: -12, y: -9 };

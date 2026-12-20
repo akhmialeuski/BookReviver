@@ -16,7 +16,7 @@ export const ALIGN_HORIZONTAL = 'align_horizontal';
 export const MARGINS_BY = 'margins_by';
 
 /** The values of the vertical alignment, as the server writes them. */
-export const VERTICAL_CHOICES = ['top', 'center', 'bottom'] as const;
+export const VERTICAL_CHOICES = ['top', 'center', 'bottom', 'scan'] as const;
 
 /** One vertical alignment. */
 export type VerticalChoice = (typeof VERTICAL_CHOICES)[number];

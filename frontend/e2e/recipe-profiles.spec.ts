@@ -8,6 +8,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { ownAccountTest as test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { closeStepsWindow, openStepsWindow, windowStepOf } from './support/steps';
 
 /**
@@ -20,20 +21,9 @@ const PAGES = 2;
 const SCENARIO_TIMEOUT_MS = 240_000;
 const PROFILE_NAME = 'Photographed book';
 const RENAMED = 'Photographed pages';
-const PERSPECTIVE = 'geometry.perspective';
-const DESKEW = 'geometry.deskew';
-const DEWARP = 'geometry.dewarp';
 const CROP = 'geometry.crop';
-const NORMALIZE = 'geometry.normalize';
-// The steps of the built-in recipe a new book starts the Geometry stage with, in their order, with the titles the window
-// announces while one of them is moved
-const BUILT_IN_STEPS = [
-  { processor: PERSPECTIVE, title: 'Perspective' },
-  { processor: DESKEW, title: 'Deskew' },
-  { processor: DEWARP, title: 'Dewarp' },
-  { processor: CROP, title: 'Select content' },
-  { processor: NORMALIZE, title: 'Margins' },
-];
+const PERSPECTIVE = 'geometry.perspective';
+const BUILT_IN_STEPS = TEXT_GEOMETRY;
 const BUILT_IN = BUILT_IN_STEPS.map((step) => step.processor);
 
 // Tall enough for the pictures of the key states to show the bar and the panel of the recipe
@@ -91,40 +81,39 @@ test('a recipe is saved as a profile and the profile is renamed in the library o
     await registerAndSignIn(page);
     await openGeometry(page, await newBookWithPages(page, 'A photographed book', folder));
     expect((await stepsOnScreen(page)).map((step) => step.processor)).toEqual(BUILT_IN);
+
     // The handle of the crop in the window of the gear is lifted with Space, moved up with the arrow keys and dropped with
     // Space. Each key waits for what the list announces to a screen reader, since a key pressed before the list took the
     // last one is lost
     await openStepsWindow(page);
+
     const handle = windowStepOf(page, CROP).getByRole('button', { name: /^Move the/ });
     const announced = (text: string) =>
       expect(page.getByRole('status').filter({ hasText: text })).toHaveCount(1);
     const drag = MESSAGES.processing.steps.drag;
+
     await handle.focus();
     await page.keyboard.press('Space');
     // The region keeps the last announcement only, and a step that is picked up is over its own place at once
     await announced(drag.over('Select content'));
+
     for (const over of BUILT_IN_STEPS.slice(0, BUILT_IN.indexOf(CROP)).toReversed()) {
       await page.keyboard.press('ArrowUp');
       await announced(drag.over(over.title));
     }
+
     await page.keyboard.press('Space');
     await announced(drag.dropped('Select content'));
-    expect((await stepsInWindow(page)).map((step) => step.processor)).toEqual([
-      CROP,
-      PERSPECTIVE,
-      DESKEW,
-      DEWARP,
-      NORMALIZE,
-    ]);
+
+    const reordered = [CROP, ...BUILT_IN.filter((key) => key !== CROP)];
+    expect((await stepsInWindow(page)).map((step) => step.processor)).toEqual(reordered);
+
     await windowStepOf(page, PERSPECTIVE).getByTestId('step-enabled').click();
     setUp = await stepsInWindow(page);
-    expect(setUp).toEqual([
-      { processor: CROP, on: true },
-      { processor: PERSPECTIVE, on: false },
-      { processor: DESKEW, on: true },
-      { processor: DEWARP, on: true },
-      { processor: NORMALIZE, on: true },
-    ]);
+    expect(setUp).toEqual(
+      reordered.map((processor) => ({ processor, on: processor !== PERSPECTIVE })),
+    );
+
     await closeStepsWindow(page);
   });
 

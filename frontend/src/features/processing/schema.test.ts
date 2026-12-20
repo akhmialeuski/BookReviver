@@ -1,3 +1,4 @@
+import validator from '@rjsf/validator-ajv8';
 import { describe, expect, it } from 'vitest';
 import {
   BINARIZE_PARAMETERS,
@@ -8,6 +9,7 @@ import {
 import {
   BOUNDED_NUMBER_WIDGET,
   defaultsOf,
+  errorsOfChosenMethod,
   fieldSchemaOf,
   fieldTitleOf,
   fitsSchema,
@@ -244,6 +246,46 @@ describe('methods of a processor', () => {
   it('checks values that name no method as the first one, which is how the server reads them', () => {
     expect(fitsSchema(schema, { max_angle: 5, min_confidence: 0.3 })).toBe(true);
     expect(fitsSchema(schema, { max_angle: 50, min_confidence: 0.3 })).toBe(false);
+  });
+});
+
+describe('errorsOfChosenMethod', () => {
+  const schema = formSchemaOf(DESKEW_METHODS_PARAMETERS);
+
+  function errorsOf(
+    params: Record<string, unknown>,
+    checked = schema,
+  ): { name?: string; property?: string }[] {
+    const { errors } = validator.validateFormData(params, checked);
+    return errorsOfChosenMethod(checked, params, errors).map(({ name, property }) => ({
+      name,
+      property,
+    }));
+  }
+
+  it('keeps only the error of the chosen method, under the field that is out of its bounds', () => {
+    const params = { method: 'hough', max_angle: 5, min_line_share: 2 };
+    const raw = validator.validateFormData(params, schema).errors;
+
+    expect(raw.some((error) => error.name === 'oneOf')).toBe(true);
+    expect(raw.some((error) => error.name === 'additionalProperties')).toBe(true);
+    expect(errorsOf(params)).toEqual([{ name: 'maximum', property: '.min_line_share' }]);
+  });
+
+  it('keeps nothing for values that fit the chosen method', () => {
+    expect(errorsOf({ method: 'hough', max_angle: 5, min_line_share: 0.5 })).toEqual([]);
+  });
+
+  it('checks values that name no method as the first one', () => {
+    expect(errorsOf({ max_angle: 50, min_confidence: 0.3 })).toEqual([
+      { name: 'maximum', property: '.max_angle' },
+    ]);
+  });
+
+  it('keeps every error of a processor with a single method', () => {
+    expect(
+      errorsOf({ max_angle: 46, min_confidence: 2 }, formSchemaOf(DESKEW_PARAMETERS)),
+    ).toHaveLength(2);
   });
 });
 

@@ -60,6 +60,7 @@ describe('the slots of the open step', () => {
   let root: Root;
   let client: QueryClient;
   const change = vi.fn();
+  const reset = vi.fn();
   const restoreOrder = vi.fn();
 
   function render(element: React.JSX.Element): void {
@@ -73,12 +74,14 @@ describe('the slots of the open step', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('ResizeObserver', SizeObserverStandIn);
-    for (const mock of [change, restoreOrder, sdk.carry, sdk.history, sdk.versions]) {
+    for (const mock of [change, reset, restoreOrder, sdk.carry, sdk.history, sdk.versions]) {
       mock.mockReset();
     }
+
     sdk.carry.mockResolvedValue({ data: { batch_id: 'batch', changes: [], skipped: [] } });
     sdk.history.mockResolvedValue({ data: { items: [], total: 0, page: 1, size: 100, pages: 1 } });
     sdk.versions.mockResolvedValue({ data: { items: [], total: 0, page: 1, size: 100, pages: 1 } });
+
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     container = document.createElement('div');
     document.body.append(container);
@@ -165,18 +168,43 @@ describe('the slots of the open step', () => {
     function renderSettings(
       processorKey = 'geometry.deskew',
       values: PageValues | undefined = undefined,
+      params: Record<string, unknown> | undefined = undefined,
     ): void {
       const found =
         [...CATALOGUE, margins()].find((entry) => entry.key === processorKey) ?? deskew();
       render(
         <StepSettings
-          processing={processing({ catalogue: CATALOGUE, change })}
-          draft={draftOf(processorKey)}
+          processing={processing({ catalogue: CATALOGUE, change, reset })}
+          draft={draftOf(processorKey, params === undefined ? {} : { params })}
           processor={found}
           values={values}
         />,
       );
     }
+
+    it('puts the settings back to those of a new step when asked, as a change of the draft', () => {
+      renderSettings('geometry.deskew', undefined, { max_angle: 20, min_confidence: 0.3 });
+
+      const button = find('step-reset') as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      expect(button.textContent).toBe('Reset to defaults');
+      act(() => button.click());
+      expect(reset).toHaveBeenCalledWith('step-1', deskew());
+      expect(change).not.toHaveBeenCalled();
+    });
+
+    it('keeps the reset off while the settings are those of a new step', () => {
+      renderSettings();
+
+      expect((find('step-reset') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('offers no reset for a step that has no settings', () => {
+      renderSettings('geometry.perspective');
+
+      expect(container.textContent).toContain('This step has no settings.');
+      expect(find('step-reset')).toBeNull();
+    });
 
     it('draws the form with ids of its own, so the form of the page can stand beside it', () => {
       renderSettings();

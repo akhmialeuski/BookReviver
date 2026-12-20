@@ -13,6 +13,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 
 /**
  * A long book and a long job: the strip of a book of a thousand pages keeps only the pages in sight in the document
@@ -33,6 +34,10 @@ const STOPPED_IMPORT_FILES = 300;
 // Enough pages that a run of Geometry over the book is still going when the page has been reloaded, and few enough that
 // the run ends well within the scenario on a busy machine
 const RELOADED_RUN_PAGES = 12;
+// The first pass measures each page through Margins. The second renders the common sheet.
+const MEASUREMENT_STEPS =
+  TEXT_GEOMETRY.findIndex((step) => step.processor === 'geometry.normalize') + 1;
+const RELOADED_RUN_TASKS = RELOADED_RUN_PAGES * (MEASUREMENT_STEPS + TEXT_GEOMETRY.length);
 
 test('the strip of a book of a thousand pages keeps only the pages in sight', async ({ page }) => {
   test.setTimeout(LONG_BOOK_TIMEOUT_MS);
@@ -124,11 +129,11 @@ test('a reload of the page in the middle of a run shows the same run, which goes
       await expect(chip).toContainText('Geometry');
     });
 
-    await test.step('the chip alone counts the pages of the run, and the foot of the panel names the run', async () => {
-      await expect(chip).toContainText(new RegExp(`Geometry run · \\d+ of ${RELOADED_RUN_PAGES}`));
+    await test.step('the chip alone counts the tasks of the run, and the foot of the panel names the run', async () => {
+      await expect(chip).toContainText(new RegExp(`Geometry run · \\d+ of ${RELOADED_RUN_TASKS}`));
       const held = page.getByTestId('run-held');
       await expect(held).toContainText('Geometry run is still going');
-      await expect(held).not.toContainText(` of ${RELOADED_RUN_PAGES}`);
+      await expect(held).not.toContainText(` of ${RELOADED_RUN_TASKS}`);
       await expect(page.getByTestId('run-start')).toBeDisabled();
     });
 

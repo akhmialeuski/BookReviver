@@ -8,15 +8,25 @@ from attrs import frozen
 
 from bookreviver.domain.geometry import Point, Rect, Regions, Transform, TransformKind, Zone
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.kit.cv_image import WHITE, content_frame_of, scan_area
+from bookreviver.plugins.kit.cv_image import BLACK, COLOR_PLANES, WHITE, content_frame_of, frame_slices, scan_area
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
 
 # The factor of a page made at the size of its scan
 NO_ENLARGEMENT: Final[float] = 1.0
+PIXEL_CENTRE: Final[float] = 0.5
+SCAN_INTERPOLATION: Final[int] = cv2.INTER_CUBIC
+# What Binarize records about its raster that every later step of the cleanup carries unchanged
+RASTER_DATA: Final[tuple[VersionData, ...]] = (
+    VersionData.PICTURE_REGIONS,
+    VersionData.PICTURE_GRID,
+    VersionData.SCAN_FRAME,
+)
 
 
 def _place(start: int, extent: int, limit: int, factor: float) -> slice:
@@ -45,6 +55,7 @@ class OutputRaster:
     :ivar dx: Columns by which the enlarged scan lies off the place its rounded origin gives it.
     :ivar dy: Rows by which the enlarged scan lies off the place its rounded origin gives it.
     :ivar area: The rows and the columns of the page the scan covers.
+    :ivar source: The part of the scan the page covers, before it is enlarged.
     :ivar page: The enlarged sheet, with its margins left white.
     """
 
@@ -62,6 +73,7 @@ class OutputRaster:
         self.ratio = step_input.scale * factor
         self.dx = self.dy = 0.0
         self.area = scan_area(step_input.input_data, scan.shape, step_input.scale)
+        self.source = scan[self.area]
         self.page = scan
 
         if factor <= NO_ENLARGEMENT:
@@ -70,7 +82,7 @@ class OutputRaster:
         # Cubic interpolation on the whole sheet mixes the artificial paper
         # into edge strokes. Resample only the source, with its own pixel origin.
         rows, columns = self.area
-        resized = cv2.resize(scan[self.area], None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+        resized = cv2.resize(scan[self.area], None, fx=factor, fy=factor, interpolation=SCAN_INTERPOLATION)
         height, width = (round(length * factor) for length in scan.shape[:2])
         if resized.shape[:2] == (height, width):
             self.page = np.asarray(resized, dtype=np.uint8)
@@ -83,6 +95,64 @@ class OutputRaster:
         self.area = y, x
         self.page = np.full((height, width, *scan.shape[2:]), WHITE, dtype=np.uint8)
         self.page[self.area] = resized
+
+    def isolated_page(self, artwork: Samples) -> Samples:
+        """Remove artwork contributions from enlarged paper samples.
+
+        :param artwork: Final picture mask inside the scan, at output resolution.
+        :type artwork: Samples
+        :returns: Text sampling layer with the same sheet placement.
+        :rtype: Samples
+        """
+        if self.factor <= NO_ENLARGEMENT or not artwork.any():
+            return self.page
+
+        # Invert the pixel-centre map at source centres. Enlargement gives
+        # every source cell at least one output sample, including edge cells.
+        height, width = self.source.shape[:2]
+        y = ((np.arange(height) + PIXEL_CENTRE) * self.factor).astype(np.intp)
+        x = ((np.arange(width) + PIXEL_CENTRE) * self.factor).astype(np.intp)
+        excluded = artwork[np.ix_(y.clip(max=artwork.shape[0] - 1), x.clip(max=artwork.shape[1] - 1))]
+        support = np.asarray(excluded == 0, dtype=np.float32)
+
+        # Normalised convolution resizes both the observed signal and its
+        # support with the same kernel. A constant sheet stays constant even
+        # beside a black frame. Process one plane at a time to bound memory.
+        weight = cv2.resize(support, None, fx=self.factor, fy=self.factor, interpolation=SCAN_INTERPOLATION)
+
+        result = self.page.copy()
+        planes = self.source.ndim == COLOR_PLANES
+        source = self.source if planes else self.source[..., None]
+        target = result[self.area] if planes else result[self.area][..., None]
+        valid = weight > 0
+
+        for channel in range(source.shape[-1]):
+            flux = cv2.resize(
+                source[..., channel] * support, None, fx=self.factor, fy=self.factor, interpolation=SCAN_INTERPOLATION
+            )
+            np.divide(flux, weight, out=flux, where=valid)
+            flux[~valid] = WHITE
+            target[..., channel] = np.clip(np.rint(flux), BLACK, WHITE)
+
+        return result
+
+    def text_pixels(self, step_input: StepInput, picture: NDArray[np.bool_] | None) -> Samples | None:
+        """Intersect the working frame with the complement of the final picture mask.
+
+        :param step_input: Frame metadata in input coordinates.
+        :type step_input: StepInput
+        :param picture: Protected pixels after all additions and exclusions.
+        :type picture: NDArray[np.bool_] | None
+        :returns: Histogram selection or None if unrestricted.
+        :rtype: Samples | None
+        """
+        frame = content_frame_of(step_input.input_data, step_input.scale)
+        if frame is None:
+            return np.asarray(~picture, dtype=np.uint8) if picture is not None else None
+        rows, cols = frame_slices(frame.scaled(self.ratio), self.page.shape)
+        selected = np.zeros(self.page.shape[:2], dtype=np.uint8)
+        selected[rows, cols] = True if picture is None else ~picture[rows, cols]
+        return selected
 
     def placement_data(self, step_input: StepInput) -> dict[str, object]:
         """Keep the reserved frame, scan extent and physical scale in output coordinates.
@@ -175,7 +245,14 @@ _UNTOUCHED = WHITE
 
 @frozen
 class PictureGrid:
-    """Map source pixel cells and ordered corrections onto the output sheet."""
+    """Map source pixel cells and ordered corrections onto the output sheet.
+
+    :ivar ratio: Scale from the coordinates of the editor to the pixels of the output sheet.
+    :ivar dx: Columns by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar dy: Rows by which the enlarged scan lies off the place its rounded origin gives it.
+    :ivar native: How many of the first zones were detected on the output itself, so they are painted without mapping
+                  back.
+    """
 
     ratio: float
     dx: float
@@ -217,6 +294,7 @@ class PictureGrid:
         """
         if self.ratio <= NO_ENLARGEMENT or self.native == len(regions.zones):
             return PictureZones.paint(shape, regions)
+
         # A polygon vertex denotes a pixel centre. Scaling vertices alone
         # drops the final row and column. Rasterise on the selection grid,
         # then take the nearest source label using half-open pixel cells.
@@ -224,10 +302,13 @@ class PictureGrid:
         rows, cols = round(height / self.ratio), round(width / self.ratio)
         source = Regions(zones=tuple(self.inverse(zone) for zone in regions.zones[self.native :]))
         labels = PictureZones.paint((rows, cols), source, initial=_UNTOUCHED if self.native else 0)
+
         y = np.floor((np.arange(height) + 0.5 - self.dy) / self.ratio).astype(np.intp)
         x = np.floor((np.arange(width) + 0.5 - self.dx) / self.ratio).astype(np.intp)
         enlarged = labels[np.ix_(y.clip(0, rows - 1), x.clip(0, cols - 1))]
+
         if self.native:
             native = PictureZones.paint(shape, Regions(zones=regions.zones[: self.native]))
             np.copyto(enlarged, native, where=enlarged == _UNTOUCHED)
+
         return np.asarray(enlarged, dtype=np.uint8)

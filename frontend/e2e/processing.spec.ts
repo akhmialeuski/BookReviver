@@ -12,6 +12,7 @@ import {
   writeScansFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { openTimeline, RESULT_ROWS, runPages } from './support/page-work';
 
 /**
@@ -59,20 +60,16 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
 
   await test.step('the recipe is drawn from the processor and its schema', async () => {
     await expect(page.getByTestId('recipe-select')).toContainText('Text');
-    // A new book is straightened in five steps, the sheet first, the flattening after the turn and the page of the book
-    // last. They are in the bar only, and the panel of the recipe lists none
+
     const barSteps = page.getByTestId('bar-step');
-    await expect(barSteps).toHaveCount(5);
-    for (const [index, title] of [
-      'Perspective',
-      'Deskew',
-      'Dewarp',
-      'Select content',
-      'Margins',
-    ].entries()) {
-      await expect(barSteps.nth(index)).toContainText(title);
+    await expect(barSteps).toHaveCount(TEXT_GEOMETRY.length);
+
+    for (const [index, step] of TEXT_GEOMETRY.entries()) {
+      await expect(barSteps.nth(index)).toContainText(step.title);
     }
+
     await expect(page.getByTestId('recipe-steps')).toHaveCount(0);
+
     // The settings of a step are in its panel, with the titles of the schema and no name of the code
     await barSteps.nth(0).click();
     await expect(

@@ -48,6 +48,16 @@ class BookStep(ABC):
     # Numeric dimensions whose automatic values must accommodate every recipe of this processor.
     shared_extents: ClassVar[tuple[str, ...]] = ()
 
+    def common_inputs(self, _steps: Sequence[MetadataMap], /) -> MetadataMap:
+        """Resolve constraints required before measuring dependent quantities.
+
+        :param _steps: Active recipes for this processor, including fully specified steps.
+        :type _steps: Sequence[MetadataMap]
+        :returns: Shared input settings, empty for independent recipes.
+        :rtype: MetadataMap
+        """
+        return {}
+
     @abstractmethod
     def leaves_to_book(self, params: MetadataMap) -> bool:
         """Tell whether the parameters leave a field to the book, so the result of a page depends on the other pages.

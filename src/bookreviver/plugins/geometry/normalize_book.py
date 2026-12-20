@@ -6,15 +6,18 @@ size for the page, and no step sees more than one page. ``BookBlocks`` reads wha
 version of every page, and ``BookSize`` works the target and the page out of it, in one place for the two ways it is
 used. ``NormalizeBook`` is what the engine asks. The ``measure-book`` job writes them into the parameters of the
 normalize step of every Geometry recipe, since the pages of all kinds have one size, where the user sees them in the
-form and may change them. Each recipe is measured
-by its own margins and its own largest change of size, and the page written into all of them is the largest width and
+form and may change them. Each recipe uses its own margins. Each page uses
+the type correction allowed by its own recipe, and the page written into all of them is the largest width and
 the largest height of those, so the sheet is one for the book while the margins of each kind stay its own. A run of the
 stage, and the preview of the step, lay them over the parameters that are 0, which is the size by the book, without
 writing them anywhere, so a book needs no press of the button to have one page size.
 
 Compare glyph heights and line pitches at the same DPI. Use the median of the per-page measurements so a dense
-page has no more influence than a short page. The common page holds all scaled boxes, including those whose type is
-intentionally different. Reprocessing a subset keeps the existing sheet.
+page has no more influence than a short page. The common block is the text block of the book: the largest scaled box of
+the pages of text that is not an outlier by Tukey's fence, so every page of text has the same work area and the same
+page round it. A page of text past the fence, a page whose type is kept or too far from the target, a title or a plate
+is fitted into that block by the step, smaller and marked for review when it does not fit. Only a book with no page of
+text holds every box. Reprocessing a subset keeps the existing sheet.
 While the margins are measured they are shares of the block, written in millimetres; once the user sets one by hand the
 margins are left as they are, and the page is the largest block with the margins the step has. The line height and the
 page size are written either way. Changing the parameters of a recipe marks the pages it processed stale by the rules
@@ -26,7 +29,8 @@ import statistics
 from collections import Counter
 from typing import TYPE_CHECKING, ClassVar, Self, override
 
-from attrs import frozen
+import numpy as np
+from attrs import evolve, frozen
 
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
@@ -34,6 +38,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
+from bookreviver.plugins.geometry.block_fit import smallest_block
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -48,6 +53,12 @@ NOTHING_TO_MEASURE: str = (
     'Margins has not placed any page of the book yet, so there is nothing to measure. Run the Geometry stage first.'
 )
 PERCENT: float = 100.0
+# Tukey's fence: an extent farther above the upper quartile than this many interquartile ranges is an outlier
+OUTLIER_FENCE: float = 1.5
+QUARTILES: int = 4
+FIRST_PAGE_POSITION = 1
+# The fewest extents statistics.quantiles accepts
+FEWEST_FOR_QUARTILES: int = 2
 # The fields of the normalize step that are 0 until the book gives them a value
 BOOK_FIELDS: tuple[NormalizeParam, ...] = (
     NormalizeParam.PAGE_WIDTH,
@@ -87,6 +98,10 @@ class BlockMeasure:
     :ivar letters: Height of the reference letter in those pixels, or zero when the step measured none.
     :ivar keep_type: Whether the page keeps the physical size of its type.
     :ivar match: Whether the letter is trusted over the resolution the scan recorded.
+    :ivar corrected: Whether the resolution of the page was corrected by hand.
+    :ivar limit: The largest change of size the step of the page allowed, in percent, or None to take the one of the
+                 step being measured.
+    :ivar requested: Type targets from a fresh first pass, before automatic fields are filled.
     """
 
     width: float
@@ -97,6 +112,8 @@ class BlockMeasure:
     keep_type: bool = False
     match: bool = False
     corrected: bool = False
+    limit: float | None = None
+    requested: MetadataMap | None = None
 
     @property
     def calibrated_dpi(self) -> float | None:
@@ -108,11 +125,13 @@ class BlockMeasure:
         return self.dpi if self.corrected or not self.match else None
 
     @classmethod
-    def of(cls, version: PageVersion) -> Self | None:
+    def of(cls, version: PageVersion, *, fresh: bool = False) -> Self | None:
         """Read the content box and the line height a version of the normalize step recorded.
 
         :param version: The version the step made.
         :type version: PageVersion
+        :param fresh: Whether the targets belong to the current measuring pass.
+        :type fresh: bool
         :returns: The measure, or None for a page the step placed whole for want of content, or passed unchanged.
         :rtype: Self | None
         """
@@ -137,6 +156,9 @@ class BlockMeasure:
         # Older versions only recorded the scaled resolution. With a book DPI the two scales are independent.
         if VersionData.SCAN_DPI in version.data:
             dpi = physical_dpi(version.data[VersionData.SCAN_DPI])
+
+        limit = version.params.get(NormalizeParam.MAX_SCALE_CHANGE)
+
         return cls(
             width=rect.width,
             height=rect.height,
@@ -146,6 +168,8 @@ class BlockMeasure:
             keep_type=bool(version.params.get(NormalizeParam.KEEP_TYPE)),
             match=bool(version.data.get(VersionData.MATCH_TYPE)),
             corrected=version.data.get(VersionData.DPI_CORRECTED) is True,
+            limit=float(limit) if isinstance(limit, int | float) else None,
+            requested=version.params if fresh else None,
         )
 
 
@@ -219,13 +243,16 @@ class BookSize:
         NormalizeParam.MARGIN_OUTER: 8.0,
     }
 
-    def __init__(self, measures: Sequence[BlockMeasure]) -> None:
+    def __init__(self, measures: Sequence[BlockMeasure], *, reference: BlockMeasure | None = None) -> None:
         """Take the line height of the book and bring every box to it.
 
         :param measures: The measured extents, empty when keeping an existing sheet.
         :type measures: Sequence[BlockMeasure]
+        :param reference: Optional reference block for automatic sizing or explicit measurement.
+        :type reference: BlockMeasure | None
         """
         self._measures = measures
+        self._extent_sources = measures if reference is None else (reference,)
         dpis = [dpi for measure in measures if (dpi := measure.calibrated_dpi)]
         self._dpi = statistics.median(dpis) if dpis else 0.0
 
@@ -244,10 +271,12 @@ class BookSize:
         calibrated: list[float] = []
         matched: list[float] = []
         raw: list[float] = []
+
         for block in self._measures:
             value = block.line_height if pitch else block.letters
             if block.keep_type or not value:
                 continue
+
             if dpi and (source := block.calibrated_dpi):
                 calibrated.append(value * dpi / source)
             elif pitch and letters and block.letters and block.match:
@@ -256,6 +285,7 @@ class BookSize:
                 matched.append(value * letters / block.letters)
             else:
                 raw.append(value)
+
         values = calibrated or matched or raw
         return statistics.median(values) if values else 0.0
 
@@ -305,8 +335,13 @@ class BookSize:
         :rtype: MetadataMap
         """
         target = self._target(current=current)
-        block = self._block(target=target)
-
+        # A reference constrains the two extents jointly. Estimating DPI or type from it
+        # alone would also copy an unusual font or scanner tag to every page.
+        block = self._block(
+            target=target,
+            coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)),
+            minimum_area=bool(current.get(NormalizeParam.MINIMUM_AREA)),
+        )
         along = {NormalizeParam.MARGIN_TOP: block.height, NormalizeParam.MARGIN_BOTTOM: block.height}
 
         # The margins are shares of the block, in the millimetres of the paper, to a tenth of a millimetre
@@ -322,6 +357,21 @@ class BookSize:
         else:
             written = margins
         return {**self._page(block, margins, dpi=target.dpi), **written, **self._settings(target=target)}
+
+    @staticmethod
+    def _requested(auto: TypeTarget, params: MetadataMap) -> TypeTarget:
+        """Apply explicit type targets only to the page whose recipe specifies them.
+
+        :param auto: Shared physical reference and automatic medians.
+        :type auto: TypeTarget
+        :param params: Settings of the page being placed.
+        :type params: MetadataMap
+        :returns: The targets that will drive rendering, with explicit pitch suppressing automatic glyph matching.
+        :rtype: TypeTarget
+        """
+        pitch = float(params.get(NormalizeParam.LINE_HEIGHT, 0))
+        letters = float(params.get(NormalizeParam.LETTER_HEIGHT, 0))
+        return evolve(auto, pitch=pitch or auto.pitch, letters=letters or (0 if pitch else auto.letters))
 
     def by_the_book(self, current: MetadataMap, held: PageSetting | None = None) -> MetadataMap:
         """Work out the fields of the step that are 0, which is to say by the book, for a run that lays them over it.
@@ -339,14 +389,7 @@ class BookSize:
         :rtype: MetadataMap
         """
         auto = self._target(current=current, held=held)
-
-        pitch = float(current.get(NormalizeParam.LINE_HEIGHT, 0))
-        letters = float(current.get(NormalizeParam.LETTER_HEIGHT, 0))
-
-        target = TypeTarget(
-            dpi=auto.dpi, pitch=pitch or auto.pitch, letters=letters or (0 if pitch else auto.letters), limit=auto.limit
-        )
-
+        target = self._requested(auto=auto, params=current)
         margins: dict[str, float] = {
             name: float(current.get(name, default)) for name, default in DEFAULT_MARGINS_MM.items()
         }
@@ -354,7 +397,14 @@ class BookSize:
         # A partial run must not silently change the page format of only the pages it touches.
         page: dict[str, int] = (
             self._page(
-                self._block(target=target),
+                self._block(
+                    target=auto,
+                    current=current,
+                    coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)),
+                    minimum_area=bool(current.get(NormalizeParam.MINIMUM_AREA))
+                    and not current.get(NormalizeParam.PAGE_HEIGHT),
+                    fit_width=self._available_width(current=current, margins=margins, dpi=target.dpi),
+                ),
                 margins,
                 dpi=target.dpi,
                 fixed_width=int(current.get(NormalizeParam.PAGE_WIDTH, 0)),
@@ -372,12 +422,12 @@ class BookSize:
 
         :param block: The box of the book.
         :type block: BookBlock
+        :param margins: The four margins in millimetres, by the name of the parameter that holds each.
+        :type margins: Mapping[str, float]
         :param dpi: Calibrated book resolution, zero if unavailable.
         :type dpi: float
         :param fixed_width: Explicit sheet width, zero for automatic sizing.
         :type fixed_width: int
-        :param margins: The four margins in millimetres, by the name of the parameter that holds each.
-        :type margins: Mapping[str, float]
         :returns: The width and the height of the page in pixels, by the name of the parameter that holds each.
         :rtype: dict[str, int]
         """
@@ -393,26 +443,112 @@ class BookSize:
             NormalizeParam.PAGE_HEIGHT: max(MIN_PAGE_PX, math.ceil(block.height + vertical)),
         }
 
-    def _block(self, target: TypeTarget) -> BookBlock:
-        """Find the smallest common rectangle that contains all blocks at the intended type size.
+    @staticmethod
+    def _available_width(current: MetadataMap, margins: Mapping[str, float], dpi: float) -> float | None:
+        """Give the width a fixed sheet leaves the text, by the scale of its margins that PagePlan takes too.
+
+        :param current: Recipe parameters.
+        :type current: MetadataMap
+        :param margins: Margins in millimetres.
+        :type margins: Mapping[str, float]
+        :param dpi: Output resolution or zero for uncalibrated scans.
+        :type dpi: float
+        :returns: Available text width if fixed, otherwise None.
+        :rtype: float | None
+        """
+        width = int(current.get(NormalizeParam.PAGE_WIDTH, 0))
+        side = margins[NormalizeParam.MARGIN_INNER] + margins[NormalizeParam.MARGIN_OUTER]
+        scale = MarginScale.of_sheet(dpi=dpi, page_width=width, side_margins_mm=side)
+
+        # Without a fixed width the text block decides the width of the page, and a fixed width always gives a scale
+        if not width or scale is None:
+            return None
+
+        return width - scale.pixels(side)
+
+    @staticmethod
+    def _text_extent(extents: Sequence[float], coverage: float = PERCENT) -> float:
+        """Choose the smallest observed extent covering the requested share of ordinary text pages.
+
+        :param extents: Widths or heights of the scaled boxes of the pages of text, at least one.
+        :type extents: Sequence[float]
+        :param coverage: Required percentage of inliers.
+        :type coverage: float
+        :returns: The extent of the text block of the book.
+        :rtype: float
+        """
+        if len(extents) < FEWEST_FOR_QUARTILES:
+            return max(extents)
+        lower, _, upper = statistics.quantiles(extents, n=QUARTILES, method='inclusive')
+        distance = OUTLIER_FENCE * (upper - lower)
+        # The lower Tukey fence excludes short chapter endings. The empirical inverse CDF
+        # picks a real page height and guarantees coverage even for small samples and ties.
+        ordinary = [extent for extent in extents if lower - distance <= extent <= upper + distance]
+        return float(np.percentile(ordinary, coverage, method='inverted_cdf'))
+
+    def _block(
+        self,
+        target: TypeTarget,
+        *,
+        coverage: float = PERCENT,
+        minimum_area: bool = False,
+        fit_width: float | None = None,
+        current: MetadataMap | None = None,
+    ) -> BookBlock:
+        """Find the text block of the book at the intended type size, which every page is fitted into.
+
+        A page of text is one whose type the step scales to the target without asking for a review. Without such a
+        page the block holds every box.
 
         :param target: Output resolution and type measurements.
         :type target: TypeTarget
+        :param coverage: Required percentage of text pages.
+        :type coverage: float
+        :param minimum_area: Cover the same text pages in both dimensions when width is automatic.
+        :type minimum_area: bool
+        :param fit_width: Available width of a fixed sheet.
+        :type fit_width: float | None
+        :param current: Recipe for legacy measurements, omitted when remeasuring all targets.
+        :type current: MetadataMap | None
         :returns: Dimensions and the scale of the common margins.
         :rtype: BookBlock
         """
-        width = height = 0.0
+        boxes: list[tuple[float, float]] = []
+        text: list[tuple[float, float]] = []
 
-        for measure in self._measures:
-            factor, _ = target.factor(
+        for measure in self._extent_sources:
+            # A page of another recipe is placed by the limit of its own step, so it is counted at that size
+            own = target if measure.limit is None else evolve(target, limit=measure.limit)
+
+            # Each fresh page carries the unfilled parameters of its own step. A stored
+            # result may already contain automatic values, so never promote those to overrides.
+            if current is not None:
+                own = self._requested(auto=own, params=measure.requested if measure.requested is not None else current)
+
+            factor, review = own.factor(
                 source=measure.calibrated_dpi or 0,
                 letters=measure.letters,
                 pitch=measure.line_height or 0,
                 keep=measure.keep_type,
                 match=measure.match,
             )
-            width = max(width, measure.width * factor)
-            height = max(height, measure.height * factor)
+
+            box = (measure.width * factor, measure.height * factor)
+            boxes.append(box)
+            if review is None and not measure.keep_type and (measure.letters or measure.line_height):
+                text.append(box)
+
+        if text and minimum_area and fit_width is None:
+            width, height = smallest_block(text, coverage)
+        elif text:
+            width = fit_width or self._text_extent(extents=[wide for wide, _ in text])
+            # Similar triangles give the height after the horizontal constraint in Placing._fit.
+            # Never enlarge short lines. Apply the height fence to the printable heights only.
+            heights = [tall * min(1.0, width / wide) for wide, tall in text]
+            height = self._text_extent(extents=heights, coverage=coverage)
+        else:
+            width = max((box[0] for box in boxes), default=0.0)
+            height = max((box[1] for box in boxes), default=0.0)
 
         scale = MarginScale.from_dpi(target.dpi) if target.dpi else MarginScale.from_block(width)
         return BookBlock(width=width, height=height, scale=scale)
@@ -437,15 +573,21 @@ class BookBlocks:
         self._key = key
 
     @staticmethod
-    def measures(versions: Sequence[PageVersion]) -> list[BlockMeasure]:
+    def measures(versions: Sequence[PageVersion], *, fresh: Collection[PageId] = ()) -> list[BlockMeasure]:
         """Measure printed blocks first, using whole scans only when every page lacks a block.
 
         :param versions: Current pages, including fresh replacements.
         :type versions: Sequence[PageVersion]
+        :param fresh: Pages measured in this run.
+        :type fresh: Collection[PageId]
         :returns: Blocks for computing the common sheet at book resolution.
         :rtype: list[BlockMeasure]
         """
-        blocks = [block for version in versions if (block := BlockMeasure.of(version)) is not None]
+        blocks = [
+            block
+            for version in versions
+            if (block := BlockMeasure.of(version=version, fresh=version.page_id in fresh)) is not None
+        ]
         if blocks:
             return blocks
 
@@ -473,15 +615,58 @@ class BookBlocks:
 
         return blocks
 
-    def read(self, stage: Stage) -> list[BlockMeasure]:
-        """Measure the current inputs of the normalize step.
+    def _reference(
+        self, params: MetadataMap, versions: Sequence[PageVersion], *, fresh: Collection[PageId] = ()
+    ) -> BlockMeasure | None:
+        """Resolve one template in the same transaction as the other measurements.
+
+        :param params: Settings shared across recipes.
+        :type params: MetadataMap
+        :param versions: New measurements and retained versions for the remaining pages.
+        :type versions: Sequence[PageVersion]
+        :param fresh: Pages with first-pass type settings.
+        :type fresh: Collection[PageId]
+        :returns: The chosen block, or None for automatic estimation.
+        :rtype: BlockMeasure | None
+        :raises ConflictError: If a selected page is unavailable or has no printable content.
+        """
+        position = int(params.get(NormalizeParam.REFERENCE_PAGE, 0))
+        if not position:
+            return None
+
+        # Use the same order as the page strip. Missing, skipped and blank pages
+        # still occupy positions and must never shift the selection to a neighbour.
+        pages = self._content.pages.all()
+        if not FIRST_PAGE_POSITION <= position <= len(pages):
+            message = f'Reference page {position} is outside this book of {len(pages)} pages.'
+            raise ConflictError(message)
+
+        page = pages[position - FIRST_PAGE_POSITION]
+        version = next((item for item in versions if item.page_id == page.id), None)
+        reference = BlockMeasure.of(version=version, fresh=page.id in fresh) if version is not None else None
+
+        if reference is None:
+            message = f'Reference page {position} has no measured content block. Check Geometry or select another page.'
+            raise ConflictError(message)
+
+        return reference
+
+    def read(self, stage: Stage, shared: MetadataMap) -> BookSize:
+        """Collect current dimensions for the explicit measurement job.
 
         :param stage: Stage to read.
         :type stage: Stage
-        :returns: The source extents used to measure the book.
-        :rtype: list[BlockMeasure]
+        :param shared: Settings common to all recipes.
+        :type shared: MetadataMap
+        :returns: All measured blocks with an optional template.
+        :rtype: BookSize
+        :raises ConflictError: When no usable page exists.
         """
-        return self.measures(self._versions(stage, ()))
+        versions = self._versions(stage=stage, leaving_out=())
+        measures = self.measures(versions=versions)
+        if not measures:
+            raise ConflictError(NOTHING_TO_MEASURE)
+        return BookSize(measures=measures, reference=self._reference(shared, versions))
 
     def by_the_book(self, stage: Stage, params: MetadataMap, fresh: Mapping[PageId, PageVersion]) -> MetadataMap:
         """Work out the fields of the normalize step that are 0, from the boxes of the pages the step has placed.
@@ -507,8 +692,14 @@ class BookBlocks:
 
         if held and fresh:
             return BookSize(()).by_the_book(params, held.most_common(1)[0][0])
-        measures = self.measures([*others, *fresh.values()])
-        return BookSize(measures).by_the_book(params) if measures else {}
+        versions = [*others, *fresh.values()]
+        measures = self.measures(versions=versions, fresh=fresh)
+        # A fixed sheet needs only the book type and DPI. Its former template may
+        # have been removed since Measure the book recorded both dimensions.
+        reference = None
+        if not (params.get(NormalizeParam.PAGE_WIDTH) and params.get(NormalizeParam.PAGE_HEIGHT)):
+            reference = self._reference(params, versions, fresh=fresh)
+        return BookSize(measures, reference=reference).by_the_book(params) if measures else {}
 
     def _versions(self, stage: Stage, leaving_out: Collection[PageId]) -> list[PageVersion]:
         """Find the ready version the normalize step made on the way to the current version of every page but some.
@@ -533,6 +724,48 @@ class NormalizeBook(BookStep):
 
     key: str
     shared_extents: ClassVar[tuple[str, ...]] = (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
+
+    @override
+    def common_inputs(self, steps: Sequence[MetadataMap]) -> MetadataMap:
+        """Choose the physical unit before computing pixel sizes across page kinds.
+
+        :param steps: Active settings of the book's page kinds.
+        :type steps: Sequence[MetadataMap]
+        :returns: Explicit book DPI if any participating recipe sets it.
+        :rtype: MetadataMap
+        :raises ConflictError: If the physical references disagree.
+        """
+        # A target DPI is an equality constraint. Taking a median here would
+        # silently change an explicit print size. Only scan DPI is estimated.
+        values = {dpi for step in steps if (dpi := physical_dpi(step.get(NormalizeParam.BOOK_DPI)))}
+        if len(values) > 1:
+            message = (
+                f'Conflicting {NormalizeParam.BOOK_DPI} values for {self.key} across page kinds: {sorted(values)}.'
+            )
+            raise ConflictError(message)
+        shared: dict[str, float] = {NormalizeParam.BOOK_DPI: values.pop()} if values else {}
+
+        # A recipe left at maximum coverage must not undo a compact format selected for the book.
+        field = NormalizeParam.HEIGHT_COVERAGE
+        choices = {float(step[field]) for step in steps if field in step and step[field] != PERCENT}
+        if len(choices) > 1:
+            message = f'Conflicting {field} values for {self.key} across page kinds: {sorted(choices)}.'
+            raise ConflictError(message)
+        if choices:
+            shared[field] = choices.pop()
+
+        if any(step.get(NormalizeParam.MINIMUM_AREA) for step in steps):
+            shared[NormalizeParam.MINIMUM_AREA] = True
+
+        field = NormalizeParam.REFERENCE_PAGE
+        positions = {int(step[field]) for step in steps if step.get(field)}
+        if len(positions) > 1:
+            message = f'Conflicting reference page positions across page kinds: {sorted(positions)}.'
+            raise ConflictError(message)
+        if positions:
+            shared[field] = positions.pop()
+
+        return shared
 
     @override
     def leaves_to_book(self, params: MetadataMap) -> bool:
@@ -582,11 +815,9 @@ class NormalizeBook(BookStep):
         :rtype: Sequence[MetadataMap]
         :raises ConflictError: If the step has placed no page of the book yet.
         """
-        measures = BookBlocks(content, self.key).read(stage)
-        if not measures:
-            raise ConflictError(NOTHING_TO_MEASURE)
-        sizes = BookSize(measures)
-        own = [sizes.measured(params) for params in steps]
+        shared = self.common_inputs(steps=steps)
+        sizes = BookBlocks(content=content, key=self.key).read(stage=stage, shared=shared)
+        own = [sizes.measured(current={**params, **shared}) for params in steps]
         page: dict[str, int] = {
             name: max(int(fields[name]) for fields in own)
             for name in (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)

@@ -5,6 +5,10 @@ import pytest
 from bookreviver.domain.margins import NOMINAL_BLOCK_MM, MarginScale
 
 TEN_MM: float = 10.0
+# A sheet of 1200 pixels across with 25 mm of side margins, scanned at 400 dpi
+SHEET_DPI: float = 400.0
+SHEET_WIDTH_PX: int = 1_200
+SHEET_SIDES_MM: float = 25.0
 
 
 class TestMarginScale:
@@ -31,3 +35,27 @@ class TestMarginScale:
     def test_a_page_of_the_book_has_the_nominal_block_and_the_side_margins_across(self) -> None:
         """Verify a page of 1200 pixels that holds the nominal block and 20 mm of margins has 10 pixels in a mm."""
         assert MarginScale.from_page(1_200, 20).pixels_per_mm == pytest.approx(10)
+
+    @pytest.mark.parametrize(
+        ('dpi', 'page_width', 'expected'),
+        [
+            (SHEET_DPI, SHEET_WIDTH_PX, MarginScale.from_dpi(SHEET_DPI)),
+            (None, SHEET_WIDTH_PX, MarginScale.from_page(SHEET_WIDTH_PX, SHEET_SIDES_MM)),
+            (0.0, SHEET_WIDTH_PX, MarginScale.from_page(SHEET_WIDTH_PX, SHEET_SIDES_MM)),
+            (None, 0, None),
+        ],
+        ids=['resolution', 'book-page', 'zero-resolution', 'neither'],
+    )
+    def test_the_sheet_gives_its_resolution_before_the_width_of_the_book_page(
+        self, dpi: float | None, page_width: float, expected: MarginScale | None
+    ) -> None:
+        """Verify the order PagePlan and the automatic sheet both take the scale of the margins in.
+
+        :param dpi: Resolution of the page, or None or zero when it has none.
+        :type dpi: float | None
+        :param page_width: Width of the book page in pixels, or zero.
+        :type page_width: float
+        :param expected: The scale the sheet gives, or None for a page whose box decides it.
+        :type expected: MarginScale | None
+        """
+        assert MarginScale.of_sheet(dpi=dpi, page_width=page_width, side_margins_mm=SHEET_SIDES_MM) == expected

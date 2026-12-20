@@ -36,6 +36,7 @@
         "geometry.deskew",
         "geometry.dewarp",
         "geometry.crop",
+        "geometry.text_size",
         "geometry.normalize"
       ],
       "params": {
@@ -44,6 +45,11 @@
         },
         "geometry.dewarp": {
           "method": "text-lines"
+        },
+        "geometry.normalize": {
+          "fill": "paper",
+          "align_horizontal": "inner",
+          "align_vertical": "scan"
         }
       },
       "off": []
@@ -61,7 +67,12 @@
           "method": "hough"
         },
         "geometry.dewarp": {
-          "method": "page-edges"
+          "method": "page-edges",
+          "independent_gutters": true
+        },
+        "geometry.normalize": {
+          "fill": "paper",
+          "keep_type": true
         }
       },
       "off": []
@@ -79,7 +90,12 @@
           "method": "hough"
         },
         "geometry.dewarp": {
-          "method": "page-edges"
+          "method": "page-edges",
+          "independent_gutters": true
+        },
+        "geometry.normalize": {
+          "fill": "paper",
+          "keep_type": true
         }
       },
       "off": []
@@ -90,6 +106,7 @@
         "geometry.deskew",
         "geometry.dewarp",
         "geometry.crop",
+        "geometry.text_size",
         "geometry.normalize"
       ],
       "params": {
@@ -98,6 +115,9 @@
         },
         "geometry.dewarp": {
           "method": "text-lines"
+        },
+        "geometry.normalize": {
+          "fill": "paper"
         }
       },
       "off": []
@@ -113,11 +133,13 @@
       ],
       "params": {
         "cleanup.binarize": {
-          "mode": "bw",
-          "method": "sauvola"
+          "mode": "mixed",
+          "method": "sauvola",
+          "smooth": true
         },
         "cleanup.despeckle": {
-          "strength": 2
+          "strength": 2,
+          "protect_symbols": true
         }
       },
       "off": []
@@ -157,11 +179,13 @@
       ],
       "params": {
         "cleanup.binarize": {
-          "mode": "bw",
-          "method": "sauvola"
+          "mode": "mixed",
+          "method": "sauvola",
+          "smooth": true
         },
         "cleanup.despeckle": {
-          "strength": 2
+          "strength": 2,
+          "protect_symbols": true
         }
       },
       "off": []
@@ -179,14 +203,22 @@
       "processor_keys": [
         "layout.blocks"
       ],
-      "params": {},
+      "params": {
+        "layout.blocks": {
+          "trace_pictures": true
+        }
+      },
       "off": []
     },
     "bw-picture": {
       "processor_keys": [
         "layout.blocks"
       ],
-      "params": {},
+      "params": {
+        "layout.blocks": {
+          "trace_pictures": true
+        }
+      },
       "off": []
     },
     "blank": {
@@ -202,28 +234,44 @@
       "processor_keys": [
         "background.paper"
       ],
-      "params": {},
+      "params": {
+        "background.paper": {
+          "clear_margins": true
+        }
+      },
       "off": []
     },
     "color-picture": {
       "processor_keys": [
         "background.paper"
       ],
-      "params": {},
+      "params": {
+        "background.paper": {
+          "clear_margins": true
+        }
+      },
       "off": []
     },
     "bw-picture": {
       "processor_keys": [
         "background.paper"
       ],
-      "params": {},
+      "params": {
+        "background.paper": {
+          "clear_margins": true
+        }
+      },
       "off": []
     },
     "blank": {
       "processor_keys": [
         "background.paper"
       ],
-      "params": {},
+      "params": {
+        "background.paper": {
+          "clear_margins": true
+        }
+      },
       "off": []
     }
   }

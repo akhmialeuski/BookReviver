@@ -30,6 +30,7 @@ from bookreviver.plugins.kit.cv_image import (
 )
 from bookreviver.plugins.kit.illumination import paper_field
 from bookreviver.plugins.kit.pictures import PictureZones
+from bookreviver.plugins.kit.print_areas import print_areas
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -50,7 +51,11 @@ class PaperParams(Params):
     :ivar book_colour: The one colour of the book, or empty to measure it across the book.
     :ivar colour: The colour the paper becomes when the surface is a sample.
     :ivar span: Side in pixels of the scan of the window whose closing wipes the strokes out of the paper estimate.
+    :ivar edge_ink: Whether a stroke touching the edge of a tight crop stays ink, the closing reading only the samples
+                    of the scan instead of padding past its edge.
     :ivar clear_margins: Whether the space outside the frame of the text is painted with the paper.
+    :ivar keep_margin_text: Whether the text blocks of the Layout outside the frame, such as headers, footnotes and page
+                            numbers, keep their print when the margins are cleared.
     """
 
     surface: Annotated[PaperSurface, labelled(PaperSurface)] = Field(
@@ -84,6 +89,12 @@ class PaperParams(Params):
         default=False,
         title='Clear margins',
         description='Replace the space outside the text frame with the chosen paper. Picture zones stay protected.',
+    )
+    keep_margin_text: bool = Field(
+        default=True,
+        title='Keep printed blocks in cleared margins',
+        description='Retain Layout text including headers, footnotes and page numbers outside the main frame. '
+        'Turn off to remove everything except protected artwork from the margins.',
     )
 
 
@@ -121,16 +132,20 @@ def _texture_field(background: Samples, span: int, protected: Samples | None) ->
     """
     height, width = background.shape[:2]
     size = min(span, 2 * width - 1), min(span, 2 * height - 1)
+
     if protected is None:
         return np.asarray(cv2.blur(background, size), dtype=np.uint8)
+
     # Normalised convolution keeps the DC response equal to one at any
     # mask boundary. Accumulate exact integer sums before the final division.
     valid = np.asarray(protected == 0, dtype=np.uint8)
     count = cv2.boxFilter(valid, cv2.CV_64F, size, normalize=False)
+
     result = np.empty_like(background)
     for channel in range(COLOR_PLANES):
         sums = cv2.boxFilter(background[..., channel] * valid, cv2.CV_64F, size, normalize=False)
         result[..., channel] = cv2.divide(sums, count, dtype=cv2.CV_8U)
+
     result[count == 0] = WHITE
     return result
 
@@ -151,15 +166,18 @@ def _paper_median(background: Samples, excluded: Samples) -> Samples:
     rows = max(1, max_exact // background.shape[1])
     levels = WHITE + 1
     counts = np.zeros((COLOR_PLANES, levels), dtype=np.int64)
+
     for top in range(0, len(background), rows):
         strip = background[top : top + rows]
         mask = np.asarray(excluded[top : top + rows] == 0, dtype=np.uint8)
         for channel in range(COLOR_PLANES):
             histogram = cv2.calcHist([strip], [channel], mask, [levels], [0, levels])
             counts[channel] += histogram.ravel().astype(np.int64)
+
     cumulative = counts.cumsum(axis=1)
     size = int(cumulative[0, -1])
     middle = [(size - 1) // 2, size // 2]
+
     return np.array([np.searchsorted(c, middle, side='right').sum() // 2 for c in cumulative], dtype=np.uint8)
 
 
@@ -170,14 +188,14 @@ def restore(
 
     :param image: BGR input scan.
     :type image: Samples
-    :param excluded: Additional frame exclusion for the page median only.
-    :type excluded: Samples | None
     :param protected: Mask of artwork.
     :type protected: Samples
     :param params: Paper and closing settings.
     :type params: PaperParams
     :param scale: Preview scale.
     :type scale: float
+    :param excluded: Additional frame exclusion for the page median only.
+    :type excluded: Samples | None
     :returns: Restored page, BGR paper value and RGB sample.
     :rtype: tuple[Samples,Samples,str]
     """
@@ -228,12 +246,28 @@ def _restore_sheet(
     :rtype: tuple[Samples, str]
     """
     facts = step_input.input_data
+
     # Restrict both passes of morphological closing and the texture
     # filter to observed pixels. A white margin is not an observation of
     # illumination, even when it lies inside the common text frame.
     scan = scan_area(facts, image.shape, step_input.scale)
     excluded = _excluded(protected, frame, step_input.scale)
-    layer, tone, sample = restore(image[scan], protected[scan], params, step_input.scale, excluded=excluded[scan])
+    clearing = params.clear_margins and frame is not None
+
+    # Apply the same domain to both extrema of the closing and to normalised
+    # texture convolution. Otherwise a discarded gutter can erase an edge stroke
+    # before the margin is painted. Retained headers need illumination correction
+    # but must stay out of the book colour sample.
+    domain_mask = excluded if clearing else protected
+    if clearing and params.keep_margin_text:
+        areas = print_areas(blocks=facts.get(VersionData.BLOCKS), shape=image.shape, scale=step_input.scale)
+        if areas:
+            domain_mask = excluded.copy()
+            for area in areas.values():
+                domain_mask[area] = protected[area]
+
+    layer, tone, sample = restore(image[scan], domain_mask[scan], params, step_input.scale, excluded=excluded[scan])
+
     page = layer
     if VersionData.SCAN_FRAME in facts:
         page = image.copy()
@@ -241,12 +275,8 @@ def _restore_sheet(
             page[frame_slices(frame.scaled(step_input.scale), image.shape)] = tone
         page[scan] = layer
 
-    if params.clear_margins and frame:
-        rows, columns = frame_slices(frame.scaled(step_input.scale), image.shape)
-        page[: rows.start] = tone
-        page[rows.stop :] = tone
-        page[:, : columns.start] = tone
-        page[:, columns.stop :] = tone
+    if clearing:
+        np.copyto(page, tone, where=domain_mask[..., None].astype(np.bool_))
 
     cv2.copyTo(image, protected, page)
     return page, sample
@@ -259,7 +289,7 @@ class Paper(ModelProcessor):
     params_model = PaperParams
     spec = ProcessorSpec(
         key=PAPER_KEY,
-        version='6',
+        version='8',
         book_fields=(PaperParam.BOOK_COLOUR.value,),
         title='Paper and illumination',
         stage=Stage.BACKGROUND,

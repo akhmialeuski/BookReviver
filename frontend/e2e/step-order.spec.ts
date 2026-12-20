@@ -12,6 +12,7 @@ import {
 } from './support/account';
 import { waitForDragKeys } from './support/drag';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import {
   closeStepsWindow,
   openStepsWindow,
@@ -29,22 +30,13 @@ import {
 
 const PAGES = 2;
 const SCENARIO_TIMEOUT_MS = 240_000;
-const PERSPECTIVE = 'geometry.perspective';
-const DESKEW = 'geometry.deskew';
-const DEWARP = 'geometry.dewarp';
 const CROP = 'geometry.crop';
 const NORMALIZE = 'geometry.normalize';
-// The steps of the built-in recipe a new book starts the Geometry stage with, in their order, with the titles the list
-// announces while one of them is moved
-const BUILT_IN_STEPS = [
-  { processor: PERSPECTIVE, title: 'Perspective' },
-  { processor: DESKEW, title: 'Deskew' },
-  { processor: DEWARP, title: 'Dewarp' },
-  { processor: CROP, title: 'Select content' },
-  { processor: NORMALIZE, title: 'Margins' },
-];
+const BUILT_IN_STEPS = TEXT_GEOMETRY;
 const BUILT_IN = BUILT_IN_STEPS.map((step) => step.processor);
 const CROP_PLACE = BUILT_IN.indexOf(CROP);
+const MARGINS_PLACE = BUILT_IN.indexOf(NORMALIZE);
+const TO_CROP = MARGINS_PLACE - CROP_PLACE;
 const drag = MESSAGES.processing.steps.drag;
 
 // Tall enough for the pictures of the key states to show the window of the steps
@@ -140,40 +132,64 @@ test('a step off its usual place is marked and put back, a place where it cannot
   });
 
   await test.step('Margins is dragged above Select content, which is refused with the reason, and the step stays', async () => {
-    await liftAndMoveUp(page, NORMALIZE, 1, 'This place is not allowed.');
+    await liftAndMoveUp(page, NORMALIZE, TO_CROP, 'This place is not allowed.');
+
     const notice = page.getByTestId('order-refusal');
     await expect(notice).toHaveAttribute('data-mode', 'usual');
     await expect(notice).toContainText('This place is not allowed.');
     await expect(notice).toContainText('cannot come before Select content');
     await expect(windowStepOf(page, CROP)).toHaveClass(/border-destructive/);
+
     await snap(page, 'place-refused-with-its-reason');
+
     await page.keyboard.press('Space');
     await announced(page, drag.cancelled);
     await expect(notice).toHaveCount(0);
+
     expect(await processorsInWindow(page)).toEqual(BUILT_IN);
   });
 
   await test.step('in the free order the same drop is allowed with a warning, and the recipe is saved with it', async () => {
     await window.getByTestId('order-free').click();
-    await liftAndMoveUp(page, NORMALIZE, 1);
+    await liftAndMoveUp(page, NORMALIZE, TO_CROP);
+
     const notice = page.getByTestId('order-refusal');
     await expect(notice).toHaveAttribute('data-mode', 'free');
     await expect(notice).toContainText('Allowed in the free order.');
+
     await page.keyboard.press('Space');
     await announced(page, drag.dropped('Margins'));
+
     const placed = [...BUILT_IN];
-    placed.splice(CROP_PLACE, 2, NORMALIZE, CROP);
+    placed.splice(MARGINS_PLACE, 1);
+    placed.splice(CROP_PLACE, 0, NORMALIZE);
+
     expect(await processorsInWindow(page)).toEqual(placed);
     await expect(windowStepOf(page, NORMALIZE).getByTestId('step-order-mark')).toHaveAttribute(
       'data-kind',
       'required',
     );
+
     await window.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
 
     const recipe = await recipeOf(page, 'geometry');
     expect(recipe.steps.map((step) => step.processor_key)).toEqual(placed);
-    expect(recipe.order_issues).toMatchObject([{ kind: 'required', processor_key: NORMALIZE }]);
+
+    // Moving Margins above Select content crosses both the required crop
+    // dependency and the recommended type measurement.
+    expect(recipe.order_issues).toHaveLength(TO_CROP);
+    expect(recipe.order_issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'usual',
+          processor_key: NORMALIZE,
+          other_key: 'geometry.text_size',
+        }),
+        expect.objectContaining({ kind: 'required', processor_key: NORMALIZE, other_key: CROP }),
+      ]),
+    );
+
     // A recipe saved in the free order is opened in it, so the next save is not refused
     await expect(window.getByTestId('order-free')).toHaveAttribute('data-state', 'checked');
   });

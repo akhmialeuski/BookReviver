@@ -66,6 +66,9 @@ class VersionData(LabeledStrEnum):
     CONTENT_FRAME = 'content_frame', 'Frame of the content in the pixels of the image of this version'
     METHOD = 'method', 'Method that parted the ink from the paper'
     MODE = 'mode', 'What the page was made into'
+    SMOOTHING_CHECK = 'smoothing_check', 'Tesseract evidence before and after edge smoothing'
+    INK_RECONSTRUCTION = 'ink_reconstruction', 'Dark marker threshold and excluded components before print recovery'
+    RECOVERED_BLOCKS = 'recovered_blocks', 'Layout indices restored after suppression erased all their ink'
     THRESHOLD = 'threshold', 'Threshold of the page when the method has one for the whole page'
     BLOCKS = 'layout_blocks', 'Typed page blocks in reading order, in full page coordinates'
     PAPER_SAMPLE = 'paper_sample', 'Median paper colour of a page in RGB'
@@ -280,6 +283,7 @@ class VersionInputs:
         :rtype: PageVersionId
         """
         produced_by = [str(self.page_id), self.processor.key, self.processor.version, self.params, self.input_id]
+
         if self.edit_hash:
             produced_by.append({'edit': self.edit_hash})
         if self.scale is not VersionScale.FULL:
@@ -288,6 +292,7 @@ class VersionInputs:
             produced_by.append({'side': self.side.value})
         if self.skipped:
             produced_by.append({'skipped': True})
+
         digest = hashlib.sha256(json.dumps(produced_by, sort_keys=True, separators=(',', ':')).encode())
         return PageVersionId(digest.hexdigest()[:VERSION_ID_LENGTH])
 

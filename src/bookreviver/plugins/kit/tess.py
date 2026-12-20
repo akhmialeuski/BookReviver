@@ -25,6 +25,7 @@ LINE_LEVEL = cast('RIL', RIL.TEXTLINE)
 ANY_CONFIDENCE = 0.0
 FULL_CONFIDENCE = 100.0
 
+TESSDATA = 'tessdata'
 REVISION = '87416418657359cb625c412a48b6e1d6d41c29bd'
 DIGESTS: dict[OcrLanguage, str] = {
     OcrLanguage.RUS: 'e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225',
@@ -32,10 +33,8 @@ DIGESTS: dict[OcrLanguage, str] = {
     OcrLanguage.BEL: '9c6668a0b202f3dcfe074b64620d108e1902ca7498a40b5a11b4a3da6112d58f',
     OcrLanguage.UKR: 'd59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b',
 }
-TESSDATA_DIR: str = 'tessdata'
 # The ending of the name of the file of a language, after the code of the language
 TRAINED_DATA_SUFFIX: str = '.traineddata'
-SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
 
 
 class LanguageParams(Params):
@@ -50,7 +49,7 @@ class LanguageParams(Params):
 
 
 @lru_cache
-def _model(directory: Path, language: OcrLanguage) -> Path:
+def install_language(directory: Path, language: OcrLanguage) -> Path:
     """Verify a pinned model once per process, installing it atomically if necessary.
 
     :param directory: Model folder.
@@ -75,7 +74,7 @@ def install_languages(settings: ProcessorSettings | None) -> None:
     :raises ConflictError: If no model directory was configured, or a model cannot be downloaded or verified.
     """
     for language in DIGESTS:
-        _model(_directory(settings), language)
+        install_language(directory=_directory(settings), language=language)
 
 
 def _directory(settings: ProcessorSettings | None) -> Path:
@@ -87,7 +86,7 @@ def _directory(settings: ProcessorSettings | None) -> Path:
     :rtype: Path
     :raises ConflictError: If no model directory was configured.
     """
-    return models_dir(settings) / TESSDATA_DIR
+    return models_dir(settings) / TESSDATA
 
 
 def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTessBaseAPI:
@@ -101,7 +100,7 @@ def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTe
     :rtype: PyTessBaseAPI
     :raises ConflictError: If no model directory was configured.
     """
-    directory = _model(_directory(settings), language)
+    directory = install_language(directory=_directory(settings), language=language)
     return PyTessBaseAPI(path=str(directory), lang=language)
 
 

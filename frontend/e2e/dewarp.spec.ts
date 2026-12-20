@@ -13,6 +13,7 @@ import {
   writeBentSheetsFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, pairOf } from './support/layer';
 import { pageIds, readEffective, runPages } from './support/page-work';
 
@@ -93,23 +94,27 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
 }) => {
   test.setTimeout(SCENARIO_TIMEOUT_MS);
   const folder = await writeBentSheetsFolder(PAGES, BEND_PX);
+
   const layer = page.getByTestId('editor-layer');
   const facts = page.getByTestId('this-page-facts');
   const barSteps = page.getByTestId('bar-step');
   const curvesStep = barSteps.filter({ hasText: CURVES });
   const moreControl = page.getByTestId('mesh-more-control');
+
   // An edit starts a run of the stage on the page, and the next change waits until that run is over
   const settled = async (): Promise<void> => {
     await expect(page.getByTestId('editor-busy')).toHaveCount(0);
     await waitForIdleJobs(page, openBookId(page));
   };
   const factsText = async (): Promise<string> => (await facts.textContent()) ?? '';
+
   const saves: string[] = [];
   page.on('request', (request) => {
     if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
       saves.push(request.url().replace(/^.*\/edits\/geometry\//, ''));
     }
   });
+
   let automaticFacts = '';
   let node = { x: 0, y: 0 };
 
@@ -119,11 +124,13 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await uploadFolder(page, folder, PAGES);
     await waitForIdleJobs(page, openBookId(page));
     await markPagesAsText(page);
+
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
+
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(page.getByTestId('bar-step')).toHaveCount(5);
+    await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
     await expect(page.getByTestId('bar-step').nth(2)).toContainText('Dewarp');
     await snap(page, 'dewarp-bent-page');
   });
@@ -133,15 +140,23 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     await expect(facts).toContainText('Bend of the lines', { timeout: RUN_TIMEOUT_MS });
     await expect(facts).toContainText('Lines followed');
+
     automaticFacts = await factsText();
     const version = await dewarpVersion(page);
+
     expect(version.transform.kind).toBe('mesh');
     expect(version.transform.mesh_key).toMatch(/mesh\.json$/);
     expect(Number(version.data.bend)).toBeGreaterThan(2);
     expect(Number(version.data.lines)).toBeGreaterThan(5);
     expect(version.data.mesh).toBeDefined();
     expect(version.edit_hash).toBe('');
-    await expect(page.getByTestId('this-page-review')).toHaveCount(0);
+
+    // The synthetic curves have no letters. Check the dewarp result separately
+    // from the later Text size warning on the complete Geometry chain.
+    expect(version.data.review).toBeUndefined();
+    await expect(page.getByTestId('this-page-review')).toContainText(
+      'The step was not sure of this result.',
+    );
     await snap(page, 'dewarp-flattened-page');
   });
 
@@ -206,8 +221,8 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
 
   await test.step('a run on all pages keeps the curves of the user on the page', async () => {
     await runAll(page);
-    // The sheet, the angle, the curves, the frame and the block on the page
-    await expect(barSteps).toHaveCount(5, { timeout: RUN_TIMEOUT_MS });
+    // The sheet, the angle, the curves, the frame, the type and the block on the page
+    await expect(barSteps).toHaveCount(TEXT_GEOMETRY.length, { timeout: RUN_TIMEOUT_MS });
     await expect(curvesStep).toHaveAttribute('data-state', 'by-hand');
     await expect(layer).toHaveAttribute('data-node-1-2', `${node.x},${node.y}`);
     expect((await dewarpVersion(page)).edit_hash).not.toBe('');

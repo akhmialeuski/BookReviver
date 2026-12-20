@@ -11,13 +11,13 @@ from tesserocr import PT
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
+from bookreviver.domain.text_scale import NO_MEASUREMENT
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
-from bookreviver.plugins.kit.heron import detect, install_layout_model
+from bookreviver.plugins.kit.heron import body_mask, detect, install_layout_model
 from bookreviver.plugins.kit.tess import (
     ANY_CONFIDENCE,
     FULL_CONFIDENCE,
@@ -31,20 +31,26 @@ from bookreviver.plugins.kit.tess import (
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
     from tesserocr import PyTessBaseAPI
 
-    from bookreviver.domain.geometry import Rect
     from bookreviver.ports.processing import StepInput
 
 
 MINIMUM_EVIDENCE = 1
-NO_MEASUREMENT = 0.0
+# The keys of the statistics of one character under REFERENCE_GLYPHS: how many glyphs were read and their median height
+GLYPH_COUNT: str = 'count'
+GLYPH_HEIGHT: str = 'height'
 type LineBox = tuple[int, int, int, int]
 
 
 @define
 class GlyphEvidence:
-    """Accepted heights indexed by character and by the parent Tesseract text line."""
+    """Accepted heights indexed by character and by the parent Tesseract text line.
+
+    :ivar characters: Heights of the accepted symbols, by their character.
+    :ivar lines: Heights of the accepted symbols, by the box of the line of text they stand on.
+    """
 
     characters: dict[str, list[float]] = field(factory=dict)
     lines: dict[LineBox, list[float]] = field(factory=dict)
@@ -86,6 +92,11 @@ class TypeParams(LanguageParams):
     """Compare like characters, regardless of leading or the proportion of capitals.
 
     :ivar letter: The character whose height is measured.
+    :ivar additional_letters: Characters printed at the height of the letter in this typeface, measured with it.
+    :ivar minimum_count: Fewest matching symbols that may set the size.
+    :ivar minimum_lines: Fewest distinct lines of text the matching symbols must stand on.
+    :ivar balance_lines: Whether each line of text weighs the same, by the median of the medians of the lines.
+    :ivar minimum_confidence: Least confidence of Tesseract, in percent, at which a symbol is measured.
     :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
     :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
     :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.
@@ -147,15 +158,15 @@ class TypeParams(LanguageParams):
     )
 
 
-def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None, scale: float) -> GlyphEvidence:
+def _heights(engine: PyTessBaseAPI, params: TypeParams, body: NDArray[np.bool_] | None, scale: float) -> GlyphEvidence:
     """Filter recognized symbol boxes by their centres in scan coordinates.
 
     :param engine: Page OCR engine, restricted to the selected frame.
     :type engine: PyTessBaseAPI
     :param params: Reference characters and recognition limits.
     :type params: TypeParams
-    :param body: Eligible text regions or None for Tesseract segmentation.
-    :type body: list[Rect] | None
+    :param body: The running text of the page as Docling Heron finds it, or None for the segmentation of Tesseract.
+    :type body: NDArray[np.bool_] | None
     :param scale: Preview scale.
     :type scale: float
     :returns: Full-resolution heights grouped by character and line.
@@ -182,8 +193,7 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, body: list[Rect] | None,
         # Centre membership counts a glyph once even when neighbouring detections overlap.
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
-
-        if body is None or any(r.left <= x < r.left + r.width and r.top <= y < r.top + r.height for r in body):
+        if body is None or body[int(y), int(x)]:
             heights.add(letter, symbol.BoundingBox(LINE_LEVEL), (bottom - top) / scale)
 
     return heights
@@ -195,7 +205,7 @@ class TextSize(ModelProcessor, ModelUser):
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='6',
+        version='7',
         title='Text size',
         summary='Measure matching body characters for Margins',
         stage=Stage.GEOMETRY,
@@ -246,15 +256,10 @@ class TextSize(ModelProcessor, ModelUser):
                 engine.SetImage(page)
                 if frame:
                     engine.SetRectangle(left, top, right - left, bottom - top)
-
-                body = None
-                if params.body_only:
-                    body = [b.rect for b in detect(page, self.settings) if b.kind in BlockKind.body()]
-
+                body = body_mask(detect(page, self.settings), page.size) if params.body_only else None
                 groups = _heights(engine, params, body, step_input.scale)
-
         data[VersionData.REFERENCE_GLYPHS] = {
-            key: {'count': len(values), 'height': median(values)} for key, values in groups.characters.items()
+            key: {GLYPH_COUNT: len(values), GLYPH_HEIGHT: median(values)} for key, values in groups.characters.items()
         }
 
         count = groups.count

@@ -12,6 +12,7 @@ import {
   writeSheetsFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, pairOf } from './support/layer';
 import { runPages } from './support/page-work';
 
@@ -32,7 +33,8 @@ const STEP_ADDRESS = /\/stages\/geometry\/steps\/[0-9a-f-]{36}(\?|$)/;
 const CORNER_DRAG = { x: -12, y: -9 };
 
 // The steps of the default recipe in the order of the bar, with the name their picture is saved under
-const STEPS = [
+// Text size measures the scan and has no geometry editor.
+const EDITORS = [
   { title: 'Perspective', picture: 'perspective' },
   { title: 'Deskew', picture: 'deskew' },
   { title: 'Dewarp', picture: 'dewarp' },
@@ -61,9 +63,11 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
     await uploadFolder(page, folder, PAGES);
     await waitForIdleJobs(page, openBookId(page));
     await markPagesAsText(page);
+
     bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('bar-step')).toHaveCount(STEPS.length);
+    await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
+
     await runPages(page);
     await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
       timeout: RUN_TIMEOUT_MS,
@@ -74,7 +78,7 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
     await expect(canvas).toHaveAttribute('data-state', 'ready');
     await expect(gridButton).toHaveAttribute('aria-pressed', 'false');
     await expect(grid).toHaveCount(0);
-    for (const { title } of STEPS) {
+    for (const { title } of EDITORS) {
       await stepOf(title).click();
       await expect(page).toHaveURL(STEP_ADDRESS);
       await expect(layer).toBeVisible();
@@ -94,7 +98,7 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
   });
 
   await test.step('the grid is shown on every step, above the editor and taking no pointer', async () => {
-    for (const { title, picture } of STEPS) {
+    for (const { title, picture } of EDITORS) {
       await stepOf(title).click();
       await expect(page).toHaveURL(STEP_ADDRESS);
       await expect(canvas).toHaveAttribute('data-state', 'ready');
