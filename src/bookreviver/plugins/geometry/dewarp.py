@@ -524,12 +524,14 @@ class Dewarp(ModelProcessor, ModelUser):
         color_mode = color_mode_of(image, step_input.input_data)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
         page = PageCheck.of_uvdoc(image, params, scale=step_input.scale, settings=self.settings, data=data)
+
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
 
         found: Flattening | Unfound
         flat: Samples | None = None
         local = isinstance(params, PageEdgesParams) and params.local_mesh
+
         if manual is not None:
             found = Flattening(
                 field=FlatteningField.from_mesh(manual, image.shape[1], local=local),

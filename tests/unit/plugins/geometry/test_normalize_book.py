@@ -244,10 +244,13 @@ class TestBookSizeTakesTheTextBlock:
             BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
             for height in FULL_HEIGHTS_PX
         ]
+
         width, height = WIDE_SCAN_PX
         pages.append(BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI))
+
         book = BookSize(measures=pages)
         expected = height * TEXT_WIDTH_PX / width
+
         for result in (book.by_the_book(current={}), book.measured(current={})):
             horizontal = result.get(NormalizeParam.MARGIN_INNER, 0) + result.get(NormalizeParam.MARGIN_OUTER, 0)
             vertical = result.get(NormalizeParam.MARGIN_TOP, 0) + result.get(NormalizeParam.MARGIN_BOTTOM, 0)

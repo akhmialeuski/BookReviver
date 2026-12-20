@@ -1276,12 +1276,15 @@ class TestBinarizeBesidePictures:
         source = tmp_path / 'yellow.png'
         scan = Image.new('RGB', (PLATE_PAGE_WIDTH, PLATE_PAGE_HEIGHT), CALIBRATED_PAPER)
         expected = Image.new('L', scan.size, WHITE)
+
         for mark in (STROKE, DOT):
             scan.paste(CALIBRATED_INK, mark)
             expected.paste(BLACK, mark)
+
         scan.paste(RUST, RUST_SPOT)
         scan.paste(BLUE, BLUE_SPOT)
         scan.save(source)
+
         params = {
             METHOD: SAUVOLA,
             WINDOW: LOCAL_WINDOW_PX,
@@ -1292,8 +1295,10 @@ class TestBinarizeBesidePictures:
             STAIN_RGB: RUST,
             SECOND_STAIN_RGB: BLUE,
         }
+
         output = run_on(Binarize(), source, tmp_path, params)
         assert output.image is not None
+
         with Image.open(output.image) as page:
             np.testing.assert_array_equal(page.convert('L'), expected)
 
@@ -1313,8 +1318,10 @@ class TestBinarizeBesidePictures:
         """
         source = tmp_path / 'caption.png'
         scan = Image.new('RGB', (PLATE_PAGE_WIDTH, PLATE_PAGE_HEIGHT), PLATE_PAPER)
+
         plate = Rect(left=0, top=0, width=EDGE, height=PLATE_PAGE_HEIGHT)
         scan.paste(plate_colour, plate.pixel_bounds(*scan.size))
+
         scan.paste(CAPTION_INK, STROKE)
         scan.paste(CAPTION_INK, DOT)
         scan.save(source)

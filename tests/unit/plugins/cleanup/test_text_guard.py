@@ -26,9 +26,11 @@ class TestRecoverPrint:
         """An illustration must not bridge the missing print to a second component."""
         baseline = np.zeros(SHEET, dtype=np.bool_)
         baseline[BACK[1] : BACK[3], BACK[0] : BACK[2]] = True
+
         picture = np.zeros_like(baseline)
         barrier = SHEET[0] // 2
         picture[barrier] = True
+
         ink = np.zeros_like(baseline)
         raster = Mock(spec=OutputRaster, ratio=SAME_SCALE, dx=NO_SHIFT, dy=NO_SHIFT)
 

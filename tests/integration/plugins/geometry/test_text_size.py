@@ -60,14 +60,17 @@ def _letter() -> Mock:
     :rtype: Mock
     """
     item = Mock(spec=PyResultIterator)
+
     item.Empty.return_value = False
     item.GetUTF8Text.return_value = REFERENCE
     item.SymbolIsSuperscript.return_value = False
     item.SymbolIsSubscript.return_value = False
     item.SymbolIsDropcap.return_value = False
+
     item.BlockType.return_value = PT.FLOWING_TEXT
     item.Confidence.return_value = FULL_CONFIDENCE
     item.BoundingBox.return_value = BODY_BOX
+
     return item
 
 
@@ -304,17 +307,21 @@ class TestTextSize:
             _letter(),
             _letter(),
         )
+
         caption.BlockType.return_value = PT.CAPTION_TEXT
         initial.SymbolIsDropcap.return_value = True
         upper.SymbolIsSuperscript.return_value = True
         lower.SymbolIsSubscript.return_value = True
         uncertain.Confidence.return_value = ANY_CONFIDENCE
         other.GetUTF8Text.return_value = REFERENCE.upper()
+
         symbols = [caption, initial, upper, lower, uncertain, other]
         if valid:
             symbols.append(_letter())
+
         with patch(ENGINE), patch(ITERATE, return_value=symbols):
             output = run_on(TextSize(), CLEAN_PAGE, tmp_path, MOCKED_PARAMS)
+
         assert output.data[VersionData.REFERENCE_COUNT] == int(valid)
         assert output.data[VersionData.MATCH_TYPE] is valid
         assert output.review is (None if valid else ReviewReason.LOW_CONFIDENCE)

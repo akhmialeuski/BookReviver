@@ -195,16 +195,20 @@ class Eraser(ModelProcessor):
         if fill is not EraserFill.AROUND:
             result[brushed] = WHITE if fill is EraserFill.WHITE else BLACK
             return
+
         ring = max(AROUND_RING_MIN_PX, round(AROUND_RING_SHARE * max(brushed.shape)))
         kernel = np.ones((2 * ring + 1, 2 * ring + 1), dtype=np.uint8)
+
         count, labels, stats, _ = cv2.connectedComponentsWithStats(brushed.astype(np.uint8), connectivity=8)
         for label in range(1, count):
             left, top = stats[label, cv2.CC_STAT_LEFT], stats[label, cv2.CC_STAT_TOP]
             right, bottom = left + stats[label, cv2.CC_STAT_WIDTH], top + stats[label, cv2.CC_STAT_HEIGHT]
             window = (slice(max(top - ring, 0), bottom + ring), slice(max(left - ring, 0), right + ring))
+
             area = labels[window] == label
             around = cv2.dilate(area.astype(np.uint8), kernel).astype(np.bool_) & ~brushed[window]
             colour = result[window][around].mean(axis=0) if around.any() else WHITE
+
             if color_mode is ColorMode.BILEVEL:
                 colour = WHITE if np.mean(colour) >= BILEVEL_THRESHOLD else BLACK
             result[window][area] = colour

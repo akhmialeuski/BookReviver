@@ -62,17 +62,21 @@ def paper_field(image: Samples, span: float, *, edge_ink: bool = False, protecte
     # A window wider than the image can only add copies of already present edge samples.
     dx, dy = min(radius, width - 1), min(radius, height - 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * dx + 1, 2 * dy + 1))
+
     if not edge_ink:
         image = np.asarray(cv2.copyMakeBorder(image, dy, dy, dx, dx, cv2.BORDER_REPLICATE), dtype=np.uint8)
         if protected is not None:
             protected = np.asarray(cv2.copyMakeBorder(protected, dy, dy, dx, dx, cv2.BORDER_REPLICATE), dtype=np.uint8)
+
     if protected is None:
         # OpenCV uses the neutral value for each extremum at the outer border.
         closed = cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel)
     else:
         closed = close_paper(image, kernel, protected != 0)
+
     if edge_ink:
         return np.asarray(closed, dtype=np.uint8)
+
     return np.asarray(closed[dy : dy + height, dx : dx + width], dtype=np.uint8)
 
 

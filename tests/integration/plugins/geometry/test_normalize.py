@@ -308,8 +308,10 @@ class TestNormalize:
         reduction = min(SCALES)
         block = text_block(reduction)
         facts: dict[str, float] = {VersionData.REFERENCE_HEIGHT: 0.0}
+
         if recorded:
             facts[VersionData.LINE_HEIGHT_PX] = TARGET_LINE_PX * reduction
+
         output = normalized(
             fx_normalize,
             block,
@@ -317,6 +319,7 @@ class TestNormalize:
             params={LINE_HEIGHT: TARGET_LINE_PX / reduction, NormalizeParam.BOOK_DPI: TEST_DPI / reduction},
             facts=facts,
         )
+
         assert output.review is ReviewReason.LOW_CONFIDENCE
         assert output.data[VersionData.BLOCK_SCALE] == pytest.approx(1 / reduction)
         assert VersionData.LINE_HEIGHT_PX not in output.data
@@ -1125,8 +1128,10 @@ class TestNormalizeUncutInput:
         free = sheet.height - block.height
         top = {VerticalAlign.TOP: 0, VerticalAlign.CENTER: free // 2, VerticalAlign.BOTTOM: free}[anchor]
         sheet.paste(block, (BLOCK_AT_PX[0], top))
+
         frame = Rect(left=BLOCK_AT_PX[0], top=top, width=block.width, height=block.height)
         source = save(image=sheet, path=tmp_path / BLOCK_NAME)
+
         results = [
             run_on(
                 fx_normalize,
@@ -1137,6 +1142,7 @@ class TestNormalizeUncutInput:
             ).data
             for alignment in (VerticalAlign.SCAN, anchor)
         ]
+
         actual, fixed = results
         assert actual[VersionData.FRAME] == fixed[VersionData.FRAME]
         assert actual[VersionData.CONTENT_FRAME] == fixed[VersionData.CONTENT_FRAME]
@@ -1457,6 +1463,7 @@ class TestNormalizeMirroredSides:
             ALIGN_Y: VerticalAlign.BOTTOM,
         }
         facts = {VersionData.DPI.value: CLEAN_SCAN_DPI, VersionData.CONTENT_FRAME.value: ODD_BODY.to_data()}
+
         edge = round(MarginScale.from_dpi(SPREAD_DPI).pixels(EDGE_MM))
 
         frames = {}

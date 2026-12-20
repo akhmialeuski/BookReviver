@@ -80,9 +80,11 @@ class InkProcessor(ModelProcessor, ABC):
         :rtype: tuple[NDArray[np.bool_], NDArray[np.bool_] | None]
         """
         ink = np.all(image == BLACK, axis=2) if image.ndim == COLOR_PLANES else image == BLACK
+
         stored = step_input.input_data.get(VersionData.PICTURE_REGIONS)
         if not isinstance(stored, Mapping):
             return ink, None
+
         regions = Regions.from_data(stored).scaled(step_input.scale)
         grid = step_input.input_data.get(VersionData.PICTURE_GRID)
         if isinstance(grid, dict):
@@ -90,6 +92,7 @@ class InkProcessor(ModelProcessor, ABC):
             protected = projection.paint(image.shape, regions).astype(np.bool_)
         else:
             protected = PictureZones.paint(image.shape, regions).astype(np.bool_)
+
         ink[protected] = False
         return ink, protected
 
@@ -121,11 +124,14 @@ class InkProcessor(ModelProcessor, ABC):
         color_mode = color_mode_of(samples, facts)
         carried = image_data(samples, facts, color_mode)
         carried |= data
+
         for key in RASTER_DATA:
             if key in facts:
                 carried[key] = facts[key]
+
         if frame := content_frame_of(facts):
             carried[VersionData.CONTENT_FRAME] = frame.to_data()
+
         review = settle_review(carried, None, facts)
         return StepResult(
             outputs=[StepOutput(image=shown, color_mode=color_mode, data=carried, review=review, mask=mask)]

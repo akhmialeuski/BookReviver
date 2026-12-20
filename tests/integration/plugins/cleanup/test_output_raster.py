@@ -50,6 +50,7 @@ class TestBinarizeEnlargedRaster:
         :type dpi: int
         """
         path = tmp_path / 'edge.png'
+
         facts = {
             VersionData.DPI.value: SCAN_DPI,
             VersionData.WIDTH_PX.value: SIZE[0],
@@ -57,6 +58,7 @@ class TestBinarizeEnlargedRaster:
             VersionData.BLOCKS.value: [],
             VersionData.PICTURE_REGIONS.value: Regions(zones=(PICTURE.zone(),)).to_data(),
         }
+
         params = {
             MODE: OutputMode.MIXED,
             METHOD: BinarizationMethod.SAUVOLA,

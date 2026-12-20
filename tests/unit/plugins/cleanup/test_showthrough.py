@@ -50,6 +50,7 @@ class TestReconstruct:
         gray[ACCENT] = gray[STAIN] = BACK_TONE
         gray[STEM] = BLACK
         ink = gray != WHITE
+
         protected = np.zeros_like(ink)
         protected[RECOGNISED] = True
         recognize = Mock(return_value=protected)
@@ -58,6 +59,7 @@ class TestReconstruct:
 
         recognize.assert_called_once()
         assert np.array_equal(recognize.call_args.args[0], ink)
+
         assert evidence is not None
         assert evidence.rescued_components == evidence.excluded_components == 1
         assert result[ACCENT].all()

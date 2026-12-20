@@ -92,15 +92,19 @@ class TestDewarpUvDoc:
         with Image.open(CLEAN_PAGE) as page:
             bent, _ = bend_columns(np.asarray(page.convert('L'), dtype=np.uint8), BEND_PX)
         path = save(Image.fromarray(bent), tmp_path / PAGE_NAME)
+
         output = run_on(fx_uvdoc, path, tmp_path, UVDOC_PARAMS)
+
         assert output.image is not None
         assert output.mesh is not None
         with Image.open(output.image) as result:
             expect(result.size == (bent.shape[1], bent.shape[0]))
+
         grid = np.array(json.loads(output.mesh.read_text(encoding=ENCODING))[GRID])
         expect(grid.shape == GRID_SHAPE)
         expect(output.data[VersionData.SKIPPED] is False)
         expect(output.data[VersionData.BEND] >= 0)
+
         # The network follows no lines, so it has nothing to count and no residual to tell
         expect(VersionData.RESIDUAL not in output.data)
         expect(VersionData.MESH not in output.data)

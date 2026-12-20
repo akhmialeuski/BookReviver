@@ -817,5 +817,6 @@ class TestCropByLayout:
         assert SIDE_STAIN.left + SIDE_STAIN.width < cleaned.left <= BODY_BOX.left
         assert cleaned.top <= HEADER[1]
         assert cleaned.top + cleaned.height >= FOOTNOTE[-1]
+
         assert protected == uncertain
         assert protected.left <= SIDE_STAIN.left

@@ -76,8 +76,10 @@ class TestBinarizeGuardText:
         scan.paste(INK, STROKE)
         scan.paste(RUST, STAIN)
         scan.paste('black', PANEL)
+
         path = tmp_path / 'mixed.png'
         scan.save(path)
+
         params = {
             **PARAMS,
             MODE: OutputMode.MIXED,
@@ -85,6 +87,7 @@ class TestBinarizeGuardText:
             ISOLATE_PICTURES: True,
             OUTPUT_DPI: output_dpi,
         }
+
         facts = {
             VersionData.DPI.value: SCAN_DPI,
             VersionData.WIDTH_PX.value: SIZE[0],
@@ -144,8 +147,10 @@ class TestBinarizeGuardText:
         image.paste(BLACK, FRONT)
         image.paste(BACK_TONE, BACK)
         image.paste(BACK_TONE, UNRELATED)
+
         path = tmp_path / 'faded.png'
         image.save(path)
+
         params = {METHOD: BinarizationMethod.NEURAL, SMOOTH: False, SHOW_THROUGH: True}
         facts = {VersionData.BLOCKS.value: [PARTIAL_TEXT.to_data()]}
 

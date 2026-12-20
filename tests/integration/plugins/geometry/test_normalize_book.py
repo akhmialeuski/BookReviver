@@ -80,9 +80,11 @@ class TestBookSizeByTheBook:
             result = run_on(Normalize(), path, tmp_path, facts=measured.data)
             version = evolve(make_page_version(page_id=PageId(uuid4())), data=result.data)
             block = BlockMeasure.of(version)
+
             assert block is not None
             assert block.match
             assert block.calibrated_dpi == (override or None)
+
             measures.append(block)
 
         settings = BookSize(measures).by_the_book({})

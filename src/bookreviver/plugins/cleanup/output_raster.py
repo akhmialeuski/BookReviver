@@ -106,6 +106,7 @@ class OutputRaster:
         """
         if self.factor <= NO_ENLARGEMENT or not artwork.any():
             return self.page
+
         # Invert the pixel-centre map at source centres. Enlargement gives
         # every source cell at least one output sample, including edge cells.
         height, width = self.source.shape[:2]
@@ -113,15 +114,18 @@ class OutputRaster:
         x = ((np.arange(width) + PIXEL_CENTRE) * self.factor).astype(np.intp)
         excluded = artwork[np.ix_(y.clip(max=artwork.shape[0] - 1), x.clip(max=artwork.shape[1] - 1))]
         support = np.asarray(excluded == 0, dtype=np.float32)
+
         # Normalised convolution resizes both the observed signal and its
         # support with the same kernel. A constant sheet stays constant even
         # beside a black frame. Process one plane at a time to bound memory.
         weight = cv2.resize(support, None, fx=self.factor, fy=self.factor, interpolation=SCAN_INTERPOLATION)
+
         result = self.page.copy()
         planes = self.source.ndim == COLOR_PLANES
         source = self.source if planes else self.source[..., None]
         target = result[self.area] if planes else result[self.area][..., None]
         valid = weight > 0
+
         for channel in range(source.shape[-1]):
             flux = cv2.resize(
                 source[..., channel] * support, None, fx=self.factor, fy=self.factor, interpolation=SCAN_INTERPOLATION
@@ -129,6 +133,7 @@ class OutputRaster:
             np.divide(flux, weight, out=flux, where=valid)
             flux[~valid] = WHITE
             target[..., channel] = np.clip(np.rint(flux), BLACK, WHITE)
+
         return result
 
     def text_pixels(self, step_input: StepInput, picture: NDArray[np.bool_] | None) -> Samples | None:
@@ -289,6 +294,7 @@ class PictureGrid:
         """
         if self.ratio <= NO_ENLARGEMENT or self.native == len(regions.zones):
             return PictureZones.paint(shape, regions)
+
         # A polygon vertex denotes a pixel centre. Scaling vertices alone
         # drops the final row and column. Rasterise on the selection grid,
         # then take the nearest source label using half-open pixel cells.
@@ -296,10 +302,13 @@ class PictureGrid:
         rows, cols = round(height / self.ratio), round(width / self.ratio)
         source = Regions(zones=tuple(self.inverse(zone) for zone in regions.zones[self.native :]))
         labels = PictureZones.paint((rows, cols), source, initial=_UNTOUCHED if self.native else 0)
+
         y = np.floor((np.arange(height) + 0.5 - self.dy) / self.ratio).astype(np.intp)
         x = np.floor((np.arange(width) + 0.5 - self.dx) / self.ratio).astype(np.intp)
         enlarged = labels[np.ix_(y.clip(0, rows - 1), x.clip(0, cols - 1))]
+
         if self.native:
             native = PictureZones.paint(shape, Regions(zones=regions.zones[: self.native]))
             np.copyto(enlarged, native, where=enlarged == _UNTOUCHED)
+
         return np.asarray(enlarged, dtype=np.uint8)

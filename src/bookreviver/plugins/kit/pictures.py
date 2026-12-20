@@ -96,26 +96,31 @@ def _paper_surface(grid: Planes, tone: Planes, support: Planes) -> Planes:
     x = across.ravel() / max(columns - 1, 1)
     design = np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], axis=1)
     values = grid.reshape(rows * columns, -1)
+
     # Weighted least squares gives boundary cells only their paper area.
     # Scale both sides by sqrt(area) so the squared residual counts it once.
     weights = np.sqrt(support.reshape(-1, 1))
     observed = support.ravel() > 0
+
     keep = observed
     fitted = values
     for _ in range(SURFACE_ROUNDS):
         coefficients, _, rank, _ = np.linalg.lstsq(
             design[keep] * weights[keep], values[keep] * weights[keep], rcond=None
         )
+
         if rank < design.shape[1] and not observed.all():
             # A narrow exposed strip cannot identify a quadratic across
             # the page. The constant least-squares fit is still identifiable.
             fitted = np.average(values[keep], axis=0, weights=support.ravel()[keep])
             fitted = np.maximum(np.broadcast_to(fitted, values.shape), LEAST_LIGHT)
             break
+
         fitted = np.maximum(design @ coefficients, LEAST_LIGHT)
         keep = observed & (tone.ravel() / fitted.mean(axis=1) >= PAPER_SHARE)
         if keep.sum() < design.shape[1]:
             break
+
     return np.asarray(fitted.reshape(grid.shape), dtype=np.float32)
 
 
@@ -186,8 +191,10 @@ def fitted_light(image: Samples, *, protected: Samples | None = None) -> Planes:
     height, width = image.shape[:2]
     size = _analysis_size(width, height, LIGHT_LONG_SIDE_PX)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (odd_size(LIGHT_CLOSING_SHARE * max(size)),) * 2)
+
     cells = max(1, round(LIGHT_CELLS * min(height, width) / max(height, width)))
     grid_size = (LIGHT_CELLS, cells) if width >= height else (cells, LIGHT_CELLS)
+
     if protected is None or not protected.any():
         small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
         closed = cv2.morphologyEx(small, cv2.MORPH_CLOSE, kernel)
@@ -200,6 +207,7 @@ def fitted_light(image: Samples, *, protected: Samples | None = None) -> Planes:
         samples, area = _paper_average(image, np.asarray(protected == 0, dtype=np.float32), size)
         paper = np.asarray(close_paper(samples, kernel, area == 0), dtype=np.float32)
         grid, support = _paper_average(paper, area, grid_size)
+
     estimate = _light_estimate(grid, support)
     return np.asarray(cv2.resize(estimate, (width, height), interpolation=cv2.INTER_LINEAR), dtype=np.float32)
 
@@ -216,18 +224,22 @@ def _light_estimate(grid: Planes, support: Planes) -> Planes:
     """
     tone = np.asarray(grid.mean(axis=2) if grid.ndim == COLOR_PLANES else grid, dtype=np.float32)
     surface = _paper_surface(grid, tone, support)
+
     # What the surface does not explain is the shadow of a fold or a binding, which the paper round a cell gives it
     surface_tone = surface.mean(axis=2) if grid.ndim == COLOR_PLANES else surface
     weight = support * (tone / surface_tone >= PAPER_SHARE)
     smoothed = np.asarray(cv2.GaussianBlur(weight, (0, 0), LIGHT_SMOOTHING_CELLS), dtype=np.float32)
+
     numerator = np.asarray(
         cv2.GaussianBlur(grid / surface * _planes_of(weight, grid), (0, 0), LIGHT_SMOOTHING_CELLS), dtype=np.float32
     )
+
     if support.min() == 1:
         # Preserve the existing unmasked light field for other processors.
         return np.asarray(
             surface * numerator / np.maximum(_planes_of(smoothed, grid), np.finfo(np.float32).eps), dtype=np.float32
         )
+
     # No local evidence for an additional shadow means unit gain. A
     # zero gain would bleach every stroke in an unsupported neighbourhood.
     divisor = _planes_of(smoothed, grid)
@@ -260,11 +272,14 @@ class PictureZones:
         small = self._small
         floats = small.astype(np.float32)
         threshold = OtsuSplit.of(small).threshold
+
         low = MIDDLE_BELOW_SHARE * threshold
         high = threshold + MIDDLE_ABOVE_SHARE * (WHITE - threshold)
         tone_share = cv2.blur(((small > low) & (small < high)).astype(np.float32), (window, window))
+
         mean = cv2.blur(floats, (window, window))
         spread = np.sqrt(np.maximum(cv2.blur(floats * floats, (window, window)) - mean * mean, 0.0))
+
         return np.asarray((tone_share >= PICTURE_TONE_SHARE) & (spread >= PICTURE_MIN_SPREAD), dtype=np.uint8)
 
     def find(self, *, contours: bool = False) -> list[Zone]:
@@ -318,12 +333,14 @@ class PictureZones:
         """
         width, height = self._size
         rows, cols = self._small.shape
+
         # ceil(edge * source / reduced - 1/2) in integer arithmetic keeps
         # exact half-pixel ties on the same side on both axes.
         x0 = (2 * left * width + cols - 1) // (2 * cols)
         x1 = (2 * right * width + cols - 1) // (2 * cols) - 1
         y0 = (2 * top * height + rows - 1) // (2 * rows)
         y1 = (2 * bottom * height + rows - 1) // (2 * rows) - 1
+
         corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
         return Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x, y=y) for x, y in corners))
 

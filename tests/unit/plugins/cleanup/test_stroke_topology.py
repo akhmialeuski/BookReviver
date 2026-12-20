@@ -60,9 +60,12 @@ class TestPreserveStrokes:
         rng = np.random.default_rng(SEED)
         original = np.asarray(rng.choice(PIXEL_STATES, size=SHEET), dtype=np.bool_)
         proposed = np.asarray(rng.choice(PIXEL_STATES, size=SHEET), dtype=np.bool_)
+
         actual = preserve_strokes(ink=original, proposed=proposed)
+
         assert _signature(actual) == _signature(original)
         assert np.any(actual != original)
+
         for transform in (np.rot90, np.fliplr, np.flipud):
             alternative = preserve_strokes(ink=transform(original), proposed=transform(proposed))
             np.testing.assert_array_equal(alternative, transform(actual))
@@ -78,15 +81,19 @@ class TestInkMaskFinish:
         original[DOT] = True
         original[SQUARE] = True
         original[COUNTER] = False
+
         gray = InkMask.paint(ink=original)
         params = SauvolaParams(smooth=True)
         safe = InkMask(gray, params, window_factor=UNIT_SCALE, sigma_factor=UNIT_SCALE).finish(original)
+
         assert safe[RULE].all()
         assert safe[DOT]
         assert not safe[COUNTER]
         assert not safe[CORNER]
         assert _signature(safe) == _signature(original)
+
         unrestricted = SauvolaParams(smooth=True, preserve_strokes=False)
         changed = InkMask(gray, unrestricted, window_factor=UNIT_SCALE, sigma_factor=UNIT_SCALE).finish(original)
+
         assert not changed[DOT]
         assert changed[COUNTER]

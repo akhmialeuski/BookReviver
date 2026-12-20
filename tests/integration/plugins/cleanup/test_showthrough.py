@@ -67,8 +67,10 @@ class TestBinarizeShowthrough:
         image.paste(BLACK, FRONT)
         image.paste(BACK_TONE, BACK)
         image.paste(BACK_TONE, PICTURE.rect.pixel_bounds(*SHEET))
+
         path = tmp_path / 'ink.png'
         image.save(path)
+
         factor = dpi // SCAN_DPI
 
         for enabled, annotated, expected in ((False, False, BLACK), (True, False, WHITE), (True, True, BLACK)):
@@ -111,6 +113,7 @@ class TestBinarizeShowthrough:
 
         masks = []
         reports = []
+
         for suppress, protect in ((False, False), (True, False), (True, True)):
             params = {
                 METHOD: BinarizationMethod.SAUVOLA,
