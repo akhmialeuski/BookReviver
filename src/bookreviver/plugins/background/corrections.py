@@ -8,7 +8,7 @@ import numpy as np
 from attrs import frozen
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.geometry import Regions, ZoneMode
+from bookreviver.domain.geometry import PaperAction, Regions
 from bookreviver.plugins.kit.picture_contours import ZONE_VALUE, trace_pictures
 from bookreviver.plugins.kit.pictures import PictureZones
 from bookreviver.ports.processing import FULL_SCALE
@@ -75,7 +75,7 @@ def _paint(shape: tuple[int, ...], marks: tuple[PaperMark, ...]) -> Samples:
             raise ConflictError(message)
 
         radius = max(MIN_RADIUS, round(mark.radius))
-        label = PROTECT if mark.mode is ZoneMode.ADD else CLEAR
+        label = PROTECT if mark.mode is PaperAction.PROTECT else CLEAR
         points = np.floor([(p.x, p.y) for p in mark.points]).astype(np.int32)
 
         if len(points) == 1:

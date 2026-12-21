@@ -33,6 +33,13 @@ class ZoneMode(LabeledStrEnum):
     REMOVE = 'remove', 'Not a picture'
 
 
+class PaperAction(LabeledStrEnum):
+    """What a brush stroke on the paper does to the pixels under it."""
+
+    PROTECT = 'protect', 'Protect ink'
+    CLEAN = 'clean', 'Clean stain'
+
+
 class EditorKind(LabeledStrEnum):
     """The editor a processor offers for the manual edit of its input."""
 
@@ -688,12 +695,14 @@ class Stroke:
 
 @frozen(kw_only=True)
 class PaperMark(Stroke):
-    """An ordered correction on the paper layer.
+    """A protect or clean stroke of the paper tools, in the pixels of the step input.
 
-    :ivar mode: Add protection or remove ink under the stroke.
+    :ivar mode: What the stroke does to the pixels under it.
     """
 
-    mode: ZoneMode
+    MODE_KEY: ClassVar[str] = 'mode'
+
+    mode: PaperAction
 
     @override
     def to_data(self) -> dict[str, Any]:
@@ -702,7 +711,7 @@ class PaperMark(Stroke):
         :returns: Edit fields in page pixels.
         :rtype: dict[str, Any]
         """
-        return {**super().to_data(), Zone.MODE_KEY: self.mode.value}
+        return {**super().to_data(), self.MODE_KEY: self.mode.value}
 
     @classmethod
     @override
@@ -715,7 +724,7 @@ class PaperMark(Stroke):
         :rtype: Self
         """
         stroke = Stroke.from_data(data)
-        return cls(mode=ZoneMode(data[Zone.MODE_KEY]), points=stroke.points, radius=stroke.radius)
+        return cls(mode=PaperAction(data[cls.MODE_KEY]), points=stroke.points, radius=stroke.radius)
 
 
 @frozen(kw_only=True)

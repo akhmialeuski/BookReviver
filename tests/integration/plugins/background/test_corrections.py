@@ -9,7 +9,7 @@ from attrs import evolve
 from PIL import Image
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.geometry import PaperMark, Point, Rect, Regions, ZoneMode
+from bookreviver.domain.geometry import PaperAction, PaperMark, Point, Rect, Regions
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
@@ -32,12 +32,12 @@ PICK = Point(x=100, y=90)
 SEAL_MIDDLE = Point(x=32, y=238)
 DIRT_MIDDLE = Point(x=250, y=304)
 RADIUS = 24
-KEEP = PaperMark(mode=ZoneMode.ADD, points=(SEAL_MIDDLE,), radius=RADIUS)
-CLEAN = PaperMark(mode=ZoneMode.REMOVE, points=(Point(x=220, y=304), Point(x=280, y=304)), radius=RADIUS)
+KEEP = PaperMark(mode=PaperAction.PROTECT, points=(SEAL_MIDDLE,), radius=RADIUS)
+CLEAN = PaperMark(mode=PaperAction.CLEAN, points=(Point(x=220, y=304), Point(x=280, y=304)), radius=RADIUS)
 EDIT = Regions(paper_point=PICK, paper_marks=(KEEP, CLEAN))
 EDGE_WIDTH = 380
 INK = Rect(left=340, top=296, width=EDGE_WIDTH - 340, height=16)
-PAST_EDGE = PaperMark(mode=ZoneMode.REMOVE, points=(Point(x=300, y=304), Point(x=395, y=304)), radius=RADIUS)
+PAST_EDGE = PaperMark(mode=PaperAction.CLEAN, points=(Point(x=300, y=304), Point(x=395, y=304)), radius=RADIUS)
 BINARY = {'method': BinarizationMethod.SAUVOLA, 'mode': OutputMode.MIXED, 'smooth': False, 'original_pictures': True}
 
 
@@ -92,7 +92,7 @@ def test_last_stroke_wins(tmp_path: Path, *, protect_last: bool) -> None:
     scan.paste(STAMP, SEAL.pixel_bounds(*scan.size))
     source = tmp_path / 'scan.png'
     scan.save(source)
-    remove = evolve(KEEP, mode=ZoneMode.REMOVE, radius=KEEP.radius / 2)
+    remove = evolve(KEEP, mode=PaperAction.CLEAN, radius=KEEP.radius / 2)
     marks = (remove, KEEP) if protect_last else (KEEP, remove)
     output = run_on(Paper(), source, tmp_path, edit=Regions(paper_marks=marks))
     assert output.image is not None

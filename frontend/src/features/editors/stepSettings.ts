@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react';
-import type { ZoneMode } from '@/features/processing/shapes';
+import type { PaperAction } from '@/features/processing/shapes';
 
 /**
  * The settings of the step of the open editor on the open page, which an editor that sets more than its shape reads and
@@ -26,7 +26,7 @@ export function useStepSettings(): StepSettings | null {
 }
 
 export const PICK_PAPER = 'sample';
-export type PaperTool = ZoneMode | typeof PICK_PAPER | null;
+export type PaperTool = PaperAction | typeof PICK_PAPER | null;
 interface PaperTools {
   active: PaperTool;
   select: (tool: PaperTool) => void;

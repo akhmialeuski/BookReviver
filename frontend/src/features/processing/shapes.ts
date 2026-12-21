@@ -76,6 +76,17 @@ export const ZoneMode = {
 /** One mode of a zone (derived from {@link ZoneMode}). */
 export type ZoneMode = (typeof ZoneMode)[keyof typeof ZoneMode];
 
+/** What a brush stroke of the paper tools does to the pixels under it. */
+export const PaperAction = {
+  /** The stroke keeps the original pixels of the scan. */
+  Protect: 'protect',
+  /** The stroke paints the pixels with the colour of the paper. */
+  Clean: 'clean',
+} as const;
+
+/** One action of a paper brush (derived from {@link PaperAction}). */
+export type PaperAction = (typeof PaperAction)[keyof typeof PaperAction];
+
 /** A polygon the reader drew, or the step found, on the page: a rectangle is one of four points. */
 export interface ZoneShape {
   mode: ZoneMode;
@@ -133,7 +144,7 @@ export interface RegionsShape {
 
 /** One stroke of the brush of the eraser: the path of its centre and the radius it paints round it, in image pixels. */
 export interface PaperMark extends StrokeShape {
-  mode: ZoneMode;
+  mode: PaperAction;
 }
 
 export interface StrokeShape {
@@ -333,7 +344,7 @@ export const MIN_ZONE_POINTS = 3;
 /** Read one zone, or null when it has no mode the editor knows or fewer than three points. */
 export function readZone(value: unknown): ZoneShape | null {
   const record = recordOf(value);
-  const mode = Object.values(ZoneMode).find((candidate) => candidate === record?.mode);
+  const mode = Object.values(PaperAction).find((candidate) => candidate === record?.mode);
   const points = pointsOf(record?.points);
   return mode === undefined || points === null || points.length < MIN_ZONE_POINTS
     ? null
@@ -362,7 +373,7 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
     result.paperMarks = [];
     for (const item of marks) {
       const record = recordOf(item);
-      const mode = Object.values(ZoneMode).find((candidate) => candidate === record?.mode);
+      const mode = Object.values(PaperAction).find((candidate) => candidate === record?.mode);
       const stroke = readBrush({ strokes: [item] })?.strokes[0];
       if (!mode || !stroke) return null;
       result.paperMarks.push({ ...stroke, mode });

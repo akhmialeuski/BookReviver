@@ -8,7 +8,7 @@ import {
   readingNumberOf,
   removeZone,
 } from '@/features/editors/regions';
-import { readRegions, writeRegions, ZoneMode } from '@/features/processing/shapes';
+import { PaperAction, readRegions, writeRegions, ZoneMode } from '@/features/processing/shapes';
 
 const SIZE = { width: 1000, height: 2000 };
 
@@ -231,12 +231,12 @@ describe('isDetection', () => {
 
 describe('page paper corrections', () => {
   const at = { x: 20, y: 40 };
-  const mark = { points: [at], radius: 5, mode: ZoneMode.Add };
+  const mark = { points: [at], radius: 5, mode: PaperAction.Protect };
   it('retains the point and ordered brushes while editing artwork', () => {
     const page = {
       zones: [],
       paperPoint: at,
-      paperMarks: [mark, { ...mark, mode: ZoneMode.Remove }],
+      paperMarks: [mark, { ...mark, mode: PaperAction.Clean }],
     };
     const changed = addZone(page, newZone(ZoneMode.Add, SIZE));
     expect(readRegions(writeRegions(changed))).toEqual({ ...page, zones: changed.zones });

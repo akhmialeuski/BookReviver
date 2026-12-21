@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 from PIL import Image
 
-from bookreviver.domain.geometry import PaperMark, Point, Regions, ZoneMode
+from bookreviver.domain.geometry import PaperAction, PaperMark, Point, Regions
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import NewPageEdit
 from bookreviver.domain.stages import Stage
@@ -24,8 +24,8 @@ RADIUS = 10
 PAPER_EDIT = Regions(
     paper_point=POINT,
     paper_marks=(
-        PaperMark(mode=ZoneMode.ADD, points=(POINT,), radius=RADIUS),
-        PaperMark(mode=ZoneMode.REMOVE, points=(Point(x=150, y=100),), radius=RADIUS),
+        PaperMark(mode=PaperAction.PROTECT, points=(POINT,), radius=RADIUS),
+        PaperMark(mode=PaperAction.CLEAN, points=(Point(x=150, y=100),), radius=RADIUS),
     ),
 )
 

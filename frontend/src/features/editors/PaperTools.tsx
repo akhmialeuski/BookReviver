@@ -13,7 +13,7 @@ import { clampToScan } from '@/features/editors/line';
 import type { SceneFrame } from '@/features/editors/scene';
 import type { ShapeEditing } from '@/features/editors/shapeEditing';
 import { PICK_PAPER, useStepSettings } from '@/features/editors/stepSettings';
-import { type RegionsShape, ZoneMode } from '@/features/processing/shapes';
+import { PaperAction, type RegionsShape } from '@/features/processing/shapes';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
 import { Slider } from '@/shared/ui/slider';
@@ -22,8 +22,8 @@ const labels = MESSAGES.editors.paper;
 const brush = MESSAGES.editors.brush;
 const modes = [
   [PICK_PAPER, labels.sample],
-  [ZoneMode.Add, labels.protect],
-  [ZoneMode.Remove, labels.clear],
+  [PaperAction.Protect, labels.protect],
+  [PaperAction.Clean, labels.clear],
 ] as const;
 const PROTECTED = 'rgba(22,163,74,0.45)';
 const CLEARED = 'rgba(220,38,38,0.45)';
@@ -172,7 +172,7 @@ export function PaperLayer({
       {shape.paperMarks?.map(({ points, radius, mode }, index) => {
         const [first] = points;
         if (!first) return null;
-        const color = mode === ZoneMode.Add ? PROTECTED : CLEARED;
+        const color = mode === PaperAction.Protect ? PROTECTED : CLEARED;
         const r = radius * mapping.pixelLength();
         const id = `paper-stroke-${index}`;
         return points.length === 1 ? (
