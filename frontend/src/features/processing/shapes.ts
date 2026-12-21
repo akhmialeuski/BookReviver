@@ -88,6 +88,8 @@ export interface LayoutBlock {
   source?: RectShape;
   kind: string;
   rect: RectShape;
+  /** The confidence of a block the step found in its last run, which no hand record and no edit carries. */
+  score?: number;
 }
 
 /** Read the blocks of a page in reading order, or null when the value is no list or one of its blocks does not fit. */
@@ -103,7 +105,13 @@ export function readBlocks(value: unknown): LayoutBlock[] | null {
     const source = block.source === undefined ? undefined : readRect(recordOf(block.source));
     if (source === null) return null;
 
-    result.push(source ? { kind: block.kind, rect, source } : { kind: block.kind, rect });
+    const score = numberOf(block.score);
+    result.push({
+      kind: block.kind,
+      rect,
+      ...(source ? { source } : {}),
+      ...(score === null ? {} : { score }),
+    });
   }
 
   return result;

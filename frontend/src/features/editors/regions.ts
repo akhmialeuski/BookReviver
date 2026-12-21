@@ -99,6 +99,21 @@ export function sameFrame(a: LayoutBlock, b: LayoutBlock): boolean {
 }
 
 /**
+ * Whether a block of the result is one the step found, and neither a pin nor the frame a pin was found at. Only such a
+ * block is offered to pin: a hand record carries no score, and the frame a dragged pin had is no detection a run gives.
+ */
+export function isDetection(block: LayoutBlock, pins: readonly LayoutBlock[]): boolean {
+  return (
+    block.score !== undefined &&
+    !pins.some(
+      (pin) =>
+        sameFrame(pin, block) ||
+        (pin.source !== undefined && sameFrame({ ...pin, rect: pin.source }, block)),
+    )
+  );
+}
+
+/**
  * The number the badge of a frame shows. A pinned frame takes its place in the reading order of the result, the order
  * the blue badges count in, and its place among the pins only until a rerun puts it there. Any other frame takes its
  * place in the list, which is then the reading order itself.

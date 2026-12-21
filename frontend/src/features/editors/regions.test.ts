@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addZone,
   boundsOf,
+  isDetection,
   moveCorner,
   newZone,
   readingNumberOf,
@@ -194,5 +195,36 @@ describe('readingNumberOf', () => {
     );
 
     expect(numbers).toEqual([3, 1]);
+  });
+});
+
+describe('isDetection', () => {
+  const found = { left: 16, top: 20, width: 160, height: 40 };
+  const dragged = { ...found, height: 60 };
+  // The pin after its first drag, and after a rerun stored it and the reader dragged it again
+  const pin = { kind: 'text', rect: dragged, source: found };
+  const draggedAgain = { ...pin, rect: { ...dragged, height: 80 } };
+
+  it.each([
+    {
+      name: 'the detection a dragged pin was found at',
+      block: { kind: 'text', rect: found, score: 0.9 },
+      pins: [pin],
+      offered: false,
+    },
+    {
+      name: 'the record of a pin a rerun stored before a second drag',
+      block: { kind: 'text', rect: dragged },
+      pins: [draggedAgain],
+      offered: false,
+    },
+    {
+      name: 'a fresh detection elsewhere on the page',
+      block: { kind: 'footnote', rect: { ...found, top: 300 }, score: 0.9 },
+      pins: [draggedAgain],
+      offered: true,
+    },
+  ])('tells $name', ({ block, pins, offered }) => {
+    expect(isDetection(block, pins)).toBe(offered);
   });
 });

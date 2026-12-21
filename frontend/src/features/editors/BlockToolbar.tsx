@@ -1,5 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, PinOffIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { boundsOf, newZone, sameFrame } from '@/features/editors/regions';
+import { boundsOf, isDetection, newZone, readingNumberOf } from '@/features/editors/regions';
 import { type LayoutBlock, type Size, ZoneMode } from '@/features/processing/shapes';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
@@ -73,9 +73,10 @@ export function BlockToolbar({
         <option value="">
           {pinned ? labels.pinned : labels.overview} ({blocks.length})
         </option>
-        {blocks.map(({ kind }, index) => (
+        {blocks.map((block, index) => (
           <option key={String(index + 1)} value={index}>
-            {index + 1}. {labels.blockNames[kind] ?? kind}
+            {readingNumberOf(block, index, { order: detected, pinned })}.{' '}
+            {labels.blockNames[block.kind] ?? block.kind}
           </option>
         ))}
       </select>
@@ -91,11 +92,7 @@ export function BlockToolbar({
         >
           <option value="">{labels.pinMore}</option>
           {detected.map((block, i) => (
-            <option
-              key={String(i + 1)}
-              value={i}
-              disabled={blocks.some((item) => sameFrame(item, block))}
-            >
+            <option key={String(i + 1)} value={i} disabled={!isDetection(block, blocks)}>
               {i + 1}. {labels.blockNames[block.kind] ?? block.kind}
             </option>
           ))}

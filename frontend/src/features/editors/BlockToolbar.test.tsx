@@ -24,9 +24,13 @@ const FOOTNOTE: LayoutBlock = {
   kind: 'footnote',
   rect: { left: 100, top: 950, width: 600, height: 100 },
 };
-// What the step found on the page, which a pinned list offers to pin beside the blocks it holds: one block already
-// pinned and one that is not
-const DETECTED: LayoutBlock[] = [TEXT, FOOTNOTE];
+// What the step found on the page, each with its confidence, which a pinned list offers to pin beside the blocks it
+// holds: one block already pinned and one that is not
+const SCORE = 0.9;
+const DETECTED: LayoutBlock[] = [
+  { ...TEXT, score: SCORE },
+  { ...FOOTNOTE, score: SCORE },
+];
 
 describe('BlockToolbar', () => {
   let container: HTMLDivElement;
@@ -160,7 +164,34 @@ describe('BlockToolbar', () => {
       more?.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
-    expect(pin).toHaveBeenLastCalledWith(FOOTNOTE);
+    expect(pin).toHaveBeenLastCalledWith(DETECTED[1]);
+  });
+
+  it('numbers the pinned blocks by their place in the reading order of the result', () => {
+    const order = [TITLE, TEXT, NUMBER].map((block) => ({ ...block, score: SCORE }));
+    act(() =>
+      root.render(
+        <BlockToolbar
+          blocks={[NUMBER, TITLE]}
+          pinned
+          pin={pin}
+          detected={order}
+          selected={null}
+          select={select}
+          size={SIZE}
+          save={save}
+        />,
+      ),
+    );
+
+    const list = container.querySelector<HTMLSelectElement>(
+      `select[aria-label="${labels.pinned}"]`,
+    );
+
+    expect(Array.from(list?.options ?? [], (option) => option.text).slice(1)).toEqual([
+      `3. ${labels.blockNames.page_number}`,
+      `1. ${labels.blockNames.title}`,
+    ]);
   });
 
   it('releases a pinned block instead of deleting it, and keeps no order of its own', () => {

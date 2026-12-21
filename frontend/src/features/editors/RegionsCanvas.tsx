@@ -5,7 +5,7 @@ import { EditorLayer } from '@/features/editors/EditorLayer';
 import { SQUARE_HANDLE } from '@/features/editors/handles';
 import { layoutOf } from '@/features/editors/RectFrame';
 import { HANDLE_ORDER, handlePoint, moveHandle, nudgeRect } from '@/features/editors/rect';
-import { boundsOf, moveCorner, readingNumberOf, sameFrame } from '@/features/editors/regions';
+import { boundsOf, isDetection, moveCorner, readingNumberOf } from '@/features/editors/regions';
 import { useSceneFrame } from '@/features/editors/scene';
 import { useShapeEditing } from '@/features/editors/shapeEditing';
 import type { CanvasProps } from '@/features/editors/types';
@@ -67,7 +67,7 @@ export function RegionsCanvas({
     onCommit({
       ...shape,
       refreshBlocks: true,
-      blocks: [...pinned, { ...block, source: block.rect }],
+      blocks: [...pinned, { kind: block.kind, rect: block.rect, source: block.rect }],
     });
   };
   const active = selected === null ? undefined : blocks?.[selected];
@@ -84,9 +84,9 @@ export function RegionsCanvas({
 
   const automatic = shape.refreshBlocks
     ? context.result?.blocks?.flatMap((block, index) =>
-        blocks?.some((item) => sameFrame(item, block))
-          ? []
-          : [{ block, index, ...layoutOf(mapping, block.rect) }],
+        isDetection(block, blocks ?? [])
+          ? [{ block, index, ...layoutOf(mapping, block.rect) }]
+          : [],
       )
     : [];
 
