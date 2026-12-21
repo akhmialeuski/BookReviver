@@ -35,7 +35,7 @@ const SCENARIO_TIMEOUT_MS = 300_000;
 const RUN_TIMEOUT_MS = 90_000;
 const COMMENT = 'Keep this frame for comparison.';
 // The top margin the recipe starts with is 10, and each run below changes it, so each makes a result of its own
-const TOP_MARGINS = ['12', '14', '16'];
+const TOP_MARGINS = ['12', '14', '16'] as const;
 const GOOD_MARK = 'result-mark-good';
 
 test('a collection deletes the results a run replaced and keeps the good and the commented ones, and the button clears the rest', async ({
@@ -47,8 +47,10 @@ test('a collection deletes the results a run replaced and keeps the good and the
   let bookId = '';
   let pageId = '';
   let bookPath = '';
-  // The results of the page from the oldest, by the identifier of the version each stands for
-  const made: string[] = [];
+  let good: string;
+  let unmarked: string;
+  let commented: string;
+  let latest: string;
 
   /** Read the identifiers of the versions the list of results shows, the current one first. */
   const listed = (): Promise<(string | null)[]> =>
@@ -62,13 +64,26 @@ test('a collection deletes the results a run replaced and keeps the good and the
     );
 
   /** Read the status the server answers for a version of the page: 200 while it is there, 404 once it is deleted. */
-  const statusOf = async (versionId: string | undefined): Promise<number> =>
+  const statusOf = async (versionId: string): Promise<number> =>
     (
       await page.request.get(`/api/v1/books/${bookId}/pages/${pageId}/versions/${versionId}`)
     ).status();
 
-  /** Change the top margin of the recipe, save it, and run the stage, which makes a new current result. */
-  const runWithTopMargin = async (millimetres: string): Promise<void> => {
+  /**
+   * A measuring run can briefly list both the measurement and the final result.
+   * The timeline only shows its first three rows, so even the right row count
+   * can hide a retained result. Match the entire visible sequence in one read.
+   */
+  const expectResults = async (...retained: string[]): Promise<string> => {
+    const [row] = await readStageRows(page);
+    if (!row?.version) throw new Error('Geometry has no current result');
+    await expect.poll(listed, { timeout: RUN_TIMEOUT_MS }).toEqual([row.version, ...retained]);
+    await expect(entries.first()).toHaveAttribute('data-current', 'true');
+    return row.version;
+  };
+
+  /** Change the top margin of the recipe, save it, and run the stage. */
+  const runWithTopMargin = async (millimetres: string, ...retained: string[]): Promise<string> => {
     await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
     await page
       .getByTestId('panel-settings')
@@ -77,15 +92,7 @@ test('a collection deletes the results a run replaced and keeps the good and the
     await page.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
     await runPages(page);
-    // A run with a step that reads the book makes the result of the page twice, as it measures the book and then by
-    // what the book gave, and the list is read again a moment after the server changed. So the list is waited for
-    // until its first row is the result the stage stands on, and not the one the collection has deleted since
-    const [row] = await readStageRows(page);
-    await expect(entries.first().getByTestId(GOOD_MARK)).toHaveAttribute(
-      'data-version',
-      row?.version ?? '',
-      { timeout: RUN_TIMEOUT_MS },
-    );
+    return expectResults(...retained);
   };
 
   /** Read what the About tab says a collection would delete, which is the report the dialog is drawn from. */
@@ -127,30 +134,20 @@ test('a collection deletes the results a run replaced and keeps the good and the
     await page.getByTestId('strip-page').first().click();
     // The results are in the history that ends the panel, which is collapsed until it is opened
     await openTimeline(page);
-    await expect(entries).toHaveCount(1);
-    made.push(...((await listed()) as string[]));
+    good = await expectResults();
   });
 
   await test.step('a result marked good stays beside the new one when a run replaces it', async () => {
     await entries.first().getByTestId(GOOD_MARK).click();
     await expect(entries.first().getByTestId(GOOD_MARK)).toHaveAttribute('aria-pressed', 'true');
-    await runWithTopMargin(TOP_MARGINS[0] ?? '');
-    await expect(entries).toHaveCount(2, { timeout: RUN_TIMEOUT_MS });
-    await expect(entries.first()).toHaveAttribute('data-current', 'true');
-    const [current] = await listed();
-    made.push(current ?? '');
-    expect(await statusOf(made[0])).toBe(200);
+    unmarked = await runWithTopMargin(TOP_MARGINS[0], good);
+    expect(await statusOf(good)).toBe(200);
   });
 
   await test.step('a result nothing marks is deleted with its row when the next run replaces it', async () => {
-    await runWithTopMargin(TOP_MARGINS[1] ?? '');
-    await expect(entries).toHaveCount(2, { timeout: RUN_TIMEOUT_MS });
-    const [current, earlier] = await listed();
-    made.push(current ?? '');
-    // The good result is the one beside the new one, and the result between them is gone
-    expect(earlier).toBe(made[0]);
-    expect(await statusOf(made[1])).toBe(404);
-    expect(await statusOf(made[0])).toBe(200);
+    commented = await runWithTopMargin(TOP_MARGINS[1], good);
+    expect(await statusOf(unmarked)).toBe(404);
+    expect(await statusOf(good)).toBe(200);
   });
 
   await test.step('a commented result stays when the next run replaces it', async () => {
@@ -158,17 +155,13 @@ test('a collection deletes the results a run replaced and keeps the good and the
     await entries.first().getByRole('textbox', { name: 'Comment' }).fill(COMMENT);
     await entries.first().getByTestId('result-comment-save').click();
     await expect(entries.first().getByTestId('result-comment')).toHaveText(COMMENT);
-    await runWithTopMargin(TOP_MARGINS[2] ?? '');
-    await expect(entries).toHaveCount(3, { timeout: RUN_TIMEOUT_MS });
-    const [current, commented, good] = await listed();
-    expect([commented, good]).toEqual([made[2], made[0]]);
-    made.push(current ?? '');
-    expect(await statusOf(made[2])).toBe(200);
+    latest = await runWithTopMargin(TOP_MARGINS[2], commented, good);
+    expect(await statusOf(commented)).toBe(200);
   });
 
   await test.step('a result whose good mark is taken off is old, and the button of the About tab counts it with the room it frees', async () => {
     const response = await page.request.put(
-      `/api/v1/books/${bookId}/pages/${pageId}/versions/${made[0]}/mark`,
+      `/api/v1/books/${bookId}/pages/${pageId}/versions/${good}/mark`,
       { headers: await changeHeaders(page), data: { mark: null, comment: '' } },
     );
     expect(response.ok()).toBe(true);
@@ -186,11 +179,11 @@ test('a collection deletes the results a run replaced and keeps the good and the
     await page.getByTestId('clear-old-results-submit').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await waitForIdleJobs(page, bookId);
-    expect(await statusOf(made[0])).toBe(404);
+    expect(await statusOf(good)).toBe(404);
     expect(await collectable()).toMatchObject({ versions: 0 });
     await openResults();
-    await expect(entries).toHaveCount(2);
-    expect(await listed()).toEqual([made[3], made[2]]);
+    await expect.poll(listed, { timeout: RUN_TIMEOUT_MS }).toEqual([latest, commented]);
+    await snap(page, 'retained-results');
   });
 
   await test.step('the dialog then says there is nothing to clear, and offers no deletion', async () => {
