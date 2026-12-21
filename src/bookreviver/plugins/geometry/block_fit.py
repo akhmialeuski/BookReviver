@@ -1,4 +1,4 @@
-"""Find the minimum-area book block satisfying an empirical coverage constraint."""
+"""Choose book frames by absolute deviation or minimum area subject to coverage."""
 
 import math
 from fractions import Fraction
@@ -18,6 +18,52 @@ if TYPE_CHECKING:
 
 
 type Dimensions = tuple[float, float]
+
+
+def _deviations(extents: Sequence[int]) -> dict[int, int]:
+    """Sum absolute pixel distances to every observed extent in one sorted pass.
+
+    :param extents: Projected widths or heights on the output grid.
+    :type extents: Sequence[int]
+    :returns: Total distance at each distinct coordinate.
+    :rtype: dict[int, int]
+    """
+    # Moving the candidate right increases every distance to its left
+    # and decreases every distance to its right. Ties travel zero pixels.
+    ordered = sorted(extents)
+    previous = ordered[0]
+    distance = sum(ordered) - len(ordered) * previous
+    costs: dict[int, int] = {}
+    for left, value in enumerate(ordered):
+        right = len(ordered) - left
+        distance += (value - previous) * (left - right)
+        costs[value] = distance
+        previous = value
+    return costs
+
+
+def representative_block(boxes: Sequence[Dimensions]) -> Dimensions:
+    """Choose the Manhattan medoid of the projected text blocks.
+
+    :param boxes: Nonempty measured blocks after DPI, type and fixed-axis adjustments.
+    :type boxes: Sequence[Dimensions]
+    :returns: Original fractional dimensions of the winning measurement.
+    :rtype: Dimensions
+    """
+    # A medoid keeps the two dimensions together. A strict majority on
+    # one pixel pair wins regardless of the size of the remaining pages.
+    # Two sorted sweeps avoid a quadratic matrix of pairwise distances.
+    widths = _deviations(extents=[round(width) for width, _ in boxes])
+    heights = _deviations(extents=[round(height) for _, height in boxes])
+    # On a tie prefer more space for print, then width, independent of page order.
+    return min(
+        boxes,
+        key=lambda box: (
+            widths[round(box[0])] + heights[round(box[1])],
+            -box[0] * box[1],
+            -box[0],
+        ),
+    )
 
 
 def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:

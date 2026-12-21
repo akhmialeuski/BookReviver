@@ -269,3 +269,38 @@ test('the content box and the border of a page are found on opening, edited with
 
   await rm(path.dirname(folder), { recursive: true, force: true });
 });
+
+const MIXED_SCALES = [1, 1, 1.2, 1, 0.8] as const;
+
+test('a representative frame survives reload and sizes all scans', async ({ page }) => {
+  test.setTimeout(SCENARIO_TIMEOUT_MS);
+  const folder = await writeScaledSheetsFolder(MIXED_SCALES);
+  try {
+    await openLibrary(page);
+    await createBook(page, 'Representative text frame');
+    await uploadFolder(page, folder, MIXED_SCALES.length);
+    const book = openBookId(page);
+    await waitForIdleJobs(page, book);
+    await markPagesAsText(page);
+    await page.goto(`/books/${book}/stages/geometry`);
+    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await expect(page).toHaveURL(STEP_ADDRESS);
+    const choice = page.getByRole('checkbox', { name: 'Use a representative text block' });
+    await expect(choice).not.toBeChecked();
+    await choice.check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('run-menu')).toBeEnabled();
+    await runAll(page);
+    await page.reload();
+    await expect(choice).toBeChecked();
+    await expect(page.getByTestId('strip-page')).toHaveCount(MIXED_SCALES.length);
+    const sizes = await sizesOf(page, book);
+    expect(sizes).toHaveLength(MIXED_SCALES.length);
+    expect(sizes[0]).not.toBeNull();
+    for (const size of sizes) expect(size).toEqual(sizes[0]);
+    await choice.scrollIntoViewIfNeeded();
+    await snap(page, 'representative-frame');
+  } finally {
+    await rm(path.dirname(folder), { recursive: true, force: true });
+  }
+});

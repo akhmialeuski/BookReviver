@@ -6,7 +6,7 @@ import pytest
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import MarginScale
-from bookreviver.plugins.geometry.block_fit import SheetConstraint, smallest_block
+from bookreviver.plugins.geometry.block_fit import SheetConstraint, representative_block, smallest_block
 
 PORTRAIT = (400, 800)
 SQUARE = (600, 600)
@@ -106,3 +106,25 @@ class TestSheetConstraint:
 
         with pytest.raises(ConflictError, match=f'of {width or height} px .* mm of margins'):
             rule.fit((SHEET_WIDTH, SHEET_HEIGHT))
+
+
+class TestRepresentativeBlock:
+    """Check the sorted medoid against an independent exhaustive search."""
+
+    def test_all_small_books(self) -> None:
+        """Check repeated pages, ties, reversed order and mixed aspect ratios."""
+        for pages in combinations_with_replacement(SHAPES, BOOK_LENGTH):
+            candidates = []
+            for width, height in pages:
+                cost = sum(abs(width - w) + abs(height - h) for w, h in pages)
+                candidates.append((cost, -width * height, -width, (width, height)))
+            expected = min(candidates)[-1]
+            assert representative_block(boxes=pages) == expected
+            assert representative_block(boxes=pages[::-1]) == expected
+
+    def test_ties_keep_the_original_dimensions(self) -> None:
+        """Compare on the pixel grid while retaining the winning fractional frame."""
+        subpixel = 0.25
+        larger = (SQUARE[0] + subpixel, SQUARE[1] + subpixel)
+        assert representative_block(boxes=[SQUARE, larger]) == larger
+        assert representative_block(boxes=[PORTRAIT, LANDSCAPE]) == LANDSCAPE

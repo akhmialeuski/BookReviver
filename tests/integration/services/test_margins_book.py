@@ -582,3 +582,40 @@ class TestPlatesBesideText:
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[LARGEST].id,)))
         rerun = await margins_of(fx_cv_kit, book_id, pages[LARGEST])
         assert size_of(rerun) == size_of(text)
+
+    async def test_representative_frame_shared_across_recipes(self, fx_cv_kit: ProcessingKit) -> None:
+        """Size text and a plate by the repeated page and rerun the largest page in isolation.
+
+        :param fx_cv_kit: Real OpenCV processors and isolated book storage.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        short, large, regular = range(len(BLOCKS))
+        scans = (regular, regular, short, regular, large)
+        for index, scan in enumerate(scans):
+            page_kind = PageKind.PLATE if scan == large else PageKind.TEXT
+            await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=page_kind, image=png_bytes(sheet(scan)))
+
+        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+            for kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+                params = (
+                    {NormalizeParam.REPRESENTATIVE_BLOCK.value: True}
+                    if (key == NORMALIZE and kind == RecipeKind.COLOR_PICTURE)
+                    else {}
+                )
+                draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
+                await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=kind)
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        pages = await book_of(book_id, databases=fx_cv_kit.databases)
+        versions = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
+        template = Rect.from_data(versions[0].data[VersionData.FRAME])
+        for version in versions:
+            assert size_of(version) == size_of(versions[0])
+            frame = Rect.from_data(version.data[VersionData.CONTENT_FRAME])
+            assert frame.width == pytest.approx(template.width, abs=1)
+            assert frame.height == pytest.approx(template.height, abs=1)
+        assert versions[-1].data[VersionData.BLOCK_SCALE] < versions[0].data[VersionData.BLOCK_SCALE]
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[-1].id,)))
+        rerun = await margins_of(fx_cv_kit, book_id, pages[-1])
+        assert rerun.data[VersionData.CONTENT_FRAME] == versions[-1].data[VersionData.CONTENT_FRAME]

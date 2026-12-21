@@ -103,6 +103,7 @@ class NormalizeParams(Params):
                             the page is left unscaled and marked for review.
     :ivar page_width: Width of the page in pixels, 0 for the width by the book.
     :ivar reference_page: One-based position of a template for book sizing, zero for automatic sizing.
+    :ivar representative_block: Choose a measured block minimising total width and height deviations.
     :ivar minimum_area: Optimise both automatic dimensions jointly.
     :ivar height_coverage: Percentage of inlier text blocks to fit at their width-adjusted height.
     :ivar page_height: Height of the page in pixels, 0 for the height by the book.
@@ -172,6 +173,14 @@ class NormalizeParams(Params):
         description='Zero selects the automatic block. To use one full text page, enter its position from 1 '
         'including excluded pages. Applies to automatic dimensions on a full run and to Measure the book. '
         'The book still supplies the DPI and type size.',
+    )
+    representative_block: bool = Field(
+        default=False,
+        title='Use a representative text block',
+        description='Choose the measured text block with the smallest total width and height difference '
+        'from all text pages after scaling. Applies across page kinds. Overrides coverage and minimum area. '
+        'An explicit reference, fixed dimensions and the reduction limit for notes still apply. '
+        'Short pages keep their white space and oversized pages shrink uniformly for review.',
     )
     minimum_area: bool = Field(
         default=False,
@@ -660,7 +669,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='19',
+        version='20',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,

@@ -55,3 +55,35 @@ following results. The full selection was 522 × 917 px and the body occupied 73
 | 100%              | 653 × 862       | 79.76%                      |
 
 The example uses repeated measurements from the repository fixture book_clean_page.jpg.
+
+## A representative frame for the whole book
+
+In **Geometry → Margins**, enable **Use a representative text block** in one participating
+recipe, save it and run Geometry on all pages. Leave both sheet dimensions and the reference
+page at zero for a fully automatic choice. Use the same inner, outer, top and bottom margins
+on text recipes. The reserved rectangle then stays the same even when a chapter ends early.
+Left and right pages mirror the inner and outer margins. A deliberately different margin
+in a recipe or a page edit still applies.
+
+This option selects a single measured width and height together. The selector compares
+eligible text blocks after resolution and type adjustments and any fixed-axis fit. For each
+candidate it sums the absolute differences in width and height from every page on the
+output pixel grid. The candidate with the lowest sum is the Manhattan medoid. Ties favour
+the larger area and then the greater width. The winning measurement retains its fractional
+dimensions for the final fit. Sorting each axis once keeps the cost at O(n log n).
+
+A strict majority with the same pixel dimensions determines the frame even when the rest
+of the pages contain short paragraphs, notes or detached numbers. If a book mixes several
+formats without a clear majority, check the chosen frame. Set a reference page explicitly
+when the most representative format is unsuitable.
+
+The option takes precedence over coverage and minimum area. An explicit reference page,
+fixed sheet dimensions and the configured reserve for detached notes still apply.
+Oversized selections shrink proportionally and are marked for review. Inspect their type
+size before accepting a compact format. A partial run retains the existing sheet.
+This setting is off by default to preserve the sizing policy of existing recipes.
+
+With five 518 × 728 blocks, one 518 × 412 ending and three 518 × 917 selections at 300 DPI,
+the default margins gave an 814 × 1213 sheet with full coverage and 814 × 1024 with the
+representative frame. An ordinary block retained its pixels on both sides of the spread.
+The taller selections retained about 79.47% of their size with no note reserve.
