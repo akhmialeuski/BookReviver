@@ -1,5 +1,6 @@
 """Paper correction from a measured scan through mixed-mode binarization."""
 
+from math import nan
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,9 @@ RADIUS = 24
 KEEP = PaperMark(mode=ZoneMode.ADD, points=(SEAL_MIDDLE,), radius=RADIUS)
 CLEAN = PaperMark(mode=ZoneMode.REMOVE, points=(Point(x=220, y=304), Point(x=280, y=304)), radius=RADIUS)
 EDIT = Regions(paper_point=PICK, paper_marks=(KEEP, CLEAN))
+EDGE_WIDTH = 380
+INK = Rect(left=340, top=296, width=EDGE_WIDTH - 340, height=16)
+PAST_EDGE = PaperMark(mode=ZoneMode.REMOVE, points=(Point(x=300, y=304), Point(x=395, y=304)), radius=RADIUS)
 BINARY = {'method': BinarizationMethod.SAUVOLA, 'mode': OutputMode.MIXED, 'smooth': False, 'original_pictures': True}
 
 
@@ -109,6 +113,38 @@ def test_sample_outside_changed_page(tmp_path: Path) -> None:
     Image.new('RGB', (WIDTH, HEIGHT), PAPER).save(source)
     with pytest.raises(ConflictError, match='outside'):
         run_on(Paper(), source, tmp_path, edit=Regions(paper_point=Point(x=-1, y=PICK.y)))
+
+
+def test_stroke_past_the_edge(tmp_path: Path) -> None:
+    """A stroke drawn on a wider input is clipped to a narrower page, the way a picture zone is.
+
+    :param tmp_path: Output directory.
+    :type tmp_path: Path
+    """
+    scan = Image.new('RGB', (EDGE_WIDTH, HEIGHT), PAPER)
+    scan.paste('black', INK.pixel_bounds(*scan.size))
+    source = tmp_path / 'narrow.png'
+    scan.save(source)
+
+    output = run_on(Paper(), source, tmp_path, edit=Regions(paper_point=PICK, paper_marks=(PAST_EDGE,)))
+    assert output.image is not None
+
+    with Image.open(output.image) as page:
+        assert set(page.crop(INK.pixel_bounds(*page.size)).get_flattened_data()) == {PAPER}
+
+
+def test_stroke_point_not_a_number(tmp_path: Path) -> None:
+    """Refuse a stroke whose point OpenCV cannot place on the page.
+
+    :param tmp_path: Output directory.
+    :type tmp_path: Path
+    """
+    source = tmp_path / 'page.png'
+    Image.new('RGB', (WIDTH, HEIGHT), PAPER).save(source)
+    edit = Regions(paper_marks=(evolve(CLEAN, points=(Point(x=nan, y=SEAL_MIDDLE.y),)),))
+
+    with pytest.raises(ConflictError, match='not a number'):
+        run_on(Paper(), source, tmp_path, edit=edit)
 
 
 def test_last_cell_of_rounded_preview(tmp_path: Path) -> None:

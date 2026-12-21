@@ -52,34 +52,37 @@ def _cell(point: Point, width: int, height: int, scale: float) -> tuple[int, int
     return min(width - 1, floor(point.x)), min(height - 1, floor(point.y))
 
 
-def _paint(shape: tuple[int, ...], marks: tuple[PaperMark, ...], scale: float) -> Samples:
-    """Rasterise open paths with round caps using OpenCV line drawing.
+def _paint(shape: tuple[int, ...], marks: tuple[PaperMark, ...]) -> Samples:
+    """Rasterise open paths with round caps using OpenCV line drawing, which clips them to the page.
 
     :param shape: Input page dimensions.
     :type shape: tuple[int, ...]
     :param marks: Strokes in editing order, scaled to this raster.
     :type marks: tuple[PaperMark, ...]
-    :param scale: Preview to full-size ratio.
-    :type scale: float
-    :raises ConflictError: If a brush radius exceeds the page dimensions.
     :returns: Last action at every pixel.
     :rtype: Samples
+    :raises ConflictError: If a brush radius exceeds the page dimensions or a point is not a number.
     """
     height, width = shape[:2]
     labels = np.zeros((height, width), dtype=np.uint8)
+
     for mark in marks:
         if not isfinite(mark.radius) or mark.radius > max(width, height):
             message = 'The paper brush is larger than the page. Review its radius.'
             raise ConflictError(message)
+        if not all(isfinite(p.x) and isfinite(p.y) for p in mark.points):
+            message = 'The paper brush has a point that is not a number. Draw the stroke again.'
+            raise ConflictError(message)
+
         radius = max(MIN_RADIUS, round(mark.radius))
         label = PROTECT if mark.mode is ZoneMode.ADD else CLEAR
-        points = [_cell(p, width, height, scale) for p in mark.points]
+        points = np.floor([(p.x, p.y) for p in mark.points]).astype(np.int32)
+
         if len(points) == 1:
-            cv2.circle(labels, points[0], radius, label, cv2.FILLED)
+            cv2.circle(labels, (int(points[0][0]), int(points[0][1])), radius, label, cv2.FILLED)
         else:
-            cv2.polylines(
-                labels, [np.asarray(points, dtype=np.int32)], isClosed=False, color=label, thickness=DIAMETER * radius
-            )
+            cv2.polylines(labels, [points], isClosed=False, color=label, thickness=DIAMETER * radius)
+
     return labels
 
 
@@ -124,7 +127,7 @@ class Corrections:
         if not local.paper_marks:
             return cls(regions=regions, excluded=protected, cleared=None, colour=colour)
 
-        actions = _paint(image.shape, local.paper_marks, step.scale)
+        actions = _paint(image.shape, local.paper_marks)
         cleared = np.asarray(actions == CLEAR, dtype=np.uint8)
         protected[actions == PROTECT] = ZONE_VALUE
         protected[actions == CLEAR] = 0
