@@ -193,20 +193,26 @@ class BookPages:
             level = self._repos.page_versions.list_by_ids(following) if following else ()
         return found
 
-    def inputs(self, stage: Stage, page_ids: Collection[PageId]) -> dict[PageId, PageVersion]:
+    def inputs(
+        self, stage: Stage, page_ids: Collection[PageId], *, records: Sequence[PageStage] | None = None
+    ) -> dict[PageId, PageVersion]:
         """Find the version a stage reads on each of some pages.
 
         :param stage: The stage that reads.
         :type stage: Stage
         :param page_ids: The pages, a window of a book or one page.
         :type page_ids: Collection[PageId]
+        :param records: All stage records for these pages, optionally from a larger window in this transaction.
+        :type records: Sequence[PageStage] | None
         :returns: The version read, by page. A page that has none, such as a placeholder, has no entry, and the page
                   split has none for any page, since it reads the scan.
         :rtype: dict[PageId, PageVersion]
         """
         if stage is Stage.PAGE_SPLIT or not page_ids:
             return {}
-        found = self._earlier_heads(stage, page_ids)
+        if records is None:
+            records = self._repos.page_stages.list_for_pages(page_ids)
+        found = self._earlier_heads(stage, set(page_ids), records)
         if missing := {page_id for page_id in page_ids if page_id not in found}:
             found.update(self.bases(missing))
         return found
@@ -226,19 +232,23 @@ class BookPages:
             if base.state is VersionState.READY and base.has_image
         }
 
-    def _earlier_heads(self, stage: Stage, page_ids: Collection[PageId]) -> dict[PageId, PageVersion]:
+    def _earlier_heads(
+        self, stage: Stage, page_ids: set[PageId], records: Sequence[PageStage]
+    ) -> dict[PageId, PageVersion]:
         """Find, for each page, the current version of the nearest earlier stage that has its images ready.
 
         :param stage: The stage that reads.
         :type stage: Stage
         :param page_ids: The pages.
-        :type page_ids: Collection[PageId]
+        :type page_ids: set[PageId]
+        :param records: Stage records from the current transaction.
+        :type records: Sequence[PageStage]
         :returns: The version found, by page, with no entry for a page whose earlier stages have none.
         :rtype: dict[PageId, PageVersion]
         """
         heads: defaultdict[PageId, dict[Stage, PageVersionId]] = defaultdict(dict)
-        for record in self._repos.page_stages.list_for_pages(page_ids):
-            if record.stage in stage.earlier and record.head_version_id is not None:
+        for record in records:
+            if record.page_id in page_ids and record.stage in stage.earlier and record.head_version_id is not None:
                 heads[record.page_id][record.stage] = record.head_version_id
         versions = {
             version.id: version

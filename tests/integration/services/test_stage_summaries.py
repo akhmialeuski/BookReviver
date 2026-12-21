@@ -25,13 +25,22 @@ from bookreviver.domain.stages import (
     StepFlag,
 )
 from bookreviver.domain.versions import ProcessorRef, ResultMark, VersionState
-from tests.harness.builders.domain import make_page, make_page_stage, make_page_version, make_recipe, open_for
+from tests.harness.adapters.statements import StatementLog
+from tests.harness.builders.domain import (
+    directory_of,
+    make_page,
+    make_page_stage,
+    make_page_version,
+    make_recipe,
+    open_for,
+)
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.spreads import run_stage
 from tests.harness.builders.stage_reads import book_summaries, books_with_progress, stage_rows
 from tests.harness.fakes.processors import MEASURING_KEY, STRENGTH_PARAMETER, FakeProcessor
 
 if TYPE_CHECKING:
+    from bookreviver.adapters.persistence.sqlalchemy.books import BookRegistry
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookId
@@ -824,3 +833,30 @@ class TestUnusualPages:
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         rows = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), first)
         assert all(StepFlag.UNUSUAL not in row.step.flags for row in rows.items if row.step)
+
+
+class TestStripReads:
+    """Count database reads on the actual stage and step paths."""
+
+    @pytest.mark.parametrize('open_step', [False, True])
+    async def test_full_window_reads_the_stage_records_once(
+        self, fx_measuring_kit: ProcessingKit, fx_books: BookRegistry, *, open_step: bool
+    ) -> None:
+        """Reuse the records even for the median of a measured step.
+
+        :param fx_measuring_kit: Four pages with an angle measurement.
+        :type fx_measuring_kit: ProcessingKit
+        :param fx_books: Registry containing the isolated reader engine.
+        :type fx_books: BookRegistry
+        :param open_step: Open the measuring step or display the stage head.
+        :type open_step: bool
+        """
+        book_id, step = await seed_measured_book(fx_measuring_kit)
+        async with fx_books.use(directory_of(book_id)) as database:
+            with StatementLog(database.read_engine) as log:
+                rows = await stage_rows(
+                    fx_measuring_kit, book_id, Stage.GEOMETRY, SliceRequest(), step if open_step else None
+                )
+        assert rows.items
+        assert all(row.picture is not None for row in rows.items)
+        assert sum('FROM page_stages' in statement for statement in log.statements) == 1

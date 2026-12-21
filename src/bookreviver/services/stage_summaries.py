@@ -27,12 +27,13 @@ if TYPE_CHECKING:
 
     from bookreviver.core.book import Book
     from bookreviver.core.plugins import ProcessorCatalog
-    from bookreviver.domain.ids import PageVersionId, StepId
+    from bookreviver.domain.ids import PageId, PageVersionId, StepId
     from bookreviver.domain.library import BookOverview
     from bookreviver.domain.pages import RecipeKind
     from bookreviver.domain.recipes import Recipe
     from bookreviver.domain.slices import SliceRequest
-    from bookreviver.domain.stage_summaries import StageTally, StepTally
+    from bookreviver.domain.stage_summaries import StageTally, StepRow, StepTally
+    from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
 
@@ -153,11 +154,8 @@ class StageSummaries:
             :raises NotFoundError: If no recipe of the stage has the step.
             """
             pages = repos.pages.list_window(request)
-            records = {
-                record.page_id: record
-                for record in repos.page_stages.list_for_pages([page.id for page in pages.items])
-                if record.stage is stage
-            }
+            window = repos.page_stages.list_for_pages([page.id for page in pages.items])
+            records = {record.page_id: record for record in window if record.stage is stage}
             head_ids = {record.head_version_id for record in records.values() if record.head_version_id is not None}
             heads = {version.id: version for version in repos.page_versions.list_by_ids(head_ids)}
             markers = self._markers(repos, heads.values())
@@ -165,18 +163,20 @@ class StageSummaries:
                 {}
                 if step_id is None
                 else StepRows(processors=self._processors, stage=stage, step_id=step_id).of(
-                    repos, pages.items, records, heads
+                    repos, pages, records, heads
                 )
             )
-            reads = BookContent(repos).pages.inputs(stage, [page.id for page in pages.items])
+            # Only pages without a picture at the requested position need
+            # earlier stages. Reuse this transaction's window for those pages.
+            pictures = self._pictures(records=records, heads=heads, steps=steps)
+            missing = [page.id for page in pages.items if page.id not in pictures]
+            pictures.update(BookContent(repos).pages.inputs(stage, missing, records=window))
             rows: list[StageRow] = []
             for page in pages.items:
                 record = records.get(page.id)
                 head = None if record is None or record.head_version_id is None else heads.get(record.head_version_id)
                 step = steps.get(page.id)
-                # A page that has nothing of its own at the place asked for is drawn from what the stage reads
-                own = head if step is None else step.preceding
-                picture = reads.get(page.id) if own is None else own
+                picture = pictures.get(page.id)
                 if record is None:
                     rows.append(StageRow(page_id=page.id, kind=page.recipe_kind, step=step, picture=picture))
                     continue
@@ -196,6 +196,32 @@ class StageSummaries:
             return Slice(items=rows, total=pages.total)
 
         return await book.read(work)
+
+    @staticmethod
+    def _pictures(
+        records: Mapping[PageId, PageStage],
+        heads: Mapping[PageVersionId, PageVersion],
+        steps: Mapping[PageId, StepRow],
+    ) -> dict[PageId, PageVersion]:
+        """Select existing pictures before resolving any fallback inputs.
+
+        :param records: Stage records in the requested window.
+        :type records: Mapping[PageId, PageStage]
+        :param heads: Current versions of this stage.
+        :type heads: Mapping[PageVersionId, PageVersion]
+        :param steps: One row per page when a step is selected, otherwise empty.
+        :type steps: Mapping[PageId, StepRow]
+        :returns: Available pictures keyed by page.
+        :rtype: dict[PageId, PageVersion]
+        """
+        # A later result cannot stand in for a missing input to the open step.
+        if steps:
+            return {page_id: row.preceding for page_id, row in steps.items() if row.preceding is not None}
+        return {
+            page_id: heads[row.head_version_id]
+            for page_id, row in records.items()
+            if row.head_version_id is not None and row.head_version_id in heads
+        }
 
     @staticmethod
     def _markers(repos: BookRepositories, heads: Collection[PageVersion]) -> dict[PageVersionId, str]:

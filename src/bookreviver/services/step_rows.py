@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import PageId, PageVersionId, RecipeId, StepId
     from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Recipe
+    from bookreviver.domain.slices import Slice
     from bookreviver.domain.stages import PageStage, Stage
     from bookreviver.domain.step_measures import StepMeasure
     from bookreviver.domain.versions import PageVersion
@@ -47,7 +48,7 @@ class StepRows:
     def of(
         self,
         repos: BookRepositories,
-        pages: Sequence[Page],
+        pages: Slice[Page],
         records: Mapping[PageId, PageStage],
         heads: Mapping[PageVersionId, PageVersion],
     ) -> dict[PageId, StepRow]:
@@ -56,7 +57,7 @@ class StepRows:
         :param repos: Repositories of the transaction the caller runs in, which are only read.
         :type repos: BookRepositories
         :param pages: The pages of the window.
-        :type pages: Sequence[Page]
+        :type pages: Slice[Page]
         :param records: The records of the stage of those of the pages that have one, by page.
         :type records: Mapping[PageId, PageStage]
         :param heads: The current versions of the stage, by identifier.
@@ -65,7 +66,7 @@ class StepRows:
         :rtype: dict[PageId, StepRow]
         :raises NotFoundError: If no recipe of the stage has the step.
         """
-        if not pages:
+        if not pages.items:
             return {}
         recipes = {recipe.id: recipe for recipe in repos.recipes.list_for_stage(self._stage)}
         key = next(
@@ -81,19 +82,22 @@ class StepRows:
             raise NotFoundError(self._step_id)
         measure = next((spec.measure for spec in self._processors.specs() if spec.key == key), None)
         if measure is None:
-            placed = self._place(repos, [page.id for page in pages], recipes, records, heads)
-            return {page.id: placed[page.id] for page in pages}
-        # What a step found is compared with the whole book, so the step is placed on every page of the stage
-        book = {record.page_id: record for record in repos.page_stages.list_for_stage(self._stage)}
-        book_heads = {
-            version.id: version
-            for version in repos.page_versions.list_by_ids(
-                {record.head_version_id for record in book.values() if record.head_version_id is not None}
-            )
-        }
-        placed = self._place(repos, [*{page.id for page in pages} | set(book)], recipes, book, book_heads)
+            placed = self._place(repos, [page.id for page in pages.items], recipes, records, heads)
+            return {page.id: placed[page.id] for page in pages.items}
+        # A median always describes the whole book. When the strip already
+        # holds every page, its records and heads are that exact population.
+        if len(pages.items) < pages.total:
+            records = {record.page_id: record for record in repos.page_stages.list_for_stage(self._stage)}
+            heads = {
+                version.id: version
+                for version in repos.page_versions.list_by_ids(
+                    {record.head_version_id for record in records.values() if record.head_version_id is not None}
+                )
+            }
+        ids = {page.id for page in pages.items} | set(records)
+        placed = self._place(repos, list(ids), recipes, records, heads)
         median = self._median(measure, placed.values())
-        return {page.id: placed[page.id].compared_with(measure, median) for page in pages}
+        return {page.id: placed[page.id].compared_with(measure, median) for page in pages.items}
 
     def _place(
         self,
@@ -174,6 +178,7 @@ class StepRows:
         :rtype: tuple[dict[PageVersionId, list[PageVersion]], dict[PageVersionId, PageVersion]]
         """
         chains = {head.id: [head] for head in heads}
+        seen = {head.id: {head.id} for head in heads}
         before: dict[PageVersionId, PageVersion] = {}
         walking = {head.id: head for head in heads}
         while walking:
@@ -188,10 +193,15 @@ class StepRows:
                 earlier = None if first.input_id is None else inputs.get(first.input_id)
                 if earlier is None:
                     continue
-                if earlier.stage is first.stage and earlier not in chains[head_id]:
-                    chains[head_id].insert(0, earlier)
+                if earlier.stage is first.stage and earlier.id not in seen[head_id]:
+                    seen[head_id].add(earlier.id)
+                    chains[head_id].append(earlier)
                     ahead[head_id] = earlier
                 else:
                     before[head_id] = earlier
             walking = ahead
+        # Backward traversal with constant-time ID membership and one
+        # reversal keeps deep recipes linear in the number of versions.
+        for chain in chains.values():
+            chain.reverse()
         return chains, before
