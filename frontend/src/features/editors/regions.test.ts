@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addZone, boundsOf, moveCorner, newZone, removeZone } from '@/features/editors/regions';
+import {
+  addZone,
+  boundsOf,
+  moveCorner,
+  newZone,
+  readingNumberOf,
+  removeZone,
+} from '@/features/editors/regions';
 import { readRegions, writeRegions, ZoneMode } from '@/features/processing/shapes';
 
 const SIZE = { width: 1000, height: 2000 };
@@ -119,6 +126,7 @@ describe('manual reading order', () => {
 describe('pinned layout corrections', () => {
   const source = { left: 3, top: 5, width: 150, height: 24 };
   const rect = { ...source, left: 7.25 };
+
   it('keeps the original detection while the reader adjusts a frame and adds a picture', () => {
     const shape = {
       zones: [],
@@ -126,8 +134,16 @@ describe('pinned layout corrections', () => {
       blocks: [{ kind: 'page_number', rect, source }],
     };
     const modified = addZone(shape, newZone(ZoneMode.Add, SIZE));
+
     expect(readRegions(writeRegions(modified))).toEqual(modified);
   });
+
+  it('drops the original detection from a list the reader fixed without pins', () => {
+    const shape = { zones: [], blocks: [{ kind: 'page_number', rect, source }] };
+
+    expect(writeRegions(shape).blocks).toEqual([{ kind: 'page_number', rect }]);
+  });
+
   it('rejects an incomplete detection without dropping other corrections silently', () => {
     expect(
       readRegions({
@@ -136,5 +152,47 @@ describe('pinned layout corrections', () => {
         blocks: [{ kind: 'text', rect, source: {} }],
       }),
     ).toBeNull();
+  });
+});
+
+describe('readingNumberOf', () => {
+  const frame = (top: number) => ({ kind: 'text', rect: { left: 0, top, width: 100, height: 20 } });
+  const [first, second, third] = [frame(0), frame(40), frame(80)];
+  const order = [first, second, third];
+
+  it.each([
+    {
+      name: 'a pin numbered by its place in the reading order',
+      block: first,
+      place: 1,
+      pinned: true,
+      number: 1,
+    },
+    {
+      name: 'a pin the result does not hold yet by its place',
+      block: frame(200),
+      place: 1,
+      pinned: true,
+      number: 2,
+    },
+    {
+      name: 'a frame of a fixed list by its place in it',
+      block: third,
+      place: 0,
+      pinned: false,
+      number: 1,
+    },
+  ])('numbers $name', ({ block, place, pinned, number }) => {
+    expect(readingNumberOf(block, place, { order, pinned })).toBe(number);
+  });
+
+  it('gives pins and the blocks around them one numbering', () => {
+    const pins = [third, first];
+
+    const numbers = pins.map((block, place) =>
+      readingNumberOf(block, place, { order, pinned: true }),
+    );
+
+    expect(numbers).toEqual([3, 1]);
   });
 });

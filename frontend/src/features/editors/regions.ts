@@ -97,3 +97,17 @@ export function sameFrame(a: LayoutBlock, b: LayoutBlock): boolean {
     a.rect.height === b.rect.height
   );
 }
+
+/**
+ * The number the badge of a frame shows. A pinned frame takes its place in the reading order of the result, the order
+ * the blue badges count in, and its place among the pins only until a rerun puts it there. Any other frame takes its
+ * place in the list, which is then the reading order itself.
+ */
+export function readingNumberOf(
+  block: LayoutBlock,
+  place: number,
+  { order, pinned }: { order: readonly LayoutBlock[]; pinned: boolean },
+): number {
+  const at = pinned ? order.findIndex((item) => sameFrame(item, block)) : place;
+  return (at < 0 ? place : at) + 1;
+}

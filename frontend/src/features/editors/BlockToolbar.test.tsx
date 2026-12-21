@@ -20,8 +20,13 @@ const NUMBER: LayoutBlock = {
   rect: { left: 380, top: 1100, width: 40, height: 30 },
 };
 const BLOCKS: LayoutBlock[] = [TITLE, TEXT, NUMBER];
-// What the step found on the page, which a pinned list offers to pin beside the blocks it holds
-const DETECTED: LayoutBlock[] = [TEXT, NUMBER];
+const FOOTNOTE: LayoutBlock = {
+  kind: 'footnote',
+  rect: { left: 100, top: 950, width: 600, height: 100 },
+};
+// What the step found on the page, which a pinned list offers to pin beside the blocks it holds: one block already
+// pinned and one that is not
+const DETECTED: LayoutBlock[] = [TEXT, FOOTNOTE];
 
 describe('BlockToolbar', () => {
   let container: HTMLDivElement;
@@ -55,6 +60,7 @@ describe('BlockToolbar', () => {
     select.mockReset();
     save.mockReset();
     pin.mockReset();
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -133,6 +139,16 @@ describe('BlockToolbar', () => {
     expect(pin).toHaveBeenLastCalledWith(TEXT);
   });
 
+  it('offers only the blocks the step found that are not pinned yet', () => {
+    render(null, true);
+
+    const more = container.querySelector<HTMLSelectElement>(
+      `select[aria-label="${labels.pinMore}"]`,
+    );
+
+    expect([more?.options[1]?.disabled, more?.options[2]?.disabled]).toEqual([true, false]);
+  });
+
   it('pins a block the step found from the list a pinned page offers', () => {
     render(null, true);
     const more = container.querySelector<HTMLSelectElement>(
@@ -144,7 +160,7 @@ describe('BlockToolbar', () => {
       more?.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
-    expect(pin).toHaveBeenLastCalledWith(NUMBER);
+    expect(pin).toHaveBeenLastCalledWith(FOOTNOTE);
   });
 
   it('releases a pinned block instead of deleting it, and keeps no order of its own', () => {
