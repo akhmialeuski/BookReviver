@@ -19,8 +19,10 @@ import { Button } from '@/shared/ui/button';
  * The paper tools of a step whose spec offers them, drawn beside the picture zones of the regions editor: the pipette
  * that pins the colour of the paper on the open page, and the brushes that protect ink or clean a stain under a stroke.
  *
- * The pipette writes settings of the page and the brushes write strokes into the edit of the page, so a stroke is kept
- * with the zones and undone with them.
+ * The panel chooses the tool and the layer works with it, both reading it from the step settings, which keep it for one
+ * page only, so a tool chosen on one page never paints another. The pipette writes settings of the page at once, and a
+ * brush writes its stroke into the edit of the page when the pointer is let go, so a stroke is kept and undone with the
+ * zones.
  */
 
 const labels = MESSAGES.editors.paper;

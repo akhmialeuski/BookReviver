@@ -15,6 +15,12 @@ import {
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
 
+/**
+ * The paper tools of Background on a real scan: a reader picks the colour of the paper, protects a line of print and
+ * cleans a margin, reloads the page and finds all three kept, then takes back a stroke and the colour. The pick is
+ * saved as a setting of the page and each stroke as the edit of the page.
+ */
+
 const TIMEOUT_MS = 120_000;
 const PAPER_MARGIN = 0.22;
 const PRINT_START = 0.36;
