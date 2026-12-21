@@ -25,7 +25,7 @@ describe('MarginsPanel', () => {
 
   function render(values: Record<string, unknown>, busy = false) {
     const set = vi.fn();
-    const settings: StepSettings = { values, set, busy };
+    const settings: StepSettings = { values, own: {}, set, clear: vi.fn(), busy };
     act(() =>
       root.render(
         <StepSettingsContext.Provider value={settings}>

@@ -553,12 +553,13 @@ class Regions:
                   an empty tuple for a page they left with none, or None for a page whose blocks the step finds.
     :ivar refresh_blocks: Whether the step finds the other blocks of the page again on a rerun and keeps only the
                           ones the person corrected, which needs at least one of them.
+    :ivar paper_marks: The protect and clean strokes of the paper tools in the order they were drawn, a later stroke
+                       winning where it crosses an earlier one.
     """
 
     ZONES_KEY: ClassVar[str] = 'zones'
     BLOCKS_KEY: ClassVar[str] = 'blocks'
     REFRESH_BLOCKS_KEY: ClassVar[str] = 'refresh_blocks'
-    SAMPLE_KEY: ClassVar[str] = 'paper_point'
     MARKS_KEY: ClassVar[str] = 'paper_marks'
 
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
@@ -566,7 +567,6 @@ class Regions:
     zones: tuple[Zone, ...] = ()
     blocks: tuple[LayoutRegion, ...] | None = None
     refresh_blocks: bool = field(default=False, validator=validators.instance_of(bool))
-    paper_point: Point | None = None
     paper_marks: tuple[PaperMark, ...] = ()
 
     def __attrs_post_init__(self) -> None:
@@ -599,7 +599,6 @@ class Regions:
             zones=tuple(zone.scaled(factor) for zone in self.zones),
             blocks=blocks,
             refresh_blocks=self.refresh_blocks,
-            paper_point=None if self.paper_point is None else self.paper_point.scaled(factor),
             paper_marks=tuple(mark.scaled(factor) for mark in self.paper_marks),
         )
 
@@ -611,8 +610,6 @@ class Regions:
         """
         data: dict[str, Any] = {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
 
-        if self.paper_point is not None:
-            data[self.SAMPLE_KEY] = self.paper_point.to_data()
         if self.paper_marks:
             data[self.MARKS_KEY] = [mark.to_data() for mark in self.paper_marks]
 
@@ -644,7 +641,6 @@ class Regions:
             zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]),
             blocks=blocks,
             refresh_blocks=data.get(cls.REFRESH_BLOCKS_KEY, False),
-            paper_point=Point(**data[cls.SAMPLE_KEY]) if cls.SAMPLE_KEY in data else None,
             paper_marks=tuple(PaperMark.from_data(mark) for mark in data.get(cls.MARKS_KEY, ())),
         )
 

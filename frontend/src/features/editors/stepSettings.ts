@@ -9,11 +9,16 @@ import type { PaperAction } from '@/features/processing/shapes';
 
 /** What an editor reads and sets of the settings the open page has for its step. */
 export interface StepSettings {
+  /** The tool of the paper tools chosen on the open page, given only for a step whose spec offers them. */
   paper?: PaperTools;
   /** The settings the step runs with on the open page: those of the recipe, with the fields the page changes on top. */
   values: Readonly<Record<string, unknown>>;
+  /** The fields the open page changes for itself, each with the value it uses. */
+  own: Readonly<Record<string, unknown>>;
   /** Set the value one field has on the open page, which runs the stage on the page again. */
   set: (name: string, value: unknown) => void;
+  /** Take back the value the open page has of its own for one field, which runs the stage on the page again. */
+  clear: (name: string) => void;
   /** Whether a change is being saved or the page is waiting to be run again. */
   busy: boolean;
 }
@@ -25,18 +30,36 @@ export function useStepSettings(): StepSettings | null {
   return useContext(StepSettingsContext);
 }
 
-export const PICK_PAPER = 'sample';
+/** The pipette of the paper tools, which picks the colour of the paper of the open page. */
+export const PICK_PAPER = 'pick';
+
+/** A tool of the paper tools: the pipette, a brush of one action, or none. */
 export type PaperTool = PaperAction | typeof PICK_PAPER | null;
-interface PaperTools {
+
+/** The tool of the paper tools chosen on the open page, and the way to choose another. */
+export interface PaperTools {
   active: PaperTool;
+  /** Whether the last pick of the colour of the paper on the open page could not read the picture. */
+  failed: boolean;
   select: (tool: PaperTool) => void;
+  /** Say that a pick of the colour of the paper could not read the picture. */
+  fail: () => void;
 }
 
-/** Never let a brush selected on one page paint another page. */
+/**
+ * Keep the tool of the paper tools chosen on one page, so a brush chosen on one page never paints another.
+ *
+ * @param key The open page and step; the tool is dropped when it changes.
+ * @returns The tool chosen for that key, and the way to choose another.
+ */
 export function usePaperTools(key: string): PaperTools {
-  const [selection, set] = useState<{ key: string; tool: PaperTool } | null>(null);
+  const [selection, set] = useState<{ key: string; tool: PaperTool; failed: boolean } | null>(null);
+  const current = selection?.key === key ? selection : null;
+
   return {
-    active: selection?.key === key ? selection.tool : null,
-    select: (tool) => set({ key, tool }),
+    active: current?.tool ?? null,
+    failed: current?.failed ?? false,
+    select: (tool) => set({ key, tool, failed: false }),
+    fail: () => set({ key, tool: null, failed: true }),
   };
 }

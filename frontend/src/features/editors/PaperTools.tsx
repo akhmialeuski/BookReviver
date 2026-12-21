@@ -1,99 +1,99 @@
-import type { KonvaEventObject } from 'konva/lib/Node';
-import { Circle, Line, Rect } from 'react-konva';
+import type OpenSeadragon from 'openseadragon';
+import { BrushPad, BrushSize, BrushStrokes } from '@/features/editors/BrushStrokes';
+import { extendStroke, radiusOf, startStroke, useBrushPercent } from '@/features/editors/brush';
 import {
-  BRUSH_MAX_PERCENT,
-  BRUSH_MIN_PERCENT,
-  BRUSH_STEP_PERCENT,
-  extendStroke,
-  radiusOf,
-  startStroke,
-  useBrushPercent,
-} from '@/features/editors/brush';
-import { clampToScan } from '@/features/editors/line';
+  colourAt,
+  PAPER_COLOUR,
+  PAPER_SURFACE,
+  PICKED_FIELDS,
+  PICKED_SURFACE,
+} from '@/features/editors/paperColour';
 import type { SceneFrame } from '@/features/editors/scene';
 import type { ShapeEditing } from '@/features/editors/shapeEditing';
 import { PICK_PAPER, useStepSettings } from '@/features/editors/stepSettings';
-import { PaperAction, type RegionsShape } from '@/features/processing/shapes';
+import { PaperAction, type Point, type RegionsShape } from '@/features/processing/shapes';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
-import { Slider } from '@/shared/ui/slider';
+
+/**
+ * The paper tools of a step whose spec offers them, drawn beside the picture zones of the regions editor: the pipette
+ * that pins the colour of the paper on the open page, and the brushes that protect ink or clean a stain under a stroke.
+ *
+ * The pipette writes settings of the page and the brushes write strokes into the edit of the page, so a stroke is kept
+ * with the zones and undone with them.
+ */
 
 const labels = MESSAGES.editors.paper;
-const brush = MESSAGES.editors.brush;
-const modes = [
+const tools = [
   [PICK_PAPER, labels.sample],
   [PaperAction.Protect, labels.protect],
   [PaperAction.Clean, labels.clear],
 ] as const;
-const PROTECTED = 'rgba(22,163,74,0.45)';
-const CLEARED = 'rgba(220,38,38,0.45)';
-const DIAMETER = 2;
-const MARKER_RADIUS = 7;
-const MARKER_WIDTH = 2;
+const PROTECTED = 'rgba(22, 163, 74, 0.45)';
+const CLEARED = 'rgba(220, 38, 38, 0.45)';
 
-interface Props {
+/**
+ * The buttons of the paper tools, the size of the brush, the colour the open page has picked and the buttons that take
+ * the colour and the last stroke back.
+ *
+ * @param shape The regions of the open page.
+ * @param commit Save the regions of the open page.
+ */
+export function PaperPanel({
+  shape,
+  commit,
+}: {
   shape: RegionsShape;
   commit: (next: RegionsShape) => void;
-}
-
-export function PaperPanel({ shape, commit }: Props) {
+}): React.JSX.Element | null {
   const settings = useStepSettings();
-  const [percent, setPercent] = useBrushPercent();
   const paper = settings?.paper;
-  if (!paper) return null;
+  if (!settings || !paper) return null;
+
   const marks = shape.paperMarks ?? [];
-  const point = shape.paperPoint;
+  const pinned = PICKED_FIELDS.filter((name) => name in settings.own);
+  const colour = settings.own[PAPER_COLOUR];
+  const brushing = paper.active !== null && paper.active !== PICK_PAPER;
+
   return (
     <div className="grid gap-2 border-b pb-2 text-sm" data-testid="paper-tools">
       <div className="flex flex-wrap gap-1">
-        {modes.map(([mode, label]) => (
+        {tools.map(([tool, label]) => (
           <Button
-            key={mode}
+            key={tool}
             size="sm"
-            variant={paper.active === mode ? 'default' : 'outline'}
-            aria-pressed={paper.active === mode}
-            onClick={() => paper.select(paper.active === mode ? null : mode)}
+            variant={paper.active === tool ? 'default' : 'outline'}
+            aria-pressed={paper.active === tool}
+            onClick={() => paper.select(paper.active === tool ? null : tool)}
           >
             {label}
           </Button>
         ))}
       </div>
-      {paper.active === PICK_PAPER ? (
-        <p>{labels.hint}</p>
-      ) : (
-        paper.active && (
-          <>
-            <p>{labels.paint}</p>
-            <Slider
-              min={BRUSH_MIN_PERCENT}
-              max={BRUSH_MAX_PERCENT}
-              step={BRUSH_STEP_PERCENT}
-              value={[percent]}
-              thumbLabel={brush.size}
-              onValueChange={([next]) => next !== undefined && setPercent(next)}
-            />
-            <span>{brush.sizeValue(percent)}</span>
-          </>
-        )
-      )}
-      {point && (
+
+      {paper.active === PICK_PAPER && <p>{labels.hint}</p>}
+      {brushing && (
         <>
-          <span data-testid="paper-sample">
-            {labels.sampled(Math.floor(point.x), Math.floor(point.y))}
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={settings.busy}
-            onClick={() => {
-              const next = { ...shape };
-              delete next.paperPoint;
-              commit(next);
-            }}
-          >
-            {labels.reset}
-          </Button>
+          <p>{labels.paint}</p>
+          <BrushSize />
         </>
+      )}
+      {paper.failed && <p role="alert">{labels.pickFailed}</p>}
+
+      {typeof colour === 'string' && (
+        <span data-testid="paper-sample">{labels.sampled(colour)}</span>
+      )}
+      {pinned.length > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={settings.busy}
+          onClick={() => {
+            for (const name of pinned) settings.clear(name);
+          }}
+        >
+          {labels.reset}
+        </Button>
       )}
       {marks.length > 0 && (
         <Button
@@ -102,105 +102,86 @@ export function PaperPanel({ shape, commit }: Props) {
           disabled={settings.busy}
           onClick={() => commit({ ...shape, paperMarks: marks.slice(0, -1) })}
         >
-          {labels.undo} ({marks.length})
+          {labels.undo(marks.length)}
         </Button>
       )}
     </div>
   );
 }
 
+/**
+ * The paper tools over the page: the strokes of the page, and the pad the chosen tool works on.
+ *
+ * @param frame The scene the tools work over.
+ * @param image The picture the editor shows, which the pipette reads.
+ * @param shape The regions of the open page.
+ * @param editing The shape of the editor while a stroke is drawn.
+ */
 export function PaperLayer({
   frame,
+  image,
   shape,
   editing,
-  commit,
-}: Props & { frame: SceneFrame; editing: ShapeEditing<RegionsShape> }) {
+}: {
+  frame: SceneFrame;
+  image: OpenSeadragon.TiledImage;
+  shape: RegionsShape;
+  editing: ShapeEditing<RegionsShape>;
+}): React.JSX.Element | null {
   const settings = useStepSettings();
   const [percent] = useBrushPercent();
   const paper = settings?.paper;
-  if (!paper) return null;
-  const { mapping } = frame;
-  const pointer = (e: KonvaEventObject<PointerEvent>) => {
-    const position = e.target.getStage()?.getPointerPosition();
-    if (!position) return null;
-    const p = mapping.toImage(position);
-    return clampToScan(p, frame.size);
-  };
-  const begin = (event: KonvaEventObject<PointerEvent>) => {
-    const at = pointer(event);
-    const mode = paper.active;
-    if (!at || !mode || settings.busy) return;
-    const current = editing.latest.current;
-    if (mode === PICK_PAPER) {
+  if (!settings || !paper) return null;
+
+  const begin = (at: Point): void => {
+    const tool = paper.active;
+    if (tool === null || settings.busy) return;
+
+    if (tool === PICK_PAPER) {
       paper.select(null);
-      commit({ ...current, paperPoint: at });
+      colourAt(image, at, frame.size).then((colour) => {
+        settings.set(PAPER_COLOUR, colour);
+        settings.set(PAPER_SURFACE, PICKED_SURFACE);
+      }, paper.fail);
       return;
     }
+
+    const current = editing.latest.current;
     const stroke = startStroke(at, radiusOf(percent, frame.size));
     editing.change({
       ...current,
-      paperMarks: [...(current.paperMarks ?? []), { ...stroke, mode }],
+      paperMarks: [...(current.paperMarks ?? []), { ...stroke, mode: tool }],
     });
   };
-  const move = (event: KonvaEventObject<PointerEvent>) => {
+
+  const move = (at: Point): void => {
     if (!editing.inMotion.current) return;
-    const at = pointer(event);
+
     const current = editing.latest.current;
     const marks = current.paperMarks ?? [];
     const last = marks.at(-1);
-    if (!at || !last) return;
+    if (last === undefined) return;
+
     const stroke = extendStroke({ strokes: [last] }, at).strokes[0];
-    if (stroke)
+    if (stroke !== undefined) {
       editing.change({
         ...current,
         paperMarks: [...marks.slice(0, -1), { ...stroke, mode: last.mode }],
       });
+    }
   };
+
+  const marks = shape.paperMarks ?? [];
   return (
     <>
-      {paper.active && (
-        <Rect
-          width={frame.stage.width}
-          height={frame.stage.height}
-          fill="transparent"
-          onPointerDown={begin}
-          onPointerMove={move}
-          onPointerUp={editing.release}
-          onPointerLeave={editing.release}
-        />
+      {paper.active !== null && (
+        <BrushPad frame={frame} onBegin={begin} onMove={move} onRelease={editing.release} />
       )}
-      {shape.paperMarks?.map(({ points, radius, mode }, index) => {
-        const [first] = points;
-        if (!first) return null;
-        const color = mode === PaperAction.Protect ? PROTECTED : CLEARED;
-        const r = radius * mapping.pixelLength();
-        const id = `paper-stroke-${index}`;
-        return points.length === 1 ? (
-          <Circle key={id} {...mapping.toScreen(first)} radius={r} fill={color} listening={false} />
-        ) : (
-          <Line
-            key={id}
-            points={points.flatMap((point) => {
-              const p = mapping.toScreen(point);
-              return [p.x, p.y];
-            })}
-            stroke={color}
-            strokeWidth={r * DIAMETER}
-            lineCap="round"
-            lineJoin="round"
-            listening={false}
-          />
-        );
-      })}
-      {shape.paperPoint && (
-        <Circle
-          {...mapping.toScreen(shape.paperPoint)}
-          radius={MARKER_RADIUS}
-          stroke="black"
-          strokeWidth={MARKER_WIDTH}
-          listening={false}
-        />
-      )}
+      <BrushStrokes
+        strokes={marks}
+        mapping={frame.mapping}
+        colourOf={(index) => (marks[index]?.mode === PaperAction.Protect ? PROTECTED : CLEARED)}
+      />
     </>
   );
 }

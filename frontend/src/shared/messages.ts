@@ -1774,12 +1774,13 @@ export const MESSAGES = {
       sample: 'Pick paper colour',
       protect: 'Protect ink',
       clear: 'Clean stain',
-      undo: 'Undo stroke',
+      undo: (count: number) => `Undo stroke (${count})`,
       reset: 'Use recipe colour',
-      hint: 'Pick a point on unprinted paper. The step samples it from the input scan on each run.',
+      hint: 'Pick a point on unprinted paper. This page takes the colour of that pixel as its paper.',
       paint:
         'Drag over the page. Green keeps the original pixels. Red paints with the paper colour. The last stroke wins.',
-      sampled: (x: number, y: number) => `Paper sample at (${x}, ${y})`,
+      pickFailed: 'The colour of the picture could not be read. Pick the point again.',
+      sampled: (colour: string) => `Paper colour of this page: ${colour}`,
     },
     regions: {
       name: 'Picture zones',
