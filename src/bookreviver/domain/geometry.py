@@ -577,6 +577,11 @@ class Regions:
         if self.refresh_blocks and not self.blocks:
             raise ValueError(PINS_MISSING)
 
+    @property
+    def marks_the_picture(self) -> bool:
+        """Whether the regions hold paper strokes, which belong to the picture of one page."""
+        return bool(self.paper_marks)
+
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.
 
