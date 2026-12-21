@@ -91,6 +91,16 @@ class Point:
         """
         return {'x': self.x, 'y': self.y}
 
+    def scaled(self, factor: float) -> Self:
+        """Return the point in the pixels of an image resized by a factor.
+
+        :param factor: Size of the new image over the size of the old one.
+        :type factor: float
+        :returns: The point with both coordinates multiplied by the factor.
+        :rtype: Self
+        """
+        return type(self)(x=self.x * factor, y=self.y * factor)
+
 
 @frozen(kw_only=True)
 class Size:
@@ -287,7 +297,7 @@ class Mesh:
         :returns: The mesh with every coordinate multiplied by the factor.
         :rtype: Self
         """
-        return type(self)(rows=tuple(tuple(Point(x=p.x * factor, y=p.y * factor) for p in row) for row in self.rows))
+        return type(self)(rows=tuple(tuple(p.scaled(factor) for p in row) for row in self.rows))
 
     def to_data(self) -> dict[str, list[list[dict[str, float]]]]:
         """Return the mesh as JSON data.
@@ -455,7 +465,7 @@ class Zone:
         :returns: The zone with every coordinate multiplied by the factor.
         :rtype: Self
         """
-        return type(self)(mode=self.mode, points=tuple(Point(x=p.x * factor, y=p.y * factor) for p in self.points))
+        return type(self)(mode=self.mode, points=tuple(p.scaled(factor) for p in self.points))
 
     def to_data(self) -> dict[str, Any]:
         """Return the zone as JSON data.
@@ -582,9 +592,7 @@ class Regions:
             zones=tuple(zone.scaled(factor) for zone in self.zones),
             blocks=blocks,
             refresh_blocks=self.refresh_blocks,
-            paper_point=None
-            if self.paper_point is None
-            else Point(x=self.paper_point.x * factor, y=self.paper_point.y * factor),
+            paper_point=None if self.paper_point is None else self.paper_point.scaled(factor),
             paper_marks=tuple(mark.scaled(factor) for mark in self.paper_marks),
         )
 
@@ -667,6 +675,16 @@ class Stroke:
         """
         return cls(radius=data[cls.RADIUS_KEY], points=tuple(Point(**point) for point in data[cls.POINTS_KEY]))
 
+    def scaled(self, factor: float) -> Self:
+        """Return the stroke in the pixels of an image resized by a factor.
+
+        :param factor: Size of the new image over the size of the old one.
+        :type factor: float
+        :returns: The stroke with its path and radius multiplied by the factor.
+        :rtype: Self
+        """
+        return evolve(self, points=tuple(p.scaled(factor) for p in self.points), radius=self.radius * factor)
+
 
 @frozen(kw_only=True)
 class PaperMark(Stroke):
@@ -676,17 +694,6 @@ class PaperMark(Stroke):
     """
 
     mode: ZoneMode
-
-    def scaled(self, factor: float) -> Self:
-        """Map the path and radius together to a preview.
-
-        :param factor: Ratio of image widths.
-        :type factor: float
-        :returns: A mark in raster coordinates.
-        :rtype: Self
-        """
-        points = tuple(Point(x=p.x * factor, y=p.y * factor) for p in self.points)
-        return evolve(self, points=points, radius=self.radius * factor)
 
     @override
     def to_data(self) -> dict[str, Any]:
