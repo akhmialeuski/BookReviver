@@ -401,6 +401,33 @@ def paper_colour(image: Samples) -> Samples:
     return np.asarray(np.median(paper, axis=0), dtype=np.uint8)
 
 
+def letter_height(block: Samples, scale: float, pitch: float | None) -> float:
+    """Estimate the dominant type height independently of the white space between lines.
+
+    :param block: Selected text block.
+    :type block: Samples
+    :param scale: Preview ratio.
+    :type scale: float
+    :param pitch: Measured line spacing in full pixels if the page has several lines.
+    :type pitch: float | None
+    :returns: Ink-weighted median component height in full pixels, zero for insufficient evidence.
+    :rtype: float
+    """
+    gray = cv2.cvtColor(block, cv2.COLOR_BGR2GRAY) if block.ndim == COLOR_PLANES else block
+
+    # Otsu adapts to the paper brightness. Eight-connectivity keeps diagonals together.
+    _, ink = cv2.threshold(gray, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    heights = np.asarray(stats[1:, cv2.CC_STAT_HEIGHT], dtype=np.float64) / scale
+    areas = np.asarray(stats[1:, cv2.CC_STAT_AREA], dtype=np.int32)
+
+    # A component spanning multiple lines cannot represent a single body glyph. An isolated line has no pitch.
+    if pitch:
+        within = heights < pitch
+        heights, areas = heights[within], areas[within]
+    return ink_height(heights, areas)
+
+
 def ink_height(heights: Floats, areas: NDArray[np.int32]) -> float:
     """Measure dominant component height using the ink-weighted empirical distribution.
 

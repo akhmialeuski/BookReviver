@@ -11,10 +11,12 @@ from tesserocr import PT
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.geometry import Rect
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
-from bookreviver.domain.text_scale import NO_MEASUREMENT
+from bookreviver.domain.text_scale import NO_MEASUREMENT, PERCENT
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.body_height import body_height
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
 from bookreviver.plugins.kit.heron import body_mask, detect, install_layout_model
@@ -34,6 +36,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from tesserocr import PyTessBaseAPI
 
+    from bookreviver.plugins.kit.heron import Block
     from bookreviver.ports.processing import StepInput
 
 
@@ -100,6 +103,8 @@ class TypeParams(LanguageParams):
     :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
     :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
     :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.
+    :ivar max_note_reduction: How far, in percent, a page with detached notes may be reduced so that the book is
+                              sized by its main text, zero to size it by the complete selection.
     """
 
     letter: str = Field(
@@ -143,6 +148,16 @@ class TypeParams(LanguageParams):
         default=False,
         title='Measure only the main type',
         description='Use Docling Heron to include paragraphs and list items and exclude notes, captions and headings.',
+    )
+    max_note_reduction: float = Field(
+        default=0,
+        ge=0,
+        le=PERCENT,
+        allow_inf_nan=False,
+        title='Maximum reduction for detached notes (%)',
+        description='Zero keeps standard sizing. With a selection, Heron separates footnotes and running heads '
+        'for automatic book height. Reserve enough height to limit shrinking the complete frame. '
+        '100 removes the reserve. Fixed dimensions and a reference page take priority.',
     )
     source_dpi: float = Field(
         default=0,
@@ -199,13 +214,36 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, body: NDArray[np.bool_] 
     return heights
 
 
+def _note_fields(regions: list[Block], selected: Rect, scale: float, reduction: float) -> dict[str, float]:
+    """Store layout evidence in the same full scan coordinates as the selected box.
+
+    :param regions: Detected layout in the current raster.
+    :type regions: list[Block]
+    :param selected: Clipped content frame.
+    :type selected: Rect
+    :param scale: Ratio of current to full resolution.
+    :type scale: float
+    :param reduction: Permitted loss of height in percent.
+    :type reduction: float
+    :returns: Sizing constraints only when a detached band exists.
+    :rtype: dict[str, float]
+    """
+    height = body_height(regions, selected)
+    if height is None:
+        return {}
+    return {
+        VersionData.BODY_HEIGHT_PX: height / scale,
+        VersionData.NOTE_MIN_SCALE: (PERCENT - reduction) / PERCENT,
+    }
+
+
 class TextSize(ModelProcessor, ModelUser):
     """Record a full-resolution measurement without interpolating the image a second time."""
 
     params_model = TypeParams
     spec = ProcessorSpec(
         key='geometry.text_size',
-        version='7',
+        version='8',
         title='Text size',
         summary='Measure matching body characters for Margins',
         stage=Stage.GEOMETRY,
@@ -239,6 +277,8 @@ class TextSize(ModelProcessor, ModelUser):
         params = TypeParams.model_validate(step_input.params)
 
         data = dict(step_input.input_data)
+        data.pop(VersionData.BODY_HEIGHT_PX, None)
+        data.pop(VersionData.NOTE_MIN_SCALE, None)
         if params.source_dpi:
             data[VersionData.DPI] = params.source_dpi
             data[VersionData.DPI_CORRECTED] = True
@@ -256,21 +296,33 @@ class TextSize(ModelProcessor, ModelUser):
                 engine.SetImage(page)
                 if frame:
                     engine.SetRectangle(left, top, right - left, bottom - top)
-                body = body_mask(detect(page, self.settings), page.size) if params.body_only else None
+
+                estimate = params.max_note_reduction > 0 and frame is not None
+                regions = detect(page, self.settings) if params.body_only or estimate else []
+                if estimate:
+                    data.update(
+                        _note_fields(
+                            regions,
+                            Rect(left=left, top=top, width=right - left, height=bottom - top),
+                            step_input.scale,
+                            params.max_note_reduction,
+                        )
+                    )
+
+                body = body_mask(regions, page.size) if params.body_only else None
                 groups = _heights(engine, params, body, step_input.scale)
         data[VersionData.REFERENCE_GLYPHS] = {
             key: {GLYPH_COUNT: len(values), GLYPH_HEIGHT: median(values)} for key, values in groups.characters.items()
         }
 
-        count = groups.count
         lines = len(groups.lines)
-        sufficient = count >= params.minimum_count and lines >= params.minimum_lines
+        sufficient = groups.count >= params.minimum_count and lines >= params.minimum_lines
 
         data[VersionData.REFERENCE_HEIGHT] = (
             groups.height(balance_lines=params.balance_lines) if sufficient else NO_MEASUREMENT
         )
         data[VersionData.MATCH_TYPE] = sufficient and params.trust_letter
-        data[VersionData.REFERENCE_COUNT] = count
+        data[VersionData.REFERENCE_COUNT] = groups.count
         data[VersionData.REFERENCE_LINES] = lines
 
         review = settle_review(data, None if sufficient else ReviewReason.LOW_CONFIDENCE, step_input.input_data)
