@@ -157,6 +157,17 @@ describe('describeContent', () => {
       expect(describeHand('regions', { zones: [] })).toBe('0 regions');
     });
 
+    it('counts the strokes of the paper tools beside the regions', () => {
+      const stroke = (mode: string) => ({ mode, radius: 4, points: [{ x: 1, y: 2 }] });
+
+      expect(describeHand('regions', { zones: [], paper_marks: [stroke('clean')] })).toBe(
+        '0 regions, 1 paper stroke',
+      );
+      expect(
+        describeHand('regions', { zones: [], paper_marks: [stroke('protect'), stroke('clean')] }),
+      ).toBe('0 regions, 2 paper strokes');
+    });
+
     it('says it was set by hand for a kind it does not know', () => {
       expect(describeHand('hologram', { degrees: 1 })).toBe('Set by hand');
       expect(describeContent('hand', { geometry: { degrees: 1 } }, titleOf)).toBe('Set by hand');

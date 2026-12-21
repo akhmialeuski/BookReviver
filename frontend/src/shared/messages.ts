@@ -1622,7 +1622,11 @@ export const MESSAGES = {
         quad: 'Four corners set by hand',
         mesh: 'Mesh set by hand',
         mask: 'Mask painted by hand',
-        regions: (count: number) => `${count} ${pluralize(count, 'region', 'regions')}`,
+        regions: (zones: number, strokes = 0) =>
+          [
+            `${zones} ${pluralize(zones, 'region', 'regions')}`,
+            ...(strokes > 0 ? [`${strokes} paper ${pluralize(strokes, 'stroke', 'strokes')}`] : []),
+          ].join(', '),
         unknown: 'Set by hand',
       },
       failed: 'The history of this page could not be read.',
