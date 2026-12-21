@@ -1,6 +1,5 @@
 """Docling Heron segmentation in reading order, with editable picture boundaries."""
 
-import math
 from typing import TYPE_CHECKING, override
 
 import numpy as np
@@ -27,7 +26,8 @@ class LayoutParams(Params):
     """Docling model thresholds and protection.
 
     :ivar confidence: Confidence below which a block the model finds is dropped.
-    :ivar overlap: Share of the union two blocks may have in common before the weaker is dropped.
+    :ivar overlap: Share of the union two detections may have in common before the weaker is dropped, and share of a
+                   detection's own area a pinned block may hold before the detection yields to it.
     :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
     :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
     """
@@ -43,8 +43,11 @@ class LayoutParams(Params):
         default=0.5,
         ge=0,
         le=1,
-        title='Maximum shared area (IoU)',
-        description='Suppress weaker duplicates when most of the union overlaps.',
+        title='Maximum shared area',
+        description=(
+            'Suppress weaker duplicates when most of the union overlaps. '
+            'Drop a detection when a pinned block holds more than this share of it.'
+        ),
     )
     protect_blocks: bool = Field(
         default=True,
@@ -71,40 +74,72 @@ def _manual(region: LayoutRegion, page: Image.Image, scale: float) -> Block:
     :rtype: Block
     :raises ConflictError: When a frame misses the page.
     """
-    rect = region.rect.scaled(scale)
-    # The image is a grid of pixel cells. Floor and ceil include every cell intersecting the frame.
-    x, y = max(0, math.floor(rect.left)), max(0, math.floor(rect.top))
-    right = min(page.width, math.ceil(rect.left + rect.width))
-    bottom = min(page.height, math.ceil(rect.top + rect.height))
+    x, y, right, bottom = region.rect.scaled(scale).pixel_bounds(page.width, page.height)
+
     if x >= right or y >= bottom:
         message = 'A layout block falls outside the page. Review the reading order.'
         raise ConflictError(message)
+
     return Block(region.kind, Rect(left=x, top=y, width=right - x, height=bottom - y), None)
 
 
-def _duplicate(candidate: Rect, fixed: Rect, overlap: float) -> bool:
-    """Compare half-open rectangles at the detector's configured IoU threshold.
+def _intersection(candidate: Rect, fixed: Rect) -> float:
+    """Measure the area two half-open rectangles have in common.
 
     :param candidate: Automatic frame in the current raster.
     :type candidate: Rect
     :param fixed: Pinned frame or original detection in the same raster.
     :type fixed: Rect
+    :returns: The shared area in square pixels, zero for frames that do not meet.
+    :rtype: float
+    """
+    right = min(candidate.left + candidate.width, fixed.left + fixed.width)
+    bottom = min(candidate.top + candidate.height, fixed.top + fixed.height)
+
+    return max(0, right - max(candidate.left, fixed.left)) * max(0, bottom - max(candidate.top, fixed.top))
+
+
+def _duplicate(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
+    """Compare half-open rectangles at the detector's configured IoU threshold.
+
+    :param candidate: Automatic frame in the current raster.
+    :type candidate: Rect
+    :param fixed: Original detection of a pinned block in the same raster.
+    :type fixed: Rect
     :param overlap: Maximum IoU allowed between distinct detections.
     :type overlap: float
-    :returns: Whether the hand correction replaces this candidate.
+    :returns: Whether the candidate is the detection the person corrected.
     :rtype: bool
     """
     if candidate == fixed:
         return True
-    right = min(candidate.left + candidate.width, fixed.left + fixed.width)
-    bottom = min(candidate.top + candidate.height, fixed.top + fixed.height)
-    intersection = max(0, right - max(candidate.left, fixed.left)) * max(0, bottom - max(candidate.top, fixed.top))
+
+    intersection = _intersection(candidate, fixed)
     union = candidate.width * candidate.height + fixed.width * fixed.height - intersection
+
     return intersection > overlap * union
 
 
+def _covered(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
+    """Tell whether a corrected frame holds most of a detection, as when the person drags a pin over a neighbour.
+
+    :param candidate: Automatic frame in the current raster.
+    :type candidate: Rect
+    :param fixed: Corrected frame of a pinned block in the same raster.
+    :type fixed: Rect
+    :param overlap: Share of the candidate's own area the corrected frame may hold before the candidate yields.
+    :type overlap: float
+    :returns: Whether the corrected frame replaces this candidate.
+    :rtype: bool
+    """
+    if candidate == fixed:
+        return True
+
+    return _intersection(candidate, fixed) > overlap * candidate.width * candidate.height
+
+
 def _combine(
-    automatic: list[Block], fixed: list[Block], manual: Regions, scale: float, overlap: float
+    automatic: list[Block], fixed: list[Block], *, manual: Regions, scale: float, overlap: float
 ) -> tuple[list[Block], list[dict[str, object]]]:
     """Merge authoritative frames with refreshed detections before recursive XY-cut.
 
@@ -123,10 +158,16 @@ def _combine(
     """
     regions = manual.blocks or ()
 
-    # Manual frames never suppress each other. Compare both the original and
-    # corrected bounds so a moved picture does not leave a second mask behind.
-    anchors = [b.rect for b in fixed] + [r.source.scaled(scale) for r in regions if r.source]
-    remaining = [b for b in automatic if not any(_duplicate(b.rect, box, overlap) for box in anchors)]
+    # Manual frames never suppress each other. A detection mostly inside a corrected frame yields to it, so a pin
+    # enlarged over a neighbour absorbs it, and the original bounds stop a moved picture leaving a second mask behind.
+    corrected = [b.rect for b in fixed]
+    found = [r.source.scaled(scale) for r in regions if r.source]
+    remaining = [
+        b
+        for b in automatic
+        if not any(_covered(b.rect, fixed=box, overlap=overlap) for box in corrected)
+        and not any(_duplicate(b.rect, fixed=box, overlap=overlap) for box in found)
+    ]
     ordered = reading_order([*fixed, *remaining])
 
     # Two hand frames may alias the same preview pixel. Identity keeps the
@@ -191,7 +232,7 @@ class Layout(ModelProcessor, ModelUser):
             if manual.blocks is None or manual.refresh_blocks:
                 automatic = detect(page, self.settings, params.confidence, params.overlap)
                 detections, data[VersionData.BLOCKS] = _combine(
-                    automatic, detections, manual, step_input.scale, params.overlap
+                    automatic, detections, manual=manual, scale=step_input.scale, overlap=params.overlap
                 )
             else:
                 # A user-specified order is authoritative. Preserve fractional coordinates across previews.

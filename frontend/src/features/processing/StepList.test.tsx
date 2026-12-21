@@ -236,8 +236,10 @@ describe('StepList', () => {
     try {
       render();
       expect(validate).toHaveBeenCalledTimes(1);
+
       render();
       expect(validate).toHaveBeenCalledTimes(1);
+
       render(STEPS.map((entry) => ({ ...entry, params: { max_angle: 99 } })));
       expect(validate).toHaveBeenCalledTimes(2);
       expect(steps()[0]?.className).toContain('border-destructive');

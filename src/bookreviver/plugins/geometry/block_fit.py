@@ -33,6 +33,7 @@ def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:
     # Compute the ceiling on the decimal percentage. A binary rounding error at
     # an integer boundary must never require one extra page.
     required = math.ceil(Fraction(str(coverage)) * len(boxes) / Fraction(PERCENT))
+
     # An optimum has the width of a real page. At each width the smallest feasible
     # height is the k-th smallest seen so far. A bounded max heap maintains that
     # order statistic as widths increase, giving O(n log n) including the sort.
@@ -45,13 +46,21 @@ def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:
             heappushpop_max(heights, height)
         if len(heights) == required:
             best = min(best, (width * heights[0], width, heights[0]))
+
     _, width, height = best
     return width, height
 
 
 @frozen(kw_only=True)
 class SheetConstraint:
-    """A single fixed sheet axis, with the same millimetre scale as final placement."""
+    """A single fixed sheet axis, with the same millimetre scale as final placement.
+
+    :ivar width: Fixed sheet width in pixels, or zero when the height is the fixed axis.
+    :ivar height: Fixed sheet height in pixels, or zero when the width is the fixed axis.
+    :ivar sides: Inner and outer margins together, in millimetres.
+    :ivar vertical: Top and bottom margins together, in millimetres.
+    :ivar dpi: Physical print scale, or zero for a nominal block.
+    """
 
     width: int
     height: int
@@ -94,23 +103,29 @@ class SheetConstraint:
         :raises ConflictError: If the specified dimension cannot contain the margins.
         """
         width, height = box
-        if self.dpi:
-            scale = MarginScale.from_dpi(self.dpi)
-            available = (
-                self.width - scale.pixels(self.sides) if self.width else self.height - scale.pixels(self.vertical)
-            )
-            if available <= 0:
-                message = 'The fixed sheet dimension leaves no room for content after applying the margins.'
-                raise ConflictError(message)
-            ratio = available / (width if self.width else height)
-        elif self.width:
-            scale = MarginScale.from_page(self.width, self.sides)
-            ratio = (self.width - scale.pixels(self.sides)) / width
-        else:
+        scale = MarginScale.of_sheet(dpi=self.dpi, page_width=self.width, side_margins_mm=self.sides)
+
+        if scale is None:
             # With no DPI, each millimetre is the fitted width divided by the
             # nominal block width. The vertical margins therefore scale with
             # the same factor as the image. Solve the height equation directly.
             scale = MarginScale.from_block(width)
             ratio = self.height / (height + scale.pixels(self.vertical))
+        else:
+            axis, size, margin = (
+                (NormalizeParam.PAGE_WIDTH, self.width, self.sides)
+                if self.width
+                else (NormalizeParam.PAGE_HEIGHT, self.height, self.vertical)
+            )
+            available = size - scale.pixels(margin)
+            if available <= 0:
+                message = (
+                    f'The fixed {axis} of {size} px leaves no room for content after '
+                    f'{margin:g} mm of margins ({scale.pixels(margin):.0f} px).'
+                )
+                raise ConflictError(message)
+
+            ratio = available / (width if self.width else height)
+
         factor = min(1.0, ratio)
         return width * factor, height * factor

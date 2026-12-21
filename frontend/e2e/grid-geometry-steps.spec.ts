@@ -63,9 +63,11 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
     await uploadFolder(page, folder, PAGES);
     await waitForIdleJobs(page, openBookId(page));
     await markPagesAsText(page);
+
     bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
+
     await runPages(page);
     await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
       timeout: RUN_TIMEOUT_MS,

@@ -1,78 +1,16 @@
-"""Tests for matching printed lines across page deformation."""
+"""Tests for the printed lines of each column of a page, measured before and after a dewarping."""
 
 import numpy as np
 import pytest
 
+from bookreviver.domain.geometry import Rect
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.stages import ReviewReason
-from bookreviver.plugins.geometry.column_lines import ColumnLines
-from bookreviver.plugins.geometry.dewarp_methods import matched_lines
+from bookreviver.plugins.geometry.column_lines import BodyColumns, ColumnLines
 from bookreviver.plugins.geometry.mesh_warp import FlatteningField
 from bookreviver.plugins.geometry.text_lines import LineSample
-
-
-def _line(y: float, width: int = 10) -> LineSample:
-    """Make a horizontal baseline with one sample per column.
-
-    :param y: Baseline ordinate.
-    :type y: float
-    :param width: Number of anchors.
-    :type width: int
-    :returns: Equally spaced samples.
-    :rtype: LineSample
-    """
-    return LineSample(x=np.arange(width, dtype=np.float64), y=np.full(width, y, dtype=np.float64))
-
-
-class TestSourcePoints:
-    """Tests for FlatteningField.source_points."""
-
-    def test_bilinear_displacement_at_fractional_positions(self) -> None:
-        """Check both offset channels against an analytic bilinear map."""
-        x = np.array([0.0, 1.25, 4.5, 9.0])
-        y = np.array([0.0, 3.0, 7.0, 10.0])
-        offsets = np.zeros((2, 10, 2))
-        offsets[1, :, 0] = np.arange(10)
-        offsets[0, :, 1] = np.arange(10)
-        field = FlatteningField(np.array([0.0, 10.0]), offsets)
-
-        u, v = field.source_points(x, y)
-
-        np.testing.assert_allclose(u, x + x * y / 10)
-        np.testing.assert_allclose(v, y + x * (1 - y / 10))
-
-
-class TestMatchedLines:
-    """Tests for matched_lines."""
-
-    def test_newly_detected_rows_do_not_change_the_scored_sample(self) -> None:
-        """A translation maps the original baselines even with extra corrected rows."""
-        offsets = np.zeros((2, 10, 2))
-        offsets[:, :, 1] = 10
-        field = FlatteningField(np.array([0.0, 100.0]), offsets)
-
-        before = [_line(30), _line(80)]
-        after = [_line(20), _line(30), _line(70)]
-
-        matched = matched_lines(before, after, field)
-
-        assert len(matched) == len(before)
-        assert matched[0] is after[0]
-        assert matched[1] is after[-1]
-
-    @pytest.mark.parametrize('rows', [(20,), (20, 20, 70), (20, 120), (70, 20), (19, 21, 70)])
-    def test_lost_ambiguous_or_reordered_lines_fail_verification(self, rows: tuple[int, ...]) -> None:
-        """Reject an apparent improvement when a source row lacks a distinct counterpart.
-
-        :param rows: Corrected row ordinates.
-        :type rows: tuple[int, ...]
-        """
-        field = FlatteningField(np.array([0.0, 100.0]), np.zeros((2, 10, 2)))
-        assert not matched_lines([_line(20), _line(70)], [_line(y) for y in rows], field)
-
-    def test_half_a_line_cannot_replace_the_whole_line(self) -> None:
-        """A surviving fragment must cover a strict majority of the source anchors."""
-        field = FlatteningField(np.array([0.0, 100.0]), np.zeros((2, 10, 2)))
-        assert not matched_lines([_line(20), _line(70)], [_line(20, 5), _line(70)], field)
+from bookreviver.plugins.kit.heron import Block
+from tests.harness.images.synthetic import horizontal_line
 
 
 class TestColumnLinesMeasure:
@@ -111,15 +49,15 @@ class TestColumnLinesScore:
     def test_equal_count_cannot_substitute_a_different_row(self) -> None:
         """A straight but unrelated row must not replace a curved source row."""
         field = FlatteningField(np.array([0.0, 100.0]), np.zeros((2, 10, 2)))
-        original = ColumnLines([[_line(20), _line(70)]])
-        wrong = ColumnLines([[_line(20), _line(30)]])
+        original = ColumnLines([[horizontal_line(20), horizontal_line(70)]])
+        wrong = ColumnLines([[horizontal_line(20), horizontal_line(30)]])
         assert original.score(wrong, field) is ReviewReason.LOW_CONFIDENCE
 
     def test_long_column_cannot_hide_distortion_of_short_column(self) -> None:
         """A lower page median cannot compensate for increased curvature in the second column."""
         field = FlatteningField(np.array([0.0, 200.0]), np.zeros((2, 20, 2)))
-        first = [_line(y) for y in (20, 50, 80, 110, 140)]
-        second = [_line(y) for y in (20, 50)]
+        first = [horizontal_line(y) for y in (20, 50, 80, 110, 140)]
+        second = [horizontal_line(y) for y in (20, 50)]
 
         left = [LineSample(x=row.x, y=row.y + np.sin(row.x)) for row in first]
         right = [LineSample(x=row.x + 10, y=row.y) for row in second]
@@ -139,7 +77,7 @@ class TestColumnLinesScore:
         :param gutter_on_left: Place the missing part at the left binding.
         :type gutter_on_left: bool
         """
-        rows = [_line(y) for y in (20, 70)]
+        rows = [horizontal_line(y) for y in (20, 70)]
         x = rows[0].x
 
         # Keep a strict majority of the row, with curvature only in the lost end.
@@ -159,3 +97,62 @@ class TestColumnLinesScore:
         offsets[:, :, 1] = bend
         correction = FlatteningField(heights, offsets)
         assert original.score(ColumnLines([rows]), correction, require_improvement=not ranking) == 0
+
+
+class TestBodyColumnsFromBlocks:
+    """Tests for BodyColumns.from_blocks."""
+
+    def test_nested_note_is_excluded_before_warp_verification(self) -> None:
+        """The same non-body overlap must be ineligible for type measurement and line verification."""
+        size = (300, 400)
+        paragraph = Block(BlockKind.TEXT, Rect(left=0, top=0, width=size[0], height=size[1]), None)
+        note = Block(BlockKind.FOOTNOTE, Rect(left=0, top=260, width=size[0], height=100), None)
+
+        expected = np.ones(size[::-1], dtype=np.float32)
+        _, top, _, bottom = note.rect.pixel_bounds(*size)
+        expected[top:bottom] = 0
+
+        for blocks in ([paragraph, note], [note, paragraph]):
+            columns = BodyColumns.from_blocks(blocks, size)
+            np.testing.assert_array_equal(columns.labels, expected)
+
+
+class TestBodyColumnsMeasure:
+    """Tests for BodyColumns.measure."""
+
+    def test_unequal_columns_are_independent_under_translation(self) -> None:
+        """A spanning title must not join columns and a missing column must not disappear from scoring."""
+        blocks = [
+            Block(BlockKind.TITLE, Rect(left=0, top=0, width=900, height=45), None),
+            Block(BlockKind.TEXT, Rect(left=20, top=60, width=230, height=300), None),
+            Block(BlockKind.LIST_ITEM, Rect(left=300, top=60, width=500, height=300), None),
+            Block(BlockKind.FOOTNOTE, Rect(left=0, top=390, width=900, height=80), None),
+        ]
+        body = BodyColumns.from_blocks(blocks, (900, 500))
+        assert body.count == 2
+
+        image = np.full((500, 900), 255, dtype=np.uint8)
+        image[20:30] = 0
+        image[400:410] = 0
+        for y in (80, 160, 240):
+            image[y : y + 10, 20:250] = 0
+            image[y : y + 10, 300:800] = 0
+
+        original = body.measure(image, 0, separate_diagonals=True)
+        assert [len(c) for c in original.columns] == [3, 3]
+
+        offsets = np.zeros((2, 900, 2))
+        offsets[:, :, 0] = -80
+        field = FlatteningField(np.array([0.0, 499.0]), offsets)
+        moved = np.roll(image, 80, axis=1)
+        candidate = body.measure(moved, 0, separate_diagonals=True, field=field)
+        assert len(original.match(candidate, field)) == 6
+
+        moved[:, 380:] = 255
+        missing = body.measure(moved, 0, separate_diagonals=True, field=field)
+        assert not missing.rows
+
+    def test_no_body_means_no_line_evidence(self) -> None:
+        """A page of pictures cannot be verified using unrelated edges."""
+        body = BodyColumns.from_blocks([], (600, 400))
+        assert not body.measure(np.zeros((400, 600), dtype=np.uint8), 0, separate_diagonals=False).rows

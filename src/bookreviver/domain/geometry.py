@@ -68,6 +68,8 @@ SINGULAR_LIMIT: float = 1e-12
 MESH_MIN_NODES: int = 2
 # The key of the rows of a mesh in its JSON data
 MESH_ROWS_KEY: str = 'rows'
+# Why regions that ask the step to find the other blocks again are refused without a block to keep
+PINS_MISSING: str = 'refresh_blocks needs at least one pinned block'
 
 
 @frozen(kw_only=True)
@@ -529,10 +531,11 @@ class Regions:
     """The picture zones the user added to the ones a step found, or removed from them, in the order they drew them.
 
     :ivar zones: The zones, each applied after the one before it.
-    :ivar blocks: The blocks of the page in reading order as the user left them, an empty tuple for a page they left
-                  with none, or None for a page whose blocks the step finds.
+    :ivar blocks: With ``refresh_blocks``, only the blocks the user pinned and corrected, which the step orders with
+                  the blocks it finds again. Otherwise the blocks of the page in reading order as the user left them,
+                  an empty tuple for a page they left with none, or None for a page whose blocks the step finds.
     :ivar refresh_blocks: Whether the step finds the other blocks of the page again on a rerun and keeps only the
-                          ones the person corrected.
+                          ones the person corrected, which needs at least one of them.
     """
 
     ZONES_KEY: ClassVar[str] = 'zones'
@@ -548,6 +551,14 @@ class Regions:
     refresh_blocks: bool = field(default=False, validator=validators.instance_of(bool))
     paper_point: Point | None = None
     paper_marks: tuple[PaperMark, ...] = ()
+
+    def __attrs_post_init__(self) -> None:
+        """Check that a page whose other blocks the step finds again keeps at least one corrected block.
+
+        :raises ValueError: If ``refresh_blocks`` is set without a block.
+        """
+        if self.refresh_blocks and not self.blocks:
+            raise ValueError(PINS_MISSING)
 
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.

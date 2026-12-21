@@ -41,6 +41,15 @@ class BlockKind(LabeledStrEnum):
         return frozenset({cls.TEXT, cls.LIST_ITEM})
 
     @classmethod
+    def peripheral(cls) -> frozenset[BlockKind]:
+        """Name the kinds that may stand in a band of their own outside the running text.
+
+        :returns: The page headers, the page footers and the footnotes.
+        :rtype: frozenset[BlockKind]
+        """
+        return frozenset({cls.PAGE_HEADER, cls.PAGE_FOOTER, cls.FOOTNOTE})
+
+    @classmethod
     def artwork(cls) -> frozenset[BlockKind]:
         """Name the kinds whose pixels are drawn rather than printed as type, which no cleanup may change.
 
@@ -48,3 +57,12 @@ class BlockKind(LabeledStrEnum):
         :rtype: frozenset[BlockKind]
         """
         return frozenset({cls.PICTURE, cls.ORNAMENT})
+
+    @classmethod
+    def printed(cls) -> frozenset[BlockKind]:
+        """Name the kinds printed as type or rules, whose ink no cleanup may lose.
+
+        :returns: Every kind but the artwork, a page number a person labels by hand among them.
+        :rtype: frozenset[BlockKind]
+        """
+        return frozenset(cls) - cls.artwork()

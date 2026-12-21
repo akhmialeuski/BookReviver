@@ -20,10 +20,14 @@ from bookreviver.domain.versions import (
     VersionInputs,
     VersionOrigin,
     VersionScale,
+    physical_dpi,
 )
 from tests.harness.builders.domain import SPLIT_NONE, make_page_version
 
 PAGE_ID: PageId = PageId(uuid4())
+# A resolution a scanner writes, and the zero a broken scanner writes in its place; a scan has neither negative nor zero
+SCANNER_DPI: int = 300
+ZERO_DPI: int = 0
 
 
 class TestPageVersion:
@@ -136,3 +140,16 @@ class TestVersionInputsIdentify:
             json.dumps([str(PAGE_ID), 'split.none', '1', {}, None], sort_keys=True, separators=(',', ':')).encode()
         )
         assert VersionInputs(page_id=PAGE_ID, processor=SPLIT_NONE).identify() == digest.hexdigest()[:16]
+
+
+class TestPhysicalDpi:
+    """Tests for physical_dpi."""
+
+    @pytest.mark.parametrize('tag', [None, True, False, -SCANNER_DPI, ZERO_DPI, float('nan'), float('inf')])
+    def test_invalid_tag_is_uncalibrated(self, tag: object) -> None:
+        """Reject nonphysical scanner tags before scaling or encoding.
+
+        :param tag: Invalid metadata.
+        :type tag: object
+        """
+        assert physical_dpi(tag) is None

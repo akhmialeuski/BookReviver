@@ -11,9 +11,11 @@ import math
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
+from attrs import evolve
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, NormalizeParam
+from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, MarginScale, NormalizeParam
+from bookreviver.plugins.geometry.block_fit import smallest_block
 from bookreviver.plugins.geometry.normalize_book import (
     BlockMeasure,
     BookSize,
@@ -21,6 +23,7 @@ from bookreviver.plugins.geometry.normalize_book import (
     PageSetting,
     wants_the_book,
 )
+from tests.harness.builders.domain import make_page, make_page_version
 
 if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
@@ -55,6 +58,97 @@ BODY_LETTER_PX: int = 20
 SHEET_PX: tuple[int, int] = (600, 800)
 # A resolution two recipes cannot share with BOOK_DPI
 CONFLICTING_DPI: int = 600
+# Blocks of every shape, from short and wide to tall and narrow, and the sizing that asks for the smallest block
+SHORT_BLOCK_PX: tuple[int, int] = (400, 200)
+PORTRAIT_BLOCK_PX: tuple[int, int] = (400, 800)
+SQUARE_BLOCK_PX: tuple[int, int] = (600, 600)
+LANDSCAPE_BLOCK_PX: tuple[int, int] = (800, 400)
+WIDE_BLOCK_PX: tuple[int, int] = (900, 600)
+BLOCK_SHAPES: tuple[tuple[int, int], ...] = (
+    SHORT_BLOCK_PX,
+    PORTRAIT_BLOCK_PX,
+    SQUARE_BLOCK_PX,
+    LANDSCAPE_BLOCK_PX,
+    WIDE_BLOCK_PX,
+)
+SHAPE_LINE_PX: int = 30
+SHAPE_DPI: int = 254
+PLATE_SIDE_MM: float = 20.0
+PLATE_TOP_MM: float = 30.0
+# Line pitches of the ordinary pages of the sheet a book keeps and of a chapter set in another type
+RETAINED_PITCH_PX: float = 24.0
+CHAPTER_PITCH_PX: float = 32.0
+BODY_SHEET_PX: tuple[int, int] = (FIXED_WIDTH_PX, FIXED_HEIGHT_PX)
+TURNED_SHEET_PX: tuple[int, int] = (FIXED_HEIGHT_PX, FIXED_WIDTH_PX)
+# A page of the book whose selection holds the running text and a band of notes under it, and pages without notes
+NOTES_PAGE_WIDTH_PX: int = 600
+NOTES_FRAME_HEIGHT_PX: int = 900
+NOTES_BODY_HEIGHT_PX: int = 600
+NOTES_LINE_PX: int = 20
+NOTES_BOOK_LENGTH: int = 24
+ANNOTATED_COUNT: int = 7
+NOTES_NARROW_WIDTH_PX: int = 400
+NOTES_SHORT_HEIGHT_PX: int = 500
+# The share of the complete height a page with notes keeps when its reduction is limited to 8 percent
+NOTE_RETAINED_SHARE: float = 0.92
+# An annotated page wider than the block the other pages give, so the sheet reduces it to the width of the block
+WIDE_NOTES_WIDTH_PX: int = 700
+NOTES_COVERAGE: float = 95.0
+# A selection with a running head over the running text, and a chapter opening that has none
+HEADED_FRAME_HEIGHT_PX: int = 700
+OPENING_HEIGHT_PX: int = 650
+ORDINARY_BLOCK: BlockMeasure = BlockMeasure(
+    width=NOTES_PAGE_WIDTH_PX, height=NOTES_BODY_HEIGHT_PX, line_height=NOTES_LINE_PX
+)
+ANNOTATED_BLOCK: BlockMeasure = BlockMeasure(
+    width=NOTES_PAGE_WIDTH_PX,
+    height=NOTES_FRAME_HEIGHT_PX,
+    line_height=NOTES_LINE_PX,
+    body_height=NOTES_BODY_HEIGHT_PX,
+)
+COMPLETE_BLOCK: BlockMeasure = evolve(ANNOTATED_BLOCK, body_height=None)
+NO_MARGINS: dict[str, object] = dict.fromkeys(
+    (
+        NormalizeParam.MARGIN_TOP,
+        NormalizeParam.MARGIN_BOTTOM,
+        NormalizeParam.MARGIN_INNER,
+        NormalizeParam.MARGIN_OUTER,
+    ),
+    0,
+)
+SMALLEST_AREA: dict[str, object] = {
+    NormalizeParam.HEIGHT_COVERAGE.value: COMPACT_COVERAGE,
+    NormalizeParam.MINIMUM_AREA.value: True,
+}
+
+
+class CompleteFrameCase(NamedTuple):
+    """A book whose annotated pages must be sized by their complete selection.
+
+    :ivar pages: The pages of the book.
+    :ivar reference: The page whose format the book takes, or None.
+    :ivar params: The parameters of the step.
+    """
+
+    pages: list[BlockMeasure]
+    reference: BlockMeasure | None
+    params: MetadataMap
+
+
+COMPLETE_FRAME_CASES: dict[str, CompleteFrameCase] = {
+    'no-ordinary-peer': CompleteFrameCase(pages=[ANNOTATED_BLOCK], reference=None, params={}),
+    'peer-keeps-its-type': CompleteFrameCase(
+        pages=[ANNOTATED_BLOCK, evolve(ORDINARY_BLOCK, keep_type=True)], reference=None, params={}
+    ),
+    'annotated-template': CompleteFrameCase(
+        pages=[ORDINARY_BLOCK, ANNOTATED_BLOCK], reference=ANNOTATED_BLOCK, params={}
+    ),
+    'fixed-height': CompleteFrameCase(
+        pages=[ORDINARY_BLOCK, ANNOTATED_BLOCK],
+        reference=None,
+        params={NormalizeParam.PAGE_HEIGHT: NOTES_SHORT_HEIGHT_PX},
+    ),
+}
 
 
 class CapCase(NamedTuple):
@@ -224,10 +318,13 @@ class TestBookSizeTakesTheTextBlock:
             BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
             for height in FULL_HEIGHTS_PX
         ]
+
         width, height = WIDE_SCAN_PX
         pages.append(BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI))
+
         book = BookSize(measures=pages)
         expected = height * TEXT_WIDTH_PX / width
+
         for result in (book.by_the_book(current={}), book.measured(current={})):
             horizontal = result.get(NormalizeParam.MARGIN_INNER, 0) + result.get(NormalizeParam.MARGIN_OUTER, 0)
             vertical = result.get(NormalizeParam.MARGIN_TOP, 0) + result.get(NormalizeParam.MARGIN_BOTTOM, 0)
@@ -264,6 +361,29 @@ class TestBookSizeTakesTheTextBlock:
             BlockMeasure(width=width / 2, height=OUTLIER_HEIGHT_PX, line_height=None, keep_type=True),
         ]
         assert self.page_of(boxes) == pytest.approx((width, OUTLIER_HEIGHT_PX), abs=SIZE_TOLERANCE_PX)
+
+    def test_both_passes_apply_the_same_joint_constraint(self) -> None:
+        """Verify shared recipe inputs, template priority and manual dimension precedence."""
+        plugin = NormalizeBook(key=NORMALIZE_KEY)
+        assert plugin.common_inputs([{}, SMALLEST_AREA]) == SMALLEST_AREA
+
+        pages = [
+            BlockMeasure(width=width, height=height, line_height=SHAPE_LINE_PX, dpi=SHAPE_DPI)
+            for width, height in BLOCK_SHAPES
+        ]
+        book = BookSize(pages)
+        ordinary = book.by_the_book(current=SMALLEST_AREA)
+
+        template = BookSize(pages, reference=pages[-1])
+        assert template.by_the_book(current=SMALLEST_AREA) == template.by_the_book(current={})
+
+        fixed_width = {**SMALLEST_AREA, NormalizeParam.PAGE_WIDTH: WIDE_BLOCK_PX[0]}
+        assert NormalizeParam.PAGE_WIDTH not in book.by_the_book(current=fixed_width)
+
+        width, height = smallest_block(BLOCK_SHAPES, COMPACT_COVERAGE)
+        matching = BookSize([BlockMeasure(width=width, height=height, line_height=SHAPE_LINE_PX, dpi=SHAPE_DPI)])
+        assert ordinary == matching.by_the_book(current={})
+        assert book.measured(current=SMALLEST_AREA) == matching.measured(current={})
 
 
 class TestNormalizeBook:
@@ -419,3 +539,182 @@ class TestCommonInputs:
         assert plugin.common_inputs([explicit, {}]) == explicit
         with pytest.raises(ConflictError, match=NormalizeParam.BOOK_DPI.value):
             plugin.common_inputs([explicit, other, {}])
+
+
+class TestBookSizeByTheBook:
+    """Tests for BookSize.by_the_book."""
+
+    def test_illustration_only_book_fits_the_projected_block(self) -> None:
+        """Verify every box is kept when no page supplies a body font, fitting before adding margins."""
+        plate = BlockMeasure(
+            width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, line_height=None, keep_type=True, dpi=SHAPE_DPI
+        )
+        book = BookSize([plate])
+
+        fitted = book.by_the_book(
+            {
+                NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX,
+                NormalizeParam.MARGIN_INNER: PLATE_SIDE_MM,
+                NormalizeParam.MARGIN_OUTER: 0,
+                NormalizeParam.MARGIN_TOP: PLATE_TOP_MM,
+                NormalizeParam.MARGIN_BOTTOM: 0,
+            }
+        )
+
+        scale = MarginScale.from_dpi(SHAPE_DPI)
+        expected = FIXED_HEIGHT_PX * (FIXED_WIDTH_PX - scale.pixels(PLATE_SIDE_MM)) / FIXED_WIDTH_PX + scale.pixels(
+            PLATE_TOP_MM
+        )
+        assert fitted[NormalizeParam.PAGE_HEIGHT] == expected
+
+
+class TestPageSettingRetained:
+    """Tests for PageSetting.retained."""
+
+    def test_fonts_do_not_split_votes_for_the_existing_sheet(self) -> None:
+        """Verify the majority sheet is chosen before the line pitches of its ordinary pages are compared."""
+        version = make_page_version(page_id=make_page().id)
+
+        placed = [
+            evolve(
+                version,
+                params={
+                    NormalizeParam.PAGE_WIDTH: width,
+                    NormalizeParam.PAGE_HEIGHT: height,
+                    NormalizeParam.LINE_HEIGHT: pitch,
+                    NormalizeParam.KEEP_TYPE: keep,
+                },
+            )
+            for (width, height), pitch, keep in (
+                (TURNED_SHEET_PX, CHAPTER_PITCH_PX, False),
+                (TURNED_SHEET_PX, CHAPTER_PITCH_PX, False),
+                (BODY_SHEET_PX, RETAINED_PITCH_PX, False),
+                (BODY_SHEET_PX, CHAPTER_PITCH_PX, True),
+                (BODY_SHEET_PX, CHAPTER_PITCH_PX, True),
+            )
+        ]
+
+        assert PageSetting.retained([version, *placed]) == PageSetting(
+            width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, line_height=RETAINED_PITCH_PX
+        )
+        assert PageSetting.retained([version]) is None
+
+
+class TestBookSizeSetsNotesAside:
+    """Tests for BookSize.by_the_book on pages whose selection holds detached notes."""
+
+    @pytest.mark.parametrize('minimum_area', [True, False])
+    @pytest.mark.parametrize('width', [0, NOTES_NARROW_WIDTH_PX])
+    def test_repeated_footnotes_leave_book_height_alone(self, width: int, *, minimum_area: bool) -> None:
+        """Verify a mixed book with identical body print sizes the same before and after classification.
+
+        :param width: Optional fixed sheet width.
+        :type width: int
+        :param minimum_area: Request joint coverage.
+        :type minimum_area: bool
+        """
+        params: MetadataMap = {NormalizeParam.PAGE_WIDTH: width, NormalizeParam.MINIMUM_AREA: minimum_area}
+        regular = [ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - ANNOTATED_COUNT)
+
+        expected = BookSize(regular).by_the_book(params)
+        before = BookSize(regular + [COMPLETE_BLOCK] * ANNOTATED_COUNT).by_the_book(params)
+        after = BookSize(regular + [ANNOTATED_BLOCK] * ANNOTATED_COUNT)
+
+        assert before[NormalizeParam.PAGE_HEIGHT] > expected[NormalizeParam.PAGE_HEIGHT]
+        assert after.by_the_book(params) == expected
+        assert after.measured(params) == BookSize(regular).measured(params)
+
+    @pytest.mark.parametrize('case', COMPLETE_FRAME_CASES.values(), ids=COMPLETE_FRAME_CASES.keys())
+    def test_complete_frame_sizes_the_book_when_a_body_estimate_is_unsuitable(self, case: CompleteFrameCase) -> None:
+        """Verify the book is sized as if every annotated page had no body estimate.
+
+        :param case: The pages, the template and the parameters of the book.
+        :type case: CompleteFrameCase
+        """
+        complete = [COMPLETE_BLOCK if page is ANNOTATED_BLOCK else page for page in case.pages]
+        reference = COMPLETE_BLOCK if case.reference is ANNOTATED_BLOCK else case.reference
+
+        sized = BookSize(case.pages, reference=case.reference).by_the_book(case.params)
+
+        assert sized == BookSize(complete, reference=reference).by_the_book(case.params)
+
+    @pytest.mark.parametrize(
+        ('openings', 'annotated', 'height'),
+        [(0, ANNOTATED_COUNT, NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE), (1, 0, HEADED_FRAME_HEIGHT_PX)],
+    )
+    def test_running_head_on_every_page_belongs_to_the_ordinary_page(
+        self, openings: int, annotated: int, height: float
+    ) -> None:
+        """Verify a band every page sets aside neither disables the reserve nor reduces every page.
+
+        :param openings: Pages without a running head.
+        :type openings: int
+        :param annotated: Pages that also set aside notes.
+        :type annotated: int
+        :param height: Expected sheet height.
+        :type height: float
+        """
+        headed = evolve(ANNOTATED_BLOCK, height=HEADED_FRAME_HEIGHT_PX, note_min_scale=NOTE_RETAINED_SHARE)
+        noted = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
+        opening = evolve(ORDINARY_BLOCK, height=OPENING_HEIGHT_PX)
+        pages = [headed] * (NOTES_BOOK_LENGTH - annotated - openings) + [noted] * annotated + [opening] * openings
+
+        assert BookSize(pages).by_the_book(NO_MARGINS)[NormalizeParam.PAGE_HEIGHT] == height
+
+    @pytest.mark.parametrize('count', [1, ANNOTATED_COUNT, NOTES_BOOK_LENGTH // 2])
+    @pytest.mark.parametrize('minimum_area', [False, True])
+    def test_rare_notes_keep_their_reserve_after_statistical_selection(self, count: int, *, minimum_area: bool) -> None:
+        """Verify an excluded outlier still sets a lower bound when the reader limits reduction.
+
+        :param count: Number of tall pages, exactly half of the book among them, which still keeps the reserve.
+        :type count: int
+        :param minimum_area: Whether joint area optimisation runs.
+        :type minimum_area: bool
+        """
+        protected = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
+        ordinary = [ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - count)
+        book = BookSize(ordinary + [protected] * count)
+        params: MetadataMap = {
+            NormalizeParam.MINIMUM_AREA: minimum_area,
+            NormalizeParam.MARGIN_TOP: 0,
+            NormalizeParam.MARGIN_BOTTOM: 0,
+        }
+
+        assert book.by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE
+
+    @pytest.mark.parametrize('minimum_area', [False, True])
+    def test_ordinary_template_sets_no_note_reserve(self, *, minimum_area: bool) -> None:
+        """Verify an ordinary template sizes the book by itself even when annotated pages ask for a reserve.
+
+        :param minimum_area: Whether joint area optimisation runs.
+        :type minimum_area: bool
+        """
+        protected = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
+        book = BookSize([*[ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - 1), protected], reference=ORDINARY_BLOCK)
+        params: MetadataMap = {
+            NormalizeParam.MINIMUM_AREA: minimum_area,
+            NormalizeParam.MARGIN_TOP: 0,
+            NormalizeParam.MARGIN_BOTTOM: 0,
+        }
+
+        assert book.by_the_book(params)[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
+
+    @pytest.mark.parametrize('minimum_area', [False, True])
+    def test_note_reserve_follows_the_width_fit(self, *, minimum_area: bool) -> None:
+        """Verify a wide annotated page reserves its share of the height it keeps after the width fit.
+
+        :param minimum_area: Whether the width and the height are chosen jointly.
+        :type minimum_area: bool
+        """
+        wide = evolve(ANNOTATED_BLOCK, width=WIDE_NOTES_WIDTH_PX, note_min_scale=NOTE_RETAINED_SHARE)
+        book = BookSize([ORDINARY_BLOCK] * (NOTES_BOOK_LENGTH - 1) + [wide])
+        params: MetadataMap = {
+            **NO_MARGINS,
+            NormalizeParam.HEIGHT_COVERAGE: NOTES_COVERAGE,
+            NormalizeParam.MINIMUM_AREA: minimum_area,
+        }
+
+        automatic = book.by_the_book(params)
+        fixed = book.by_the_book({**params, NormalizeParam.PAGE_WIDTH: automatic[NormalizeParam.PAGE_WIDTH]})
+
+        assert automatic[NormalizeParam.PAGE_HEIGHT] == fixed[NormalizeParam.PAGE_HEIGHT]

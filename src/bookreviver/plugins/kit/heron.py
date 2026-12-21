@@ -16,6 +16,8 @@ from bookreviver.plugins.kit.pictures import PictureZones
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from numpy.typing import NDArray
+
     from bookreviver.ports.processing import ProcessorSettings
 
 # Model card, config.json and preprocessor_config.json at this revision specify the class
@@ -113,6 +115,32 @@ class Block:
         )
 
 
+def body_mask(blocks: list[Block], size: tuple[int, int]) -> NDArray[np.bool_]:
+    """Mark the pixels of the running text of a page, which lie in a body block and in no block of another kind.
+
+    A nested footnote can survive non-maximum suppression inside a larger paragraph, so every other kind is cleared
+    after all the body blocks are painted, and neither the order nor the number of overlapping blocks gives a vote.
+    The measure of the type and the verification of a flattened page both read the lines of this mask.
+
+    :param blocks: The blocks of the page, in the pixels of the image the model read.
+    :type blocks: list[Block]
+    :param size: Width and height of that image.
+    :type size: tuple[int, int]
+    :returns: A plane of the image that is true on the running text.
+    :rtype: NDArray[np.bool_]
+    """
+    width, height = size
+    mask = np.zeros((height, width), dtype=np.bool_)
+
+    for body in (True, False):
+        for block in blocks:
+            if (block.kind in BlockKind.body()) is body:
+                left, top, right, bottom = block.rect.pixel_bounds(width, height)
+                mask[top:bottom, left:right] = body
+
+    return mask
+
+
 def projection_bands(blocks: list[Block], *, columns: bool, join_touching: bool = False) -> list[list[Block]]:
     """Find maximal overlapping intervals on a single axis of the page.
 
@@ -127,9 +155,11 @@ def projection_bands(blocks: list[Block], *, columns: bool, join_touching: bool 
     """
     bands: list[list[Block]] = []
     end = 0.0
+
     for block in sorted(blocks, key=lambda b: b.rect.left if columns else b.rect.top):
         rect = block.rect
         start, extent = (rect.left, rect.width) if columns else (rect.top, rect.height)
+
         # Detection rectangles are half open. Touching edges admit a cut through neither interior.
         # Such a cut separates columns for reading order but leaves no gap
         # in their union when testing coverage along an axis.
@@ -137,6 +167,7 @@ def projection_bands(blocks: list[Block], *, columns: bool, join_touching: bool 
             bands.append([])
         bands[-1].append(block)
         end = max(end, start + extent)
+
     return bands
 
 

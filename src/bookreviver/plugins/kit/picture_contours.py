@@ -67,12 +67,15 @@ def _expanded_zone(path: cv2.typing.MatLike, x: NDArray[np.intp], y: NDArray[np.
     left, top, w, h = cv2.boundingRect(path)
     start, end = np.searchsorted(x, [left, left + w]).tolist()
     upper, lower = np.searchsorted(y, [top, top + h]).tolist()
+
     # Only this exterior is expanded, keeping the working masks at
     # detector resolution even when the page contains many figures.
     local = np.zeros((h, w), dtype=np.uint8)
     cv2.fillPoly(local, [path], ZONE_VALUE, offset=(-left, -top))
     part = local[np.ix_(y[upper:lower] - top, x[start:end] - left)]
+
     paths, _ = cv2.findContours(part, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(start, upper))
+
     return _polygon(paths[0], mode)
 
 
@@ -88,12 +91,15 @@ def trace_pictures(mask: Samples, size: tuple[int, int]) -> list[Zone]:
     """
     width, height = size
     rows, cols = mask.shape
+
     # Full-resolution masks already lie on the output grid. Suzuki border
     # following with collinear compression preserves their inclusive edges.
     axes = None if size == (cols, rows) else (_centres(width, cols), _centres(height, rows))
+
     regions: list[Zone] = []
     mode = ZoneMode.ADD
     pending = mask
+
     # Alternating exterior fills encode the exact set difference at each
     # nesting depth. A paper outline can itself enclose a diagonal stroke
     # connected to the outer rim. Component area alone cannot order those.
@@ -103,8 +109,10 @@ def trace_pictures(mask: Samples, size: tuple[int, int]) -> list[Zone]:
         for path in paths:
             cv2.fillPoly(covered, [path], ZONE_VALUE)
             regions.append(_polygon(path, mode) if axes is None else _expanded_zone(path, *axes, mode))
+
         # Every pass removes the current exterior boundary. Only strictly
         # enclosed pixels remain, so no depth limit or tolerance is needed.
         pending = np.asarray(cv2.subtract(covered, pending), dtype=np.uint8)
         mode = ZoneMode.REMOVE if mode is ZoneMode.ADD else ZoneMode.ADD
+
     return regions

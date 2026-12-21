@@ -298,10 +298,11 @@ class Content:
 class PagePlan:
     """Where a box stands on a page of the book, worked out in the pixels of the full page.
 
-    :ivar size: Width and height of the page, as the parameters give them or else as the box and its margins make.
-    :ivar area: The room the margins leave on the page.
+    :ivar pixels_per_mm: Pixels of the full page in a millimetre of its margins.
     :ivar margins: Left, top, right and bottom margin of the page in pixels, by the side of the book the page lies on.
     :ivar margin_names: The parameter that holds the margin of each side of the page, by the name of the side.
+    :ivar size: Width and height of the page, as the parameters give them or else as the box and its margins make.
+    :ivar area: The room the margins leave on the page.
     """
 
     def __init__(
@@ -327,11 +328,8 @@ class PagePlan:
         left_mm = params.margin_inner if self._inner_left else params.margin_outer
         right_mm = params.margin_outer if self._inner_left else params.margin_inner
 
-        if dpi is not None:
-            scale = MarginScale.from_dpi(dpi)
-        elif params.page_width:
-            scale = MarginScale.from_page(params.page_width, left_mm + right_mm)
-        else:
+        scale = MarginScale.of_sheet(dpi=dpi, page_width=params.page_width, side_margins_mm=left_mm + right_mm)
+        if scale is None:
             scale = MarginScale.from_block(block[0])
 
         self.pixels_per_mm = scale.pixels_per_mm
@@ -381,28 +379,33 @@ class PagePlan:
         """
         area = self.area
         free_x, free_y = area.width - width, area.height - height
+
         at_left = {
             HorizontalAlign.INNER: self._inner_left,
             HorizontalAlign.OUTER: not self._inner_left,
             HorizontalAlign.LEFT: True,
             HorizontalAlign.RIGHT: False,
         }.get(self._params.align_horizontal)
+
         # Resolve a centred half-pixel tie from the gutter on both sides.
         from_left = self._inner_left if at_left is None else at_left
         gap = self.margins[0] if from_left else self.margins[2]
         if at_left is None:
             gap += free_x / HALF
         horizontal = AxisPlacement(extent=width, gap=gap, reverse=not from_left)
+
         vertical = self._params.align_vertical
         if vertical is VerticalAlign.SCAN:
             vertical = VerticalAlign.from_gaps(
                 above=max(0.0, source_gaps[0] - self.margins[1]),
                 below=max(0.0, source_gaps[1] - self.margins[3]),
             )
+
         bottom = vertical is VerticalAlign.BOTTOM
         gap = self.margins[3] if bottom else self.margins[1]
         if vertical is VerticalAlign.CENTER:
             gap += free_y / HALF
+
         return horizontal, AxisPlacement(extent=height, gap=gap, reverse=bottom)
 
 
@@ -436,8 +439,10 @@ class Placing:
         self.bounds = (0, 0, width, height) if content is None else content.bounds(width, height)
         left, top, right, bottom = self.bounds
         self._block = image[top:bottom, left:right]
+
         reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
         known = step_input.input_data.get(VersionData.LINE_HEIGHT_PX)
+
         # A rejected sample (e.g. only footnotes) cannot establish the body pitch.
         # Exclude it from both the book median and this placement, keeping DPI conversion.
         if reference == NO_MEASUREMENT:
@@ -523,11 +528,13 @@ class Placing:
         :rtype: tuple[AxisPlacement, AxisPlacement]
         """
         area = self._plan.area
+
         # The minimum ratio is the largest isotropic scale satisfying both frame constraints.
         ratio = min(1.0, area.width / block[0], area.height / block[1])
         if ratio < 1 and not math.isclose(ratio, 1):
             self.factor *= ratio
             self.review = self.review or ReviewReason.TEXT_SIZE
+
         _, top, _, bottom = self.bounds
         conversion = self.factor / self._scale
         return self._plan.place(
@@ -611,12 +618,15 @@ class Placing:
         if content is not None:
             left, top, right, bottom = self.bounds
             found = Rect(left=left, top=top, width=right - left, height=bottom - top).scaled(1 / self._scale)
+
             # A manual placement replaces the frame on which Heron measured the body.
             measured = facts.get(VersionData.BODY_HEIGHT_PX)
             if content.from_input and isinstance(measured, int | float) and 0 < measured < found.height:
                 data[VersionData.BODY_HEIGHT_PX] = measured
                 data[VersionData.NOTE_MIN_SCALE] = facts.get(VersionData.NOTE_MIN_SCALE, 0.0)
+
             margin_left, margin_top, margin_right, margin_bottom = self._plan.margins
+
             data |= {
                 VersionData.CONTENT_BOX: found.to_data(),
                 VersionData.BLOCK_SCALE: self.factor,
@@ -650,7 +660,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='17',
+        version='19',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,
@@ -742,8 +752,10 @@ class Normalize(ModelProcessor):
         """
         scale = step_input.scale
         edit = step_input.edit
+
         if edit is not None and isinstance(edit.geometry, ContentBox):
             return Content(rect=edit.geometry.scaled(scale), confidence=MANUAL_CONFIDENCE, edited=True)
+
         facts = step_input.input_data
         if (frame := content_frame_of(facts, scale)) is not None:
             confidence = facts.get(VersionData.CONFIDENCE)
@@ -752,6 +764,7 @@ class Normalize(ModelProcessor):
                 confidence=float(confidence) if isinstance(confidence, int | float) else MANUAL_CONFIDENCE,
                 from_input=True,
             )
+
         if (found := FrameSearch(image, CropParams(), cut_edges_of(facts)).find()) is None:
             return None
         return Content(rect=found.rect, confidence=found.confidence)

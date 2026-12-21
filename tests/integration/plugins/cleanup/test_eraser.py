@@ -113,6 +113,7 @@ class TestEraser:
         output = run_step(fx_eraser, _page(tmp_path), tmp_path, {FILL: fill, OUTSIDE: False}, mask=_mask(tmp_path))
         assert output.image is not None
         erased = read_gray(output.image)
+
         expect(bool((erased[BRUSHED_ROWS, BRUSHED_COLUMNS] == expected).all()))
         expect(int(erased[0, 0]) == TONE)
         expect(int(erased[-1, -1]) == TONE)
@@ -135,8 +136,10 @@ class TestEraser:
             BRUSHED_ROWS.start - 30 : BRUSHED_ROWS.stop + 30, BRUSHED_COLUMNS.start - 30 : BRUSHED_COLUMNS.stop + 30
         ] = TONE
         image = save(Image.fromarray(page), tmp_path / PAGE_NAME)
+
         output = run_step(fx_eraser, image, tmp_path, {FILL: EraserFill.AROUND, OUTSIDE: False}, mask=_mask(tmp_path))
         assert output.image is not None
+
         assert bool((read_gray(output.image)[BRUSHED_ROWS, BRUSHED_COLUMNS] == TONE).all())
 
     def test_a_mask_of_another_size_is_resized_to_the_page(self, fx_eraser: Processor, tmp_path: Path) -> None:
@@ -150,11 +153,13 @@ class TestEraser:
         width, height = PAGE_PX
         small = np.full((height // 2, width // 2), TONE, dtype=np.uint8)
         image = save(Image.fromarray(small), tmp_path / PAGE_NAME)
+
         output = run_step(
             fx_eraser, image, tmp_path, {FILL: EraserFill.WHITE, OUTSIDE: False}, mask=_mask(tmp_path), scale=0.5
         )
         assert output.image is not None
         erased = read_gray(output.image)
+
         expect(
             bool(
                 (
@@ -178,15 +183,18 @@ class TestEraser:
         :type tmp_path: Path
         """
         facts = {VersionData.CONTENT_FRAME.value: FRAME, VersionData.SCAN_FRAME.value: FRAME}
+
         output = run_step(fx_eraser, _page(tmp_path), tmp_path, facts=facts)
         assert output.data[VersionData.SCAN_FRAME] == FRAME
         assert output.image is not None
         erased = read_gray(output.image)
         inside = erased[80:220, 100:300]
+
         expect(int(erased[0, 0]) == PAPER)
         expect(int(erased[-1, -1]) == PAPER)
         expect(int(erased[79, 150]) == PAPER)
         expect(bool((inside == TONE).sum() > 0.9 * inside.size))
+
         expect(output.review is None)
         expect(output.data[VersionData.CONTENT_FRAME] == FRAME)
         assert_expectations()
@@ -207,9 +215,11 @@ class TestEraser:
             VersionData.WIDTH_PX: width,
             VersionData.HEIGHT_PX: height,
         }
+
         output = run_step(fx_eraser, _page(tmp_path), tmp_path, facts=facts)
         assert output.image is not None
         erased = read_gray(output.image)
+
         expect(int(erased[0, 0]) == PAPER)
         expect(int(erased[height // 2, width // 2]) == TONE)
         assert_expectations()
@@ -272,9 +282,11 @@ class TestEraser:
         width, height = PAGE_PX
         page = np.full((height, width, 3), (200, 150, 100), dtype=np.uint8)
         image = save(Image.fromarray(page), tmp_path / PAGE_NAME)
+
         output = run_step(fx_eraser, image, tmp_path, {FILL: EraserFill.BLACK, OUTSIDE: False}, mask=_mask(tmp_path))
         assert output.image is not None
         erased = np.asarray(Image.open(output.image).convert('RGB'))
+
         expect(bool((erased[BRUSHED_ROWS, BRUSHED_COLUMNS] == INK).all()))
         expect(tuple(erased[0, 0]) == (200, 150, 100))
         expect(output.color_mode is ColorMode.COLOR)

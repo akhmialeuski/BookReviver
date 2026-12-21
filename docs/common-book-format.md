@@ -1,6 +1,6 @@
 # One sheet for text and illustrations
 
-In Geometry → Margins, leave **Page width** and **Page height** at zero for automatic sizing.
+In Geometry > Margins, leave **Page width** and **Page height** at zero for automatic sizing.
 Run Geometry on the whole book after changing its format. The participating recipes use the same
 measurements and share automatic sheet dimensions. Use the same margins in each recipe to give
 the text block the same space. Inner and outer margins follow the page side.
@@ -33,23 +33,25 @@ Tesseract measures. When both options are enabled they share one layout detectio
 Heron labels are predictions. The geometric test clips them to the selection and groups overlapping
 vertical intervals across all columns. Only outer bands consisting entirely of footnotes, page
 headers or page footers can be set aside. Overlapping text, tables, captions and pictures stay in
-the estimate. Without body text or an ordinary text page to compare with, the complete heights
-remain in use. A manually redrawn Margins frame replaces the estimate.
+the estimate. A band that more than half of the text pages set aside, such as a running head, counts
+as part of the ordinary page, so only a page that sets aside more than that is sized by its main
+text. A band on exactly half of the pages is not part of it. A manually redrawn Margins frame
+replaces the estimate.
 
 The complete frame is always rendered. For a reduction limit of 8%, the automatic height reserves
-at least 92% of each eligible annotated frame after type and resolution adjustment and any fixed
-width constraint. This lower bound applies even if the page falls outside the requested coverage.
-At 100% there is no reserve. These percentages concern height only. A narrow sheet, fixed height,
-reference page or previously rendered format on a partial run can still require more reduction.
-Check the size warnings after running the whole book.
+at least 92% of each eligible annotated frame after type and resolution adjustment and after the
+frame is fitted to the width of the sheet, fixed or automatic. This lower bound applies even if
+the page falls outside the requested coverage. At 100% there is no reserve. These percentages
+concern height only. A narrow sheet, fixed height, reference page or previously rendered format on
+a partial run can still require more reduction. Check the size warnings after running the whole book.
 
 For example, a test with 17 ordinary blocks and 7 annotated blocks from the same scan gave the
 following results. The full selection was 522 × 917 px and the body occupied 731 px vertically.
 
 | Maximum reduction | Sheet in pixels | Scale of the annotated page |
-| --- | --- | --- |
-| Off | 653 × 1048 | 100% |
-| 8% | 653 × 975 | 92.08% |
-| 100% | 653 × 862 | 79.76% |
+| ----------------- | --------------- | --------------------------- |
+| Off               | 653 × 1048      | 100%                        |
+| 8%                | 653 × 975       | 92.08%                      |
+| 100%              | 653 × 862       | 79.76%                      |
 
 The example uses repeated measurements from the repository fixture book_clean_page.jpg.

@@ -9,9 +9,6 @@ from bookreviver.plugins.kit.heron import Block, projection_bands
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# Docling Heron classes that may form a separate band outside the running text.
-PERIPHERAL_KINDS: frozenset[BlockKind] = frozenset({BlockKind.PAGE_HEADER, BlockKind.PAGE_FOOTER, BlockKind.FOOTNOTE})
-
 
 def _inside(region: Block, frame: Rect) -> Block | None:
     """Intersect in scan coordinates before looking for gaps across columns.
@@ -28,8 +25,10 @@ def _inside(region: Block, frame: Rect) -> Block | None:
     top = max(box.top, frame.top)
     right = min(box.left + box.width, frame.left + frame.width)
     bottom = min(box.top + box.height, frame.top + frame.height)
+
     if right <= left or bottom <= top:
         return None
+
     rect = Rect(left=left, top=top, width=right - left, height=bottom - top)
     return Block(region.kind, rect, region.score)
 
@@ -51,7 +50,7 @@ def body_height(regions: Sequence[Block], frame: Rect) -> float | None:
     # Project onto the vertical axis as in XY-cut. A mixed band stays intact:
     # a note in one column may share rows with body text in another column.
     bands = projection_bands(blocks, columns=False)
-    retained = [band for band in bands if any(block.kind not in PERIPHERAL_KINDS for block in band)]
+    retained = [band for band in bands if any(block.kind not in BlockKind.peripheral() for block in band)]
 
     first, last = retained[0], retained[-1]
     top = frame.top if first is bands[0] else min(block.rect.top for block in first)

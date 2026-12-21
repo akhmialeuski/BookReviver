@@ -4,12 +4,15 @@ import math
 from typing import Any
 
 import pytest
+from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import UnsupportedTransformError
 from bookreviver.domain.geometry import (
+    PINS_MISSING,
     BrushStrokes,
     EditorKind,
+    LayoutRegion,
     Line,
     Mesh,
     Point,
@@ -26,6 +29,7 @@ from bookreviver.domain.geometry import (
     geometry_from_data,
 )
 from bookreviver.domain.ids import StorageKey
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.page_steps import PageEdit
 
 # The left half of a spread 2200 px wide and 1561 px high
@@ -41,6 +45,12 @@ ZONE_ADD: Zone = Zone(mode=ZoneMode.ADD, points=(Point(x=0, y=0), Point(x=100, y
 # A stroke of the brush of the eraser: a radius and a short path
 STROKE: Stroke = Stroke(radius=12.5, points=(Point(x=1, y=2), Point(x=30, y=40)))
 ZONE_REMOVE: Zone = Zone(mode=ZoneMode.REMOVE, points=(Point(x=10, y=10), Point(x=20, y=10), Point(x=20, y=20)))
+# A block the person moved from where the step found it, which keeps the frame it was found at
+PIN: LayoutRegion = LayoutRegion(
+    kind=BlockKind.TEXT,
+    rect=Rect(left=16, top=20, width=160, height=60),
+    source=Rect(left=16, top=20, width=160, height=40),
+)
 # Doubling the size, as a page is made at twice its resolution
 DOUBLING: tuple[float, ...] = (2, 0, 0, 0, 2, 0, 0, 0, 1)
 # The right half of the spread starts 1100 px from the left edge
@@ -170,6 +180,7 @@ class TestGeometryFromData:
             CURVES,
             Regions(),
             Regions(zones=(ZONE_ADD, ZONE_REMOVE)),
+            Regions(blocks=(PIN,), refresh_blocks=True),
             BrushStrokes(),
             BrushStrokes(strokes=(STROKE, Stroke(radius=2, points=(Point(x=5, y=5),)))),
         ],
@@ -184,6 +195,7 @@ class TestGeometryFromData:
             'mesh',
             'no-zones',
             'zones',
+            'pinned-blocks',
             'no-strokes',
             'strokes',
         ],
@@ -197,6 +209,20 @@ class TestGeometryFromData:
         :type shape: Rect | Quad | Line | Rotation | SplitChoice | Mesh | Regions | BrushStrokes
         """
         assert geometry_from_data(shape.editor, shape.to_data()) == shape
+
+    @pytest.mark.parametrize(
+        'data',
+        [{'zones': [], 'refresh_blocks': True}, {'zones': [], 'blocks': [], 'refresh_blocks': True}],
+        ids=['flag-without-blocks', 'flag-with-no-pin'],
+    )
+    def test_regions_that_refresh_blocks_without_a_pin_are_rejected(self, data: dict[str, Any]) -> None:
+        """Reject the flag that keeps the corrected blocks when there is none to keep, which no editor sends.
+
+        :param data: The data of the regions under test.
+        :type data: dict[str, Any]
+        """
+        with pytest.raises(ValueError, match=PINS_MISSING):
+            geometry_from_data(EditorKind.REGIONS, data)
 
 
 class TestMesh:
@@ -287,6 +313,49 @@ class TestRegions:
         half = Regions(zones=(ZONE_ADD,)).scaled(0.5)
         assert [point.x for point in half.zones[0].points] == [0.0, 50.0, 50.0]
 
+    @pytest.mark.parametrize(
+        ('refresh_blocks', 'source'),
+        [(True, PIN.source), (False, None)],
+        ids=['pinned-keeps-the-found-frame', 'fixed-order-drops-it'],
+    )
+    def test_the_found_frame_is_stored_only_for_a_pinned_block(
+        self, source: Rect | None, *, refresh_blocks: bool
+    ) -> None:
+        """Verify only a page whose other blocks the step finds again keeps where each corrected block was found.
+
+        :param source: The found frame expected after a round trip through the data.
+        :type source: Rect | None
+        :param refresh_blocks: Whether the step finds the other blocks again.
+        :type refresh_blocks: bool
+        """
+        regions = Regions(blocks=(PIN,), refresh_blocks=refresh_blocks)
+
+        stored = Regions.from_data(regions.to_data())
+
+        assert stored.blocks == (evolve(PIN, source=source),)
+
+    def test_scaling_the_regions_scales_both_frames_of_a_pin_and_keeps_the_flag(self) -> None:
+        """Verify a pinned block brought down to a preview keeps its corrected and its found frame."""
+        half = Regions(blocks=(PIN,), refresh_blocks=True).scaled(0.5)
+
+        assert half == Regions(
+            blocks=(
+                LayoutRegion(
+                    kind=BlockKind.TEXT,
+                    rect=Rect(left=8, top=10, width=80, height=30),
+                    source=Rect(left=8, top=10, width=80, height=20),
+                ),
+            ),
+            refresh_blocks=True,
+        )
+
+    def test_a_flag_that_is_not_a_bool_is_rejected(self) -> None:
+        """Reject a truthy value in place of the flag, which the stored data would not match."""
+        flag: Any = 'yes'
+
+        with pytest.raises(TypeError, match='refresh_blocks'):
+            Regions(blocks=(PIN,), refresh_blocks=flag)
+
     def test_the_hash_of_the_edit_follows_the_zones(self) -> None:
         """Verify a changed zone gives a changed hash, so the page versions that read it differ."""
         one, two = (PageEdit.hash_of(Regions(zones=zones), None) for zones in ((ZONE_ADD,), (ZONE_REMOVE,)))
@@ -331,8 +400,11 @@ class TestSplitChoice:
             geometry_from_data(kind, {})
 
 
-def test_pixel_bounds_cover_intersecting_cells_only() -> None:
-    """Include subpixel slivers and clip at both edges without inventing pixels."""
-    assert Rect(left=1.75, top=-2, width=0.5, height=3).pixel_bounds(3, 2) == (1, 0, 3, 1)
-    assert Rect(left=-5, top=2, width=4, height=1).pixel_bounds(3, 2) == (0, 2, 0, 2)
-    assert Rect(left=3, top=0, width=1, height=4).pixel_bounds(3, 2) == (3, 0, 3, 2)
+class TestRectPixelBounds:
+    """Tests for Rect.pixel_bounds."""
+
+    def test_pixel_bounds_cover_intersecting_cells_only(self) -> None:
+        """Include subpixel slivers and clip at both edges without inventing pixels."""
+        assert Rect(left=1.75, top=-2, width=0.5, height=3).pixel_bounds(3, 2) == (1, 0, 3, 1)
+        assert Rect(left=-5, top=2, width=4, height=1).pixel_bounds(3, 2) == (0, 2, 0, 2)
+        assert Rect(left=3, top=0, width=1, height=4).pixel_bounds(3, 2) == (3, 0, 3, 2)

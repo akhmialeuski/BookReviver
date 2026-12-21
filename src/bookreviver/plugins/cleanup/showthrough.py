@@ -52,25 +52,30 @@ def reconstruct(
     """
     active = np.ones_like(gray) if selection is None else np.ascontiguousarray(selection)
     source = np.ascontiguousarray(gray)
+
     low, high, _, _ = cv2.minMaxLoc(source, mask=active)
     if low == high:
         return ink, None
+
     # Otsu maximizes between-class variance on real text-area samples. No intensity
     # tuned to a particular scanner or paper colour enters the marker threshold.
     threshold, _ = cv2.thresholdWithMask(
         source, np.empty_like(source), active, BLACK, WHITE, cv2.THRESH_BINARY | cv2.THRESH_OTSU
     )
+
     # Connected-component selection is binary geodesic reconstruction at convergence.
     # Keep every weak pixel connected to a marker, including diagonal serifs. A print
     # component crossing the selection boundary is never split or discarded.
     marker = (source <= threshold) & ink & (active != 0)
     if not marker.any():
         return ink, None
+
     count, components = cv2.connectedComponents(ink.astype(np.uint8), connectivity=INK_CONNECTIVITY)
     labels = np.asarray(components, dtype=np.int32)
     keep = np.zeros(count, dtype=np.bool_)
     keep[labels[marker | (ink & (active == 0))]] = True
     excluded = count - BACKGROUND_ONLY_LABELS - int(np.count_nonzero(keep))
+
     rescued = 0
     if excluded and recognize is not None:
         # Recognise before suppression so a detached accent still contributes to its
@@ -79,5 +84,6 @@ def reconstruct(
         remaining = count - BACKGROUND_ONLY_LABELS - int(np.count_nonzero(keep))
         rescued = excluded - remaining
         excluded = remaining
+
     evidence = Reconstruction(threshold=float(threshold), excluded_components=excluded, rescued_components=rescued)
     return (keep[labels] if excluded else ink), evidence

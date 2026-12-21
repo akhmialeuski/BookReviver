@@ -12,15 +12,18 @@ import {
   readResult,
   sourceSize,
 } from '@/features/processing/results';
+import { writeRegions } from '@/features/processing/shapes';
 
 describe('readResult', () => {
-  it('reads ordered block frames without copying confidence into a manual edit', () => {
+  it('reads ordered block frames with the confidence of those the step found, which no manual edit keeps', () => {
     const block = { kind: 'title', rect: { left: 20, top: 40, width: 500, height: 60 } };
     const found = readChainResult([
-      { data: { layout_blocks: [{ ...block, score: 0.9 }] } },
+      { data: { layout_blocks: [{ ...block, score: 0.9 }, block] } },
       { data: {} },
     ]);
-    expect(found?.blocks).toEqual([block]);
+
+    expect(found?.blocks).toEqual([{ ...block, score: 0.9 }, block]);
+    expect(writeRegions({ zones: [], blocks: found?.blocks ?? [] }).blocks).toEqual([block, block]);
     expect(readResult({ data: { layout_blocks: [] } }).blocks).toEqual([]);
   });
   it('reads the angle, the confidence and whether the step left the page alone', () => {

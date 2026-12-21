@@ -1,25 +1,8 @@
 """Shared pixel coverage of automatic and hand-drawn printed layout blocks."""
 
-from bookreviver.domain.geometry import Rect
+from bookreviver.domain.geometry import LayoutRegion, Rect
+from bookreviver.domain.layout import BlockKind
 
-# Only regions explicitly classified as print are evidence of missing ink.
-PRINT_KINDS = frozenset(
-    {
-        'text',
-        'list_item',
-        'title',
-        'section_header',
-        'caption',
-        'footnote',
-        'page_header',
-        'page_footer',
-        'page_number',
-        'formula',
-        'code',
-    }
-)
-KIND_KEY = 'kind'
-RECT_KEY = 'rect'
 type Area = tuple[slice, slice]
 
 
@@ -43,14 +26,18 @@ def print_areas(
     """
     if not isinstance(blocks, list):
         return {}
+
     height, width = shape[:2]
     areas: dict[int, Area] = {}
     for index, block in enumerate(blocks):
-        if not isinstance(block, dict) or block.get(KIND_KEY) not in PRINT_KINDS:
+        if not isinstance(block, dict) or block.get(LayoutRegion.KIND_KEY) not in BlockKind.printed():
             continue
-        rect = Rect.from_data(block[RECT_KEY]).scaled(scale)
+
+        rect = Rect.from_data(block[LayoutRegion.RECT_KEY]).scaled(scale)
         placed = Rect(left=rect.left + dx, top=rect.top + dy, width=rect.width, height=rect.height)
         left, top, right, bottom = placed.pixel_bounds(width=width, height=height)
+
         if left < right and top < bottom:
             areas[index] = slice(top, bottom), slice(left, right)
+
     return areas

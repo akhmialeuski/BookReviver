@@ -1,12 +1,12 @@
-"""Compare the ordered sweep to exact enumeration of coverage subsets."""
+"""Tests for the smallest block that holds a share of the pages, checked against every subset of a small book."""
 
-from itertools import combinations, combinations_with_replacement
+from itertools import combinations, combinations_with_replacement, product
 
 import pytest
 
-from bookreviver.domain.margins import NormalizeParam
-from bookreviver.plugins.geometry.block_fit import smallest_block
-from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize, NormalizeBook
+from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.margins import MarginScale
+from bookreviver.plugins.geometry.block_fit import SheetConstraint, smallest_block
 
 PORTRAIT = (400, 800)
 SQUARE = (600, 600)
@@ -16,44 +16,93 @@ WIDE = (900, 600)
 SHAPES = (SHORT, PORTRAIT, SQUARE, LANDSCAPE, WIDE)
 BOOK_LENGTH = 5
 COVERAGE = 80.0
-LINE_PITCH = 30
-TARGET_DPI = 254
-AUTO = {NormalizeParam.HEIGHT_COVERAGE.value: COVERAGE, NormalizeParam.MINIMUM_AREA.value: True}
+PRINT_DPI = 254
+SHEET_WIDTH = 500
+SHEET_HEIGHT = 700
+SIDES_MM = 20.0
+VERTICAL_MM = 30.0
+EXTENTS = (160, 520, 1100)
 
 
-@pytest.mark.parametrize(('percentage', 'required'), [(50, 3), (COVERAGE, 4), (100, BOOK_LENGTH)])
-def test_exact_minimum_for_every_small_book(percentage: float, required: int) -> None:
-    """Compare with every subset including duplicate boxes and ties on one axis.
+class TestSmallestBlock:
+    """Tests for smallest_block."""
 
-    :param percentage: Percentage of text pages to fit without shrinking.
-    :type percentage: float
-    :param required: Corresponding minimum page count.
-    :type required: int
-    """
-    for book in combinations_with_replacement(SHAPES, BOOK_LENGTH):
-        candidates = []
-        for subset in combinations(book, required):
-            width = max(w for w, _ in subset)
-            height = max(h for _, h in subset)
-            candidates.append((width * height, width, height))
-        _, width, height = min(candidates)
-        assert smallest_block(book, percentage) == (width, height)
-        assert smallest_block(book[::-1], percentage) == (width, height)
+    @pytest.mark.parametrize(('percentage', 'required'), [(50, 3), (COVERAGE, 4), (100, BOOK_LENGTH)])
+    def test_exact_minimum_for_every_small_book(self, percentage: float, required: int) -> None:
+        """Compare with every subset including duplicate boxes and ties on one axis.
+
+        :param percentage: Percentage of text pages to fit without shrinking.
+        :type percentage: float
+        :param required: Corresponding minimum page count.
+        :type required: int
+        """
+        for book in combinations_with_replacement(SHAPES, BOOK_LENGTH):
+            candidates = []
+            for subset in combinations(book, required):
+                width = max(w for w, _ in subset)
+                height = max(h for _, h in subset)
+                candidates.append((width * height, width, height))
+            _, width, height = min(candidates)
+            assert smallest_block(book, percentage) == (width, height)
+            assert smallest_block(book[::-1], percentage) == (width, height)
 
 
-def test_both_passes_apply_the_same_joint_constraint() -> None:
-    """Verify shared recipe inputs, template priority and manual dimension precedence."""
-    plugin = NormalizeBook(key='geometry.normalize')
-    assert plugin.common_inputs([{}, AUTO]) == AUTO
-    pages = [
-        BlockMeasure(width=width, height=height, line_height=LINE_PITCH, dpi=TARGET_DPI) for width, height in SHAPES
-    ]
-    book = BookSize(pages)
-    ordinary = book.by_the_book(current=AUTO)
-    template = BookSize(pages, reference=pages[-1])
-    assert template.by_the_book(current=AUTO) == template.by_the_book(current={})
-    assert NormalizeParam.PAGE_WIDTH not in book.by_the_book(current={**AUTO, NormalizeParam.PAGE_WIDTH: WIDE[0]})
-    width, height = smallest_block(SHAPES, COVERAGE)
-    matching = BookSize([BlockMeasure(width=width, height=height, line_height=LINE_PITCH, dpi=TARGET_DPI)])
-    assert ordinary == matching.by_the_book(current={})
-    assert book.measured(current=AUTO) == matching.measured(current={})
+class TestSheetConstraint:
+    """Tests for SheetConstraint.fit."""
+
+    @pytest.mark.parametrize('dpi', [0, PRINT_DPI])
+    @pytest.mark.parametrize('fixed_width', [False, True])
+    def test_largest_uniform_fit(self, dpi: int, *, fixed_width: bool) -> None:
+        """Verify a reduced block fills its constrained axis and keeps the original aspect ratio.
+
+        :param dpi: Calibrated or nominal print scale.
+        :type dpi: int
+        :param fixed_width: Constrain horizontal extent instead of vertical.
+        :type fixed_width: bool
+        """
+        rule = SheetConstraint(
+            width=SHEET_WIDTH if fixed_width else 0,
+            height=0 if fixed_width else SHEET_HEIGHT,
+            sides=SIDES_MM,
+            vertical=VERTICAL_MM,
+            dpi=dpi,
+        )
+
+        for width, height in product(EXTENTS, repeat=2):
+            wide, tall = rule.fit((width, height))
+
+            assert wide / tall == pytest.approx(width / height)
+            assert wide <= width
+            assert tall <= height
+
+            scale = MarginScale.from_dpi(dpi) if dpi else MarginScale.from_block(wide)
+            if fixed_width:
+                occupied, limit = wide + scale.pixels(SIDES_MM), SHEET_WIDTH
+            else:
+                occupied, limit = tall + scale.pixels(VERTICAL_MM), SHEET_HEIGHT
+
+            if wide < width:
+                assert occupied == pytest.approx(limit)
+            else:
+                assert occupied <= limit
+
+    @pytest.mark.parametrize(('width', 'height'), [(SHEET_WIDTH, 0), (0, SHEET_HEIGHT)])
+    def test_fixed_sheet_needs_positive_printable_area(self, width: int, height: int) -> None:
+        """Verify a fixed dimension the margins consume is refused with the side and the margins named.
+
+        :param width: Fixed width or zero.
+        :type width: int
+        :param height: Fixed height or zero.
+        :type height: int
+        """
+        scale = MarginScale.from_dpi(PRINT_DPI)
+        rule = SheetConstraint(
+            width=width,
+            height=height,
+            sides=scale.millimetres(SHEET_WIDTH),
+            vertical=scale.millimetres(SHEET_HEIGHT),
+            dpi=PRINT_DPI,
+        )
+
+        with pytest.raises(ConflictError, match=f'of {width or height} px .* mm of margins'):
+            rule.fit((SHEET_WIDTH, SHEET_HEIGHT))

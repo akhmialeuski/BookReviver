@@ -5,10 +5,11 @@ from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
+from attrs import Factory, define
 
 from bookreviver.plugins.cleanup.density import KEEP_STAINS, TwoDyes, three_dyes
-from bookreviver.plugins.kit.cv_image import COLOR_PLANES, WHITE
-from bookreviver.plugins.kit.illumination import paper_field
+from bookreviver.plugins.kit.cv_image import COLOR_PLANES
+from bookreviver.plugins.kit.illumination import divide_light, paper_field
 from bookreviver.plugins.kit.pictures import fitted_light, level_light
 
 if TYPE_CHECKING:
@@ -22,6 +23,28 @@ if TYPE_CHECKING:
     from bookreviver.plugins.kit.pictures import Planes
 
 
+@define
+class InkEvidence:
+    """What the binarization of a page found out on the way, which its version records.
+
+    The layer of the text of a mixed page shares it with the whole page, so what the text layer finds reaches the
+    version without being copied back.
+
+    :ivar threshold: The threshold Otsu found, or None for another method or before it runs.
+    :ivar picture_grid: The grid an enlarged mixed page maps its pictures by, or None when the pictures keep the cells
+                        of the scan.
+    :ivar recovered: The layout blocks whose print the step brought back after the stains or the show-through took it.
+    :ivar reconstruction: What the suppression of the show-through kept and removed, or None when it did not run.
+    :ivar check: What the recognition of the text said of the smoothing, or None when the smoothing was not checked.
+    """
+
+    threshold: float | None = None
+    picture_grid: PictureGrid | None = None
+    recovered: list[int] = Factory(list)
+    reconstruction: Reconstruction | None = None
+    check: SmoothingCheck | None = None
+
+
 class ScanTones:
     """Share the paper estimate within one page and keep a separate, unmodified source for illustrations.
 
@@ -29,39 +52,44 @@ class ScanTones:
     :ivar page: The sheet at the resolution of the output, never changed, from which the pictures are taken.
     :ivar area: The rows and the columns of the sheet the scan covers.
     :ivar params: The parameters of the step.
-    :ivar threshold: The threshold Otsu found, or None for another method or before it runs.
-    :ivar picture_grid: The grid an enlarged mixed page maps its pictures by, or None when the pictures keep the cells
-                        of the scan.
     :ivar artwork: The pictures kept out of the paper estimate and of the neighbourhoods of a local threshold, or None
                    when nothing is kept out.
-    :ivar recovered: The layout blocks whose print the step brought back after the stains or the show-through took it.
-    :ivar reconstruction: What the suppression of the show-through kept and removed, or None when it did not run.
-    :ivar check: What the recognition of the text said of the smoothing, or None when the smoothing was not checked.
+    :ivar evidence: What the binarization found out on the way, which the version records.
     :ivar corrected: The sheet with its shadows corrected, or the sheet itself when no correction is asked.
     :ivar gray: The corrected sheet in one channel.
     """
 
-    def __init__(self, raster: OutputRaster, params: CommonParams) -> None:
+    def __init__(
+        self,
+        raster: OutputRaster,
+        params: CommonParams,
+        *,
+        page: Samples | None = None,
+        artwork: Samples | None = None,
+        evidence: InkEvidence | None = None,
+    ) -> None:
         """Keep the input at output resolution.
 
         :param raster: Enlarged scan and its placement.
         :type raster: OutputRaster
         :param params: Choices for stain removal and pictures.
         :type params: CommonParams
+        :param page: The sheet to read, or None for the sheet of the raster.
+        :type page: Samples | None
+        :param artwork: The pictures kept out of the paper estimate, or None when nothing is kept out.
+        :type artwork: Samples | None
+        :param evidence: What another reading of the same page records, to share with it, or None for a reading of
+                         its own.
+        :type evidence: InkEvidence | None
         """
         # Never overwrite the colour original. Mixed mode and Heron still need the source
         # artwork even when the classifier reads corrected reflectance.
         self.raster = raster
-        self.page = raster.page
+        self.page = raster.page if page is None else page
         self.area = raster.area
         self.params = params
-
-        self.threshold: float | None = None
-        self.picture_grid: PictureGrid | None = None
-        self.artwork: Samples | None = None
-        self.recovered: list[int] = []
-        self.reconstruction: Reconstruction | None = None
-        self.check: SmoothingCheck | None = None
+        self.artwork = artwork
+        self.evidence = InkEvidence() if evidence is None else evidence
 
     @cached_property
     def background(self) -> Samples | Planes:
@@ -89,8 +117,7 @@ class ScanTones:
         """
         if not self.params.illumination_span:
             return self.page
-        values = cv2.divide(self.page[self.area], np.maximum(self.background, 1), scale=WHITE)
-        return self.raster.sheet(np.asarray(values, dtype=np.uint8))
+        return self.raster.sheet(divide_light(self.page[self.area], self.background))
 
     @cached_property
     def gray(self) -> Samples:

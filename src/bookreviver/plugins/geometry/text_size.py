@@ -12,7 +12,6 @@ from tesserocr import PT
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
-from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.text_scale import NO_MEASUREMENT, PERCENT
@@ -20,7 +19,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.body_height import body_height
 from bookreviver.plugins.kit.base import ModelProcessor
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, content_frame_of, settle_review
-from bookreviver.plugins.kit.heron import detect, install_layout_model
+from bookreviver.plugins.kit.heron import body_mask, detect, install_layout_model
 from bookreviver.plugins.kit.tess import (
     ANY_CONFIDENCE,
     FULL_CONFIDENCE,
@@ -34,6 +33,7 @@ from bookreviver.plugins.kit.tess import (
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
     from tesserocr import PyTessBaseAPI
 
     from bookreviver.plugins.kit.heron import Block
@@ -41,12 +41,19 @@ if TYPE_CHECKING:
 
 
 MINIMUM_EVIDENCE = 1
+# The keys of the statistics of one character under REFERENCE_GLYPHS: how many glyphs were read and their median height
+GLYPH_COUNT: str = 'count'
+GLYPH_HEIGHT: str = 'height'
 type LineBox = tuple[int, int, int, int]
 
 
 @define
 class GlyphEvidence:
-    """Accepted heights indexed by character and by the parent Tesseract text line."""
+    """Accepted heights indexed by character and by the parent Tesseract text line.
+
+    :ivar characters: Heights of the accepted symbols, by their character.
+    :ivar lines: Heights of the accepted symbols, by the box of the line of text they stand on.
+    """
 
     characters: dict[str, list[float]] = field(factory=dict)
     lines: dict[LineBox, list[float]] = field(factory=dict)
@@ -88,9 +95,16 @@ class TypeParams(LanguageParams):
     """Compare like characters, regardless of leading or the proportion of capitals.
 
     :ivar letter: The character whose height is measured.
+    :ivar additional_letters: Characters printed at the height of the letter in this typeface, measured with it.
+    :ivar minimum_count: Fewest matching symbols that may set the size.
+    :ivar minimum_lines: Fewest distinct lines of text the matching symbols must stand on.
+    :ivar balance_lines: Whether each line of text weighs the same, by the median of the medians of the lines.
+    :ivar minimum_confidence: Least confidence of Tesseract, in percent, at which a symbol is measured.
     :ivar body_only: Whether only the paragraphs and list items Docling Heron finds are measured.
     :ivar source_dpi: Resolution of the scan that replaces the one it recorded, or zero to keep that one.
     :ivar trust_letter: Whether the measured letter sets the size even where it disagrees with the resolution.
+    :ivar max_note_reduction: How far, in percent, a page with detached notes may be reduced so that the book is
+                              sized by its main text, zero to size it by the complete selection.
     """
 
     letter: str = Field(
@@ -159,40 +173,15 @@ class TypeParams(LanguageParams):
     )
 
 
-def _body_symbol(regions: list[Block], x: float, y: float) -> bool:
-    """Accept only centres classified unambiguously as body type.
-
-    :param regions: Heron detections in scan coordinates.
-    :type regions: list[Block]
-    :param x: Symbol centre column.
-    :type x: float
-    :param y: Symbol centre row.
-    :type y: float
-    :returns: Whether the centre belongs to body regions alone.
-    :rtype: bool
-    """
-    # A nested footnote can survive non-maximum suppression inside a larger
-    # paragraph. Subtract the union of non-body regions from the body union
-    # so neither the order nor the number of overlapping boxes gives a vote.
-    found = False
-    for region in regions:
-        box = region.rect
-        if box.left <= x < box.left + box.width and box.top <= y < box.top + box.height:
-            if region.kind not in BlockKind.body():
-                return False
-            found = True
-    return found
-
-
-def _heights(engine: PyTessBaseAPI, params: TypeParams, regions: list[Block] | None, scale: float) -> GlyphEvidence:
+def _heights(engine: PyTessBaseAPI, params: TypeParams, body: NDArray[np.bool_] | None, scale: float) -> GlyphEvidence:
     """Filter recognized symbol boxes by their centres in scan coordinates.
 
     :param engine: Page OCR engine, restricted to the selected frame.
     :type engine: PyTessBaseAPI
     :param params: Reference characters and recognition limits.
     :type params: TypeParams
-    :param regions: Layout regions or None for Tesseract segmentation.
-    :type regions: list[Block] | None
+    :param body: The running text of the page as Docling Heron finds it, or None for the segmentation of Tesseract.
+    :type body: NDArray[np.bool_] | None
     :param scale: Preview scale.
     :type scale: float
     :returns: Full-resolution heights grouped by character and line.
@@ -212,14 +201,14 @@ def _heights(engine: PyTessBaseAPI, params: TypeParams, regions: list[Block] | N
             continue
         if symbol.Confidence(SYMBOL_LEVEL) < params.minimum_confidence:
             continue
-        if regions is None and symbol.BlockType() != PT.FLOWING_TEXT:
+        if body is None and symbol.BlockType() != PT.FLOWING_TEXT:
             continue
 
         left, top, right, bottom = symbol.BoundingBox(SYMBOL_LEVEL)
         # Centre membership counts a glyph once even when neighbouring detections overlap.
         # A clipped ascender alone cannot bring a title or a footnote into the body.
         x, y = (left + right) / 2, (top + bottom) / 2
-        if regions is None or _body_symbol(regions, x, y):
+        if body is None or body[int(y), int(x)]:
             heights.add(letter, symbol.BoundingBox(LINE_LEVEL), (bottom - top) / scale)
 
     return heights
@@ -307,18 +296,28 @@ class TextSize(ModelProcessor, ModelUser):
                 engine.SetImage(page)
                 if frame:
                     engine.SetRectangle(left, top, right - left, bottom - top)
+
                 estimate = params.max_note_reduction > 0 and frame is not None
                 regions = detect(page, self.settings) if params.body_only or estimate else []
                 if estimate:
-                    selected = Rect(left=left, top=top, width=right - left, height=bottom - top)
-                    data.update(_note_fields(regions, selected, step_input.scale, params.max_note_reduction))
-                groups = _heights(engine, params, regions if params.body_only else None, step_input.scale)
+                    data.update(
+                        _note_fields(
+                            regions,
+                            Rect(left=left, top=top, width=right - left, height=bottom - top),
+                            step_input.scale,
+                            params.max_note_reduction,
+                        )
+                    )
+
+                body = body_mask(regions, page.size) if params.body_only else None
+                groups = _heights(engine, params, body, step_input.scale)
         data[VersionData.REFERENCE_GLYPHS] = {
-            key: {'count': len(values), 'height': median(values)} for key, values in groups.characters.items()
+            key: {GLYPH_COUNT: len(values), GLYPH_HEIGHT: median(values)} for key, values in groups.characters.items()
         }
 
         lines = len(groups.lines)
         sufficient = groups.count >= params.minimum_count and lines >= params.minimum_lines
+
         data[VersionData.REFERENCE_HEIGHT] = (
             groups.height(balance_lines=params.balance_lines) if sufficient else NO_MEASUREMENT
         )

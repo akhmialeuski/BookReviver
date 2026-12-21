@@ -1,22 +1,27 @@
 import { ArrowDownIcon, ArrowUpIcon, PinOffIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { boundsOf, newZone, sameFrame } from '@/features/editors/regions';
+import { boundsOf, isDetection, newZone, readingNumberOf } from '@/features/editors/regions';
 import { type LayoutBlock, type Size, ZoneMode } from '@/features/processing/shapes';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
 
 /**
- * The toolbar of the blocks of a page in reading order: the list to pick a block from, its kind, its place in the order,
- * and the buttons that add a block and take one away.
+ * The toolbar of the blocks of a page: the list to pick a block from, its kind, its place in the list, and the buttons
+ * that add a block and take one away.
  *
- * Every change saves the whole list of blocks, so the order the reader leaves is the order the page is read in.
+ * Every change saves the whole list. Without pins the list is the whole page, so the order the reader leaves is the
+ * order the page is read in. With pins the list holds only the pinned corrections, the step orders them with the
+ * blocks it finds again, and releasing the last pin leaves no list at all.
  */
 
 const labels = MESSAGES.editors.regions;
 /** The kind of a block the reader adds, which they change in the toolbar once it stands on the page. */
-const NEW_BLOCK_KIND = 'text';
+export const NEW_BLOCK_KIND = 'text';
 const field = 'h-8 max-w-40 rounded-md border border-input bg-background px-2 text-sm';
 
-/** The list is the reading order itself. Reordering never sorts the frames by position again. */
+/**
+ * Without pins the list is the reading order itself, with pins the order the step reads the pinned blocks among the
+ * rest. Reordering never sorts the frames by position again.
+ */
 export function BlockToolbar({
   blocks,
   pinned,
@@ -68,9 +73,10 @@ export function BlockToolbar({
         <option value="">
           {pinned ? labels.pinned : labels.overview} ({blocks.length})
         </option>
-        {blocks.map(({ kind }, index) => (
+        {blocks.map((block, index) => (
           <option key={String(index + 1)} value={index}>
-            {index + 1}. {labels.blockNames[kind] ?? kind}
+            {readingNumberOf(block, index, { order: detected, pinned })}.{' '}
+            {labels.blockNames[block.kind] ?? block.kind}
           </option>
         ))}
       </select>
@@ -86,11 +92,7 @@ export function BlockToolbar({
         >
           <option value="">{labels.pinMore}</option>
           {detected.map((block, i) => (
-            <option
-              key={String(i + 1)}
-              value={i}
-              disabled={blocks.some((item) => sameFrame(item, block))}
-            >
+            <option key={String(i + 1)} value={i} disabled={!isDetection(block, blocks)}>
               {i + 1}. {labels.blockNames[block.kind] ?? block.kind}
             </option>
           ))}

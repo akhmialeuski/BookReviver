@@ -25,9 +25,9 @@ The image is remapped by ``FlatteningField``, and the mesh file it writes is sto
 the version the transform ``mesh(key)``.
 """
 
-from typing import TYPE_CHECKING, Annotated, Literal, override
+from functools import cached_property
+from typing import TYPE_CHECKING, Annotated, Literal, Self, override
 
-from attrs import frozen
 from pydantic import ConfigDict, Field, RootModel, Tag
 
 from bookreviver.core.plugins import ModelUser
@@ -76,15 +76,6 @@ MATCHED_CELLS: str = 'cells'
 NOT_CONFIGURED: str = 'The method uvdoc needs the models directory of the settings, which this processor was not given.'
 
 
-@frozen
-class VerificationContext:
-    """Shared page scale, model location and result metadata for the entire comparison."""
-
-    scale: float
-    settings: ProcessorSettings | None
-    data: dict[str, object]
-
-
 class BendParams(Params):
     """How much of a bend is worth correcting, whichever way it is found.
 
@@ -120,6 +111,8 @@ class TextLinesParams(ResidualParams):
     """The bend found by the curves of the lines of text.
 
     :ivar method: The lines of text.
+    :ivar separate_diagonals: Whether lines that touch only at a corner are kept apart, by reading the ink in
+                              four-connectivity.
     :ivar min_lines: Fewest lines the bend is taken from.
     """
 
@@ -147,6 +140,8 @@ class TextLinesParams(ResidualParams):
 class PageEdgesParams(ResidualParams):
     """The bend found by the top and the bottom edge of the sheet.
 
+    :ivar independent_gutters: Whether each of the four corners of the sheet has a curled end of its own width, over the
+                               other gutter widths.
     :ivar auto_gutter: Whether the width of each curled end is measured on its edge, over the width given by hand.
     :ivar gutter_percent: Share of each end of an edge fitted on its own, zero for one curve across the sheet.
     :ivar method: The edges of the sheet.
@@ -192,10 +187,15 @@ class UvDocParams(BendParams):
     """The bend found by the UVDoc network.
 
     :ivar verify_table: Whether a ruled table must keep its cells and come out more rectangular.
-    :ivar verification_columns: The columns of equal width the rows of text are measured in, each on its own.
+    :ivar separate_diagonals: Whether lines that touch only at a corner are kept apart, by reading the ink in
+                              four-connectivity.
+    :ivar verification_columns: The columns of equal width the rows of text are measured in, each on its own, or zero
+                                for the columns of the body that Heron finds.
     :ivar verification_span: Width in pixels of the light correction the rows and the grids are measured on, zero for
                              none.
     :ivar compare_methods: Whether the method that leaves the straightest rows of text is kept.
+    :ivar independent_gutters: Whether each of the four corners of the sheet has a curled end of its own width, over the
+                               other gutter widths.
     :ivar auto_gutter: Whether the width of each curled end is measured on its edge when the methods are compared.
     :ivar gutter_percent: Share of each end of an edge fitted on its own when the methods are compared, zero for one
                           curve across the sheet.
@@ -283,74 +283,156 @@ class UvDocParams(BendParams):
             return body.measure(image, span, separate_diagonals=self.separate_diagonals, field=field)
         return ColumnLines.measure(image, self.verification_columns, span, separate_diagonals=self.separate_diagonals)
 
-    def verify(
+
+class PageCheck:
+    """One page under the UVDoc method: its source columns, measured once, and the checks of a candidate against them.
+
+    :ivar image: The samples of the page.
+    :ivar params: The parameters of the step, which say what is checked and how the lines are measured.
+    :ivar settings: What the application told the processor about the machine, where the model of the body columns is.
+    :ivar data: Data of the version being made, into which the checks record what they measured.
+    :ivar span: Width in pixels of the light correction the lines and the grids are measured on, at the scale of the
+                image.
+    """
+
+    def __init__(
         self,
         image: Samples,
-        flat: Samples,
-        found: Flattening,
+        params: UvDocParams,
         *,
-        context: VerificationContext,
-    ) -> ReviewReason | None:
-        """Check the requested kind of visual evidence before saving the warp.
+        scale: float,
+        settings: ProcessorSettings | None,
+        data: dict[str, object],
+    ) -> None:
+        """Hold the page and what its checks share.
 
-        :param image: Input scan.
+        :param image: The samples of the page.
         :type image: Samples
-        :param flat: Corrected candidate.
+        :param params: The parameters of the step.
+        :type params: UvDocParams
+        :param scale: Size of the image the step reads over the size of the full image.
+        :type scale: float
+        :param settings: What the application told the processor about the machine.
+        :type settings: ProcessorSettings | None
+        :param data: Data of the version being made.
+        :type data: dict[str, object]
+        """
+        self.image = image
+        self.params = params
+        self.settings = settings
+        self.data = data
+        self.span = params.verification_span * scale
+
+    @classmethod
+    def of_uvdoc(
+        cls,
+        image: Samples,
+        params: TextLinesParams | PageEdgesParams | UvDocParams,
+        *,
+        scale: float,
+        settings: ProcessorSettings | None,
+        data: dict[str, object],
+    ) -> Self | None:
+        """Start the checks of a page whose step runs the UVDoc method, the one method whose candidate is checked.
+
+        :param image: The samples of the page.
+        :type image: Samples
+        :param params: The parameters of the step, of whichever method it runs.
+        :type params: TextLinesParams | PageEdgesParams | UvDocParams
+        :param scale: Size of the image the step reads over the size of the full image.
+        :type scale: float
+        :param settings: What the application told the processor about the machine.
+        :type settings: ProcessorSettings | None
+        :param data: Data of the version being made.
+        :type data: dict[str, object]
+        :returns: The checks of the page, or None for another method.
+        :rtype: Self | None
+        """
+        if not isinstance(params, UvDocParams):
+            return None
+
+        return cls(image, params, scale=scale, settings=settings, data=data)
+
+    @cached_property
+    def body(self) -> BodyColumns | None:
+        """The body columns Heron finds, when the step measures the lines in them and not in columns of equal width.
+
+        :returns: The columns, or None when the step names a number of columns of equal width.
+        :rtype: BodyColumns | None
+        """
+        return BodyColumns.detect(self.image, self.settings) if not self.params.verification_columns else None
+
+    @cached_property
+    def source(self) -> ColumnLines:
+        """The lines of the scan in each column, measured once for every candidate, with their count recorded.
+
+        :returns: The lines of the source.
+        :rtype: ColumnLines
+        """
+        original = self.params.measure(self.image, self.span, self.body)
+
+        if self.body is not None:
+            self.data[VersionData.DEWARP_COLUMN_LINES] = [len(column) for column in original.columns]
+
+        return original
+
+    def measure(self, raster: Samples, field: FlatteningField) -> ColumnLines:
+        """Measure a candidate in the columns of the source, mapped back through its field.
+
+        :param raster: The candidate, remapped flat.
+        :type raster: Samples
+        :param field: The backward map of the candidate.
+        :type field: FlatteningField
+        :returns: The lines of the candidate.
+        :rtype: ColumnLines
+        """
+        return self.params.measure(raster, self.span, self.body, field)
+
+    def verify(self, flat: Samples, found: Flattening) -> ReviewReason | None:
+        """Check the kind of evidence the step asks for before the warp is saved.
+
+        :param flat: The corrected candidate.
         :type flat: Samples
-        :param found: Candidate mapping.
+        :param found: The mapping of the candidate.
         :type found: Flattening
-        :param context: Scale, models and diagnostics for this page.
-        :type context: VerificationContext
-        :returns: Reason to retain the input or None on success.
+        :returns: Why the source is kept, or None when the candidate passed.
         :rtype: ReviewReason | None
         """
-        data = context.data
-        if self.verify_table:
-            return self._check_table(image, flat, found, context)
+        if self.params.verify_table:
+            return self._check_table(flat, found)
 
-        if self.verify_text and not self.compare_methods:
-            span = self.verification_span * context.scale
-            body = BodyColumns.detect(image, context.settings) if not self.verification_columns else None
-            original = self.measure(image, span, body)
+        if not self.params.verify_text or self.params.compare_methods:
+            return None
 
-            if body is not None:
-                data[VersionData.DEWARP_COLUMN_LINES] = [len(c) for c in original.columns]
+        method = self.params.method.value
+        score = self.source.score(self.measure(flat, found.field), found.field)
+        self.data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE if isinstance(score, ReviewReason) else method
 
-            candidate = self.measure(flat, span, body, found.field)
-            score = original.score(candidate, found.field)
+        if isinstance(score, ReviewReason):
+            return score
 
-            data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE if isinstance(score, ReviewReason) else self.method.value
-            if isinstance(score, ReviewReason):
-                return score
-
-            data[VersionData.DEWARP_RMS] = {KEPT_SOURCE: row_error(original.rows), self.method.value: score}
+        self.data[VersionData.DEWARP_RMS] = {KEPT_SOURCE: row_error(self.source.rows), method: score}
 
         return None
 
-    def _check_table(
-        self, image: Samples, flat: Samples, found: Flattening, context: VerificationContext
-    ) -> ReviewReason | None:
+    def _check_table(self, flat: Samples, found: Flattening) -> ReviewReason | None:
         """Keep the correction only if the cells of the ruled table match and became more rectangular.
 
-        :param image: Input scan.
-        :type image: Samples
-        :param flat: Corrected candidate.
+        :param flat: The corrected candidate.
         :type flat: Samples
-        :param found: Candidate mapping.
+        :param found: The mapping of the candidate.
         :type found: Flattening
-        :param context: Scale of the page, and the diagnostics that get the errors of the two grids once their
-            cells match.
-        :type context: VerificationContext
-        :returns: Reason to retain the input or None on success.
+        :returns: Why the source is kept, or None when the table came out more rectangular.
         :rtype: ReviewReason | None
         """
-        check = check_grid(image, flat, found.field, self.verification_span * context.scale)
+        check = check_grid(self.image, flat, found.field, self.span)
+
         if check.matched is not None:
             before, after = check.matched
-            context.data[VersionData.GRID_ERRORS] = {
+            self.data[VersionData.GRID_ERRORS] = {
                 MATCHED_CELLS: len(before.cells),
                 KEPT_SOURCE: before.error,
-                self.method.value: after.error,
+                self.params.method.value: after.error,
             }
 
         return check.reason
@@ -441,13 +523,15 @@ class Dewarp(ModelProcessor, ModelUser):
         image = read_samples(step_input.image)
         color_mode = color_mode_of(image, step_input.input_data)
         data = image_data(image, step_input.input_data, color_mode) | source_size_data(image, step_input.scale)
-        context = VerificationContext(step_input.scale, self.settings, data)
+        page = PageCheck.of_uvdoc(image, params, scale=step_input.scale, settings=self.settings, data=data)
+
         shape = None if step_input.edit is None else step_input.edit.geometry
         manual = shape.scaled(step_input.scale) if isinstance(shape, Mesh) else None
 
         found: Flattening | Unfound
         flat: Samples | None = None
         local = isinstance(params, PageEdgesParams) and params.local_mesh
+
         if manual is not None:
             found = Flattening(
                 field=FlatteningField.from_mesh(manual, image.shape[1], local=local),
@@ -455,8 +539,8 @@ class Dewarp(ModelProcessor, ModelUser):
                 lines=len(manual.rows),
                 confidence=MANUAL_CONFIDENCE,
             )
-        elif isinstance(params, UvDocParams) and params.compare_methods and not params.verify_table:
-            found, flat = self._compare(params, image, color_mode, context)
+        elif page is not None and page.params.compare_methods and not page.params.verify_table:
+            found, flat = self._compare(page, color_mode)
         else:
             found = self._search(params, image)
 
@@ -476,8 +560,7 @@ class Dewarp(ModelProcessor, ModelUser):
         target = step_input.workdir / DEWARPED_IMAGE_NAME
         if flat is None:
             flat = found.field.remap(image, color_mode)
-        verification = params if manual is None and isinstance(params, UvDocParams) else None
-        if verification and (reason := verification.verify(image, flat, found, context=context)):
+        if manual is None and page is not None and (reason := page.verify(flat, found)):
             data[VersionData.SKIPPED] = True
             return self._unchanged(step_input, color_mode, data, reason)
 
@@ -511,29 +594,17 @@ class Dewarp(ModelProcessor, ModelUser):
         if found.confidence is not None:
             data[VersionData.CONFIDENCE] = found.confidence
 
-    def _compare(
-        self, params: UvDocParams, image: Samples, mode: ColorMode, context: VerificationContext
-    ) -> tuple[Flattening | Unfound, Samples | None]:
+    def _compare(self, page: PageCheck, mode: ColorMode) -> tuple[Flattening | Unfound, Samples | None]:
         """Rank independent 2-D and line-based fits on the same source raster.
 
-        :param params: Limits for automatic selection.
-        :type params: UvDocParams
-        :param image: Original scan.
-        :type image: Samples
+        :param page: The page, its parameters and its source lines.
+        :type page: PageCheck
         :param mode: Interpolation mode for this raster.
         :type mode: ColorMode
-        :param context: Scale, models and diagnostics for this page.
-        :type context: VerificationContext
         :returns: Winning field and verified raster, or a review reason and no raster.
         :rtype: tuple[Flattening | Unfound, Samples | None]
         """
-        data = context.data
-        span = params.verification_span * context.scale
-        body = BodyColumns.detect(image, context.settings) if not params.verification_columns else None
-        original = params.measure(image, span, body)
-        if body is not None:
-            data[VersionData.DEWARP_COLUMN_LINES] = [len(c) for c in original.columns]
-
+        params, image, data, original = page.params, page.image, page.data, page.source
         rows = original.rows
         data[VersionData.DEWARP_CHOICE] = KEPT_SOURCE
 
@@ -568,7 +639,7 @@ class Dewarp(ModelProcessor, ModelUser):
                 continue
 
             raster = fit.field.remap(image, mode)
-            candidate = params.measure(raster, span, body, fit.field)
+            candidate = page.measure(raster, fit.field)
             score = original.score(candidate, fit.field, require_improvement=False)
             if not isinstance(score, ReviewReason):
                 scores[choice.method.value] = score

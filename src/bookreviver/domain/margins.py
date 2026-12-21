@@ -116,6 +116,27 @@ class MarginScale:
         """
         return cls(page_width / (NOMINAL_BLOCK_MM + side_margins_mm))
 
+    @classmethod
+    def of_sheet(cls, *, dpi: float | None, page_width: float, side_margins_mm: float) -> Self | None:
+        """Take the scale the sheet of a page gives: its resolution when it has one, else the width of the book page.
+
+        :param dpi: Resolution of the page after its box is scaled, or None or zero when the page has none.
+        :type dpi: float | None
+        :param page_width: Width in pixels of the page of the book, or zero when the box decides it.
+        :type page_width: float
+        :param side_margins_mm: The two side margins together, in millimetres.
+        :type side_margins_mm: float
+        :returns: The scale, or None when the sheet gives neither, and the content box alone can give one.
+        :rtype: Self | None
+        """
+        if dpi:
+            return cls.from_dpi(dpi)
+
+        if page_width:
+            return cls.from_page(page_width, side_margins_mm)
+
+        return None
+
     def pixels(self, millimetres: float) -> float:
         """Give the pixels a length of the paper takes.
 
@@ -139,7 +160,12 @@ class MarginScale:
 
 @frozen(kw_only=True)
 class AxisPlacement:
-    """One dimension of a block measured from the chosen sheet edge."""
+    """One dimension of a block measured from the chosen sheet edge.
+
+    :ivar extent: Length of the block along the axis.
+    :ivar gap: Distance of the block from the edge of the sheet it is measured from.
+    :ivar reverse: Whether that edge is the right or the bottom one, so the gap is taken from the far end.
+    """
 
     extent: float
     gap: float

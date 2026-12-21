@@ -182,3 +182,20 @@ class TestTextLineSearch:
         expect(bool(np.allclose(coefficients, clean, atol=PLACE_TOLERANCE_PX)))
         expect(deviation < PLACE_TOLERANCE_PX)
         assert_expectations()
+
+    def test_diagonal_contact_is_optional(self, fx_search: type) -> None:
+        """A corner between two rows must not force the lines to merge in four-connectivity.
+
+        :param fx_search: The class under test.
+        :type fx_search: type
+        """
+        scan = np.full((600, 400), 255, dtype=np.uint8)
+        scan[260:266, 40:360] = 0
+        scan[270:276, 40:360] = 0
+        scan[266:268, 90] = 0
+        scan[268:270, 91] = 0
+
+        search = fx_search(scan)
+
+        assert len(search.find()) == 1
+        assert len(search.find(separate_diagonals=True)) == 2

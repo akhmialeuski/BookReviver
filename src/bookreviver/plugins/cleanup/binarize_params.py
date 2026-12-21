@@ -1,4 +1,8 @@
-"""The parameters of ``cleanup.binarize``: one model for each method, chosen by the ``method`` the form names."""
+"""The parameters of ``cleanup.binarize``: one model for each method, chosen by the ``method`` the form names.
+
+They and the limits of the form lie below both the step and its thresholds, which read them, so neither of the two
+imports the other for them.
+"""
 
 from typing import Annotated, Any, Final, Literal, Self
 
@@ -12,7 +16,6 @@ from bookreviver.plugins.cleanup.density import (
     ink_weights,
     three_dyes,
 )
-from bookreviver.plugins.cleanup.thresholds import MIN_WINDOW_PX, THICKNESS_LIMIT
 from bookreviver.plugins.kit.base import (
     METHOD_TITLE,
     HexColour,
@@ -21,6 +24,10 @@ from bookreviver.plugins.kit.base import (
 )
 from bookreviver.plugins.kit.tess import LanguageParams
 
+# What the thickness slider spans, each way
+THICKNESS_LIMIT: int = 50
+# The least window of a method
+MIN_WINDOW_PX: int = 3
 MAX_WINDOW_PX: int = 301
 MAX_ENLARGEMENT: float = 4.0
 # Zero keeps the resolution of the scan, and no scan is made below the least resolution
@@ -39,6 +46,9 @@ BLUE_STAIN_RGB: Final[str] = '#3F7FDF'
 METHOD_DESCRIPTION: Final[str] = 'How the ink is parted from the paper'
 K_TITLE: Final[str] = 'Coefficient k'
 DEFAULT_METHOD: Final[BinarizationMethod] = BinarizationMethod.SAUVOLA
+# The parameter of the versions of the SBB method before its batch became a setting of the machine, which a stored
+# recipe may still hold
+LEGACY_BATCH_PARAM: Final[str] = 'patch_batch'
 
 
 def _method(method: BinarizationMethod) -> Any:
@@ -294,7 +304,10 @@ class IsolatedWindow(WindowParams):
 
 
 class SauvolaParams(SensitiveParams, IsolatedWindow):
-    """Sauvola, a threshold for each neighbourhood."""
+    """Sauvola, a threshold for each neighbourhood.
+
+    :ivar method: Sauvola.
+    """
 
     model_config = ConfigDict(title='Sauvola')
 
@@ -302,7 +315,10 @@ class SauvolaParams(SensitiveParams, IsolatedWindow):
 
 
 class WolfParams(SensitiveParams, IsolatedWindow):
-    """Wolf, Sauvola with the contrast of the whole page."""
+    """Wolf, Sauvola with the contrast of the whole page.
+
+    :ivar method: Wolf.
+    """
 
     model_config = ConfigDict(title='Wolf')
 
@@ -310,7 +326,10 @@ class WolfParams(SensitiveParams, IsolatedWindow):
 
 
 class ISauvolaParams(SensitiveParams):
-    """ISauvola, Sauvola for a stained page."""
+    """ISauvola, Sauvola for a stained page.
+
+    :ivar method: ISauvola.
+    """
 
     model_config = ConfigDict(title='ISauvola')
 
@@ -318,7 +337,10 @@ class ISauvolaParams(SensitiveParams):
 
 
 class GatosParams(SensitiveParams):
-    """Gatos, a surface of the background under the ink."""
+    """Gatos, a surface of the background under the ink.
+
+    :ivar method: Gatos.
+    """
 
     model_config = ConfigDict(title='Gatos')
 
@@ -326,7 +348,11 @@ class GatosParams(SensitiveParams):
 
 
 class NickParams(SensitiveParams, IsolatedWindow):
-    """NICK, for pages of pale ink, whose coefficient is below zero."""
+    """NICK, for pages of pale ink, whose coefficient is below zero.
+
+    :ivar method: NICK.
+    :ivar k: How far under the mean of the neighbourhood the threshold lies, more so the further below zero.
+    """
 
     model_config = ConfigDict(title='NICK')
 
@@ -341,7 +367,10 @@ class NickParams(SensitiveParams, IsolatedWindow):
 
 
 class SuParams(WindowParams):
-    """Su, which follows the edges of the strokes."""
+    """Su, which follows the edges of the strokes.
+
+    :ivar method: Su.
+    """
 
     model_config = ConfigDict(title='Su')
 
@@ -349,7 +378,10 @@ class SuParams(WindowParams):
 
 
 class BradleyParams(IsolatedWindow):
-    """Bradley, the mean of the neighbourhood."""
+    """Bradley, the mean of the neighbourhood.
+
+    :ivar method: Bradley.
+    """
 
     model_config = ConfigDict(title='Bradley')
 
@@ -360,19 +392,12 @@ class NeuralParams(CommonParams):
     """SBB ink probabilities on overlapping colour patches.
 
     :ivar method: The SBB network.
-    :ivar patch_batch: How many patches one call of the model takes.
     :ivar blend_tiles: Whether overlapping patches average their probabilities across the seams.
     :ivar probability: Probability of ink above which a pixel is a stroke.
     """
 
     model_config = ConfigDict(title='SBB neural network')
     method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
-    patch_batch: int = Field(
-        default=1,
-        ge=1,
-        title='Patches per model call',
-        description='A larger batch uses more memory. One processes one patch at a time.',
-    )
     blend_tiles: bool = Field(
         default=False,
         title='Blend overlapping patches',
@@ -385,6 +410,20 @@ class NeuralParams(CommonParams):
         title='Minimum ink probability',
         description='Equal odds at 0.5. Lower to retain faint strokes. The model downloads once and runs locally.',
     )
+
+    @model_validator(mode='before')
+    @classmethod
+    def drop_legacy_batch(cls, raw: object) -> object:
+        """Leave out the batch that a recipe saved before the batch became a setting of the machine.
+
+        :param raw: The parameters as a recipe or a form gives them.
+        :type raw: object
+        :returns: The parameters without the legacy batch, or the value as it came when it is not a mapping.
+        :rtype: object
+        """
+        if isinstance(raw, dict):
+            return {name: value for name, value in raw.items() if name != LEGACY_BATCH_PARAM}
+        return raw
 
 
 BinarizeChoice = Annotated[

@@ -21,6 +21,7 @@ from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.cleanup.density import FITTED_STAIN
 from bookreviver.plugins.cleanup.despeckle import MAX_STRENGTH
 from bookreviver.plugins.kit.base import COLOUR_FORMAT
+from bookreviver.plugins.kit.cv_image import BLACK, WHITE
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import StepInput
@@ -93,15 +94,15 @@ PROPERTIES: str = 'properties'
 CONST: str = 'const'
 # The fields each method of the form shows beside the ones every method has
 WINDOW_FIELDS: dict[str, set[str]] = {
-    'otsu': {'text_threshold'},
-    'neural': {'probability', 'patch_batch', 'blend_tiles'},
-    'sauvola': {'isolate_pictures', WINDOW, K},
-    'wolf': {'isolate_pictures', WINDOW, K},
+    'otsu': {TEXT_THRESHOLD},
+    'neural': {'probability', 'blend_tiles'},
+    'sauvola': {ISOLATE_PICTURES, WINDOW, K},
+    'wolf': {ISOLATE_PICTURES, WINDOW, K},
     'isauvola': {WINDOW, K},
     'gatos': {WINDOW, K},
-    'nick': {'isolate_pictures', WINDOW, K},
+    'nick': {ISOLATE_PICTURES, WINDOW, K},
     'su': {WINDOW},
-    'bradley': {'isolate_pictures', WINDOW},
+    'bradley': {ISOLATE_PICTURES, WINDOW},
 }
 COMMON_FIELDS: set[str] = {
     MODE,
@@ -109,20 +110,20 @@ COMMON_FIELDS: set[str] = {
     'guard_text',
     'suppress_showthrough',
     'protect_faint_symbols',
-    'illumination_span',
-    'edge_ink',
+    ILLUMINATION_SPAN,
+    EDGE_INK,
     STAIN_RGB,
-    'bound_stains',
+    BOUND_STAINS,
     TWO_STAINS,
     SECOND_STAIN_RGB,
-    'paper_rgb',
+    PAPER_RGB,
     INK_RGB,
     ORIGINAL_PICTURES,
     'picture_contours',
-    'heron_pictures',
+    HERON_PICTURES,
     'use_layout_pictures',
     'thickness',
-    'smooth',
+    SMOOTH,
     'preserve_strokes',
     'verify_smoothing',
     'language',
@@ -179,6 +180,29 @@ def _rectangle(rows: slice, columns: slice, mode: ZoneMode) -> Regions:
         (columns.start, rows.stop),
     )
     return Regions(zones=(Zone(mode=mode, points=tuple(Point(x=x, y=y) for x, y in corners)),))
+
+
+# A page with a picture plate at its left edge, a faded letter beside it and the tones of both
+PLATE_PAGE_WIDTH, PLATE_PAGE_HEIGHT = 390, 525
+EDGE = 143
+PLATE_PAPER = (243, 229, 194)
+DARK_PLATE = (35, 40, 70)
+LIGHT_PLATE = (255, 232, 154)
+STROKE = (EDGE, 40, EDGE + 5, 280)
+DOT = (EDGE, 26, EDGE + 5, 31)
+# Neutral print attenuates each paper channel by the same fraction.
+INK_TRANSMISSION = 0.5
+NEUTRAL_INK = tuple(round(channel * INK_TRANSMISSION) for channel in PLATE_PAPER)
+LOCAL_WINDOW_PX = 41
+
+CALIBRATED_PAPER = '#F3E5C2'
+CALIBRATED_INK = '#828282'
+RUST = '#BB5D38'
+BLUE = '#3F7FDF'
+RUST_SPOT = (EDGE + 25, 63, EDGE + 32, 70)
+BLUE_SPOT = (EDGE + 60, 63, EDGE + 68, 71)
+
+CAPTION_INK = (180, 180, 180)
 
 
 class TestStainSeparation:
@@ -591,7 +615,7 @@ class TestBinarize:
         """
         truth = text_ink()
         image = save(Image.fromarray(lit_unevenly(truth)), tmp_path / PAGE_NAME)
-        output = run_step(fx_binarize, image, tmp_path, {'smooth': True})
+        output = run_step(fx_binarize, image, tmp_path, {SMOOTH: True})
         assert output.image is not None
         assert _f_measure(read_gray(output.image), truth) >= MIN_F_MEASURE
 
@@ -1179,3 +1203,143 @@ class TestPlacedScan:
         assert output.image is not None
         with Image.open(output.image) as page:
             np.testing.assert_array_equal(page.convert('RGB'), expected)
+
+
+class TestBinarizeBesidePictures:
+    """Tests for Binarize.run beside a picture whose original tones are kept."""
+
+    @pytest.mark.parametrize(
+        'classifier',
+        [
+            {METHOD: SAUVOLA, WINDOW: LOCAL_WINDOW_PX, ISOLATE_PICTURES: True},
+            {METHOD: OTSU, TEXT_THRESHOLD: True},
+            {METHOD: OTSU, TEXT_THRESHOLD: True, ILLUMINATION_SPAN: LOCAL_WINDOW_PX},
+        ],
+    )
+    @pytest.mark.parametrize('two_stains', [False, True])
+    def test_colour_separation_preserves_neighbouring_ink(
+        self, tmp_path: Path, classifier: dict[str, object], *, two_stains: bool
+    ) -> None:
+        """The physical pigment on a plate must not change a neighbouring faded letter.
+
+        :param tmp_path: Folder for original and processed pages.
+        :type tmp_path: Path
+        :param classifier: Text threshold and light correction settings.
+        :type classifier: dict[str, object]
+        :param two_stains: Number of stain references used by the density model.
+        :type two_stains: bool
+        """
+        source = tmp_path / 'plate.png'
+        plate = Block(BlockKind.PICTURE, Rect(left=0, top=0, width=EDGE, height=PLATE_PAGE_HEIGHT), None)
+
+        facts = {
+            VersionData.BLOCKS.value: [],
+            VersionData.PICTURE_REGIONS.value: Regions(zones=(plate.zone(),)).to_data(),
+        }
+        params = {
+            **classifier,
+            MODE: MIXED,
+            ORIGINAL_PICTURES: True,
+            STAIN_STRENGTH: FITTED_STAIN,
+            TWO_STAINS: two_stains,
+        }
+
+        texts = []
+        thresholds = []
+        for colour in (DARK_PLATE, LIGHT_PLATE):
+            scan = Image.new('RGB', (PLATE_PAGE_WIDTH, PLATE_PAGE_HEIGHT), PLATE_PAPER)
+            scan.paste(colour, (0, 0, EDGE, PLATE_PAGE_HEIGHT))
+            scan.paste(NEUTRAL_INK, STROKE)
+            scan.paste(NEUTRAL_INK, DOT)
+            scan.save(source)
+
+            output = run_on(Binarize(), source, tmp_path, params, facts=facts)
+            assert output.image is not None
+            if classifier[METHOD] is OTSU:
+                thresholds.append(output.data[VersionData.THRESHOLD])
+            with Image.open(output.image) as page:
+                np.testing.assert_array_equal(np.asarray(page)[:, :EDGE], np.asarray(scan)[:, :EDGE])
+                np.testing.assert_array_equal(np.asarray(page.crop(DOT)), BLACK)
+                np.testing.assert_array_equal(np.asarray(page.crop(STROKE)), BLACK)
+                texts.append(np.asarray(page)[:, EDGE:])
+
+        np.testing.assert_array_equal(texts[0], texts[1])
+        if thresholds:
+            assert thresholds[0] == thresholds[1]
+
+    def test_calibrated_grey_ink_on_yellow_paper(self, tmp_path: Path) -> None:
+        """Calibrate a stroke whose spectral transmittance differs from neutral ink.
+
+        :param tmp_path: Directory of the yellow scan and its binary output.
+        :type tmp_path: Path
+        """
+        source = tmp_path / 'yellow.png'
+        scan = Image.new('RGB', (PLATE_PAGE_WIDTH, PLATE_PAGE_HEIGHT), CALIBRATED_PAPER)
+        expected = Image.new('L', scan.size, WHITE)
+
+        for mark in (STROKE, DOT):
+            scan.paste(CALIBRATED_INK, mark)
+            expected.paste(BLACK, mark)
+
+        scan.paste(RUST, RUST_SPOT)
+        scan.paste(BLUE, BLUE_SPOT)
+        scan.save(source)
+
+        params = {
+            METHOD: SAUVOLA,
+            WINDOW: LOCAL_WINDOW_PX,
+            STAIN_STRENGTH: FITTED_STAIN,
+            TWO_STAINS: True,
+            PAPER_RGB: CALIBRATED_PAPER,
+            INK_RGB: CALIBRATED_INK,
+            STAIN_RGB: RUST,
+            SECOND_STAIN_RGB: BLUE,
+        }
+
+        output = run_on(Binarize(), source, tmp_path, params)
+        assert output.image is not None
+
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(page.convert('L'), expected)
+
+    @pytest.mark.parametrize('covered', [False, True])
+    @pytest.mark.parametrize('plate_colour', [DARK_PLATE, LIGHT_PLATE])
+    def test_otsu_keeps_caption_outside_empty_frame(
+        self, tmp_path: Path, plate_colour: tuple[int, int, int], *, covered: bool
+    ) -> None:
+        """Recover a caption when the text frame contains only artwork or blank paper.
+
+        :param tmp_path: Temporary scan folder.
+        :type tmp_path: Path
+        :param plate_colour: Protected original picture.
+        :type plate_colour: tuple[int, int, int]
+        :param covered: Limit the measurement frame to the plate.
+        :type covered: bool
+        """
+        source = tmp_path / 'caption.png'
+        scan = Image.new('RGB', (PLATE_PAGE_WIDTH, PLATE_PAGE_HEIGHT), PLATE_PAPER)
+
+        plate = Rect(left=0, top=0, width=EDGE, height=PLATE_PAGE_HEIGHT)
+        scan.paste(plate_colour, plate.pixel_bounds(*scan.size))
+
+        scan.paste(CAPTION_INK, STROKE)
+        scan.paste(CAPTION_INK, DOT)
+        scan.save(source)
+
+        blank = Rect(left=0, top=STROKE[-1], width=PLATE_PAGE_WIDTH, height=PLATE_PAGE_HEIGHT - STROKE[-1])
+        facts = {
+            VersionData.CONTENT_FRAME.value: (plate if covered else blank).to_data(),
+            VersionData.PICTURE_REGIONS.value: Regions(zones=(Block(BlockKind.PICTURE, plate, None).zone(),)).to_data(),
+        }
+
+        params = {METHOD: OTSU, MODE: MIXED, ORIGINAL_PICTURES: True, SMOOTH: False}
+        output = run_on(Binarize(), source, tmp_path, params, facts=facts)
+
+        assert output.image is not None
+        assert output.data[VersionData.THRESHOLD] == CAPTION_INK[0]
+
+        with Image.open(output.image) as page:
+            np.testing.assert_array_equal(np.asarray(page)[:, :EDGE], np.asarray(scan)[:, :EDGE])
+            for mark in (STROKE, DOT):
+                np.testing.assert_array_equal(np.asarray(page.crop(mark)), BLACK)
+            np.testing.assert_array_equal(np.asarray(page)[STROKE[-1] :, EDGE:], WHITE)

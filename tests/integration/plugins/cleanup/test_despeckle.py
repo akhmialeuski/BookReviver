@@ -271,7 +271,7 @@ def test_recognized_symbols_only_keep_ink_that_would_be_removed(tmp_path: Path) 
         workdir = tmp_path / str(protect)
         workdir.mkdir()
 
-        output = run_step(processor, path, workdir, {STRENGTH: MAX_STRENGTH, 'protect_symbols': protect})
+        output = run_step(processor, path, workdir, {STRENGTH: MAX_STRENGTH, PROTECT_SYMBOLS: protect})
         assert output.mask is not None
         removed.append(read_gray(output.mask) > 0)
 
@@ -298,7 +298,7 @@ def test_recognized_symbols_on_a_page_without_text(specks: int, tmp_path: Path) 
     processor = Despeckle()
     processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
 
-    output = run_step(processor, path, tmp_path, {STRENGTH: MAX_STRENGTH, 'protect_symbols': True})
+    output = run_step(processor, path, tmp_path, {STRENGTH: MAX_STRENGTH, PROTECT_SYMBOLS: True})
 
     assert output.image is not None
     assert output.mask is not None

@@ -6,7 +6,7 @@ import { SQUARE_HANDLE } from '@/features/editors/handles';
 import { PaperLayer } from '@/features/editors/PaperTools';
 import { layoutOf } from '@/features/editors/RectFrame';
 import { HANDLE_ORDER, handlePoint, moveHandle, nudgeRect } from '@/features/editors/rect';
-import { boundsOf, moveCorner, sameFrame } from '@/features/editors/regions';
+import { boundsOf, isDetection, moveCorner, readingNumberOf } from '@/features/editors/regions';
 import { useSceneFrame } from '@/features/editors/scene';
 import { useShapeEditing } from '@/features/editors/shapeEditing';
 import type { CanvasProps } from '@/features/editors/types';
@@ -68,7 +68,7 @@ export function RegionsCanvas({
     onCommit({
       ...shape,
       refreshBlocks: true,
-      blocks: [...pinned, { ...block, source: block.rect }],
+      blocks: [...pinned, { kind: block.kind, rect: block.rect, source: block.rect }],
     });
   };
   const active = selected === null ? undefined : blocks?.[selected];
@@ -85,16 +85,19 @@ export function RegionsCanvas({
 
   const automatic = shape.refreshBlocks
     ? context.result?.blocks?.flatMap((block, index) =>
-        blocks?.some((item) => sameFrame(item, block))
-          ? []
-          : [{ block, index, ...layoutOf(mapping, block.rect) }],
+        isDetection(block, blocks ?? [])
+          ? [{ block, index, ...layoutOf(mapping, block.rect) }]
+          : [],
       )
     : [];
 
-  const frames = blocks?.map(({ kind, rect }, place) => ({
-    kind,
+  const order = context.result?.blocks ?? [];
+  const pinned = shape.refreshBlocks === true;
+  const frames = blocks?.map((block, place) => ({
+    kind: block.kind,
     place,
-    ...layoutOf(mapping, rect),
+    label: readingNumberOf(block, place, { order, pinned }),
+    ...layoutOf(mapping, block.rect),
   }));
 
   const flat = (points: readonly Point[]): number[] =>
@@ -148,19 +151,19 @@ export function RegionsCanvas({
                 +{index + 1}
               </button>
             ))}
-            {frames?.map(({ kind, place, box }) => (
+            {frames?.map(({ kind, place, label, box }) => (
               <button
                 type="button"
                 key={place + 1}
                 style={{ left: box.x, top: box.y }}
                 title={labels.blockNames[kind] ?? kind}
                 className="pointer-events-auto absolute -translate-x-full rounded-l bg-slate-800 px-1 text-xs tabular-nums text-white hover:bg-teal-700 aria-pressed:bg-teal-700"
-                aria-label={`${place + 1}. ${labels.blockNames[kind] ?? kind}`}
+                aria-label={`${label}. ${labels.blockNames[kind] ?? kind}`}
                 aria-pressed={selected === place}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => select(place === selected ? null : place)}
               >
-                {place + 1}
+                {label}
               </button>
             ))}
           </>
@@ -256,7 +259,7 @@ export function RegionsCanvas({
           selected={selected}
           select={select}
           size={frame.size}
-          pinned={shape.refreshBlocks === true}
+          pinned={pinned}
           pin={shape.blocks === undefined || shape.refreshBlocks ? pin : undefined}
           detected={context.result?.blocks ?? []}
           save={(next) =>
