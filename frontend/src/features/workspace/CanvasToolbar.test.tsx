@@ -1,6 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CompareMode } from '@/features/processing/stageParams';
+import { useHoldKey } from '@/features/processing/useHoldKey';
 import { CanvasToolbar } from '@/features/workspace/CanvasToolbar';
 
 /**
@@ -17,6 +19,7 @@ describe('CanvasToolbar', () => {
     grid?: { on: boolean; onToggle: () => void },
     auto?: { busy: boolean; onClick: () => void },
     contentType?: React.ReactNode,
+    compare?: React.ComponentProps<typeof CanvasToolbar>['compare'],
   ): void {
     act(() =>
       root.render(
@@ -33,6 +36,7 @@ describe('CanvasToolbar', () => {
           onZoomOut={vi.fn()}
           grid={grid}
           contentType={contentType}
+          compare={compare}
           auto={auto}
         />,
       ),
@@ -111,5 +115,72 @@ describe('CanvasToolbar', () => {
         ['canvas-grid-toggle', 'content-type-menu', 'canvas-auto'].includes(id ?? ''),
       );
     expect(order).toEqual(['canvas-grid-toggle', 'content-type-menu', 'canvas-auto']);
+  });
+
+  describe('focus after the compare menu closes', () => {
+    const changed = vi.fn();
+
+    function Picture() {
+      useHoldKey(true, changed);
+      return <div tabIndex={-1} data-testid="picture" />;
+    }
+
+    function element(id: string): HTMLElement {
+      const target = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      if (!target) throw new Error(`Missing ${id}`);
+      return target;
+    }
+
+    async function selectSwipe() {
+      render(undefined, undefined, <Picture />, {
+        mode: CompareMode.Side,
+        onChange: vi.fn(),
+        unavailable: null,
+      });
+      const trigger = element('compare-menu');
+      await act(async () => {
+        trigger.focus();
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      await act(async () => vi.runOnlyPendingTimersAsync());
+      const choice = element('compare-swipe');
+      act(() => choice.click());
+      expect(choice.isConnected).toBe(false);
+      return trigger;
+    }
+
+    beforeEach(() => {
+      changed.mockClear();
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('keeps Space on the picture when the reader focuses it before menu focus returns', async () => {
+      await selectSwipe();
+      const picture = element('picture');
+      act(() => picture.focus());
+      await act(async () => vi.runOnlyPendingTimersAsync());
+      expect(document.activeElement).toBe(picture);
+      const down = new KeyboardEvent('keydown', {
+        key: ' ',
+        code: 'Space',
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.activeElement?.dispatchEvent(down);
+      });
+      expect(down.defaultPrevented).toBe(true);
+      expect(changed).toHaveBeenLastCalledWith(true);
+    });
+
+    it('returns focus to the compare button if no other element claimed it', async () => {
+      const trigger = await selectSwipe();
+      await act(async () => vi.runOnlyPendingTimersAsync());
+      expect(document.activeElement).toBe(trigger);
+    });
   });
 });
