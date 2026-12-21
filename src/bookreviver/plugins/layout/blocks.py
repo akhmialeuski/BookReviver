@@ -26,7 +26,8 @@ class LayoutParams(Params):
     """Docling model thresholds and protection.
 
     :ivar confidence: Confidence below which a block the model finds is dropped.
-    :ivar overlap: Share of the union two blocks may have in common before the weaker is dropped.
+    :ivar overlap: Share of the union two detections may have in common before the weaker is dropped, and share of a
+                   detection's own area a pinned block may hold before the detection yields to it.
     :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
     :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
     """
@@ -42,8 +43,11 @@ class LayoutParams(Params):
         default=0.5,
         ge=0,
         le=1,
-        title='Maximum shared area (IoU)',
-        description='Suppress weaker duplicates when most of the union overlaps.',
+        title='Maximum shared area',
+        description=(
+            'Suppress weaker duplicates when most of the union overlaps. '
+            'Drop a detection when a pinned block holds more than this share of it.'
+        ),
     )
     protect_blocks: bool = Field(
         default=True,
