@@ -42,7 +42,6 @@ const ANGLE_OF_THE_EDIT = 1.5;
 const SLANT_OF_THE_PAGE = '3';
 // The edit by hand, the value added for the page with the value of the recipe, and the value typed into it
 const CHANGES_WRITTEN = 3;
-const CHANGES_AFTER_THE_UNDOS = 6;
 const ROWS_SHOWN = 3;
 const SLANT_OF_THE_RECIPE = '5';
 const SLANTS_OF_THE_PAGE = [1, 2, 3, 4];
@@ -186,6 +185,9 @@ test('a reader sees what changed on a page, takes the last change back with the 
     await expect(history).toBeVisible();
     await expect(history.getByTestId('page-history-count')).toHaveText('1 event');
     await history.getByTestId('page-history-toggle').click();
+    // A change reruns the page, and the result it makes joins the timeline whenever the run lands, so the rows read
+    // here are the changes alone
+    await history.getByTestId('page-history-filter-changes').click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Set by hand');
     await slant.getByTestId('value-add').click();
@@ -217,9 +219,8 @@ test('a reader sees what changed on a page, takes the last change back with the 
     await page.keyboard.press('Control+z');
     await expect(slant.getByTestId('value-chip')).toHaveCount(0);
     await page.keyboard.press('Control+z');
-    await expect(history.getByTestId('page-history-count')).toHaveText(
-      `${CHANGES_AFTER_THE_UNDOS} events`,
-    );
+    await expect(rows.first()).toContainText('Set by hand');
+    await expect(rows.first()).toContainText('An undo');
     await expect(rows).toHaveCount(ROWS_SHOWN);
     await expect(history.getByTestId('page-history-undo-here')).toHaveCount(0);
     const stored = await readHistory(page, pageId, stepId);

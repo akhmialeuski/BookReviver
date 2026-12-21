@@ -14,7 +14,7 @@ step that writes meshes brings the port that reads them.
 import math
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from attrs import field, frozen, validators
+from attrs import evolve, field, frozen, validators
 
 from bookreviver.domain.errors import UnsupportedTransformError
 from bookreviver.domain.labels import LabeledStrEnum
@@ -68,6 +68,8 @@ SINGULAR_LIMIT: float = 1e-12
 MESH_MIN_NODES: int = 2
 # The key of the rows of a mesh in its JSON data
 MESH_ROWS_KEY: str = 'rows'
+# Why regions that ask the step to find the other blocks again are refused without a block to keep
+PINS_MISSING: str = 'refresh_blocks needs at least one pinned block'
 
 
 @frozen(kw_only=True)
@@ -481,21 +483,30 @@ class LayoutRegion:
 
     :ivar kind: What the person says the frame holds.
     :ivar rect: The frame, in the pixels of the image.
+    :ivar source: The frame the step found before the person corrected it, which lets a rerun replace that detection
+                  with the correction, or None for a block the person drew.
     """
 
     KIND_KEY: ClassVar[str] = 'kind'
     RECT_KEY: ClassVar[str] = 'rect'
+    SOURCE_KEY: ClassVar[str] = 'source'
 
     kind: BlockKind = field(converter=BlockKind)
     rect: Rect
+    source: Rect | None = None
 
     def to_data(self) -> dict[str, object]:
         """Write this block without assigning a machine confidence to a hand edit.
 
-        :returns: The block kind and frame.
+        :returns: The block kind and frame, and the frame the step found when there is one.
         :rtype: dict[str, object]
         """
-        return {self.KIND_KEY: self.kind.value, self.RECT_KEY: self.rect.to_data()}
+        data: dict[str, object] = {self.KIND_KEY: self.kind.value, self.RECT_KEY: self.rect.to_data()}
+
+        if self.source is not None:
+            data[self.SOURCE_KEY] = self.source.to_data()
+
+        return data
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> Self:
@@ -506,7 +517,13 @@ class LayoutRegion:
         :returns: The block.
         :rtype: Self
         """
-        return cls(kind=data[cls.KIND_KEY], rect=Rect.from_data(data[cls.RECT_KEY]))
+        source = data.get(cls.SOURCE_KEY)
+
+        return cls(
+            kind=data[cls.KIND_KEY],
+            rect=Rect.from_data(data[cls.RECT_KEY]),
+            source=None if source is None else Rect.from_data(source),
+        )
 
 
 @frozen(kw_only=True)
@@ -514,17 +531,30 @@ class Regions:
     """The picture zones the user added to the ones a step found, or removed from them, in the order they drew them.
 
     :ivar zones: The zones, each applied after the one before it.
-    :ivar blocks: The blocks of the page in reading order as the user left them, an empty tuple for a page they left
-                  with none, or None for a page whose blocks the step finds.
+    :ivar blocks: With ``refresh_blocks``, only the blocks the user pinned and corrected, which the step orders with
+                  the blocks it finds again. Otherwise the blocks of the page in reading order as the user left them,
+                  an empty tuple for a page they left with none, or None for a page whose blocks the step finds.
+    :ivar refresh_blocks: Whether the step finds the other blocks of the page again on a rerun and keeps only the
+                          ones the person corrected, which needs at least one of them.
     """
 
     ZONES_KEY: ClassVar[str] = 'zones'
     BLOCKS_KEY: ClassVar[str] = 'blocks'
+    REFRESH_BLOCKS_KEY: ClassVar[str] = 'refresh_blocks'
 
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
 
     zones: tuple[Zone, ...] = ()
     blocks: tuple[LayoutRegion, ...] | None = None
+    refresh_blocks: bool = field(default=False, validator=validators.instance_of(bool))
+
+    def __attrs_post_init__(self) -> None:
+        """Check that a page whose other blocks the step finds again keeps at least one corrected block.
+
+        :raises ValueError: If ``refresh_blocks`` is set without a block.
+        """
+        if self.refresh_blocks and not self.blocks:
+            raise ValueError(PINS_MISSING)
 
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.
@@ -537,9 +567,16 @@ class Regions:
         blocks = (
             None
             if self.blocks is None
-            else tuple(LayoutRegion(kind=b.kind, rect=b.rect.scaled(factor)) for b in self.blocks)
+            else tuple(
+                LayoutRegion(
+                    kind=b.kind, rect=b.rect.scaled(factor), source=b.source.scaled(factor) if b.source else None
+                )
+                for b in self.blocks
+            )
         )
-        return type(self)(zones=tuple(zone.scaled(factor) for zone in self.zones), blocks=blocks)
+        return type(self)(
+            zones=tuple(zone.scaled(factor) for zone in self.zones), blocks=blocks, refresh_blocks=self.refresh_blocks
+        )
 
     def to_data(self) -> dict[str, Any]:
         """Return the regions as JSON data.
@@ -551,7 +588,12 @@ class Regions:
 
         # Preserve the serialized representation and edit hashes of picture-only corrections.
         if self.blocks is not None:
-            data[self.BLOCKS_KEY] = [block.to_data() for block in self.blocks]
+            # Only a page whose other blocks the step finds again keeps where each corrected block was found.
+            blocks = self.blocks if self.refresh_blocks else tuple(evolve(b, source=None) for b in self.blocks)
+            data[self.BLOCKS_KEY] = [block.to_data() for block in blocks]
+
+            if self.refresh_blocks:
+                data[self.REFRESH_BLOCKS_KEY] = True
 
         return data
 
@@ -568,7 +610,11 @@ class Regions:
         if cls.BLOCKS_KEY in data:
             blocks = tuple(LayoutRegion.from_data(block) for block in data[cls.BLOCKS_KEY])
 
-        return cls(zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]), blocks=blocks)
+        return cls(
+            zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]),
+            blocks=blocks,
+            refresh_blocks=data.get(cls.REFRESH_BLOCKS_KEY, False),
+        )
 
 
 @frozen(kw_only=True)

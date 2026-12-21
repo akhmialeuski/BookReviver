@@ -84,27 +84,48 @@ export interface ZoneShape {
 
 /** A classified frame in the ordered layout. Hand edits carry no model confidence. */
 export interface LayoutBlock {
+  /** The frame the step found before the reader pinned and corrected it. Kept only with refreshBlocks. */
+  source?: RectShape;
   kind: string;
   rect: RectShape;
+  /** The confidence of a block the step found in its last run, which no hand record and no edit carries. */
+  score?: number;
 }
 
 /** Read the blocks of a page in reading order, or null when the value is no list or one of its blocks does not fit. */
 export function readBlocks(value: unknown): LayoutBlock[] | null {
   if (!Array.isArray(value)) return null;
   const result: LayoutBlock[] = [];
+
   for (const item of value) {
     const block = recordOf(item);
     const rect = readRect(recordOf(block?.rect));
     if (typeof block?.kind !== 'string' || !block.kind || rect === null) return null;
-    result.push({ kind: block.kind, rect });
+
+    const source = block.source === undefined ? undefined : readRect(recordOf(block.source));
+    if (source === null) return null;
+
+    const score = numberOf(block.score);
+    result.push({
+      kind: block.kind,
+      rect,
+      ...(source ? { source } : {}),
+      ...(score === null ? {} : { score }),
+    });
   }
+
   return result;
 }
 
 /** The picture zones the reader added to those the step found, or removed from them, in the order they were drawn. */
 export interface RegionsShape {
-  /** Omitted for automatic order. An empty array explicitly removes every block. */
+  /**
+   * Omitted for automatic order. With refreshBlocks, only the pinned corrections, which the step orders with the rest.
+   * Otherwise the whole page in reading order, where an empty array removes every block.
+   */
   blocks?: LayoutBlock[];
+  /** Whether the step finds the other blocks again on a rerun. Set only with at least one pinned block. */
+  refreshBlocks?: boolean;
   zones: ZoneShape[];
 }
 
@@ -325,7 +346,9 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
 
   if (geometry?.blocks === undefined) return { zones };
   const blocks = readBlocks(geometry.blocks);
-  return blocks === null ? null : { zones, blocks };
+  if (blocks === null) return null;
+  if (geometry.refresh_blocks === true) return { zones, blocks, refreshBlocks: true };
+  return { zones, blocks };
 }
 
 /** Write the zones the way the server reads them. */
@@ -333,7 +356,14 @@ export function writeRegions(regions: RegionsShape): Geometry {
   return {
     ...(regions.blocks === undefined
       ? {}
-      : { blocks: regions.blocks.map(({ kind, rect }) => ({ kind, rect: writeRect(rect) })) }),
+      : {
+          blocks: regions.blocks.map(({ kind, rect, source }) => ({
+            kind,
+            rect: writeRect(rect),
+            ...(regions.refreshBlocks && source ? { source: writeRect(source) } : {}),
+          })),
+        }),
+    ...(regions.refreshBlocks ? { refresh_blocks: true } : {}),
     zones: regions.zones.map((zone) => ({
       mode: zone.mode,
       points: zone.points.map((point) => ({ x: point.x, y: point.y })),

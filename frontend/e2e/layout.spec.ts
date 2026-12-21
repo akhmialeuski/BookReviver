@@ -44,6 +44,41 @@ test('a reader corrects a block label and the reading order on a real scan', asy
   await expect(order).toContainText('Footnote');
   await snap(page, 'layout-automatic');
 
+  const pins = page.getByRole('combobox', { name: 'Pinned blocks', exact: true });
+  const others = page.getByRole('combobox', { name: 'Pin another block', exact: true });
+  const originalCount = await order.locator('option').count();
+
+  await order.selectOption('0');
+  await page.getByRole('button', { name: 'Pin block', exact: true }).click();
+  await expect(pins).toBeVisible();
+  await settled();
+
+  await pins.selectOption('0');
+  await type.selectOption('page_number');
+  await expect(pins).toContainText('Page number');
+  await settled();
+
+  await page.reload();
+  await expect(pins).toContainText('Page number');
+  await settled();
+
+  await expect(others.locator('option')).toHaveCount(originalCount);
+  await others.selectOption('1');
+  await expect(pins.locator('option')).toHaveCount(3);
+  await settled();
+  await snap(page, 'layout-pinned');
+
+  const release = page.getByRole('button', { name: 'Release block for automatic detection' });
+  await pins.selectOption('1');
+  await release.click();
+  await settled();
+
+  await pins.selectOption('0');
+  await release.click();
+  await expect(order).toBeVisible();
+  await settled();
+  await expect(order.locator('option')).toHaveCount(originalCount);
+
   await order.selectOption('0');
   await type.selectOption('page_number');
   await expect(page.getByTestId('bar-step').first()).toHaveAttribute('data-state', 'by-hand');

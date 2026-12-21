@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addZone, boundsOf, moveCorner, newZone, removeZone } from '@/features/editors/regions';
+import {
+  addZone,
+  boundsOf,
+  isDetection,
+  moveCorner,
+  newZone,
+  readingNumberOf,
+  removeZone,
+} from '@/features/editors/regions';
 import { readRegions, writeRegions, ZoneMode } from '@/features/processing/shapes';
 
 const SIZE = { width: 1000, height: 2000 };
@@ -113,5 +121,110 @@ describe('manual reading order', () => {
     expect(readRegions(writeRegions(removeZone(moved, 0)))).toEqual({ zones: [], blocks });
     expect(readRegions(writeRegions({ zones: [], blocks: [] }))).toEqual({ zones: [], blocks: [] });
     expect(readRegions({ zones: [], blocks: [{ kind: 'text', rect: {} }] })).toBeNull();
+  });
+});
+
+describe('pinned layout corrections', () => {
+  const source = { left: 3, top: 5, width: 150, height: 24 };
+  const rect = { ...source, left: 7.25 };
+
+  it('keeps the original detection while the reader adjusts a frame and adds a picture', () => {
+    const shape = {
+      zones: [],
+      refreshBlocks: true,
+      blocks: [{ kind: 'page_number', rect, source }],
+    };
+    const modified = addZone(shape, newZone(ZoneMode.Add, SIZE));
+
+    expect(readRegions(writeRegions(modified))).toEqual(modified);
+  });
+
+  it('drops the original detection from a list the reader fixed without pins', () => {
+    const shape = { zones: [], blocks: [{ kind: 'page_number', rect, source }] };
+
+    expect(writeRegions(shape).blocks).toEqual([{ kind: 'page_number', rect }]);
+  });
+
+  it('rejects an incomplete detection without dropping other corrections silently', () => {
+    expect(
+      readRegions({
+        zones: [],
+        refresh_blocks: true,
+        blocks: [{ kind: 'text', rect, source: {} }],
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('readingNumberOf', () => {
+  const frame = (top: number) => ({ kind: 'text', rect: { left: 0, top, width: 100, height: 20 } });
+  const [first, second, third] = [frame(0), frame(40), frame(80)];
+  const order = [first, second, third];
+
+  it.each([
+    {
+      name: 'a pin numbered by its place in the reading order',
+      block: first,
+      place: 1,
+      pinned: true,
+      number: 1,
+    },
+    {
+      name: 'a pin the result does not hold yet by its place',
+      block: frame(200),
+      place: 1,
+      pinned: true,
+      number: 2,
+    },
+    {
+      name: 'a frame of a fixed list by its place in it',
+      block: third,
+      place: 0,
+      pinned: false,
+      number: 1,
+    },
+  ])('numbers $name', ({ block, place, pinned, number }) => {
+    expect(readingNumberOf(block, place, { order, pinned })).toBe(number);
+  });
+
+  it('gives pins and the blocks around them one numbering', () => {
+    const pins = [third, first];
+
+    const numbers = pins.map((block, place) =>
+      readingNumberOf(block, place, { order, pinned: true }),
+    );
+
+    expect(numbers).toEqual([3, 1]);
+  });
+});
+
+describe('isDetection', () => {
+  const found = { left: 16, top: 20, width: 160, height: 40 };
+  const dragged = { ...found, height: 60 };
+  // The pin after its first drag, and after a rerun stored it and the reader dragged it again
+  const pin = { kind: 'text', rect: dragged, source: found };
+  const draggedAgain = { ...pin, rect: { ...dragged, height: 80 } };
+
+  it.each([
+    {
+      name: 'the detection a dragged pin was found at',
+      block: { kind: 'text', rect: found, score: 0.9 },
+      pins: [pin],
+      offered: false,
+    },
+    {
+      name: 'the record of a pin a rerun stored before a second drag',
+      block: { kind: 'text', rect: dragged },
+      pins: [draggedAgain],
+      offered: false,
+    },
+    {
+      name: 'a fresh detection elsewhere on the page',
+      block: { kind: 'footnote', rect: { ...found, top: 300 }, score: 0.9 },
+      pins: [draggedAgain],
+      offered: true,
+    },
+  ])('tells $name', ({ block, pins, offered }) => {
+    expect(isDetection(block, pins)).toBe(offered);
   });
 });

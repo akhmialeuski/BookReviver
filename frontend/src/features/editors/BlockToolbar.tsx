@@ -1,14 +1,16 @@
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { boundsOf, newZone } from '@/features/editors/regions';
+import { ArrowDownIcon, ArrowUpIcon, PinOffIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { boundsOf, isDetection, newZone, readingNumberOf } from '@/features/editors/regions';
 import { type LayoutBlock, type Size, ZoneMode } from '@/features/processing/shapes';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
 
 /**
- * The toolbar of the blocks of a page in reading order: the list to pick a block from, its kind, its place in the order,
- * and the buttons that add a block and take one away.
+ * The toolbar of the blocks of a page: the list to pick a block from, its kind, its place in the list, and the buttons
+ * that add a block and take one away.
  *
- * Every change saves the whole list of blocks, so the order the reader leaves is the order the page is read in.
+ * Every change saves the whole list. Without pins the list is the whole page, so the order the reader leaves is the
+ * order the page is read in. With pins the list holds only the pinned corrections, the step orders them with the
+ * blocks it finds again, and releasing the last pin leaves no list at all.
  */
 
 const labels = MESSAGES.editors.regions;
@@ -16,20 +18,30 @@ const labels = MESSAGES.editors.regions;
 export const NEW_BLOCK_KIND = 'text';
 const field = 'h-8 max-w-40 rounded-md border border-input bg-background px-2 text-sm';
 
-/** The list is the reading order itself. Reordering never sorts the frames by position again. */
+/**
+ * Without pins the list is the reading order itself, with pins the order the step reads the pinned blocks among the
+ * rest. Reordering never sorts the frames by position again.
+ */
 export function BlockToolbar({
   blocks,
+  pinned,
+  pin,
+  detected,
   selected,
   select,
   size,
   save,
 }: {
   blocks: LayoutBlock[];
+  pinned: boolean;
+  pin: ((block: LayoutBlock) => void) | undefined;
+  detected: LayoutBlock[];
   selected: number | null;
   select: (place: number | null) => void;
   size: Size;
   save: (blocks: LayoutBlock[]) => void;
 }): React.JSX.Element {
+  const removeLabel = pinned ? labels.unpin : labels.remove;
   const active = selected === null ? undefined : blocks[selected];
 
   const move = (offset: number) => {
@@ -54,19 +66,43 @@ export function BlockToolbar({
     >
       <select
         className={field}
-        aria-label={labels.readingOrder}
+        aria-label={pinned ? labels.pinned : labels.readingOrder}
         value={active ? String(selected) : ''}
         onChange={(e) => select(e.target.value === '' ? null : Number(e.target.value))}
       >
         <option value="">
-          {labels.overview} ({blocks.length})
+          {pinned ? labels.pinned : labels.overview} ({blocks.length})
         </option>
-        {blocks.map(({ kind }, index) => (
+        {blocks.map((block, index) => (
           <option key={String(index + 1)} value={index}>
-            {index + 1}. {labels.blockNames[kind] ?? kind}
+            {readingNumberOf(block, index, { order: detected, pinned })}.{' '}
+            {labels.blockNames[block.kind] ?? block.kind}
           </option>
         ))}
       </select>
+      {pinned && pin && (
+        <select
+          className={field}
+          aria-label={labels.pinMore}
+          value=""
+          onChange={(event) => {
+            const choice = detected[Number(event.target.value)];
+            if (event.target.value && choice) pin(choice);
+          }}
+        >
+          <option value="">{labels.pinMore}</option>
+          {detected.map((block, i) => (
+            <option key={String(i + 1)} value={i} disabled={!isDetection(block, blocks)}>
+              {i + 1}. {labels.blockNames[block.kind] ?? block.kind}
+            </option>
+          ))}
+        </select>
+      )}
+      {active && !pinned && pin && (
+        <Button size="sm" variant="outline" title={labels.pinHelp} onClick={() => pin(active)}>
+          {labels.pinBlock}
+        </Button>
+      )}
       {active && (
         <>
           <select
@@ -87,37 +123,42 @@ export function BlockToolbar({
               </option>
             ))}
           </select>
+          {!pinned && (
+            <>
+              {' '}
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={labels.earlier}
+                title={labels.earlier}
+                disabled={selected === 0}
+                onClick={() => move(-1)}
+              >
+                <ArrowUpIcon />
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={labels.later}
+                title={labels.later}
+                disabled={selected === blocks.length - 1}
+                onClick={() => move(1)}
+              >
+                <ArrowDownIcon />
+              </Button>
+            </>
+          )}
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={labels.earlier}
-            title={labels.earlier}
-            disabled={selected === 0}
-            onClick={() => move(-1)}
-          >
-            <ArrowUpIcon />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={labels.later}
-            title={labels.later}
-            disabled={selected === blocks.length - 1}
-            onClick={() => move(1)}
-          >
-            <ArrowDownIcon />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={labels.remove}
-            title={labels.remove}
+            aria-label={removeLabel}
+            title={removeLabel}
             onClick={() => {
               select(null);
               save(blocks.filter((_, i) => i !== selected));
             }}
           >
-            <Trash2Icon />
+            {pinned ? <PinOffIcon /> : <Trash2Icon />}
           </Button>
         </>
       )}

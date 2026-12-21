@@ -5,11 +5,12 @@ import { EditorLayer } from '@/features/editors/EditorLayer';
 import { SQUARE_HANDLE } from '@/features/editors/handles';
 import { layoutOf } from '@/features/editors/RectFrame';
 import { HANDLE_ORDER, handlePoint, moveHandle, nudgeRect } from '@/features/editors/rect';
-import { boundsOf, moveCorner } from '@/features/editors/regions';
+import { boundsOf, isDetection, moveCorner, readingNumberOf } from '@/features/editors/regions';
 import { useSceneFrame } from '@/features/editors/scene';
 import { useShapeEditing } from '@/features/editors/shapeEditing';
 import type { CanvasProps } from '@/features/editors/types';
 import {
+  type LayoutBlock,
   type Point,
   pairOf,
   type RectShape,
@@ -60,6 +61,15 @@ export function RegionsCanvas({
   const selected = focus?.page === page ? focus.place : null;
 
   const blocks = context.readingOrder ? (shape.blocks ?? context.result?.blocks) : null;
+  const pin = (block: LayoutBlock) => {
+    const pinned = shape.refreshBlocks ? (shape.blocks ?? []) : [];
+    select(pinned.length);
+    onCommit({
+      ...shape,
+      refreshBlocks: true,
+      blocks: [...pinned, { kind: block.kind, rect: block.rect, source: block.rect }],
+    });
+  };
   const active = selected === null ? undefined : blocks?.[selected];
 
   const replaceRect = (
@@ -72,10 +82,21 @@ export function RegionsCanvas({
     ),
   });
 
-  const frames = blocks?.map(({ kind, rect }, place) => ({
-    kind,
+  const automatic = shape.refreshBlocks
+    ? context.result?.blocks?.flatMap((block, index) =>
+        isDetection(block, blocks ?? [])
+          ? [{ block, index, ...layoutOf(mapping, block.rect) }]
+          : [],
+      )
+    : [];
+
+  const order = context.result?.blocks ?? [];
+  const pinned = shape.refreshBlocks === true;
+  const frames = blocks?.map((block, place) => ({
+    kind: block.kind,
     place,
-    ...layoutOf(mapping, rect),
+    label: readingNumberOf(block, place, { order, pinned }),
+    ...layoutOf(mapping, block.rect),
   }));
 
   const flat = (points: readonly Point[]): number[] =>
@@ -113,21 +134,39 @@ export function RegionsCanvas({
             ? replaceRect(current, (rect) => nudgeRect(rect, step.x, step.y, frame.size))
             : null,
         )}
-        overlay={frames?.map(({ kind, place, box }) => (
-          <button
-            type="button"
-            key={place + 1}
-            style={{ left: box.x, top: box.y }}
-            title={labels.blockNames[kind] ?? kind}
-            className="pointer-events-auto absolute -translate-x-full rounded-l bg-slate-800 px-1 text-xs tabular-nums text-white hover:bg-teal-700 aria-pressed:bg-teal-700"
-            aria-label={`${place + 1}. ${labels.blockNames[kind] ?? kind}`}
-            aria-pressed={selected === place}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => select(place === selected ? null : place)}
-          >
-            {place + 1}
-          </button>
-        ))}
+        overlay={
+          <>
+            {automatic?.map(({ block, index, box }) => (
+              <button
+                type="button"
+                key={index + 1}
+                style={{ left: box.x, top: box.y }}
+                title={labels.pinMore}
+                className="pointer-events-auto absolute -translate-x-full rounded-l bg-blue-700 px-1 text-xs text-white hover:bg-teal-700"
+                aria-label={`${labels.pinBlock} ${index + 1}. ${labels.blockNames[block.kind] ?? block.kind}`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => pin(block)}
+              >
+                +{index + 1}
+              </button>
+            ))}
+            {frames?.map(({ kind, place, label, box }) => (
+              <button
+                type="button"
+                key={place + 1}
+                style={{ left: box.x, top: box.y }}
+                title={labels.blockNames[kind] ?? kind}
+                className="pointer-events-auto absolute -translate-x-full rounded-l bg-slate-800 px-1 text-xs tabular-nums text-white hover:bg-teal-700 aria-pressed:bg-teal-700"
+                aria-label={`${label}. ${labels.blockNames[kind] ?? kind}`}
+                aria-pressed={selected === place}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => select(place === selected ? null : place)}
+              >
+                {label}
+              </button>
+            ))}
+          </>
+        }
         value={{
           min: 0,
           max: shape.zones.length,
@@ -136,6 +175,16 @@ export function RegionsCanvas({
         }}
         data={data}
       >
+        {automatic?.map(({ index, box }) => (
+          <Rect
+            key={index + 1}
+            {...box}
+            stroke={FOUND_COLOR}
+            strokeWidth={1}
+            dash={FOUND_DASH}
+            listening={false}
+          />
+        ))}
         {frames?.map(({ place, box }) => (
           <Rect
             key={place + 1}
@@ -208,7 +257,16 @@ export function RegionsCanvas({
           selected={selected}
           select={select}
           size={frame.size}
-          save={(next) => onCommit({ ...shape, blocks: next })}
+          pinned={pinned}
+          pin={shape.blocks === undefined || shape.refreshBlocks ? pin : undefined}
+          detected={context.result?.blocks ?? []}
+          save={(next) =>
+            onCommit(
+              shape.refreshBlocks && !next.length
+                ? { zones: shape.zones }
+                : { ...shape, blocks: next },
+            )
+          }
         />
       )}
     </>
