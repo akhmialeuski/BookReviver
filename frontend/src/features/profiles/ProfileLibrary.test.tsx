@@ -389,6 +389,38 @@ describe('ProfileLibrary', () => {
       expect(document.querySelector('select')?.options).toHaveLength(2);
     });
 
+    it('keeps the list and the pager of the page being left until the next page has come', async () => {
+      const other = { ...source, id: 'other', details: { title: 'Third volume' } };
+      let answer: (value: unknown) => void = () => undefined;
+      sdk.books.mockImplementation(({ query }) =>
+        query.page === 1
+          ? { data: { items: [current, source], pages: 2 } }
+          : new Promise((resolve) => {
+              answer = resolve;
+            }),
+      );
+      await render();
+      await click(byId('profile-other-book'));
+      const next = (): HTMLButtonElement | undefined =>
+        [...container.querySelectorAll('button')].find((button) => button.textContent === 'Next');
+
+      await click(next() ?? null);
+
+      expect(document.querySelector('select')?.disabled).toBe(true);
+      expect(next()).toBeDefined();
+      expect(container.textContent).not.toContain('Loading your books');
+
+      await act(async () => {
+        answer({ data: { items: [other], pages: 2 } });
+      });
+      await flush();
+
+      expect(document.querySelector('select')?.disabled).toBe(false);
+      expect(
+        [...(document.querySelector('select')?.options ?? [])].map((option) => option.value),
+      ).toEqual(['', other.id]);
+    });
+
     it('says that the chosen book has no profiles, without the actions of the open book', async () => {
       sdk.list.mockImplementation(({ path }) =>
         path.book_id === source.id ? EMPTY_PAGE : profilePage(PROFILES),

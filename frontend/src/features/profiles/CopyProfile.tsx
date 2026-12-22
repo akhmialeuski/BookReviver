@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { BookSchema, RecipeProfileSchema } from '@/api';
 import { listBooksApiV1BooksGetOptions } from '@/api/@tanstack/react-query.gen';
@@ -31,11 +31,17 @@ interface CopyProps {
 export function CopyProfile(props: CopyProps): React.JSX.Element {
   const [page, setPage] = useState(1);
   const [source, choose] = useState<BookSchema | null>(null);
-  const books = useQuery(listBooksApiV1BooksGetOptions({ query: { page, size: BOOKS_PAGE_SIZE } }));
+  // The page being left stays on the screen while the next one loads, so the list and the pager keep their place and
+  // the focus of the button that was pressed
+  const books = useQuery({
+    ...listBooksApiV1BooksGetOptions({ query: { page, size: BOOKS_PAGE_SIZE } }),
+    placeholderData: keepPreviousData,
+  });
 
   // A page can be gone by the time it is asked for, for instance after its only book was deleted in another tab, and
-  // the server answers it with no books, which would read as an empty library
-  const target = books.data === undefined ? page : pageToShow(page, books.data.pages);
+  // the server answers it with no books, which would read as an empty library. Only an answer for this page says so
+  const pages = books.isPlaceholderData ? undefined : books.data?.pages;
+  const target = pages === undefined ? page : pageToShow(page, pages);
   useEffect(() => {
     if (target !== page) {
       setPage(target);
@@ -65,6 +71,7 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
             <SelectField
               label={labels.source}
               hint={labels.hint}
+              disabled={books.isPlaceholderData}
               value={source?.id ?? ''}
               onChange={(event) =>
                 choose(choices.find((book) => book.id === event.target.value) ?? null)
