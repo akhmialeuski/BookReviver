@@ -168,9 +168,11 @@ class PageService:
             # A page that stops being blank gets its scan back in place of the leaf, so the leaf is no longer current
             if before.blank_fill is not BlankFill.SCAN and page.blank_fill is BlankFill.SCAN:
                 records.clear(repos, PageStageKey(page_id, Stage.PAGE_ORDER))
+
             # A label, a kind or an inclusion changes what the sections give the pages, the page itself included
             if any(field is not None for field in (changes.label, changes.kind, changes.included)):
                 pages.settle()
+
             return pages.overviews.one(changed)
 
         return await book.change(work)

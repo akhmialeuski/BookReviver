@@ -409,11 +409,14 @@ class TestSaveRecipe:
         await save_stage_records(
             book_id, make_page_stage(page_id=page.id, recipe_id=recipe.id), databases=fx_open_book.databases
         )
+
         draft = RecipeDraft(steps=[Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: 2})])
         await fx_kit.service().save_recipe(fx_open_book(actor, book_id), RecipeKey(Stage.GEOMETRY, recipe.id), draft)
+
         record = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
         )
+
         expect((record.state, record.stale_reason) == (StageState.STALE, StaleReason.RECIPE))
         expect(fx_kit.board.put_jobs == [])
         assert_expectations()

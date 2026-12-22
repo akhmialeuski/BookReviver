@@ -70,8 +70,10 @@ class StageRecords:
             through_step_id=through_step_id,
             updated_at=datetime.now(UTC),
         )
+
         if repos.page_stages.stale_reason is None:
             repos.page_stages.stale_reason = StaleReason.UPSTREAM
+
         repos.page_stages.save(record)
         return record
 

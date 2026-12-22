@@ -35,6 +35,7 @@ export function StageBanners({
   const run = useRunStage(bookId);
   const activeJobs = useActiveJobs(bookId);
   const scans = useAllScans(bookId, stage === 'page-split');
+
   const [dismissed, setDismissed] = useState(false);
   const runInFlight = useRunInFlight(bookId);
   const idle = (activeJobs.data?.length ?? 0) === 0 && !runInFlight && !processing.dirty;

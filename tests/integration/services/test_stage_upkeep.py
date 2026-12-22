@@ -204,7 +204,9 @@ class TestAcceptedVersion:
         key = await fx_kit.edit_key(book.book_id, book.pages[0], Stage.GEOMETRY, FakeProcessor.spec.key)
         await PageValues(fx_kit, book.actor, book.book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         await run_stage(fx_kit, book.actor, book.book_id, StageRun(stage=Stage.GEOMETRY))
+
         records = await records_of(fx_kit, book)
+
         assert records[Stage.CLEANUP].stale_reason is StaleReason.UPSTREAM
         assert [records[stage].state for stage in RAN_STAGES] == [
             StageState.FRESH,

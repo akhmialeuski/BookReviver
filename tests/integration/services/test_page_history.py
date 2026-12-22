@@ -354,10 +354,12 @@ class TestUndo:
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
+
         await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
         stored = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
         )
+
         assert (stored.state, stored.stale_reason) == (StageState.STALE, StaleReason.UNDO)
 
     async def test_the_stage_is_up_to_date_again_when_the_undo_gives_back_what_it_ran_with(
@@ -599,11 +601,14 @@ class TestClear:
         actor, book_id, page, step_ids, _ = await ran_two_steps(fx_kit)
         key = PageStepKey(page.id, Stage.GEOMETRY, step_ids[1])
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
+
         book = fx_open_book(actor, book_id)
         stage_key = PageStageKey(page.id, Stage.GEOMETRY)
         before = await book.read(lambda repos: repos.page_stages.get(stage_key))
+
         await fx_kit.page_history().clear(book, key)
         after = await book.read(lambda repos: repos.page_stages.get(stage_key))
+
         assert (before.stale_reason, after.stale_reason) == (StaleReason.EDIT, StaleReason.CLEAR)
 
     async def test_the_stage_stands_on_what_the_step_read_stale(
@@ -620,9 +625,11 @@ class TestClear:
         await fx_kit.page_history().clear(
             fx_open_book(actor, book_id), PageStepKey(page.id, Stage.GEOMETRY, step_ids[1])
         )
+
         stored = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
         )
+
         assert stored.stale_reason is StaleReason.CLEAR
         assert (stored.head_version_id, stored.state, stored.through_step_id) == (
             made[0].id,

@@ -166,10 +166,12 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     await expect(page.getByTestId('recipe-bar-select')).toHaveCount(0);
     await expect(page.getByTestId('recipe-select')).toBeVisible();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+
     // The name of the profile takes the rest of the row beside the choice of the recipe, so it is drawn whole
     const name = page.getByTestId('panel-bar').getByTestId('profile-name');
     expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await snap(page, 'recipe-bar-saved');
+
     await page
       .getByTestId('panel-settings')
       .getByRole('spinbutton', { name: 'Top margin, mm', exact: true })
@@ -179,6 +181,7 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     );
     await expect(page.getByTestId('panel-bar').getByTestId('recipe-save-bar')).toBeVisible();
     await snap(page, 'recipe-bar-unsaved');
+
     await page.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
     // The foot of the panel counts the pages the saved recipe made out of date, and its button runs them once the pages
@@ -187,6 +190,7 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
       `${PAGES} pages out of date · recipe changed`,
     );
     await snap(page, 'stale-recipe');
+
     await page.getByTestId('run-menu').click();
     await page.getByTestId('run-pages-attention').click();
     await page.keyboard.press('Escape');

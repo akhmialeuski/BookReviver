@@ -131,15 +131,18 @@ test('a border of the content is dragged on Select content without the picture l
   const folder = await writeSheetsFolder(1);
   const layer = page.getByTestId('editor-layer');
   const canvas = page.getByTestId('viewer-canvas');
+
   let bookId = '';
   let found: number[] = [];
   let set: number[] = [];
   const saves: string[] = [];
+
   page.on('request', (request) => {
     if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
       saves.push(request.url());
     }
   });
+
   const summary = page.getByTestId('run-summary');
   // An edit starts a run of the stage on the page, and the next change waits until that run is over: the server has no
   // active job, and the screen itself shows no editor busy, no job named at the foot and no page out of date
@@ -196,12 +199,15 @@ test('a border of the content is dragged on Select content without the picture l
       zoom: await canvas.getAttribute('data-zoom'),
       top: await pairOf(layer, 'data-handle-top'),
     };
+
     const expectCanvasStill = async (): Promise<void> => {
       expect(await canvas.getAttribute('data-zoom')).toBe(still.zoom);
       expect(await pairOf(layer, 'data-handle-top')).toEqual(still.top);
     };
+
     await dragFrom(page, layer, bottom, { x: 0, y: -DRAG_PX });
     await expect(layer).toHaveAttribute('data-figure', 'by-hand', { timeout: RUN_TIMEOUT_MS });
+
     // The automatic run can already be in progress when the save finishes.
     // Check the edit itself, not a transient notification before the run.
     await expect.poll(() => saves.length, { timeout: RUN_TIMEOUT_MS }).toBe(1);
@@ -209,6 +215,7 @@ test('a border of the content is dragged on Select content without the picture l
     await expectCanvasStill();
     await settled();
     await expectCanvasStill();
+
     await expect(layer).toBeVisible();
     await waitForQuietCanvas(page);
     found = await numbersOf(layer, 'data-rect');

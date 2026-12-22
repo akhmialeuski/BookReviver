@@ -181,6 +181,7 @@ class StageSummaries:
                 head = None if record is None or record.head_version_id is None else heads.get(record.head_version_id)
                 step = steps.get(page.id)
                 picture = pictures.get(page.id)
+
                 if record is None:
                     rows.append(StageRow(page_id=page.id, kind=page.recipe_kind, step=step, picture=picture))
                     continue
