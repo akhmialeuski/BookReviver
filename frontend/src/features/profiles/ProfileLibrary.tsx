@@ -46,7 +46,7 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
   const importer = useImportProfile(bookId);
   const [tab, setTab] = useState<Tab>(book.processing.stage);
   const [copyOpen, setCopyOpen] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [copied, setCopied] = useState<RecipeProfileSchema | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [kind, setKind] = useState<RecipeKind>(book.processing.recipe?.kind ?? 'text');
   const [notice, setNotice] = useState<string | null>(null);
@@ -84,8 +84,7 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
         onBack={() => setCopyOpen(false)}
         onCopied={(profile) => {
           setTab(profile.stage);
-          setCopied(profile.id);
-          setNotice(labels.copy.done(profile.name));
+          setCopied(profile);
           setCopyOpen(false);
         }}
       />
@@ -137,7 +136,7 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
     body = (
       <ul className="grid gap-2">
         {shown
-          .toSorted((a, b) => Number(b.id === copied) - Number(a.id === copied))
+          .toSorted((a, b) => Number(b.id === copied?.id) - Number(a.id === copied?.id))
           .map((profile) => (
             <ProfileCard
               key={profile.id}
@@ -160,6 +159,7 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
         disabled={importer.isPending}
         onClick={() => {
           setNotice(null);
+          setCopied(null);
           setProblem(null);
           importer.reset();
           setCopyOpen(true);
@@ -167,13 +167,13 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
       >
         {labels.copy.open}
       </Button>
-      {notice === null ? null : (
+      {copied === null ? null : (
         <p
           role="status"
           className="text-sm text-muted-foreground"
-          data-testid="profile-library-notice"
+          data-testid="profile-copy-notice"
         >
-          {notice}
+          {labels.copy.done(copied.name)}
         </p>
       )}
       <div role="tablist" aria-label={labels.stages} className="flex flex-wrap gap-1">
@@ -247,6 +247,15 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
           }}
         />
       </div>
+      {notice === null ? null : (
+        <p
+          role="status"
+          className="text-xs text-muted-foreground"
+          data-testid="profile-library-notice"
+        >
+          {notice}
+        </p>
+      )}
       {problem === null ? null : (
         <div data-testid="profile-import-problem">
           <ErrorAlert message={labels.fileProblems[problem]} />

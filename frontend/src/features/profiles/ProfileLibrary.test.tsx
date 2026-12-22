@@ -279,7 +279,7 @@ describe('ProfileLibrary', () => {
       );
       expect(files.save).not.toHaveBeenCalled();
       expect(sdk.apply).not.toHaveBeenCalled();
-      expect(byId('profile-library-notice')?.textContent).toContain(snapshot.name);
+      expect(byId('profile-copy-notice')?.textContent).toContain(snapshot.name);
     });
 
     it('does not write a copy if access to the source is lost', async () => {
@@ -290,7 +290,7 @@ describe('ProfileLibrary', () => {
       await flush();
       expect(sdk.importer).not.toHaveBeenCalled();
       expect(byId('copy-profile')).not.toBeNull();
-      expect(byId('profile-library-notice')).toBeNull();
+      expect(byId('profile-copy-notice')).toBeNull();
     });
 
     it('shows why the open book refused the copy, and keeps the picker open', async () => {
@@ -306,7 +306,7 @@ describe('ProfileLibrary', () => {
       expect(sdk.importer).toHaveBeenCalledTimes(1);
       expect(container.textContent).toContain('The profile names a stage this book does not know');
       expect(byId('copy-profile')).not.toBeNull();
-      expect(byId('profile-library-notice')).toBeNull();
+      expect(byId('profile-copy-notice')).toBeNull();
     });
 
     it('still saves the copy when the panel is closed while the profile is read', async () => {
@@ -538,6 +538,10 @@ describe('ProfileLibrary', () => {
       expect(byId('profile-library-notice')?.textContent).toBe(
         'Imported the profile “From a file”.',
       );
+      // The notice stands under the button that was pressed, at the bottom of a panel that scrolls
+      expect(
+        byId('profile-import')?.compareDocumentPosition(byId('profile-library-notice') as Node),
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     it('turns away a file that is not a profile without a request', async () => {

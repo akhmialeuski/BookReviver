@@ -165,7 +165,7 @@ test('a reader copies a Geometry profile from another book and applies the indep
   await expect(sources).toHaveValue(sourceId);
   await snap(page, 'source-profile');
   await page.getByTestId('copy-profile').click();
-  await expect(page.getByTestId('profile-library-notice')).toContainText(PROFILE_NAME);
+  await expect(page.getByTestId('profile-copy-notice')).toContainText(PROFILE_NAME);
   expect(openBookId(page)).toBe(destinationId);
   const copy = cardsOf(page, PROFILE_NAME);
   await expect(copy).toHaveCount(1);
