@@ -269,6 +269,18 @@ describe('useThisPage', () => {
     expect(container.querySelector('[data-testid="this-page-review"]')).toBeNull();
   });
 
+  it.each([
+    ['clear', 'This result is out of date (history cleared).'],
+    [null, 'This result is out of date.'],
+  ] as const)('only gives a known cause for an out-of-date page (%s)', async (cause, message) => {
+    await render({
+      page: page('page'),
+      row: row('page', { status: 'stale', stale_reason: cause, version: NEW }),
+    });
+
+    expect(text('panel-page')).toContain(message);
+  });
+
   it('says why a page failed', async () => {
     const failed = version('failed', { state: 'failed', error: 'image unreadable' });
     await render({ page: page('page'), row: row('page', { status: 'failed', version: failed }) });

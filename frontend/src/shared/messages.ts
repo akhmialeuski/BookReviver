@@ -1492,7 +1492,8 @@ export const MESSAGES = {
       notProcessed: 'This stage has not run on this page yet.',
       failed: (error: string) =>
         error === '' ? 'The step failed on this page.' : `The step failed: ${error}`,
-      outOfDate: 'This result is out of date.',
+      outOfDate: (cause: string | null) =>
+        cause === null ? 'This result is out of date.' : `This result is out of date (${cause}).`,
       angle: 'Turned by',
       confidence: 'Confidence',
       binarized: 'Black and white by',

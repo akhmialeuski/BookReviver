@@ -91,8 +91,9 @@ export function useThisPage(
           <p className="text-sm text-muted-foreground">{labels.thisPage.notProcessed}</p>
         ) : row?.status === 'stale' ? (
           <p className="text-sm text-status-attention">
-            {labels.thisPage.outOfDate}
-            {row.stale_reason ? ` · ${labels.stale.causes[row.stale_reason]}` : null}
+            {labels.thisPage.outOfDate(
+              row.stale_reason ? labels.stale.causes[row.stale_reason] : null,
+            )}
           </p>
         ) : null}
         {row?.through_step_id === null || row?.through_step_id === undefined ? null : (
