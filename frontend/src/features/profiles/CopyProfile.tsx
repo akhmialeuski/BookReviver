@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { BookSchema, RecipeProfileSchema } from '@/api';
 import { listBooksApiV1BooksGetOptions } from '@/api/@tanstack/react-query.gen';
+import { BOOKS_PAGE_SIZE } from '@/features/books/paging';
 import { stepsLine } from '@/features/profiles/ProfileCard';
 import { useExportProfile, useImportProfile, useProfiles } from '@/features/profiles/queries';
 import { describeError } from '@/shared/http/problem';
@@ -10,6 +11,13 @@ import { Button } from '@/shared/ui/button';
 import { ErrorAlert } from '@/shared/ui/error-alert';
 import { Pager } from '@/shared/ui/pager';
 import { SelectField } from '@/shared/ui/select-field';
+
+/**
+ * The picker that copies a profile of another book of the account into the open book.
+ *
+ * It lists the books a page at a time, as the library does, and reads the profiles of the chosen book alone. The copy
+ * goes through the export and the import of a profile, so the server checks it as it checks a file.
+ */
 
 const labels = MESSAGES.profiles.library.copy;
 
@@ -20,12 +28,11 @@ interface CopyProps {
   onBack: () => void;
 }
 
-/** Only read profiles from the chosen book. Opening the picker never scans the account's book databases. */
 export function CopyProfile(props: CopyProps): React.JSX.Element {
   const [page, setPage] = useState(1);
   const [source, choose] = useState<BookSchema | null>(null);
   const books = useQuery({
-    ...listBooksApiV1BooksGetOptions({ query: { page } }),
+    ...listBooksApiV1BooksGetOptions({ query: { page, size: BOOKS_PAGE_SIZE } }),
     enabled: source === null,
   });
   if (source) {

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOOKS_PAGE_SIZE } from '@/features/books/paging';
 import { deskew, processing, processor, recipe, step } from '@/features/processing/fixtures';
 import { profile, profilePage } from '@/features/profiles/fixtures';
 import { ProfileLibrary } from '@/features/profiles/ProfileLibrary';
@@ -255,6 +256,9 @@ describe('ProfileLibrary', () => {
       await render();
       expect(sdk.books).not.toHaveBeenCalled();
       await chooseSource();
+      expect(sdk.books).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { page: 1, size: BOOKS_PAGE_SIZE } }),
+      );
       expect(sdk.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ path: { book_id: source.id } }),
       );
