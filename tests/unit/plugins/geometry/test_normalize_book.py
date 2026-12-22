@@ -754,11 +754,14 @@ class TestRepresentativeSheet:
         assert automatic[NormalizeParam.PAGE_HEIGHT] == math.ceil(NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE)
         assert explicit[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
 
-    @pytest.mark.parametrize('short', [(), (CHAPTER_END_HEIGHT, OPENING_HEIGHT_PX)])
+    @pytest.mark.parametrize(
+        'short',
+        [(), (CHAPTER_END_HEIGHT, OPENING_HEIGHT_PX), (CHAPTER_END_HEIGHT,) * (len(FULL_HEIGHTS_PX) - 1)],
+    )
     def test_scattered_full_pages_keep_their_size(self, short: tuple[float, ...]) -> None:
         """Hold the tallest full page of a book whose frames differ by a few pixels, with short pages or without.
 
-        :param short: Heights of a chapter ending and a chapter opening beside the full pages.
+        :param short: Heights of the chapter endings and openings beside the full pages, fewer than those.
         :type short: tuple[float, ...]
         """
         settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True}

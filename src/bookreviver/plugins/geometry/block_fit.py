@@ -77,17 +77,24 @@ def representative_frame(boxes: Sequence[Dimensions]) -> Dimensions:
 
     :param boxes: Nonempty measured blocks after DPI, type and fixed-axis adjustments.
     :type boxes: Sequence[Dimensions]
-    :returns: The largest width and height among the pages within the reach of the medoid on both axes.
+    :returns: The largest width and height among the pages within the reach of the settled medoid on both axes.
     :rtype: Dimensions
     """
     # A book of one format scatters its frames by a few pixels, so the medoid alone sits in the middle of the
     # ordinary pages and would reduce every page above it. The reach keeps chapter endings, notes and plates out.
-    width, height = representative_block(boxes=boxes)
-    ordinary = [
-        (wide, tall)
-        for wide, tall in boxes
-        if abs(wide - width) <= ORDINARY_REACH * width and abs(tall - height) <= ORDINARY_REACH * height
-    ]
+    ordinary = boxes
+    seen: set[Dimensions] = set()
+
+    # Exceptions pull the first medoid towards them, so it is taken again over the pages within its reach until it
+    # settles. The medoids already seen end the loop when two of them alternate.
+    while (medoid := representative_block(boxes=ordinary)) not in seen:
+        seen.add(medoid)
+        width, height = medoid
+        ordinary = [
+            (wide, tall)
+            for wide, tall in boxes
+            if abs(wide - width) <= ORDINARY_REACH * width and abs(tall - height) <= ORDINARY_REACH * height
+        ]
 
     return max(wide for wide, _ in ordinary), max(tall for _, tall in ordinary)
 

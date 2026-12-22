@@ -72,16 +72,21 @@ The candidate with the lowest sum is the Manhattan medoid. Ties favour the large
 then the greater width. Sorting each axis once keeps the cost at O(n log n).
 
 The frame then holds the ordinary pages whole. A page whose width and height both lie
-within 5% of the medoid is ordinary, and the frame takes the largest width and the largest
-height among those pages, at their fractional dimensions. A book of one format scatters
-its frames by a few pixels, so the medoid alone lies in the middle of its full pages and
-would reduce every page above it. In 20 simulated books of 120 full pages, drawn uniformly
-801-892 px wide and 1331-1477 px high at 200 DPI, the medoid alone reduced a median of 89
-pages. The frame of the ordinary pages reduces a median of 10, the pages at the far edges
-of the spread, and none of them below 97.9% of its size.
+within 5% of the medoid is ordinary. Short pages and tall selections pull the first medoid
+towards them, so it is taken again over the ordinary pages alone until it settles. The
+frame takes the largest width and the largest height among the ordinary pages, at their
+fractional dimensions.
 
-Short paragraphs, notes, plates and detached numbers lie outside the reach, so they do not
-move the frame. If a book mixes several formats without a clear majority, check the chosen
+The full pages of one format differ by a few pixels, so a frame of the exact size of the
+medoid would reduce every page above the middle. In 20 simulated books of 120 full pages,
+drawn uniformly 801-892 px wide and 1331-1477 px high, such a frame reduces a median of 89
+pages. The frame of the ordinary pages reduces a median of 10.5, at the far edges of the
+spread, and none of them below 97.1% of its size.
+
+Short paragraphs, notes, plates and detached numbers lie outside the reach, so the frame
+never takes their size. Many of them can still lower it by a few pixels when the full pages
+are spread evenly: with 60 short pages added to each of those books the median is 19.5
+reduced pages. With a bell-shaped spread it stays at 0. If a book mixes several formats without a clear majority, check the chosen
 frame. Set a reference page explicitly when the most representative format is unsuitable.
 
 The option takes precedence over coverage and minimum area. An explicit reference page,
