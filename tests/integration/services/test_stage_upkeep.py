@@ -7,8 +7,10 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.jobs import StageRun
-from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.recipes import RecipeDraft
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.plugins.split.split_none import SplitNone
+from tests.harness.builders.domain import open_for
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import ProcessingKit
 from tests.harness.builders.spreads import run_stage
@@ -33,6 +35,8 @@ pytestmark = pytest.mark.anyio
 # The stages that have a record once a page has its base version and both stages of the kit ran on it
 RAN_STAGES: tuple[Stage, ...] = (Stage.PAGE_SPLIT, Stage.GEOMETRY, Stage.CLEANUP)
 STRONGER: int = 3
+# A strength of the recipe that differs from the default of the fake processor and from the value of a page
+RECIPE_STRENGTH: int = 2
 
 
 class NewerFakeProcessor(FakeProcessor):
@@ -181,6 +185,7 @@ class TestAcceptedVersion:
         key = await fx_kit.edit_key(book.book_id, book.pages[0], Stage.GEOMETRY, FakeProcessor.spec.key)
         await PageValues(fx_kit, book.actor, book.book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         records = await records_of(fx_kit, book)
+        assert records[Stage.GEOMETRY].stale_reason is StaleReason.EDIT
         assert [records[stage].state for stage in RAN_STAGES] == [
             StageState.FRESH,
             StageState.STALE,
@@ -199,7 +204,10 @@ class TestAcceptedVersion:
         key = await fx_kit.edit_key(book.book_id, book.pages[0], Stage.GEOMETRY, FakeProcessor.spec.key)
         await PageValues(fx_kit, book.actor, book.book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         await run_stage(fx_kit, book.actor, book.book_id, StageRun(stage=Stage.GEOMETRY))
+
         records = await records_of(fx_kit, book)
+
+        assert records[Stage.CLEANUP].stale_reason is StaleReason.UPSTREAM
         assert [records[stage].state for stage in RAN_STAGES] == [
             StageState.FRESH,
             StageState.FRESH,
@@ -223,6 +231,52 @@ class TestAcceptedVersion:
         assert (await records_of(fx_kit, book))[Stage.GEOMETRY].state is StageState.FAILED
 
 
+class TestCauses:
+    """Tests for the cause a stale record names when a second change reaches it and one of the two is taken back."""
+
+    async def test_a_recipe_taken_back_after_an_edit_leaves_no_cause(self, fx_kit: ProcessingKit) -> None:
+        """Verify a page stale by its recipe and then by its own setting names no cause once the recipe is back.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        book = await ran_book(fx_kit)
+        recipe = await fx_kit.recipe_of(book.actor, book.book_id, Stage.GEOMETRY)
+        changed = [evolve(step, params={**step.params, STRENGTH_PARAMETER: RECIPE_STRENGTH}) for step in recipe.steps]
+        await fx_kit.edit_recipe(book.actor, book.book_id, Stage.GEOMETRY, RecipeDraft(steps=changed))
+        expect((await records_of(fx_kit, book))[Stage.GEOMETRY].stale_reason is StaleReason.RECIPE)
+
+        key = await fx_kit.edit_key(book.book_id, book.pages[0], Stage.GEOMETRY, FakeProcessor.spec.key)
+        await PageValues(fx_kit, book.actor, book.book_id).set(key, STRENGTH_PARAMETER, STRONGER)
+        await fx_kit.edit_recipe(book.actor, book.book_id, Stage.GEOMETRY, RecipeDraft(steps=recipe.steps))
+
+        record = (await records_of(fx_kit, book))[Stage.GEOMETRY]
+
+        expect((record.state, record.stale_reason) == (StageState.STALE, None))
+        assert_expectations()
+
+    async def test_an_edit_undone_after_a_recipe_change_leaves_no_cause(self, fx_kit: ProcessingKit) -> None:
+        """Verify a page stale by its own setting and then by its recipe names no cause once the setting is undone.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        book = await ran_book(fx_kit)
+        key = await fx_kit.edit_key(book.book_id, book.pages[0], Stage.GEOMETRY, FakeProcessor.spec.key)
+        await PageValues(fx_kit, book.actor, book.book_id).set(key, STRENGTH_PARAMETER, STRONGER)
+        expect((await records_of(fx_kit, book))[Stage.GEOMETRY].stale_reason is StaleReason.EDIT)
+
+        recipe = await fx_kit.recipe_of(book.actor, book.book_id, Stage.GEOMETRY)
+        changed = [evolve(step, params={**step.params, STRENGTH_PARAMETER: RECIPE_STRENGTH}) for step in recipe.steps]
+        await fx_kit.edit_recipe(book.actor, book.book_id, Stage.GEOMETRY, RecipeDraft(steps=changed))
+        await fx_kit.page_history().undo(open_for(book.actor, book.book_id), key, None)
+
+        record = (await records_of(fx_kit, book))[Stage.GEOMETRY]
+
+        expect((record.state, record.stale_reason) == (StageState.STALE, None))
+        assert_expectations()
+
+
 class TestCheckedProcessors:
     """Tests for the records of a book that is checked against the processors of the process that opens it."""
 
@@ -243,6 +297,7 @@ class TestCheckedProcessors:
         restarted = fx_restarted([SplitNone(), NewerFakeProcessor(), CleanupProcessor()])
         await check_against(restarted, book)
         records = await records_of(restarted, book)
+        assert records[Stage.GEOMETRY].stale_reason is StaleReason.PROCESSOR
         assert [records[stage].state for stage in RAN_STAGES] == [
             StageState.FRESH,
             StageState.STALE,
@@ -263,7 +318,8 @@ class TestCheckedProcessors:
         await check_against(fx_restarted([SplitNone(), NewerFakeProcessor(), CleanupProcessor()]), book)
         back = fx_restarted([SplitNone(), FakeProcessor(), CleanupProcessor()])
         await check_against(back, book)
-        assert (await records_of(back, book))[Stage.GEOMETRY].state is StageState.FRESH
+        restored = (await records_of(back, book))[Stage.GEOMETRY]
+        assert (restored.state, restored.stale_reason) == (StageState.FRESH, None)
 
     async def test_a_record_whose_processor_is_not_installed_stays_as_it_is(
         self, fx_kit: ProcessingKit, fx_restarted: RestartedKit

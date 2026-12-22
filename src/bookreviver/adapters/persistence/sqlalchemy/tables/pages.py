@@ -45,7 +45,7 @@ from bookreviver.domain.page_label_rules import LabelStyle
 from bookreviver.domain.page_steps import StepLayer
 from bookreviver.domain.pages import BlankFill, ContentType, PageKind, PageOrigin
 from bookreviver.domain.pagination import NumberDisplay
-from bookreviver.domain.stages import ReviewReason, Stage, StageState
+from bookreviver.domain.stages import ReviewReason, Stage, StageState, StaleReason
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.versions import ResultMark, VersionScale, VersionState
 
@@ -237,11 +237,14 @@ class PageStageRow(BookTable):
     :ivar stage: The stage, stored by value.
     :ivar recipe_id: Recipe the page was processed by, or null.
     :ivar head_version_id: Current version of the stage, or null.
+    :ivar stale_reason: What took the result out of date, when known.
     :ivar state: Whether the current version matches the inputs of the stage, stored by value.
     :ivar through_step_id: The last step of the recipe the page was run through when that is before the last step that
                            is on, or null for a page run through all of them.
     :ivar basis_id: The identifier the inputs of the stage gave when the current version was accepted, or null. It
                     is the hash of inputs and no reference: the version it names may never have been made.
+    :ivar judged_id: The identifier the inputs of the stage gave when the stale record was last judged, or null. Like
+                     the basis, it is a hash of inputs and no reference.
     :ivar updated_at: Time the record last changed.
     :ivar page: Page owning the record, never loaded implicitly.
     """
@@ -260,7 +263,9 @@ class PageStageRow(BookTable):
     through_step_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(f'{STEPS_TABLE}.{ID_COLUMN}', ondelete=SET_NULL), index=True
     )
+    stale_reason: Mapped[StaleReason | None] = mapped_column(enum_by_value(StaleReason))
     basis_id: Mapped[str | None] = mapped_column(String(VERSION_ID_LENGTH))
+    judged_id: Mapped[str | None] = mapped_column(String(VERSION_ID_LENGTH))
     updated_at: Mapped[datetime]
 
     page: Mapped[PageRow] = relationship(back_populates=Relation.STAGES, lazy=NO_IMPLICIT_LOAD)

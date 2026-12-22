@@ -3,10 +3,13 @@
 A page version never knows whether it is current: the ``PageStage`` record of its stage does. The record is written
 here when a run makes a version current, when the user chooses one, when a stage falls back on an earlier result of
 its own, when it fails and when it has no result any longer. Whether a record is up to date is no business of these
-writes: ``StageUpkeep`` judges the records of a change against the inputs of their stages when the change commits, so
-nothing that changes an input of a stage marks anything. A version that is made current is accepted under the inputs of
-the change that writes it, which the upkeep records as the basis of the record, and a record that failed stays failed
-until a run gives the stage a version again.
+writes: ``StageUpkeep`` judges the records of a change against the inputs of their stages when the change commits. An
+operation that changes an input of a stage writes that input and names its cause in ``stale_reason`` of the repository
+of the records, which decides nothing about freshness. A write here that the operation named no cause for names the
+earlier result that changed, and a stale record that falls back on an earlier result of its own takes the cause of the
+operation that took its result away. A version that is made current is accepted under the inputs of the change that
+writes it, which the upkeep records as the basis of the record, and a record that failed stays failed until a run
+gives the stage a version again.
 
 Every method takes the ``BookRepositories`` of the transaction it runs in, so it is called from the work of
 ``Book.change`` and opens no transaction of its own. It is synchronous, like the work that calls it, and announces
@@ -18,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from attrs import evolve
 
-from bookreviver.domain.stages import PageStage, PageStageKey, StageState
+from bookreviver.domain.stages import PageStage, PageStageKey, StageState, StaleReason
 
 if TYPE_CHECKING:
     from bookreviver.domain.ids import PageId, PageVersionId, RecipeId, StepId
@@ -67,6 +70,8 @@ class StageRecords:
             through_step_id=through_step_id,
             updated_at=datetime.now(UTC),
         )
+
+        repos.page_stages.name_cause(StaleReason.UPSTREAM)
         repos.page_stages.save(record)
         return record
 
@@ -97,8 +102,12 @@ class StageRecords:
         :rtype: PageStage
         :raises NotFoundError: If the stage has no record on the page.
         """
+        previous = repos.page_stages.get(key)
+        # A clear can remove an already stale head. Its reason belongs to
+        # the discarded result, even if the replacement is also stale.
         record = evolve(
-            repos.page_stages.get(key),
+            previous,
+            stale_reason=repos.page_stages.stale_reason if previous.state is StageState.STALE else None,
             head_version_id=head_version_id,
             through_step_id=through_step_id,
             updated_at=datetime.now(UTC),
@@ -119,6 +128,7 @@ class StageRecords:
         """
         if repos.page_stages.find(key) is None:
             return
+        repos.page_stages.name_cause(StaleReason.UPSTREAM)
         repos.page_stages.delete(key)
 
     def mark_failed(

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
         PageVersionId,
     )
     from bookreviver.domain.stage_summaries import StageTally, StepTally
-    from bookreviver.domain.stages import Stage
+    from bookreviver.domain.stages import Stage, StaleReason
     from bookreviver.domain.versions import ProcessorRef
 
 
@@ -24,7 +24,24 @@ class PageStageRepository(KeyedRepository[PageStage, PageStageKey]):
     Deleting a page removes its records. A record keeps its row when its head version or its recipe is deleted, and
     loses only that reference. Storing a record raises ``NotFoundError`` when its page, its head version or its recipe
     is not stored, and ``find`` returns None for a stage that has not run on the page.
+
+    :ivar stale_reason: What the operation of this transaction is, for the records it makes stale, or None when it names
+                        nothing. It never decides whether a record is stale.
     """
+
+    stale_reason: StaleReason | None = None
+
+    def name_cause(self, cause: StaleReason) -> None:
+        """Name the cause of the records this transaction makes stale, unless the operation named one.
+
+        A write that serves many operations names its own cause through this method, so the cause an operation named
+        before the write stands.
+
+        :param cause: Cause of a write whose operation named none.
+        :type cause: StaleReason
+        """
+        if self.stale_reason is None:
+            self.stale_reason = cause
 
     @abstractmethod
     def list_for_page(self, page_id: PageId) -> Sequence[PageStage]:

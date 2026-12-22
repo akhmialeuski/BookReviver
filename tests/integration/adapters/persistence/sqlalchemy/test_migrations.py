@@ -776,8 +776,13 @@ class TestBasisRevision:
         )
         await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_BASIS)
         await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+
         with _session(fx_empty_book) as session:
-            rows = session.execute(select(PageStageRow.stage, PageStageRow.basis_id)).all()
+            rows = session.execute(
+                select(PageStageRow.stage, PageStageRow.basis_id, PageStageRow.stale_reason, PageStageRow.judged_id)
+            ).all()
+
+            expect(all((row.stale_reason, row.judged_id) == (None, None) for row in rows))
             bases = {row.stage: row.basis_id for row in rows}
             expect(bases == {Stage.PAGE_SPLIT: None, Stage.GEOMETRY: version_id, Stage.CLEANUP: ''})
             expect(session.scalars(select(BookRecordRow.checked_processors)).one() == [])

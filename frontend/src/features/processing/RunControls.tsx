@@ -189,7 +189,15 @@ export function RunControls({
               {trouble.stale === 0 ? null : (
                 <span className="flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-status-attention" aria-hidden="true" />
-                  {labels.footer.outOfDate(trouble.stale)}
+                  <span data-testid="stale-summary">
+                    {labels.footer.outOfDate(trouble.stale)}
+                    {Array.from(trouble.causes, ([cause, count]) => {
+                      if (cause === null && trouble.causes.size === 1) return null;
+                      const reason =
+                        cause === null ? labels.stale.unknown : labels.stale.causes[cause];
+                      return trouble.causes.size === 1 ? ` · ${reason}` : ` · ${reason} (${count})`;
+                    })}
+                  </span>
                 </span>
               )}
               {trouble.failed === 0 ? null : (

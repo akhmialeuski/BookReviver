@@ -13342,6 +13342,16 @@
           "status": {
             "$ref": "#/components/schemas/PageStageStatus"
           },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StaleReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "review": {
             "anyOf": [
               {
@@ -13429,6 +13439,7 @@
         "required": [
           "page_id",
           "status",
+          "stale_reason",
           "review",
           "recipe_id",
           "kind",
@@ -13440,7 +13451,7 @@
           "picture"
         ],
         "title": "StagePageSchema",
-        "description": "One page of a book in one stage: where it stands there and the version that is its result.\n\n:ivar page_id: The page.\n:ivar status: The state of the stage on the page, or ``not-run`` when the stage has not run on it.\n:ivar review: Why the result asks for a second look, or None.\n:ivar recipe_id: Recipe the page was processed by, or None.\n:ivar kind: The kind of the page, by which the recipe that processes it in the stage is chosen.\n:ivar version: The current version of the stage on the page with its data and images, or None.\n:ivar through_step_id: The last step of the recipe the page was run through when that is before the last step that\n                       is on, so the page is not ready for the next stage, or None.\n:ivar review_processor: Key of the processor of the first step of this stage that marked the page, or None.\n:ivar step: The page at the step the list was asked for, or None for a list of the stage alone.\n:ivar marked_bad: Whether the user marked bad the result the row stands on: the version of the step the list was\n                  asked for, else the current version of the stage.\n:ivar picture: The version that stands for the page at the place the list was asked for, so the strip and the canvas\n               draw the same picture. With ``step`` it is the version the step reads on the page; a page that has\n               not come as far as the step has the last version of the stage before it, and one the stage has not\n               run on, or whose recipe has no such step switched on, has the version the stage reads. Without\n               ``step`` it is the current version of the stage, else the version the stage reads. It is never the\n               result of the step or of a later one, nor a version of a later stage. None when the page has no image\n               to draw, such as a placeholder."
+        "description": "One page of a book in one stage: where it stands there and the version that is its result.\n\n:ivar page_id: The page.\n:ivar stale_reason: What took the result out of date, when known.\n:ivar status: The state of the stage on the page, or ``not-run`` when the stage has not run on it.\n:ivar review: Why the result asks for a second look, or None.\n:ivar recipe_id: Recipe the page was processed by, or None.\n:ivar kind: The kind of the page, by which the recipe that processes it in the stage is chosen.\n:ivar version: The current version of the stage on the page with its data and images, or None.\n:ivar through_step_id: The last step of the recipe the page was run through when that is before the last step that\n                       is on, so the page is not ready for the next stage, or None.\n:ivar review_processor: Key of the processor of the first step of this stage that marked the page, or None.\n:ivar step: The page at the step the list was asked for, or None for a list of the stage alone.\n:ivar marked_bad: Whether the user marked bad the result the row stands on: the version of the step the list was\n                  asked for, else the current version of the stage.\n:ivar picture: The version that stands for the page at the place the list was asked for, so the strip and the canvas\n               draw the same picture. With ``step`` it is the version the step reads on the page; a page that has\n               not come as far as the step has the last version of the stage before it, and one the stage has not\n               run on, or whose recipe has no such step switched on, has the version the stage reads. Without\n               ``step`` it is the current version of the stage, else the version the stage reads. It is never the\n               result of the step or of a later one, nor a version of a later stage. None when the page has no image\n               to draw, such as a placeholder."
       },
       "StageProgressSchema": {
         "properties": {
@@ -13610,6 +13621,21 @@
         ],
         "title": "StageSummarySchema",
         "description": "One stage of a book summed over its pages.\n\n:ivar stage: The stage.\n:ivar available: Whether the stage can be worked in: a stage done by hand always can, and any other when a\n                 processor of the stage is installed.\n:ivar manual: Whether the user does the stage by hand, so it has no counts.\n:ivar pages: Number of pages of the book with an image, which a run of the stage goes over.\n:ivar fresh: Pages whose result of the stage is up to date.\n:ivar stale: Pages whose result is out of date.\n:ivar failed: Pages the stage failed on.\n:ivar not_run: Pages the stage has not run on.\n:ivar review: Pages, not failed, whose result asks for a second look.\n:ivar check: Pages the strip lists under Check: stale, failed or marked, each counted once.\n:ivar partial: Pages, not failed, that were run through some of the steps of their recipe only.\n:ivar recipes: The recipe of each kind of page the stage has, in the order of the kinds, each with the number of\n               pages of the kind. Empty before the stage is first used.\n:ivar stopped: How many pages stopped at each step, the first step first."
+      },
+      "StaleReason": {
+        "type": "string",
+        "enum": [
+          "upstream",
+          "recipe",
+          "edit",
+          "clear",
+          "undo",
+          "processor",
+          "order",
+          "page"
+        ],
+        "title": "StaleReason",
+        "description": "The change that took an accepted stage result out of date."
       },
       "StepBody": {
         "properties": {

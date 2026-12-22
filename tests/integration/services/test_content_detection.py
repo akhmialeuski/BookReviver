@@ -17,13 +17,13 @@ from bookreviver.domain.ids import PageId
 from bookreviver.domain.jobs import ContentDetection, JobKind, JobState, StageRun
 from bookreviver.domain.pages import ContentSource, ContentType, PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
-from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.services.content_detection import PageDetection
 from tests.harness.builders.domain import make_job, make_page, open_for
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.processing import ProcessingKit, stored_job
-from tests.harness.builders.spreads import run_stage
+from tests.harness.builders.spreads import run_stage, stage_of
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeContentProbe, FakeProcessor
 
 if TYPE_CHECKING:
@@ -378,8 +378,9 @@ class TestDetectionJob:
 
         await detect(kit, actor, book_id)
 
-        states = [await geometry_state(book_id, page, databases=fx_databases()) for page in pages]
-        assert states == [StageState.STALE, StageState.FRESH]
+        records = [await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_databases()) for page in pages]
+        states = [(record.state, record.stale_reason) for record in records]
+        assert states == [(StageState.STALE, StaleReason.PAGE), (StageState.FRESH, None)]
 
     async def test_a_job_that_was_cancelled_reads_nothing(
         self, fx_probe_kit: ProbeKitFactory, fx_open_book: BookOpener

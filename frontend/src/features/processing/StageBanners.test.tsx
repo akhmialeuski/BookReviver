@@ -76,19 +76,10 @@ describe('StageBanners', () => {
       ],
     );
 
-    it('names the stage before and what this stage did', async () => {
+    it('leaves stale counts to the footer without obscuring the canvas', async () => {
       await render(processing(), items);
 
-      expect(banner('stale-banner')?.textContent).toContain(
-        'Order changed after these pages were straightened',
-      );
-      expect(banner('stale-banner-run')).toBeNull();
-    });
-
-    it('is not there when no page is out of date', async () => {
-      await render(processing(), joinRows([page('a')], [row('a')]));
-
-      expect(banner('stale-banner')).toBeNull();
+      expect(container.children).toHaveLength(0);
     });
   });
 

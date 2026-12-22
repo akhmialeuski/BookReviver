@@ -16,7 +16,7 @@ from bookreviver.domain.jobs import JobKind, JobState, StageRun
 from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
-from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.domain.step_settings import BinarizationMethod, HorizontalAlign, OutputMode, PaperFill, VerticalAlign
 from bookreviver.ports.persistence import BookDatabase
 from tests.harness.adapters.database import keeps_nothing
@@ -409,9 +409,15 @@ class TestSaveRecipe:
         await save_stage_records(
             book_id, make_page_stage(page_id=page.id, recipe_id=recipe.id), databases=fx_open_book.databases
         )
+
         draft = RecipeDraft(steps=[Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: 2})])
         await fx_kit.service().save_recipe(fx_open_book(actor, book_id), RecipeKey(Stage.GEOMETRY, recipe.id), draft)
-        expect(await geometry_state(book_id, page, databases=fx_open_book.databases) is StageState.STALE)
+
+        record = await fx_open_book.databases.open(book_id).read(
+            lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
+        )
+
+        expect((record.state, record.stale_reason) == (StageState.STALE, StaleReason.RECIPE))
         expect(fx_kit.board.put_jobs == [])
         assert_expectations()
 

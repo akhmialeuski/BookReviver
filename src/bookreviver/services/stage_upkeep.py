@@ -1,19 +1,24 @@
 """The upkeep of the stage records of a book: the one place that says whether the result of a stage is up to date.
 
 Whoever changes something a stage reads, a setting, an edit, a recipe, the place or the kind of a page, the version an
-earlier stage stands on, writes that thing and nothing else. When the change of the book has done its work and before
-it commits, the database of the book hands the upkeep what the change wrote of the things the stages read, as
-``WrittenInputs``, and the upkeep judges the records that may read it: those of the pages that were written, those of
-the pages from the place a page was added at, removed from or moved over, since each of them may stand on the other
-side of the book now, and those of the whole book when a recipe, a value of a part of the book or the processors the
-book was checked against were written. The right half of a scan is made by what the left half keeps, so it is judged
-with the left one.
+earlier stage stands on, writes that thing and names the cause of the change in ``stale_reason`` of the repository of
+the stage records. When the change of the book has done its work and before it commits, the database of the book hands
+the upkeep what the change wrote of the things the stages read, as ``WrittenInputs``, and the upkeep judges the records
+that may read it: those of the pages that were written, those of the pages from the place a page was added at, removed
+from or moved over, since each of them may stand on the other side of the book now, and those of the whole book when a
+recipe, a value of a part of the book or the processors the book was checked against were written. The right half of a
+scan is made by what the left half keeps, so it is judged with the left one.
 
 A record is judged by ``StageFreshness``, which works out the identifier the inputs of its stage give now. A record
 whose current version was accepted in this change has no basis yet and takes that identifier as its basis. Any other is
 up to date while its inputs give its basis and stale when they give another, so a page whose inputs go back to what
 they were is up to date again with nothing computed. A record that failed, one of a stage done by hand and one whose
 processor is not installed are not worked out and stay as they are.
+
+The cause decides nothing about freshness. It only says why a record the upkeep finds stale went out of date: the
+cause the operation named, the order for a page the change only moved, and the processors for a check against other
+versions. ``PageStage.judged`` keeps the cause of a record that was already stale while the change wrote nothing it
+reads, and drops it when a second change of another cause reaches the record.
 
 The upkeep is synchronous and reads and writes through the repositories it is given, so it runs inside the transaction
 of the change and the records commit with what made them stale.
@@ -25,7 +30,7 @@ from typing import TYPE_CHECKING
 from attrs import evolve
 
 from bookreviver.domain.pages import Page
-from bookreviver.domain.stages import Stage, StageState
+from bookreviver.domain.stages import Stage
 from bookreviver.services.stage_freshness import StageFreshness
 
 if TYPE_CHECKING:
@@ -58,20 +63,24 @@ class StageUpkeep:
         """
         if written.nothing:
             return
+
         if written.book:
-            self._write(repos, self.every_record(repos))
+            self._write(repos, self.every_record(repos), written)
             return
+
         page_ids: set[PageId] = set(written.page_ids)
         if written.moved_from is not None:
             order = repos.pages.order()
             page_ids.update(page_id for page_id, key in order.keys.items() if key >= written.moved_from)
         if not page_ids:
             return
+
         records = repos.page_stages.list_for_pages(page_ids)
         # A page that was written and has a record is stored, while one the change deleted has neither
         if halves := self._other_halves(repos, {record.page_id for record in records}) - page_ids:
             records = [*records, *repos.page_stages.list_for_pages(halves)]
-        self._write(repos, records)
+
+        self._write(repos, records, written)
 
     @staticmethod
     def _other_halves(repos: BookRepositories, page_ids: Collection[PageId]) -> set[PageId]:
@@ -115,19 +124,25 @@ class StageUpkeep:
                 records.extend(repos.page_stages.list_for_stage(stage))
         return records
 
-    def out_of_step(self, repos: BookRepositories, records: Sequence[PageStage]) -> list[PageStage]:
+    def out_of_step(
+        self, repos: BookRepositories, records: Sequence[PageStage], written: WrittenInputs
+    ) -> list[PageStage]:
         """Give the records whose basis or state is not what the inputs of their stages give now, as they should be.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
         :param records: Records read in that transaction.
         :type records: Sequence[PageStage]
-        :returns: Each such record with its basis or its state put right, and none of the records that are in step.
+        :param written: What the change wrote, which gives the cause of each record it takes out of date.
+        :type written: WrittenInputs
+        :returns: Each such record with its basis, its state and its cause put right, and none of the records that are
+                  in step.
         :rtype: list[PageStage]
         """
         expected = self.freshness.expected(repos, records)
         moment = datetime.now(UTC)
         changed: list[PageStage] = []
+
         for record in records:
             if (inputs_id := expected.get(record.key)) is None:
                 continue
@@ -135,18 +150,22 @@ class StageUpkeep:
                 # The version was accepted in this change, under the inputs the change leaves
                 changed.append(evolve(record, basis_id=inputs_id))
                 continue
-            state = StageState.FRESH if inputs_id == record.basis_id else StageState.STALE
-            if state is not record.state:
-                changed.append(evolve(record, state=state, updated_at=moment))
+
+            cause = written.reason(record.page_id, command=repos.page_stages.stale_reason)
+            if (judged := record.judged(inputs_id, cause=cause, at=moment)) is not record:
+                changed.append(judged)
+
         return changed
 
-    def _write(self, repos: BookRepositories, records: Sequence[PageStage]) -> None:
+    def _write(self, repos: BookRepositories, records: Sequence[PageStage], written: WrittenInputs) -> None:
         """Write the records that are out of step with the inputs of their stages, in one statement.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
         :param records: Records read in that transaction.
         :type records: Sequence[PageStage]
+        :param written: What the change wrote.
+        :type written: WrittenInputs
         """
-        if changed := self.out_of_step(repos, records):
+        if changed := self.out_of_step(repos, records, written):
             repos.page_stages.save_many(changed)

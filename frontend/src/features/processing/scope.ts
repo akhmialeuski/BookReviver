@@ -1,4 +1,4 @@
-import type { ContentType } from '@/api';
+import type { ContentType, StaleReason } from '@/api';
 import type { StripItem } from '@/features/processing/strip';
 
 /**
@@ -41,6 +41,7 @@ export interface ScopeChoice {
 /** What stands in the way of a stage on the pages: results out of date and runs that failed. */
 export interface Trouble {
   stale: number;
+  causes: ReadonlyMap<StaleReason | null, number>;
   failed: number;
 }
 
@@ -54,11 +55,18 @@ function isTrouble(item: StripItem): boolean {
 
 /** Count the pages of the stage whose result is out of date and those the stage failed on. */
 export function troubleOf(items: readonly StripItem[]): Trouble {
-  const processable = items.filter(hasImage);
-  return {
-    stale: processable.filter((item) => item.row?.status === 'stale').length,
-    failed: processable.filter((item) => item.row?.status === 'failed').length,
-  };
+  const causes = new Map<StaleReason | null, number>();
+  let stale = 0;
+  let failed = 0;
+  for (const item of items) {
+    if (!hasImage(item)) continue;
+    if (item.row?.status === 'failed') failed += 1;
+    if (item.row?.status !== 'stale') continue;
+    stale += 1;
+    const cause = item.row.stale_reason;
+    causes.set(cause, (causes.get(cause) ?? 0) + 1);
+  }
+  return { stale, failed, causes };
 }
 
 function inGroup(item: StripItem, group: PageGroup): boolean {

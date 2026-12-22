@@ -13,7 +13,15 @@ from bookreviver.api.schemas.base import ResponseModel
 from bookreviver.api.schemas.processing import PageVersionSchema
 from bookreviver.domain.ids import PageId, RecipeId, StepId
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.stages import FigureState, PageStageStatus, ReviewReason, Stage, StageStatus, StepFlag
+from bookreviver.domain.stages import (
+    FigureState,
+    PageStageStatus,
+    ReviewReason,
+    Stage,
+    StageStatus,
+    StaleReason,
+    StepFlag,
+)
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -129,6 +137,7 @@ class StagePageSchema(ResponseModel):
     """One page of a book in one stage: where it stands there and the version that is its result.
 
     :ivar page_id: The page.
+    :ivar stale_reason: What took the result out of date, when known.
     :ivar status: The state of the stage on the page, or ``not-run`` when the stage has not run on it.
     :ivar review: Why the result asks for a second look, or None.
     :ivar recipe_id: Recipe the page was processed by, or None.
@@ -151,6 +160,7 @@ class StagePageSchema(ResponseModel):
 
     page_id: PageId
     status: PageStageStatus
+    stale_reason: StaleReason | None
     review: ReviewReason | None
     recipe_id: RecipeId | None
     kind: RecipeKind
@@ -178,6 +188,7 @@ class StagePageSchema(ResponseModel):
         return cls(
             page_id=row.page_id,
             status=row.status,
+            stale_reason=row.stale_reason,
             review=row.review,
             recipe_id=row.recipe_id,
             kind=row.kind,

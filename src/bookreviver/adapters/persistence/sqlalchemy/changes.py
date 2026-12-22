@@ -116,6 +116,7 @@ class WrittenParts:
     :ivar page_ids: The pages of which a row a stage reads was written.
     :ivar order_keys: The order keys the pages that were added, removed or moved had and have.
     :ivar book: Whether a row many pages read was written.
+    :ivar processors_changed: Whether the processors the book was checked against were written.
     """
 
     def __init__(self, session: Session) -> None:
@@ -128,6 +129,8 @@ class WrittenParts:
         self.page_ids: set[PageId] = set()
         self.order_keys: set[str] = set()
         self.book = False
+        self.processors_changed = False
+
         event.listen(session, AFTER_FLUSH, self._flushed)
         event.listen(session, DO_ORM_EXECUTE, self._executed)
 
@@ -139,7 +142,10 @@ class WrittenParts:
         :rtype: WrittenInputs
         """
         return WrittenInputs(
-            page_ids=frozenset(self.page_ids), moved_from=min(self.order_keys, default=None), book=self.book
+            page_ids=frozenset(self.page_ids),
+            moved_from=min(self.order_keys, default=None),
+            book=self.book,
+            processors_changed=self.processors_changed,
         )
 
     def _mark(self, table: str) -> None:
@@ -168,10 +174,13 @@ class WrittenParts:
             # The history of the attributes is still there after the flush, and tells a column set to what it held
             histories = {column.key: inspect(row).attrs[column.key].history for column in _columns(row)}
             changed = {name: history for name, history in histories.items() if history.has_changes()}
+
             if table == PAGES and (moved := changed.pop(PageRow.order_key.key, None)) is not None:
                 self.order_keys.update((*moved.added, *moved.deleted))
             if table == BOOK_RECORDS and BookRecordRow.checked_processors.key in changed:
                 self.book = True
+                self.processors_changed = True
+
             if self._is_read(table, changed):
                 self._read(table, [{name: getattr(row, name) for name in histories}], moved=False)
 

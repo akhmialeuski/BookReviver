@@ -127,6 +127,7 @@ async function readHistory(page: Page, pageId: string, stepId: string): Promise<
 interface StepRow {
   page_id: string;
   status: string;
+  stale_reason: string | null;
   version: { id: string } | null;
   step: {
     state: string;
@@ -541,15 +542,24 @@ test('a reader reads the changes and the results of a step in one timeline that 
       await expect(layer).toHaveAttribute('data-figure', 'default');
       expect(await readSettings(page, pageId)).toEqual([]);
       expect(await readHistory(page, pageId, stepId)).toEqual([]);
+
       const row = await readStepRow(page, pageId, stepId);
       expect(row.step.version).toBeNull();
       expect(row.step.state).toBe('default');
       expect(row.status).toBe('stale');
+      expect(row.stale_reason).toBe('clear');
+
+      await expect(page.getByTestId('stale-summary')).toHaveText(
+        '1 page out of date · history cleared',
+      );
+
       expect(row.version?.id).toBe(before.step.input_version?.id);
     };
+
     await cleared();
     await history.scrollIntoViewIfNeeded();
     await snap(page, 'timeline-cleared');
+
     await page.reload();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await cleared();

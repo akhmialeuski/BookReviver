@@ -25,7 +25,7 @@ from bookreviver.domain.page_steps import PageStepKey
 from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeKey
 from bookreviver.domain.slices import SliceRequest
-from bookreviver.domain.stages import PageStage, PageStageKey, Stage, StageState
+from bookreviver.domain.stages import PageStage, PageStageKey, Stage, StageState, WrittenInputs
 from bookreviver.domain.versions import VersionState
 from bookreviver.plugins.pages.blank import BlankPage
 from bookreviver.plugins.split.split_none import SplitNone
@@ -84,7 +84,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.recipes import Recipe, RecipeDraft
     from bookreviver.domain.slices import Slice
     from bookreviver.domain.sources import Scan
-    from bookreviver.domain.stages import WrittenInputs
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase, PageVersionRepository
     from bookreviver.ports.runtime import JobControl
@@ -200,7 +199,7 @@ class ProcessingKit:
         :type written: WrittenInputs
         """
         self.upkeep.keep(repos, written)
-        if missed := self.upkeep.out_of_step(repos, self.upkeep.every_record(repos)):
+        if missed := self.upkeep.out_of_step(repos, self.upkeep.every_record(repos), WrittenInputs()):
             self.databases.missed.append(f'The upkeep of {written} left records out of step: {missed}')
 
     def service(self) -> ProcessingService:

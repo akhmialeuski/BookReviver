@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from attrs import frozen
+from attrs import evolve, frozen
 
 from bookreviver.domain.labels import LabeledStrEnum
 
@@ -53,6 +53,19 @@ class StageState(LabeledStrEnum):
     FRESH = 'fresh', 'Up to date'
     STALE = 'stale', 'Out of date'
     FAILED = 'failed', 'Failed'
+
+
+class StaleReason(LabeledStrEnum):
+    """The change that took an accepted stage result out of date."""
+
+    UPSTREAM = 'upstream', 'Earlier result changed'
+    RECIPE = 'recipe', 'Recipe changed'
+    EDIT = 'edit', 'Page settings or edits changed'
+    CLEAR = 'clear', 'History cleared'
+    UNDO = 'undo', 'Change undone'
+    PROCESSOR = 'processor', 'Processor version changed'
+    ORDER = 'order', 'Page order changed'
+    PAGE = 'page', 'Kind, content or group of the page changed'
 
 
 class PageStageStatus(LabeledStrEnum):
@@ -132,12 +145,34 @@ class WrittenInputs:
                     record of a stage of it or what it keeps for a step.
     :ivar moved_from: The lowest order key among the pages the change added, removed or moved, or None when no page
                       changed its place. Every page from that key on may stand on the other side of the book now.
+    :ivar processors_changed: Whether the book was checked against another set of processor versions.
     :ivar book: Whether the change wrote what many pages read: a recipe, a step or a value of a part of the book.
     """
 
     page_ids: frozenset[PageId] = frozenset()
     moved_from: str | None = None
     book: bool = False
+    processors_changed: bool = False
+
+    def reason(self, page_id: PageId, *, command: StaleReason | None) -> StaleReason | None:
+        """Give the cause of a record of a page that this change takes out of date.
+
+        A check against other processors is the cause of every record it touches. A page the change did not write but
+        which stands at or after the first place that changed is out of date because of the order, whatever the
+        operation was. Any other page takes the cause the operation named.
+
+        :param page_id: The page of the record.
+        :type page_id: PageId
+        :param command: Cause the operation on the book named, or None when it named none.
+        :type command: StaleReason | None
+        :returns: The cause to store for the record, or None when it is unknown.
+        :rtype: StaleReason | None
+        """
+        if self.processors_changed:
+            return StaleReason.PROCESSOR
+        if self.moved_from is not None and page_id not in self.page_ids:
+            return StaleReason.ORDER
+        return command
 
     @property
     def nothing(self) -> bool:
@@ -178,6 +213,10 @@ class PageStage:
                            that is on, so the page is not ready for the next stage. None for a page run through every
                            step that is on, and for a record no recipe made. The record names the step, never its
                            place, so a step that moves in the recipe stays the step the page stopped at.
+    :ivar stale_reason: Change that made the record stale, or None for a fresh record and when the change is unknown.
+    :ivar judged_id: The identifier the inputs of the stage gave when the stale record was last judged, or None for a
+                     record that is not stale. A later change whose inputs give the same identifier changed nothing the
+                     record reads, so it keeps its cause.
     :ivar basis_id: The identifier the inputs of the stage gave when the current version was accepted, or None for a
                     record whose version was accepted by the change that is still open, and for a record whose inputs
                     cannot be worked out.
@@ -191,9 +230,41 @@ class PageStage:
     state: StageState = StageState.FRESH
     through_step_id: StepId | None = None
     basis_id: PageVersionId | None = None
+    stale_reason: StaleReason | None = None
+    judged_id: PageVersionId | None = None
     updated_at: datetime
 
     @property
     def key(self) -> PageStageKey:
         """The key the record is stored under."""
         return PageStageKey(self.page_id, self.stage)
+
+    def judged(self, inputs_id: PageVersionId, *, cause: StaleReason | None, at: datetime) -> PageStage:
+        """Give the record as the inputs of its stage leave it now, or the record itself when nothing of it changes.
+
+        The record is fresh while its inputs give its basis, and stale with the cause of the change when they give
+        another. A record that was stale keeps its cause while its inputs give what they gave when it was last judged,
+        since the change then wrote nothing it reads. A second change of another cause leaves it with none, since either
+        change may be taken back alone and the cause named would then be false.
+
+        :param inputs_id: The identifier the inputs of the stage give now.
+        :type inputs_id: PageVersionId
+        :param cause: Cause of the change that is judged, or None when it is unknown.
+        :type cause: StaleReason | None
+        :param at: When the change is written.
+        :type at: datetime
+        :returns: The record with its state, its cause and its judged identifier put right.
+        :rtype: PageStage
+        """
+        if inputs_id == self.basis_id:
+            state, stale_reason, judged_id = StageState.FRESH, None, None
+        elif self.state is not StageState.STALE or cause is self.stale_reason:
+            state, stale_reason, judged_id = StageState.STALE, cause, inputs_id
+        elif inputs_id == self.judged_id:
+            state, stale_reason, judged_id = StageState.STALE, self.stale_reason, inputs_id
+        else:
+            state, stale_reason, judged_id = StageState.STALE, None, inputs_id
+
+        if (state, stale_reason, judged_id) == (self.state, self.stale_reason, self.judged_id):
+            return self
+        return evolve(self, state=state, stale_reason=stale_reason, judged_id=judged_id, updated_at=at)

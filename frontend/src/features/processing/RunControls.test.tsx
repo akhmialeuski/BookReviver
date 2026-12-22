@@ -163,6 +163,43 @@ describe('RunControls', () => {
     );
   });
 
+  it.each([
+    ['edit', 'page edited'],
+    ['recipe', 'recipe changed'],
+    ['clear', 'history cleared'],
+    ['undo', 'change undone'],
+    ['processor', 'processor updated'],
+    ['order', 'page order changed'],
+    ['upstream', 'earlier result changed'],
+    ['page', 'kind, content or group changed'],
+  ] as const)('names the recorded cause %s', (cause, message) => {
+    render(
+      processing(),
+      new Set(),
+      joinRows([page('a')], [row('a', { status: 'stale', stale_reason: cause })]),
+    );
+    expect(text('run-summary')).toBe(`1 page out of date · ${message}`);
+  });
+
+  it('counts distinct causes and legacy rows without assigning a common cause', () => {
+    render(
+      processing(),
+      new Set(),
+      joinRows(
+        ['a', 'b', 'c', 'd'].map((id) => page(id)),
+        [
+          row('a', { status: 'stale', stale_reason: 'clear' }),
+          row('b', { status: 'stale', stale_reason: 'edit' }),
+          row('c', { status: 'stale', stale_reason: 'edit' }),
+          row('d', { status: 'stale' }),
+        ],
+      ),
+    );
+    expect(text('run-summary')).toBe(
+      '4 pages out of date · history cleared (1) · page edited (2) · cause unknown (1)',
+    );
+  });
+
   it('says every page is up to date when none is out of date or failed', () => {
     render(
       processing(),

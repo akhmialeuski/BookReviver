@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.ids import PageId, RecipeId, StepId
     from bookreviver.domain.recipes import Recipe
-    from bookreviver.domain.stages import ReviewReason, Stage
+    from bookreviver.domain.stages import ReviewReason, Stage, StaleReason
     from bookreviver.domain.step_measures import Reading, StepMeasure
     from bookreviver.domain.versions import PageVersion
 
@@ -425,6 +425,7 @@ class StageRow:
     """One page of a book in one stage: its state there and the version that is its result.
 
     :ivar page_id: The page.
+    :ivar stale_reason: What took the result out of date, when known.
     :ivar status: The state of the stage on the page, or that the stage has not run on it.
     :ivar recipe_id: Recipe the page was processed by, or None.
     :ivar kind: The kind of the page, by which the recipe that processes it in the stage is chosen.
@@ -443,6 +444,7 @@ class StageRow:
 
     page_id: PageId
     status: PageStageStatus = PageStageStatus.NOT_RUN
+    stale_reason: StaleReason | None = None
     recipe_id: RecipeId | None = None
     kind: RecipeKind
     head_version: PageVersion | None = None
