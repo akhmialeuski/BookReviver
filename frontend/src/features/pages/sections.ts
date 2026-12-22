@@ -4,6 +4,7 @@ import {
   type PaginationSectionSchema,
 } from '@/api';
 import { listPaginationSectionsApiV1BooksBookIdPaginationSectionsGetQueryKey } from '@/api/@tanstack/react-query.gen';
+import { readAllPages } from '@/shared/http/allPages';
 
 /**
  * The pagination sections of a book as one query, in book order.
@@ -23,23 +24,15 @@ export function sectionsOptions(bookId: string) {
       path: { book_id: bookId },
       query: { size: SECTIONS_PAGE_SIZE },
     }),
-    queryFn: async ({ signal }): Promise<PaginationSectionSchema[]> => {
-      const sections: PaginationSectionSchema[] = [];
-      let page = 1;
-      let total = 1;
-      while (page <= total) {
-        const { data } = await listPaginationSectionsApiV1BooksBookIdPaginationSectionsGet({
+    queryFn: ({ signal }): Promise<PaginationSectionSchema[]> =>
+      readAllPages((page) =>
+        listPaginationSectionsApiV1BooksBookIdPaginationSectionsGet({
           path: { book_id: bookId },
           query: { page, size: SECTIONS_PAGE_SIZE },
           signal,
           throwOnError: true,
-        });
-        sections.push(...data.items);
-        total = data.pages;
-        page += 1;
-      }
-      return sections;
-    },
+        }),
+      ),
   });
 }
 

@@ -1,9 +1,9 @@
 /**
  * Reading a whole list that the server answers a page at a time.
  *
- * The lists of the sources, the reported files, the pages and the profiles of a book are each wanted whole, while the
- * server caps the size of one answer. The loop that asks page after page until the count of pages it last named is
- * reached lives here once, so a change to how a list is read whole is made in one place.
+ * Several lists of a book are each wanted whole, while the server caps the size of one answer. The loop that asks page
+ * after page until the count of pages it last named is reached lives here once, and every query that reads a list whole
+ * calls it, so a change to how a list is read whole is made in one place.
  */
 
 /** The part of a page of a list that the loop reads, which every paged answer of the server has. */

@@ -13,6 +13,7 @@ import {
   listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey,
   listStagesApiV1BooksBookIdStagesGetOptions,
 } from '@/api/@tanstack/react-query.gen';
+import { readAllPages } from '@/shared/http/allPages';
 
 /**
  * The queries behind the workspace: the summary of the stages, the rows of one stage, and the jobs of the book.
@@ -42,23 +43,15 @@ export function stageRowsOptions(bookId: string, stage: Stage, step?: string) {
       path: { book_id: bookId, stage },
       query: { size: ROWS_PAGE_SIZE, ...extra },
     }),
-    queryFn: async ({ signal }): Promise<StagePageSchema[]> => {
-      const rows: StagePageSchema[] = [];
-      let page = 1;
-      let total = 1;
-      while (page <= total) {
-        const { data } = await listStagePagesApiV1BooksBookIdStagesStagePagesGet({
+    queryFn: ({ signal }): Promise<StagePageSchema[]> =>
+      readAllPages((page) =>
+        listStagePagesApiV1BooksBookIdStagesStagePagesGet({
           path: { book_id: bookId, stage },
           query: { page, size: ROWS_PAGE_SIZE, ...extra },
           signal,
           throwOnError: true,
-        });
-        rows.push(...data.items);
-        total = data.pages;
-        page += 1;
-      }
-      return rows;
-    },
+        }),
+      ),
   });
 }
 
