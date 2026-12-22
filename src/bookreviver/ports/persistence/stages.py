@@ -24,10 +24,11 @@ class PageStageRepository(KeyedRepository[PageStage, PageStageKey]):
     Deleting a page removes its records. A record keeps its row when its head version or its recipe is deleted, and
     loses only that reference. Storing a record raises ``NotFoundError`` when its page, its head version or its recipe
     is not stored, and ``find`` returns None for a stage that has not run on the page.
+
+    :ivar stale_reason: What the operation of this transaction is, for the records it makes stale, or None when it names
+                        nothing. It never decides whether a record is stale.
     """
 
-    # Only the command knows whether identical writes came from an edit, undo or clear.
-    # This is transaction-local and never decides whether a record is stale.
     stale_reason: StaleReason | None = None
 
     @abstractmethod

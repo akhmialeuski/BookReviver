@@ -116,6 +116,7 @@ class WrittenParts:
     :ivar page_ids: The pages of which a row a stage reads was written.
     :ivar order_keys: The order keys the pages that were added, removed or moved had and have.
     :ivar book: Whether a row many pages read was written.
+    :ivar processors_changed: Whether the processors the book was checked against were written.
     """
 
     def __init__(self, session: Session) -> None:

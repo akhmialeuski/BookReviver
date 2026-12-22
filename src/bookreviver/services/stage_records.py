@@ -3,10 +3,13 @@
 A page version never knows whether it is current: the ``PageStage`` record of its stage does. The record is written
 here when a run makes a version current, when the user chooses one, when a stage falls back on an earlier result of
 its own, when it fails and when it has no result any longer. Whether a record is up to date is no business of these
-writes: ``StageUpkeep`` judges the records of a change against the inputs of their stages when the change commits, so
-nothing that changes an input of a stage marks anything. A version that is made current is accepted under the inputs of
-the change that writes it, which the upkeep records as the basis of the record, and a record that failed stays failed
-until a run gives the stage a version again.
+writes: ``StageUpkeep`` judges the records of a change against the inputs of their stages when the change commits. An
+operation that changes an input of a stage writes that input and names its cause in ``stale_reason`` of the repository
+of the records, which decides nothing about freshness. A write here that the operation named no cause for names the
+earlier result that changed, and a stale record that falls back on an earlier result of its own takes the cause of the
+operation that took its result away. A version that is made current is accepted under the inputs of the change that
+writes it, which the upkeep records as the basis of the record, and a record that failed stays failed until a run
+gives the stage a version again.
 
 Every method takes the ``BookRepositories`` of the transaction it runs in, so it is called from the work of
 ``Book.change`` and opens no transaction of its own. It is synchronous, like the work that calls it, and announces

@@ -1,19 +1,24 @@
 """The upkeep of the stage records of a book: the one place that says whether the result of a stage is up to date.
 
 Whoever changes something a stage reads, a setting, an edit, a recipe, the place or the kind of a page, the version an
-earlier stage stands on, writes that thing and nothing else. When the change of the book has done its work and before
-it commits, the database of the book hands the upkeep what the change wrote of the things the stages read, as
-``WrittenInputs``, and the upkeep judges the records that may read it: those of the pages that were written, those of
-the pages from the place a page was added at, removed from or moved over, since each of them may stand on the other
-side of the book now, and those of the whole book when a recipe, a value of a part of the book or the processors the
-book was checked against were written. The right half of a scan is made by what the left half keeps, so it is judged
-with the left one.
+earlier stage stands on, writes that thing and names the cause of the change in ``stale_reason`` of the repository of
+the stage records. When the change of the book has done its work and before it commits, the database of the book hands
+the upkeep what the change wrote of the things the stages read, as ``WrittenInputs``, and the upkeep judges the records
+that may read it: those of the pages that were written, those of the pages from the place a page was added at, removed
+from or moved over, since each of them may stand on the other side of the book now, and those of the whole book when a
+recipe, a value of a part of the book or the processors the book was checked against were written. The right half of a
+scan is made by what the left half keeps, so it is judged with the left one.
 
 A record is judged by ``StageFreshness``, which works out the identifier the inputs of its stage give now. A record
 whose current version was accepted in this change has no basis yet and takes that identifier as its basis. Any other is
 up to date while its inputs give its basis and stale when they give another, so a page whose inputs go back to what
 they were is up to date again with nothing computed. A record that failed, one of a stage done by hand and one whose
 processor is not installed are not worked out and stay as they are.
+
+The cause decides nothing about freshness. It only says why a record the upkeep finds stale went out of date: the
+cause the operation named, the order for a page the change only moved, and the processors for a check against other
+versions. ``PageStage.judged`` keeps the cause of a record that was already stale while the change wrote nothing it
+reads, and drops it when a second change of another cause reaches the record.
 
 The upkeep is synchronous and reads and writes through the repositories it is given, so it runs inside the transaction
 of the change and the records commit with what made them stale.
