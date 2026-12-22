@@ -735,8 +735,10 @@ class TestRepresentativeSheet:
         number = evolve(ORDINARY_BLOCK, height=HEADED_FRAME_HEIGHT_PX)
         exceptions = [ending, COMPLETE_BLOCK, number]
         regular = [ORDINARY_BLOCK] * (len(exceptions) + 1)
+
         mixed = BookSize(measures=regular + exceptions)
         template = BookSize(measures=regular)
+
         assert mixed.by_the_book(current=settings) == template.by_the_book(current=settings)
         assert mixed.measured(current=settings) == template.measured(current=settings)
 
@@ -745,8 +747,10 @@ class TestRepresentativeSheet:
         settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True}
         note = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
         pages = [ORDINARY_BLOCK, ORDINARY_BLOCK, note]
+
         automatic = BookSize(measures=pages).by_the_book(current=settings)
         explicit = BookSize(measures=pages, reference=ORDINARY_BLOCK).by_the_book(current=settings)
+
         assert automatic[NormalizeParam.PAGE_HEIGHT] == math.ceil(NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE)
         assert explicit[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
 

@@ -597,6 +597,7 @@ class BookSize:
         :rtype: Dimensions
         """
         coverage = float(selection.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT))
+
         if selection.get(NormalizeParam.REPRESENTATIVE_BLOCK):
             width, height = representative_block(boxes=text)
         elif constraint is not None:
@@ -610,6 +611,7 @@ class BookSize:
             width = self._text_extent(extents=[wide for wide, _ in text])
             heights = [tall * min(1.0, width / wide) for wide, tall in text]
             height = self._text_extent(extents=heights, coverage=coverage)
+
         return width, height
 
     def _block(
