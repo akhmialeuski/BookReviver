@@ -8,7 +8,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { ownAccountTest as test } from './support/fixtures';
-import { TEXT_GEOMETRY } from './support/geometry';
+import { announced, liftAndMoveUp, TEXT_GEOMETRY } from './support/geometry';
 import { closeStepsWindow, openStepsWindow, windowStepOf } from './support/steps';
 
 /**
@@ -82,28 +82,11 @@ test('a recipe is saved as a profile and the profile is renamed in the library o
     await openGeometry(page, await newBookWithPages(page, 'A photographed book', folder));
     expect((await stepsOnScreen(page)).map((step) => step.processor)).toEqual(BUILT_IN);
 
-    // The handle of the crop in the window of the gear is lifted with Space, moved up with the arrow keys and dropped with
-    // Space. Each key waits for what the list announces to a screen reader, since a key pressed before the list took the
-    // last one is lost
     await openStepsWindow(page);
-
-    const handle = windowStepOf(page, CROP).getByRole('button', { name: /^Move the/ });
-    const announced = (text: string) =>
-      expect(page.getByRole('status').filter({ hasText: text })).toHaveCount(1);
-    const drag = MESSAGES.processing.steps.drag;
-
-    await handle.focus();
+    await liftAndMoveUp(page, CROP, BUILT_IN.indexOf(CROP));
     await page.keyboard.press('Space');
-    // The region keeps the last announcement only, and a step that is picked up is over its own place at once
-    await announced(drag.over('Select content'));
-
-    for (const over of BUILT_IN_STEPS.slice(0, BUILT_IN.indexOf(CROP)).toReversed()) {
-      await page.keyboard.press('ArrowUp');
-      await announced(drag.over(over.title));
-    }
-
-    await page.keyboard.press('Space');
-    await announced(drag.dropped('Select content'));
+    await announced(page, MESSAGES.processing.steps.drag.dropped('Select content'));
+    await snap(page, 'profile-reordered');
 
     const reordered = [CROP, ...BUILT_IN.filter((key) => key !== CROP)];
     expect((await stepsInWindow(page)).map((step) => step.processor)).toEqual(reordered);

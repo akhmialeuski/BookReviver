@@ -1,18 +1,18 @@
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
- * The keyboard drag of a sortable list in the scenarios. dnd-kit starts to listen for the arrow keys in a timer it sets
- * when Space lifts an item, after it has announced the lift, so an arrow pressed the moment the announcement is read is
- * lost, which a person never does.
+ * Lift the focused item and wait for both the live region and the keyboard sensor.
+ * dnd-kit queues a timer during Space to install its keydown listener without
+ * catching the Space that started the drag. The announcement can precede it.
+ * HTML timers with equal delays on the same window run in registration order,
+ * so a subsequent timer in the page lets the sensor attach before the first arrow.
  */
-
-/** How long the page is given to set the key listeners of a drag after the lift. */
-const KEY_LISTENER_DELAY_MS = 100;
-
-/** Give the page the turn of its timers after a lift, so the arrow keys that follow move the lifted item. */
-export async function waitForDragKeys(page: Page): Promise<void> {
-  await page.evaluate(
-    (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
-    KEY_LISTENER_DELAY_MS,
-  );
+export async function liftWithKeyboard(
+  page: Page,
+  region: Locator,
+  message: string,
+): Promise<void> {
+  await page.keyboard.press('Space');
+  await expect(region).toHaveText(message);
+  await page.evaluate(() => new Promise<void>((resolve) => window.setTimeout(resolve)));
 }

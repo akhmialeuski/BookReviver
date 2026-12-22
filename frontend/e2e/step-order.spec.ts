@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { MESSAGES } from '../src/shared/messages';
 import {
   createBook,
@@ -10,9 +10,8 @@ import {
   uploadFolder,
   writePagesFolder,
 } from './support/account';
-import { waitForDragKeys } from './support/drag';
 import { test } from './support/fixtures';
-import { TEXT_GEOMETRY } from './support/geometry';
+import { announced, liftAndMoveUp, TEXT_GEOMETRY } from './support/geometry';
 import {
   closeStepsWindow,
   openStepsWindow,
@@ -41,41 +40,6 @@ const drag = MESSAGES.processing.steps.drag;
 
 // Tall enough for the pictures of the key states to show the window of the steps
 test.use({ viewport: { width: 1280, height: 1000 } });
-
-/** Wait for the line the list announces to a screen reader, which is how a key pressed in a drag is known to be taken. */
-async function announced(page: Page, text: string): Promise<void> {
-  await expect(page.getByRole('status').filter({ hasText: text })).toHaveCount(1);
-}
-
-/**
- * Lift the step of a processor with Space and move it up by the arrow key as many places as it is asked to, waiting for
- * what the list announces after each key, and leave it held. The step is over its own place as soon as it is lifted. The
- * announcement of the last key is the one given, for a place the list answers otherwise than by naming the step it is over.
- */
-async function liftAndMoveUp(
-  page: Page,
-  processor: string,
-  places: number,
-  lastAnnouncement?: string,
-): Promise<void> {
-  const index = BUILT_IN.indexOf(processor);
-  const titleAt = (place: number): string => BUILT_IN_STEPS[index - place]?.title ?? '';
-  await windowStepOf(page, processor)
-    .getByRole('button', { name: /^Move the/ })
-    .focus();
-  await page.keyboard.press('Space');
-  await announced(page, drag.over(titleAt(0)));
-  await waitForDragKeys(page);
-  for (let place = 1; place <= places; place += 1) {
-    await page.keyboard.press('ArrowUp');
-    await announced(
-      page,
-      place === places && lastAnnouncement !== undefined
-        ? lastAnnouncement
-        : drag.over(titleAt(place)),
-    );
-  }
-}
 
 test('a step off its usual place is marked and put back, a place where it cannot work is refused, and the free order allows it', async ({
   page,

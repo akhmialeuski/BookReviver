@@ -119,12 +119,22 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('compare-handle')).toHaveAttribute('aria-valuenow', '55');
 
-    // Space shows the page before for as long as it is held
-    await page.mouse.click(400, 400);
+    // The handle has moved right of centre. Clicking the image must let
+    // Space reach the canvas even when the menu has just finished closing.
+    await canvas.click();
+
     await page.keyboard.down('Space');
-    await expect(canvas).toHaveAttribute('data-holding', 'true');
-    await page.keyboard.up('Space');
+    try {
+      await expect(canvas).toHaveAttribute('data-holding', 'true');
+      await expect(page.getByTestId('compare-handle')).toHaveCount(0);
+      await expect(page.getByTestId('compare-menu')).toHaveAttribute('aria-expanded', 'false');
+      await snap(page, 'swipe-holding-before');
+    } finally {
+      await page.keyboard.up('Space');
+    }
+
     await expect(canvas).toHaveAttribute('data-holding', 'false');
+    await expect(page.getByTestId('compare-handle')).toHaveAttribute('aria-valuenow', '55');
 
     // The compare is turned off again, which gives the canvas back to the editor of the open step
     await page.getByTestId('compare-menu').click();

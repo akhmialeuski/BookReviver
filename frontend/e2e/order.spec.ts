@@ -8,7 +8,7 @@ import {
   uploadFolder,
   writePagesFolder,
 } from './support/account';
-import { waitForDragKeys } from './support/drag';
+import { liftWithKeyboard } from './support/drag';
 import { test } from './support/fixtures';
 
 /**
@@ -53,11 +53,11 @@ async function settled(page: Page): Promise<void> {
  * over itself, which is no place. Then the page sets the key listeners of the drag before the next key.
  */
 async function pickUp(page: Page): Promise<void> {
-  await page.keyboard.press('Space');
-  await expect(page.locator('[aria-live="assertive"]')).toHaveText(
+  await liftWithKeyboard(
+    page,
+    page.locator('[aria-live="assertive"]'),
     'Over the pages being moved, which is no place.',
   );
-  await waitForDragKeys(page);
 }
 
 /**
