@@ -1664,6 +1664,7 @@ export const MESSAGES = {
         undo: 'change undone',
         processor: 'processor updated',
         order: 'page order changed',
+        page: 'kind, content or group changed',
       } satisfies Record<StaleReason, string>,
       unknown: 'cause unknown',
     },

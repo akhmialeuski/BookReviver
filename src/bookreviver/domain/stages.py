@@ -65,6 +65,7 @@ class StaleReason(LabeledStrEnum):
     UNDO = 'undo', 'Change undone'
     PROCESSOR = 'processor', 'Processor version changed'
     ORDER = 'order', 'Page order changed'
+    PAGE = 'page', 'Kind, content or group of the page changed'
 
 
 class PageStageStatus(LabeledStrEnum):

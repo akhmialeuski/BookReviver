@@ -3459,7 +3459,7 @@ export type StageSummarySchema = {
  *
  * The change that took an accepted stage result out of date.
  */
-export type StaleReason = 'upstream' | 'recipe' | 'edit' | 'clear' | 'undo' | 'processor' | 'order';
+export type StaleReason = 'upstream' | 'recipe' | 'edit' | 'clear' | 'undo' | 'processor' | 'order' | 'page';
 
 /**
  * StepBody

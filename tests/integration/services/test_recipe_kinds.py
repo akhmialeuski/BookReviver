@@ -12,7 +12,7 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import ContentType, PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
-from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.page_services import make_page_service
@@ -310,6 +310,7 @@ class TestRecipeOfAPage:
 
         expect((before.recipe_id, before.state) == (recipes[RecipeKind.TEXT].id, StageState.FRESH))
         expect((stale.recipe_id, stale.state) == (recipes[RecipeKind.TEXT].id, StageState.STALE))
+        expect(stale.stale_reason is StaleReason.PAGE)
         expect((after.recipe_id, after.state) == (recipes[RecipeKind.BW_PICTURE].id, StageState.FRESH))
         assert_expectations()
 

@@ -29,6 +29,7 @@ from bookreviver.domain.jobs import ContentDetection
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.pages import ContentType, PageKind, PageOrigin
 from bookreviver.domain.processors import ProcessorRole
+from bookreviver.domain.stages import StaleReason
 from bookreviver.domain.versions import VersionData, VersionScale
 from bookreviver.services.steps import StepRun
 
@@ -270,5 +271,7 @@ class PageDetection:
         after = evolve(before, content_type=content, content_by_hand=False, updated_at=datetime.now(UTC))
         if after == evolve(before, updated_at=after.updated_at):
             return False
+
+        repos.page_stages.stale_reason = StaleReason.PAGE
         repos.pages.update(after)
         return True

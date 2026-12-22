@@ -33,7 +33,7 @@ from bookreviver.domain.errors import ConflictError, NotAPlaceholderError, NotFo
 from bookreviver.domain.jobs import ContentDetection
 from bookreviver.domain.pages import BlankFill, NewPageOrigin, Page, PageKind, PageOrigin
 from bookreviver.domain.slices import Slice
-from bookreviver.domain.stages import PageStageKey, Stage
+from bookreviver.domain.stages import PageStageKey, Stage, StaleReason
 from bookreviver.services.leaves import Leaves
 from bookreviver.services.page_images import SCAN_NOT_CUT, PageImages, PageJobs
 
@@ -161,7 +161,10 @@ class PageService:
             records = pages.keeping.records
             before = repos.pages.get(page_id)
             page = changes.apply_to(before)
+
+            repos.page_stages.stale_reason = StaleReason.PAGE
             changed = repos.pages.update(evolve(page, updated_at=datetime.now(UTC)))
+
             # A page that stops being blank gets its scan back in place of the leaf, so the leaf is no longer current
             if before.blank_fill is not BlankFill.SCAN and page.blank_fill is BlankFill.SCAN:
                 records.clear(repos, PageStageKey(page_id, Stage.PAGE_ORDER))

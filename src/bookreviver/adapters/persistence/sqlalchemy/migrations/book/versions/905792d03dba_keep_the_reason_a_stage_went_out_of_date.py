@@ -42,7 +42,7 @@ def downgrade() -> None:
 
 def schema_upgrades() -> None:
     """Add a nullable cause with a check on its vocabulary, and the nullable inputs a stale record was judged under."""
-    reasons = ('upstream', 'recipe', 'edit', 'clear', 'undo', 'processor', 'order')
+    reasons = ('upstream', 'recipe', 'edit', 'clear', 'undo', 'processor', 'order', 'page')
     with op.batch_alter_table('page_stages') as batch_op:
         batch_op.add_column(sa.Column('stale_reason', sa.String(length=max(map(len, reasons))), nullable=True))
         batch_op.add_column(sa.Column('judged_id', sa.String(length=16), nullable=True))
