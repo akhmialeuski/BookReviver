@@ -236,6 +236,31 @@ export async function writeScaledSheetsFolder(scales: readonly number[]): Promis
 }
 
 /**
+ * Write a folder of scans of sheets with lines of words at one scale of the text, each as many times as high as the
+ * sheet as its stretch says, and return its path. A taller scan holds more lines of the same words, as a page of a book
+ * whose text runs longer does, so its block of text is taller while its type keeps its size.
+ *
+ * @param stretches The height of each scan as a multiple of the height of the sheet, such as `[1, 1.3]`.
+ */
+export async function writeTallSheetsFolder(stretches: readonly number[]): Promise<string> {
+  const root = path.join(await mkdtemp(path.join(tmpdir(), 'bookreviver-')), 'tall-sheets');
+  await mkdir(root, { recursive: true });
+
+  for (const [index, stretch] of stretches.entries()) {
+    await writeFile(
+      path.join(root, `sheet-${String(index + 1).padStart(2, '0')}.png`),
+      sheetPng(
+        SHEET_SCAN_SIZE.width,
+        Math.round(SHEET_SCAN_SIZE.height * stretch),
+        (index + 1) * 7919,
+      ),
+    );
+  }
+
+  return root;
+}
+
+/**
  * Write a folder of scans of a sheet of paper whose lines are bent into the gutter, as a page of a thick book is, and
  * return its path.
  *
