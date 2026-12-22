@@ -293,6 +293,48 @@ describe('ProfileLibrary', () => {
       expect(byId('profile-library-notice')).toBeNull();
     });
 
+    it('shows why the open book refused the copy, and keeps the picker open', async () => {
+      sdk.importer.mockRejectedValue(
+        parseProblem({ detail: 'The profile names a stage this book does not know' }, 422),
+      );
+      await render();
+      await chooseSource();
+
+      await click(byId('copy-profile'));
+
+      expect(sdk.exporter).toHaveBeenCalledTimes(1);
+      expect(sdk.importer).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain('The profile names a stage this book does not know');
+      expect(byId('copy-profile')).not.toBeNull();
+      expect(byId('profile-library-notice')).toBeNull();
+    });
+
+    it('still saves the copy when the panel is closed while the profile is read', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      sdk.exporter.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      await render();
+      await chooseSource();
+      await click(byId('copy-profile'));
+
+      await act(async () => {
+        root.render(<QueryClientProvider client={client}>{null}</QueryClientProvider>);
+      });
+      await act(async () => {
+        answer({
+          data: { version: 2, name: 'Snapshot', stage: 'geometry', order: 'free', steps: [] },
+        });
+      });
+      await flush();
+
+      expect(sdk.importer).toHaveBeenCalledWith(
+        expect.objectContaining({ path: { book_id: current.id } }),
+      );
+    });
+
     it('explains when the account has no other books', async () => {
       sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
       await render();

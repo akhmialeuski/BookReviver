@@ -1,5 +1,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  exportProfileApiV1BooksBookIdRecipeProfilesProfileIdExportGet,
+  importProfileApiV1BooksBookIdRecipeProfilesImportPost,
   listProfilesApiV1BooksBookIdRecipeProfilesGet,
   type RecipeProfileSchema,
   type Stage,
@@ -22,7 +24,7 @@ import { readAllPages } from '@/shared/http/allPages';
 /**
  * The queries and changes behind the recipe profiles of a book: the list of them, by stage or all, and the saving,
  * replacing, renaming, copying, exporting, importing, deleting, applying to a recipe of the book and linking a recipe to
- * one.
+ * one, and the copy of a profile of another book into it.
  *
  * Every change of a profile reads the lists of the book again. Applying a profile changes the recipes of one stage of
  * the book, so it reads the stage and the list again, and the jobs too, since applying it to pages queues a run.
@@ -161,5 +163,35 @@ export function useExportProfile(bookId: string) {
         }),
         staleTime: 0,
       }),
+  });
+}
+
+/**
+ * Copy a profile of one book into another, through the file an export writes and an import checks.
+ *
+ * It is one change from the export to the import, so once started it runs to its end even when the picker that started
+ * it is closed, and its state is the state of the whole copy.
+ *
+ * @param sourceId The book the profile is copied from.
+ * @param destinationId The book the copy is saved in.
+ */
+export function useCopyProfile(sourceId: string, destinationId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (profileId: string): Promise<RecipeProfileSchema> => {
+      const { data: file } = await exportProfileApiV1BooksBookIdRecipeProfilesProfileIdExportGet({
+        path: { book_id: sourceId, profile_id: profileId },
+        throwOnError: true,
+      });
+      const { data: copy } = await importProfileApiV1BooksBookIdRecipeProfilesImportPost({
+        path: { book_id: destinationId },
+        body: file,
+        throwOnError: true,
+      });
+
+      return copy;
+    },
+    onSettled: () => refreshProfiles(queryClient, destinationId),
   });
 }

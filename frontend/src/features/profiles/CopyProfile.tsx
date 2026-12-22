@@ -4,7 +4,7 @@ import type { BookSchema, RecipeProfileSchema } from '@/api';
 import { listBooksApiV1BooksGetOptions } from '@/api/@tanstack/react-query.gen';
 import { BOOKS_PAGE_SIZE } from '@/features/books/paging';
 import { stepsLine } from '@/features/profiles/ProfileCard';
-import { useExportProfile, useImportProfile, useProfiles } from '@/features/profiles/queries';
+import { useCopyProfile, useProfiles } from '@/features/profiles/queries';
 import { describeError } from '@/shared/http/problem';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
@@ -88,7 +88,7 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
   );
 }
 
-/** Exchange an identifier-free snapshot through the same validation as a profile file. */
+/** The profiles of the chosen book, each with the button that copies it into the open book. */
 function SourceProfiles({
   source,
   destination,
@@ -98,18 +98,9 @@ function SourceProfiles({
   onBack,
 }: CopyProps & { source: BookSchema; onChangeBook: () => void }): React.JSX.Element {
   const profiles = useProfiles(source.id, undefined);
-  const read = useExportProfile(source.id);
-  const write = useImportProfile(destination);
-  const busy = read.isPending || write.isPending;
-  const error = read.error ?? write.error ?? profiles.error;
-
-  function copy(profileId: string): void {
-    write.reset();
-    read.mutate(profileId, {
-      onSuccess: (snapshot) =>
-        write.mutate({ path: { book_id: destination }, body: snapshot }, { onSuccess: onCopied }),
-    });
-  }
+  const copy = useCopyProfile(source.id, destination);
+  const busy = copy.isPending;
+  const error = copy.error ?? profiles.error;
 
   return (
     <section className="grid gap-3">
@@ -142,10 +133,10 @@ function SourceProfiles({
             <Button
               size="sm"
               disabled={busy}
-              onClick={() => copy(profile.id)}
+              onClick={() => copy.mutate(profile.id, { onSuccess: onCopied })}
               data-testid="copy-profile"
             >
-              {busy && read.variables === profile.id ? labels.copying : labels.action}
+              {busy && copy.variables === profile.id ? labels.copying : labels.action}
             </Button>
           </li>
         ))}
