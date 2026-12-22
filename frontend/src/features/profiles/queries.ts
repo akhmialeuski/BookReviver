@@ -17,6 +17,7 @@ import {
   renameProfileApiV1BooksBookIdRecipeProfilesProfileIdPatchMutation,
 } from '@/api/@tanstack/react-query.gen';
 import { invalidateAllRecipes, invalidateProfiles } from '@/features/books/queries';
+import { readAllPages } from '@/shared/http/allPages';
 
 /**
  * The queries and changes behind the recipe profiles of a book: the list of them, by stage or all, and the saving,
@@ -40,28 +41,21 @@ const LIST_SIZE = 100;
 export function useProfiles(bookId: string, stage: Stage | undefined, enabled = true) {
   const path = { book_id: bookId };
   const query = stage === undefined ? { size: LIST_SIZE } : { size: LIST_SIZE, stage };
+
   return useQuery({
     queryKey: [...listProfilesApiV1BooksBookIdRecipeProfilesGetQueryKey({ path, query }), 'all'],
     enabled,
-    // A newly copied profile is listed last within its stage. Read through
-    // the final page so it can also be selected from the recipe menu.
-    queryFn: async ({ signal }): Promise<RecipeProfileSchema[]> => {
-      const profiles: RecipeProfileSchema[] = [];
-      let page = 1;
-      let pages = 1;
-      while (page <= pages) {
-        const { data } = await listProfilesApiV1BooksBookIdRecipeProfilesGet({
+    // A copied profile is listed last within its stage, so the list is read to its last page for the recipe menu to
+    // offer it
+    queryFn: ({ signal }): Promise<RecipeProfileSchema[]> =>
+      readAllPages((page) =>
+        listProfilesApiV1BooksBookIdRecipeProfilesGet({
           path,
           query: { ...query, page },
           signal,
           throwOnError: true,
-        });
-        profiles.push(...data.items);
-        pages = data.pages;
-        page += 1;
-      }
-      return profiles;
-    },
+        }),
+      ),
   });
 }
 
