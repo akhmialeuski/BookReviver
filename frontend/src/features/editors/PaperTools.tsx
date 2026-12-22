@@ -90,9 +90,7 @@ export function PaperPanel({
           size="sm"
           variant="outline"
           disabled={settings.busy}
-          onClick={() => {
-            for (const name of pinned) settings.clear(name);
-          }}
+          onClick={() => settings.clear(pinned)}
         >
           {labels.reset}
         </Button>
@@ -141,10 +139,11 @@ export function PaperLayer({
 
     if (tool === PICK_PAPER) {
       paper.select(null);
-      colourAt(image, at, frame.size).then((colour) => {
-        settings.set(PAPER_COLOUR, colour);
-        settings.set(PAPER_SURFACE, PICKED_SURFACE);
-      }, paper.fail);
+      // The colour goes first, so a write that fails never leaves a sampled paper without its colour
+      colourAt(image, at, frame.size).then(
+        (colour) => settings.set({ [PAPER_COLOUR]: colour, [PAPER_SURFACE]: PICKED_SURFACE }),
+        paper.fail,
+      );
       return;
     }
 

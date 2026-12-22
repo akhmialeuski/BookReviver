@@ -15,10 +15,13 @@ export interface StepSettings {
   values: Readonly<Record<string, unknown>>;
   /** The fields the open page changes for itself, each with the value it uses. */
   own: Readonly<Record<string, unknown>>;
-  /** Set the value one field has on the open page, which runs the stage on the page again. */
-  set: (name: string, value: unknown) => void;
-  /** Take back the value the open page has of its own for one field, which runs the stage on the page again. */
-  clear: (name: string) => void;
+  /**
+   * Set the values fields have on the open page, one after another in the order given, which runs the stage on the page
+   * again once they are all written. The first that fails stops the rest.
+   */
+  set: (values: Readonly<Record<string, unknown>>) => void;
+  /** Take back the values the open page has of its own for fields, in the same way as `set`. */
+  clear: (names: readonly string[]) => void;
   /** Whether a change is being saved or the page is waiting to be run again. */
   busy: boolean;
 }

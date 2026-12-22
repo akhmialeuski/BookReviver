@@ -30,6 +30,7 @@ export function MarginsPanel(): React.JSX.Element {
     horizontalOptions,
     'center',
   );
+
   return (
     <div className="grid basis-full gap-3" data-testid="margins-panel">
       <div data-testid="align-vertical">
@@ -38,7 +39,7 @@ export function MarginsPanel(): React.JSX.Element {
           disabled={settings === null || settings.busy}
           value={vertical}
           options={VERTICAL_CHOICES.map((choice) => ({ value: choice, label: labels[choice] }))}
-          onChange={(choice) => settings?.set(ALIGN_VERTICAL, choice)}
+          onChange={(choice) => settings?.set({ [ALIGN_VERTICAL]: choice })}
         />
       </div>
       <div data-testid="align-horizontal">
@@ -47,7 +48,7 @@ export function MarginsPanel(): React.JSX.Element {
           disabled={settings === null || settings.busy}
           value={horizontal}
           options={horizontalOptions.map((choice) => ({ value: choice, label: labels[choice] }))}
-          onChange={(choice) => settings?.set(ALIGN_HORIZONTAL, choice)}
+          onChange={(choice) => settings?.set({ [ALIGN_HORIZONTAL]: choice })}
         />
       </div>
     </div>

@@ -51,7 +51,7 @@ describe('MarginsPanel', () => {
   it('offers automatic placement from the original scan', () => {
     const set = render({ align_vertical: 'top' });
     act(() => radio('align-vertical', 'scan')?.click());
-    expect(set).toHaveBeenCalledWith('align_vertical', 'scan');
+    expect(set).toHaveBeenCalledWith({ align_vertical: 'scan' });
   });
 
   it('starts from the top and the middle, as the step does', () => {
@@ -74,8 +74,8 @@ describe('MarginsPanel', () => {
     act(() => radio('align-vertical', 'center')?.click());
     act(() => radio('align-horizontal', 'inner')?.click());
 
-    expect(set).toHaveBeenNthCalledWith(1, 'align_vertical', 'center');
-    expect(set).toHaveBeenNthCalledWith(2, 'align_horizontal', 'inner');
+    expect(set).toHaveBeenNthCalledWith(1, { align_vertical: 'center' });
+    expect(set).toHaveBeenNthCalledWith(2, { align_horizontal: 'inner' });
   });
 
   it('cannot be changed while a change is being saved', () => {

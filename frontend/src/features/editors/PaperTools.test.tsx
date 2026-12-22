@@ -132,7 +132,7 @@ describe('the paper tools', () => {
     );
 
     act(() => button(labels.reset)?.click());
-    expect(settings.clear.mock.calls).toEqual([[PAPER_SURFACE], [PAPER_COLOUR]]);
+    expect(settings.clear.mock.calls).toEqual([[[PAPER_SURFACE, PAPER_COLOUR]]]);
   });
 
   it('takes back the last stroke and counts the strokes', () => {
