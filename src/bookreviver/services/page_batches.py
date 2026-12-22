@@ -156,8 +156,9 @@ class PageBatch:
         :returns: The changes as stored, in the order they were written.
         :rtype: Sequence[PageHistoryEntry]
         """
-        if self._changes and self._repos.page_stages.stale_reason is None:
-            self._repos.page_stages.stale_reason = StaleReason.EDIT
+        if self._changes:
+            self._repos.page_stages.name_cause(StaleReason.EDIT)
+
         added = self._repos.page_history.add_many(self._changes)
         self._changes = []
         return added

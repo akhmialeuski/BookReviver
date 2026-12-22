@@ -71,9 +71,7 @@ class StageRecords:
             updated_at=datetime.now(UTC),
         )
 
-        if repos.page_stages.stale_reason is None:
-            repos.page_stages.stale_reason = StaleReason.UPSTREAM
-
+        repos.page_stages.name_cause(StaleReason.UPSTREAM)
         repos.page_stages.save(record)
         return record
 
@@ -130,8 +128,7 @@ class StageRecords:
         """
         if repos.page_stages.find(key) is None:
             return
-        if repos.page_stages.stale_reason is None:
-            repos.page_stages.stale_reason = StaleReason.UPSTREAM
+        repos.page_stages.name_cause(StaleReason.UPSTREAM)
         repos.page_stages.delete(key)
 
     def mark_failed(

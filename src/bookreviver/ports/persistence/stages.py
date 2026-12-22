@@ -31,6 +31,18 @@ class PageStageRepository(KeyedRepository[PageStage, PageStageKey]):
 
     stale_reason: StaleReason | None = None
 
+    def name_cause(self, cause: StaleReason) -> None:
+        """Name the cause of the records this transaction makes stale, unless the operation named one.
+
+        A write that serves many operations names its own cause through this method, so the cause an operation named
+        before the write stands.
+
+        :param cause: Cause of a write whose operation named none.
+        :type cause: StaleReason
+        """
+        if self.stale_reason is None:
+            self.stale_reason = cause
+
     @abstractmethod
     def list_for_page(self, page_id: PageId) -> Sequence[PageStage]:
         """Return the records of one page in the order of the stages.
