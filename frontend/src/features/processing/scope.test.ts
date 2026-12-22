@@ -68,11 +68,11 @@ describe('scopeChoices pages', () => {
 
 describe('troubleOf', () => {
   it('counts the pages out of date and the pages that failed, without placeholders', () => {
-    expect(troubleOf(ITEMS)).toEqual({ stale: 1, failed: 1 });
+    expect(troubleOf(ITEMS)).toEqual({ stale: 1, failed: 1, causes: new Map([[null, 1]]) });
   });
 
   it('is zero while the rows of the stage are loading', () => {
-    expect(troubleOf(joinRows(PAGES, []))).toEqual({ stale: 0, failed: 0 });
+    expect(troubleOf(joinRows(PAGES, []))).toEqual({ stale: 0, failed: 0, causes: new Map() });
   });
 });
 

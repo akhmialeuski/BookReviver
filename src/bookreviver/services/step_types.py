@@ -24,6 +24,7 @@ from attrs import evolve
 from bookreviver.domain.errors import InvalidParametersError, NotFoundError
 from bookreviver.domain.history import ChangeSource
 from bookreviver.domain.recipes import OrderMode, StepTypeChange
+from bookreviver.domain.stages import StaleReason
 from bookreviver.services.page_batches import PageBatch
 
 if TYPE_CHECKING:
@@ -129,6 +130,7 @@ class StepRetyping:
             return ()
         book = self.repos.pages.order().page_ids
         leaving = self._pages_keeping_the_step(book)
+        self.repos.stale_reason = StaleReason.RECIPE
         change = self._write(processor_key, order)
         taking = self._pages_keeping_the_step(book)
         pages = [page_id for page_id in book if page_id in leaving or page_id in taking]

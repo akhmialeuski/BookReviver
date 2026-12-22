@@ -3268,6 +3268,7 @@ export type Stage = 'import' | 'page-split' | 'page-order' | 'geometry' | 'layou
  * One page of a book in one stage: where it stands there and the version that is its result.
  *
  * :ivar page_id: The page.
+ * :ivar stale_reason: What took the result out of date, when known.
  * :ivar status: The state of the stage on the page, or ``not-run`` when the stage has not run on it.
  * :ivar review: Why the result asks for a second look, or None.
  * :ivar recipe_id: Recipe the page was processed by, or None.
@@ -3293,6 +3294,7 @@ export type StagePageSchema = {
      */
     page_id: string;
     status: PageStageStatus;
+    stale_reason: StaleReason | null;
     review: ReviewReason | null;
     /**
      * Recipe Id
@@ -3451,6 +3453,13 @@ export type StageSummarySchema = {
      */
     stopped: Array<StepPagesSchema>;
 };
+
+/**
+ * StaleReason
+ *
+ * The change that took an accepted stage result out of date.
+ */
+export type StaleReason = 'upstream' | 'recipe' | 'edit' | 'clear' | 'undo' | 'processor' | 'order';
 
 /**
  * StepBody

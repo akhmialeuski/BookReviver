@@ -184,6 +184,7 @@ class StageSummaries:
                     StageRow(
                         page_id=page.id,
                         status=PageStageStatus.of(record.state),
+                        stale_reason=record.stale_reason,
                         recipe_id=record.recipe_id,
                         kind=page.recipe_kind,
                         head_version=head,

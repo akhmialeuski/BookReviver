@@ -128,6 +128,7 @@ class WrittenParts:
         self.page_ids: set[PageId] = set()
         self.order_keys: set[str] = set()
         self.book = False
+        self.processors_changed = False
         event.listen(session, AFTER_FLUSH, self._flushed)
         event.listen(session, DO_ORM_EXECUTE, self._executed)
 
@@ -139,7 +140,10 @@ class WrittenParts:
         :rtype: WrittenInputs
         """
         return WrittenInputs(
-            page_ids=frozenset(self.page_ids), moved_from=min(self.order_keys, default=None), book=self.book
+            page_ids=frozenset(self.page_ids),
+            moved_from=min(self.order_keys, default=None),
+            book=self.book,
+            processors_changed=self.processors_changed,
         )
 
     def _mark(self, table: str) -> None:
@@ -172,6 +176,7 @@ class WrittenParts:
                 self.order_keys.update((*moved.added, *moved.deleted))
             if table == BOOK_RECORDS and BookRecordRow.checked_processors.key in changed:
                 self.book = True
+                self.processors_changed = True
             if self._is_read(table, changed):
                 self._read(table, [{name: getattr(row, name) for name in histories}], moved=False)
 

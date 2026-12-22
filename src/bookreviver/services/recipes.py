@@ -29,6 +29,7 @@ from bookreviver.domain.errors import InvalidParametersError, NotFoundError
 from bookreviver.domain.ids import RecipeId
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode, Recipe, RecipeDraft, Step
+from bookreviver.domain.stages import StaleReason
 from bookreviver.services.book_steps import BookSteps
 
 if TYPE_CHECKING:
@@ -312,6 +313,7 @@ class RecipeBook:
             steps=self.check(recipe.stage, draft.steps, order=draft.order),
             updated_at=datetime.now(UTC),
         )
+        repos.stale_reason = StaleReason.RECIPE
         repos.recipes.update(changed)
         return changed
 

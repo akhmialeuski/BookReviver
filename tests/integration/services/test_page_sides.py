@@ -9,7 +9,7 @@ from delayed_assert import assert_expectations, expect
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import NewPage, NewPageOrigin, PageAnchor, PageKind
 from bookreviver.domain.sides import Side
-from bookreviver.domain.stages import Stage, StageState
+from bookreviver.domain.stages import Stage, StageState, StaleReason
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.spreads import run_stage
@@ -176,7 +176,9 @@ async def _stale(book: RanBook, *, databases: LocatedBookDatabases) -> set[tuple
     """
     index = {page.id: place for place, page in enumerate(book.pages)}
     records = await databases.open(book.book_id).read(lambda repos: repos.page_stages.list_for_pages(list(index)))
-    return {(index[record.page_id], record.stage) for record in records if record.state is StageState.STALE}
+    stale = [record for record in records if record.state is StageState.STALE]
+    assert all(record.stale_reason is StaleReason.ORDER for record in stale)
+    return {(index[record.page_id], record.stage) for record in stale}
 
 
 class TestPagesTurnedOver:

@@ -75,6 +75,7 @@ export function row(id: string, overrides: Partial<StagePageSchema> = {}): Stage
   return {
     page_id: id,
     status: 'fresh',
+    stale_reason: null,
     review: null,
     recipe_id: null,
     kind: 'text',

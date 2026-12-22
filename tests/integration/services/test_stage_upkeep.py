@@ -7,7 +7,7 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.jobs import StageRun
-from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.plugins.split.split_none import SplitNone
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import ProcessingKit
@@ -181,6 +181,7 @@ class TestAcceptedVersion:
         key = await fx_kit.edit_key(book.book_id, book.pages[0], Stage.GEOMETRY, FakeProcessor.spec.key)
         await PageValues(fx_kit, book.actor, book.book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         records = await records_of(fx_kit, book)
+        assert records[Stage.GEOMETRY].stale_reason is StaleReason.EDIT
         assert [records[stage].state for stage in RAN_STAGES] == [
             StageState.FRESH,
             StageState.STALE,
@@ -200,6 +201,7 @@ class TestAcceptedVersion:
         await PageValues(fx_kit, book.actor, book.book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         await run_stage(fx_kit, book.actor, book.book_id, StageRun(stage=Stage.GEOMETRY))
         records = await records_of(fx_kit, book)
+        assert records[Stage.CLEANUP].stale_reason is StaleReason.UPSTREAM
         assert [records[stage].state for stage in RAN_STAGES] == [
             StageState.FRESH,
             StageState.FRESH,
@@ -243,6 +245,7 @@ class TestCheckedProcessors:
         restarted = fx_restarted([SplitNone(), NewerFakeProcessor(), CleanupProcessor()])
         await check_against(restarted, book)
         records = await records_of(restarted, book)
+        assert records[Stage.GEOMETRY].stale_reason is StaleReason.PROCESSOR
         assert [records[stage].state for stage in RAN_STAGES] == [
             StageState.FRESH,
             StageState.STALE,
@@ -263,7 +266,8 @@ class TestCheckedProcessors:
         await check_against(fx_restarted([SplitNone(), NewerFakeProcessor(), CleanupProcessor()]), book)
         back = fx_restarted([SplitNone(), FakeProcessor(), CleanupProcessor()])
         await check_against(back, book)
-        assert (await records_of(back, book))[Stage.GEOMETRY].state is StageState.FRESH
+        restored = (await records_of(back, book))[Stage.GEOMETRY]
+        assert (restored.state, restored.stale_reason) == (StageState.FRESH, None)
 
     async def test_a_record_whose_processor_is_not_installed_stays_as_it_is(
         self, fx_kit: ProcessingKit, fx_restarted: RestartedKit

@@ -34,6 +34,7 @@ from bookreviver.domain.ids import StorageKey
 from bookreviver.domain.images import Rendition
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_steps import PageEdit, PageStepState, StepLayer
+from bookreviver.domain.stages import StaleReason
 from bookreviver.services.recipes import find_step
 
 if TYPE_CHECKING:
@@ -233,6 +234,7 @@ class EditService:
             repos.page_step_states.save(changed)
         change = PageHistoryEntry.between(state, changed, StepLayer.HAND, ChangeSource.USER)
         if change.before != change.after:
+            repos.stale_reason = StaleReason.EDIT
             repos.page_history.add(change)
 
     def _spec(self, repos: BookRepositories, key: PageStepKey) -> ProcessorSpec:

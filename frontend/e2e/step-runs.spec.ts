@@ -253,7 +253,8 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
       'true',
     );
     expect(await runAndCompare('page', 'this page')).toEqual([SECOND]);
-    await expect(page.getByTestId('run-summary')).toContainText('3 pages out of date');
+    await expect(page.getByTestId('stale-summary')).toHaveText('3 pages out of date · page edited');
+    await snap(page, 'stale-settings');
   });
 
   await test.step('a run on this page and the pages after it leaves the pages before it as they were', async () => {

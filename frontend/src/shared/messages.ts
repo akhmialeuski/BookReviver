@@ -22,6 +22,7 @@ import type {
   Script,
   Stage,
   StageStatus,
+  StaleReason,
   StepFlag,
   ValueScope,
   VersionOrigin,
@@ -1491,8 +1492,7 @@ export const MESSAGES = {
       notProcessed: 'This stage has not run on this page yet.',
       failed: (error: string) =>
         error === '' ? 'The step failed on this page.' : `The step failed: ${error}`,
-      outOfDate:
-        'This result is out of date: an earlier stage or the recipe changed after it was made.',
+      outOfDate: 'This result is out of date.',
       angle: 'Turned by',
       confidence: 'Confidence',
       binarized: 'Black and white by',
@@ -1651,12 +1651,16 @@ export const MESSAGES = {
       } satisfies Record<VersionOrigin, string>,
     },
     stale: {
-      title: (before: string, verb: string) => `${before} changed after these pages were ${verb}`,
-      verbs: {
-        'page-split': 'cut',
-        geometry: 'straightened',
-      } satisfies Partial<Record<Stage, string>>,
-      otherVerb: 'processed',
+      causes: {
+        upstream: 'earlier result changed',
+        recipe: 'recipe changed',
+        edit: 'page edited',
+        clear: 'history cleared',
+        undo: 'change undone',
+        processor: 'processor updated',
+        order: 'page order changed',
+      } satisfies Record<StaleReason, string>,
+      unknown: 'cause unknown',
     },
     reasons: {
       atStep: (title: string, reason: string) => `${title}: ${reason}`,

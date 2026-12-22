@@ -127,6 +127,7 @@ async function readHistory(page: Page, pageId: string, stepId: string): Promise<
 interface StepRow {
   page_id: string;
   status: string;
+  stale_reason: string | null;
   version: { id: string } | null;
   step: {
     state: string;
@@ -545,6 +546,11 @@ test('a reader reads the changes and the results of a step in one timeline that 
       expect(row.step.version).toBeNull();
       expect(row.step.state).toBe('default');
       expect(row.status).toBe('stale');
+      expect(row.stale_reason).toBe('clear');
+      await expect(page.getByTestId('stale-summary')).toHaveText(
+        '1 page out of date · history cleared',
+      );
+      await expect(page.getByTestId('stale-banner')).toHaveCount(0);
       expect(row.version?.id).toBe(before.step.input_version?.id);
     };
     await cleared();

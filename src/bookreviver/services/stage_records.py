@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from attrs import evolve
 
-from bookreviver.domain.stages import PageStage, PageStageKey, StageState
+from bookreviver.domain.stages import PageStage, PageStageKey, StageState, StaleReason
 
 if TYPE_CHECKING:
     from bookreviver.domain.ids import PageId, PageVersionId, RecipeId, StepId
@@ -67,6 +67,8 @@ class StageRecords:
             through_step_id=through_step_id,
             updated_at=datetime.now(UTC),
         )
+        if repos.stale_reason is None:
+            repos.stale_reason = StaleReason.UPSTREAM
         repos.page_stages.save(record)
         return record
 
@@ -97,8 +99,12 @@ class StageRecords:
         :rtype: PageStage
         :raises NotFoundError: If the stage has no record on the page.
         """
+        previous = repos.page_stages.get(key)
+        # A clear can remove an already stale head. Its reason belongs to
+        # the discarded result, even if the replacement is also stale.
         record = evolve(
-            repos.page_stages.get(key),
+            previous,
+            stale_reason=repos.stale_reason if previous.state is StageState.STALE else None,
             head_version_id=head_version_id,
             through_step_id=through_step_id,
             updated_at=datetime.now(UTC),
@@ -119,6 +125,8 @@ class StageRecords:
         """
         if repos.page_stages.find(key) is None:
             return
+        if repos.stale_reason is None:
+            repos.stale_reason = StaleReason.UPSTREAM
         repos.page_stages.delete(key)
 
     def mark_failed(

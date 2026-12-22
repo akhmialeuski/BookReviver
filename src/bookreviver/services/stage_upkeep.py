@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from attrs import evolve
 
 from bookreviver.domain.pages import Page
-from bookreviver.domain.stages import Stage, StageState
+from bookreviver.domain.stages import Stage, StageState, StaleReason
 from bookreviver.services.stage_freshness import StageFreshness
 
 if TYPE_CHECKING:
@@ -58,11 +58,15 @@ class StageUpkeep:
         """
         if written.nothing:
             return
+        if written.processors_changed:
+            repos.stale_reason = StaleReason.PROCESSOR
         if written.book:
             self._write(repos, self.every_record(repos))
             return
         page_ids: set[PageId] = set(written.page_ids)
         if written.moved_from is not None:
+            if repos.stale_reason is None:
+                repos.stale_reason = StaleReason.ORDER
             order = repos.pages.order()
             page_ids.update(page_id for page_id, key in order.keys.items() if key >= written.moved_from)
         if not page_ids:
@@ -137,7 +141,9 @@ class StageUpkeep:
                 continue
             state = StageState.FRESH if inputs_id == record.basis_id else StageState.STALE
             if state is not record.state:
-                changed.append(evolve(record, state=state, updated_at=moment))
+                # Record the transition, not subsequent unrelated writes to an already stale page.
+                reason = repos.stale_reason if state is StageState.STALE else None
+                changed.append(evolve(record, state=state, stale_reason=reason, updated_at=moment))
         return changed
 
     def _write(self, repos: BookRepositories, records: Sequence[PageStage]) -> None:

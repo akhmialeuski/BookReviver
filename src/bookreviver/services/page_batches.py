@@ -17,6 +17,7 @@ from attrs import evolve
 from bookreviver.domain.history import PageHistoryEntry
 from bookreviver.domain.ids import ChangeBatchId
 from bookreviver.domain.page_steps import StepLayer
+from bookreviver.domain.stages import StaleReason
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -155,6 +156,8 @@ class PageBatch:
         :returns: The changes as stored, in the order they were written.
         :rtype: Sequence[PageHistoryEntry]
         """
+        if self._changes and self._repos.stale_reason is None:
+            self._repos.stale_reason = StaleReason.EDIT
         added = self._repos.page_history.add_many(self._changes)
         self._changes = []
         return added

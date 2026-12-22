@@ -55,6 +55,18 @@ class StageState(LabeledStrEnum):
     FAILED = 'failed', 'Failed'
 
 
+class StaleReason(LabeledStrEnum):
+    """The change that took an accepted stage result out of date."""
+
+    UPSTREAM = 'upstream', 'Earlier result changed'
+    RECIPE = 'recipe', 'Recipe changed'
+    EDIT = 'edit', 'Page settings or edits changed'
+    CLEAR = 'clear', 'History cleared'
+    UNDO = 'undo', 'Change undone'
+    PROCESSOR = 'processor', 'Processor version changed'
+    ORDER = 'order', 'Page order changed'
+
+
 class PageStageStatus(LabeledStrEnum):
     """Where one page stands in one stage: the state of its record, or that the stage has not run on it yet."""
 
@@ -132,12 +144,14 @@ class WrittenInputs:
                     record of a stage of it or what it keeps for a step.
     :ivar moved_from: The lowest order key among the pages the change added, removed or moved, or None when no page
                       changed its place. Every page from that key on may stand on the other side of the book now.
+    :ivar processors_changed: Whether the book was checked against another set of processor versions.
     :ivar book: Whether the change wrote what many pages read: a recipe, a step or a value of a part of the book.
     """
 
     page_ids: frozenset[PageId] = frozenset()
     moved_from: str | None = None
     book: bool = False
+    processors_changed: bool = False
 
     @property
     def nothing(self) -> bool:
@@ -178,6 +192,7 @@ class PageStage:
                            that is on, so the page is not ready for the next stage. None for a page run through every
                            step that is on, and for a record no recipe made. The record names the step, never its
                            place, so a step that moves in the recipe stays the step the page stopped at.
+    :ivar stale_reason: Change that made the record stale, if known.
     :ivar basis_id: The identifier the inputs of the stage gave when the current version was accepted, or None for a
                     record whose version was accepted by the change that is still open, and for a record whose inputs
                     cannot be worked out.
@@ -191,6 +206,7 @@ class PageStage:
     state: StageState = StageState.FRESH
     through_step_id: StepId | None = None
     basis_id: PageVersionId | None = None
+    stale_reason: StaleReason | None = None
     updated_at: datetime
 
     @property
