@@ -754,6 +754,26 @@ class TestRepresentativeSheet:
         assert automatic[NormalizeParam.PAGE_HEIGHT] == math.ceil(NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE)
         assert explicit[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
 
+    @pytest.mark.parametrize('short', [(), (CHAPTER_END_HEIGHT, OPENING_HEIGHT_PX)])
+    def test_scattered_full_pages_keep_their_size(self, short: tuple[float, ...]) -> None:
+        """Hold the tallest full page of a book whose frames differ by a few pixels, with short pages or without.
+
+        :param short: Heights of a chapter ending and a chapter opening beside the full pages.
+        :type short: tuple[float, ...]
+        """
+        settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True}
+        pages = [
+            BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
+            for height in (*FULL_HEIGHTS_PX, *short)
+        ]
+
+        sheet = BookSize(measures=pages).by_the_book(current=settings)
+
+        assert (sheet[NormalizeParam.PAGE_WIDTH], sheet[NormalizeParam.PAGE_HEIGHT]) == (
+            TEXT_WIDTH_PX,
+            max(FULL_HEIGHTS_PX),
+        )
+
     def test_representative_setting_is_shared_by_all_kinds(self) -> None:
         """Ignore inactive coverage settings even if the recipes previously disagreed."""
         choice: MetadataMap = {NormalizeParam.REPRESENTATIVE_BLOCK: True}

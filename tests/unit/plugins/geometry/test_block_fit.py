@@ -6,7 +6,13 @@ import pytest
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import MarginScale
-from bookreviver.plugins.geometry.block_fit import SheetConstraint, representative_block, smallest_block
+from bookreviver.plugins.geometry.block_fit import (
+    ORDINARY_REACH,
+    SheetConstraint,
+    representative_block,
+    representative_frame,
+    smallest_block,
+)
 
 PORTRAIT = (400, 800)
 SQUARE = (600, 600)
@@ -128,3 +134,17 @@ class TestRepresentativeBlock:
         larger = (SQUARE[0] + subpixel, SQUARE[1] + subpixel)
         assert representative_block(boxes=[SQUARE, larger]) == larger
         assert representative_block(boxes=[PORTRAIT, LANDSCAPE]) == LANDSCAPE
+
+
+class TestRepresentativeFrame:
+    """Tests for representative_frame."""
+
+    def test_frame_holds_the_pages_within_reach(self) -> None:
+        """Hold a page close to the medoid whole and leave out a page past the reach on either axis."""
+        width, height = SQUARE
+        reach = ORDINARY_REACH * width
+        near = (width, height + reach / 2)
+        taller = (width, height + 2 * reach)
+        wider = (width + 2 * reach, height)
+
+        assert representative_frame(boxes=[SQUARE, SQUARE, near, taller, wider]) == near

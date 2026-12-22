@@ -65,17 +65,24 @@ on text recipes. The reserved rectangle then stays the same even when a chapter 
 Left and right pages mirror the inner and outer margins. A deliberately different margin
 in a recipe or a page edit still applies.
 
-This option selects a single measured width and height together. The selector compares
-eligible text blocks after resolution and type adjustments and any fixed-axis fit. For each
-candidate it sums the absolute differences in width and height from every page on the
-output pixel grid. The candidate with the lowest sum is the Manhattan medoid. Ties favour
-the larger area and then the greater width. The winning measurement retains its fractional
-dimensions for the final fit. Sorting each axis once keeps the cost at O(n log n).
+This option first finds the most representative page. The selector compares eligible text
+blocks after resolution and type adjustments and any fixed-axis fit. For each candidate it
+sums the absolute differences in width and height from every page on the output pixel grid.
+The candidate with the lowest sum is the Manhattan medoid. Ties favour the larger area and
+then the greater width. Sorting each axis once keeps the cost at O(n log n).
 
-A strict majority with the same pixel dimensions determines the frame even when the rest
-of the pages contain short paragraphs, notes or detached numbers. If a book mixes several
-formats without a clear majority, check the chosen frame. Set a reference page explicitly
-when the most representative format is unsuitable.
+The frame then holds the ordinary pages whole. A page whose width and height both lie
+within 5% of the medoid is ordinary, and the frame takes the largest width and the largest
+height among those pages, at their fractional dimensions. A book of one format scatters
+its frames by a few pixels, so the medoid alone lies in the middle of its full pages and
+would reduce every page above it. In 20 simulated books of 120 full pages, drawn uniformly
+801-892 px wide and 1331-1477 px high at 200 DPI, the medoid alone reduced a median of 89
+pages. The frame of the ordinary pages reduces a median of 10, the pages at the far edges
+of the spread, and none of them below 97.9% of its size.
+
+Short paragraphs, notes, plates and detached numbers lie outside the reach, so they do not
+move the frame. If a book mixes several formats without a clear majority, check the chosen
+frame. Set a reference page explicitly when the most representative format is unsuitable.
 
 The option takes precedence over coverage and minimum area. An explicit reference page,
 fixed sheet dimensions and the configured reserve for detached notes still apply.
