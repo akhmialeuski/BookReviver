@@ -55,6 +55,7 @@ export function PaperPanel({
   const marks = shape.paperMarks ?? [];
   const pinned = PICKED_FIELDS.filter((name) => name in settings.own);
   const colour = settings.own[PAPER_COLOUR];
+  const sampled = settings.values[PAPER_SURFACE] === PICKED_SURFACE;
   const brushing = paper.active !== null && paper.active !== PICK_PAPER;
 
   return (
@@ -82,7 +83,7 @@ export function PaperPanel({
       )}
       {paper.failed && <p role="alert">{labels.pickFailed}</p>}
 
-      {typeof colour === 'string' && (
+      {sampled && typeof colour === 'string' && (
         <span data-testid="paper-sample">{labels.sampled(colour)}</span>
       )}
       {pinned.length > 0 && (

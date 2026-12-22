@@ -18,6 +18,7 @@ const labels = MESSAGES.editors.paper;
 const FIRST_PAGE = 'page-1|step';
 const SECOND_PAGE = 'page-2|step';
 const PICKED = '#b09070';
+const RECIPE_SURFACE = 'book';
 const MARK = { points: [{ x: 20, y: 40 }], radius: 5, mode: PaperAction.Protect };
 
 class SizeObserverStandIn {
@@ -57,8 +58,9 @@ describe('the paper tools', () => {
     pageKey: string,
     own: Record<string, unknown> = {},
     shape: RegionsShape = { zones: [] },
+    values: Record<string, unknown> = own,
   ) {
-    const settings = { values: own, own, set: vi.fn(), clear: vi.fn(), busy: false };
+    const settings = { values, own, set: vi.fn(), clear: vi.fn(), busy: false };
     const commit = vi.fn();
     act(() =>
       root.render(<Harness pageKey={pageKey} settings={settings} shape={shape} commit={commit} />),
@@ -133,6 +135,15 @@ describe('the paper tools', () => {
 
     act(() => button(labels.reset)?.click());
     expect(settings.clear.mock.calls).toEqual([[[PAPER_SURFACE, PAPER_COLOUR]]]);
+  });
+
+  it('names no picked colour once the page runs with another paper', () => {
+    // One undo took the sampled surface back and left the colour the page picked
+    const own = { [PAPER_COLOUR]: PICKED };
+    render(FIRST_PAGE, own, { zones: [] }, { ...own, [PAPER_SURFACE]: RECIPE_SURFACE });
+
+    expect(container.querySelector('[data-testid="paper-sample"]')).toBeNull();
+    expect(button(labels.reset)).toBeDefined();
   });
 
   it('takes back the last stroke and counts the strokes', () => {
