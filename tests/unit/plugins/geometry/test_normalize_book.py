@@ -718,3 +718,73 @@ class TestBookSizeSetsNotesAside:
         fixed = book.by_the_book({**params, NormalizeParam.PAGE_WIDTH: automatic[NormalizeParam.PAGE_WIDTH]})
 
         assert automatic[NormalizeParam.PAGE_HEIGHT] == fixed[NormalizeParam.PAGE_HEIGHT]
+
+
+class TestRepresentativeSheet:
+    """Exercise automatic, measured and explicitly constrained book formats."""
+
+    @pytest.mark.parametrize('width', [0, NOTES_NARROW_WIDTH_PX])
+    def test_exceptions_do_not_move_the_common_frame(self, width: int) -> None:
+        """Check short text, footnotes and a detached number with a majority of regular pages.
+
+        :param width: Automatic or fixed width.
+        :type width: int
+        """
+        settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True, NormalizeParam.PAGE_WIDTH: width}
+        ending = evolve(ORDINARY_BLOCK, height=CHAPTER_END_HEIGHT)
+        number = evolve(ORDINARY_BLOCK, height=HEADED_FRAME_HEIGHT_PX)
+        exceptions = [ending, COMPLETE_BLOCK, number]
+        regular = [ORDINARY_BLOCK] * (len(exceptions) + 1)
+
+        mixed = BookSize(measures=regular + exceptions)
+        template = BookSize(measures=regular)
+
+        assert mixed.by_the_book(current=settings) == template.by_the_book(current=settings)
+        assert mixed.measured(current=settings) == template.measured(current=settings)
+
+        holding = mixed.by_the_book(current={**settings, NormalizeParam.REPRESENTATIVE_BLOCK: False})
+        assert mixed.by_the_book(current=settings)[NormalizeParam.PAGE_HEIGHT] < holding[NormalizeParam.PAGE_HEIGHT]
+
+    def test_reference_and_note_limit_have_priority(self) -> None:
+        """A chosen page overrides the vote and a protected note sets a lower bound."""
+        settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True}
+        note = evolve(ANNOTATED_BLOCK, note_min_scale=NOTE_RETAINED_SHARE)
+        pages = [ORDINARY_BLOCK, ORDINARY_BLOCK, note]
+
+        automatic = BookSize(measures=pages).by_the_book(current=settings)
+        explicit = BookSize(measures=pages, reference=ORDINARY_BLOCK).by_the_book(current=settings)
+
+        assert automatic[NormalizeParam.PAGE_HEIGHT] == math.ceil(NOTES_FRAME_HEIGHT_PX * NOTE_RETAINED_SHARE)
+        assert explicit[NormalizeParam.PAGE_HEIGHT] == NOTES_BODY_HEIGHT_PX
+
+    @pytest.mark.parametrize(
+        'short',
+        [(), (CHAPTER_END_HEIGHT, OPENING_HEIGHT_PX), (CHAPTER_END_HEIGHT,) * (len(FULL_HEIGHTS_PX) - 1)],
+    )
+    def test_scattered_full_pages_keep_their_size(self, short: tuple[float, ...]) -> None:
+        """Hold the tallest full page of a book whose frames differ by a few pixels, with short pages or without.
+
+        :param short: Heights of the chapter endings and openings beside the full pages, fewer than those.
+        :type short: tuple[float, ...]
+        """
+        settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True}
+        pages = [
+            BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
+            for height in (*FULL_HEIGHTS_PX, *short)
+        ]
+
+        sheet = BookSize(measures=pages).by_the_book(current=settings)
+
+        assert (sheet[NormalizeParam.PAGE_WIDTH], sheet[NormalizeParam.PAGE_HEIGHT]) == (
+            TEXT_WIDTH_PX,
+            max(FULL_HEIGHTS_PX),
+        )
+
+    def test_representative_setting_is_shared_by_all_kinds(self) -> None:
+        """Ignore inactive coverage settings even if the recipes previously disagreed."""
+        choice: MetadataMap = {NormalizeParam.REPRESENTATIVE_BLOCK: True}
+        steps: list[MetadataMap] = [
+            {NormalizeParam.HEIGHT_COVERAGE: ALTERNATE_COVERAGE},
+            {**choice, NormalizeParam.HEIGHT_COVERAGE: COMPACT_COVERAGE, NormalizeParam.MINIMUM_AREA: True},
+        ]
+        assert NormalizeBook(key=NORMALIZE_KEY).common_inputs(steps=steps) == choice

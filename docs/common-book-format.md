@@ -55,3 +55,47 @@ following results. The full selection was 522 × 917 px and the body occupied 73
 | 100%              | 653 × 862       | 79.76%                      |
 
 The example uses repeated measurements from the repository fixture book_clean_page.jpg.
+
+## A representative frame for the whole book
+
+In **Geometry → Margins**, enable **Use a representative text block** in one participating
+recipe, save it and run Geometry on all pages. Leave both sheet dimensions and the reference
+page at zero for a fully automatic choice. Use the same inner, outer, top and bottom margins
+on text recipes. The reserved rectangle then stays the same even when a chapter ends early.
+Left and right pages mirror the inner and outer margins. A deliberately different margin
+in a recipe or a page edit still applies.
+
+This option first finds the most representative page. The selector compares eligible text
+blocks after resolution and type adjustments and any fixed-axis fit. For each candidate it
+sums the absolute differences in width and height from every page on the output pixel grid.
+The candidate with the lowest sum is the Manhattan medoid. Ties favour the larger area and
+then the greater width. Sorting each axis once keeps the cost at O(n log n).
+
+The frame then holds the ordinary pages whole. A page whose width and height both lie
+within 5% of the medoid is ordinary. Short pages and tall selections pull the first medoid
+towards them, so it is taken again over the ordinary pages alone until it settles. The
+frame takes the largest width and the largest height among the ordinary pages, at their
+fractional dimensions.
+
+The full pages of one format differ by a few pixels, so a frame of the exact size of the
+medoid would reduce every page above the middle. In 20 simulated books of 120 full pages,
+drawn uniformly 801-892 px wide and 1331-1477 px high, such a frame reduces a median of 89
+pages. The frame of the ordinary pages reduces a median of 10.5, at the far edges of the
+spread, and none of them below 97.1% of its size.
+
+Short paragraphs, notes, plates and detached numbers lie outside the reach, so the frame
+never takes their size. Many of them can still lower it by a few pixels when the full pages
+are spread evenly: with 60 short pages added to each of those books the median is 19.5
+reduced pages. With a bell-shaped spread it stays at 0. If a book mixes several formats without a clear majority, check the chosen
+frame. Set a reference page explicitly when the most representative format is unsuitable.
+
+The option takes precedence over coverage and minimum area. An explicit reference page,
+fixed sheet dimensions and the configured reserve for detached notes still apply.
+Oversized selections shrink proportionally and are marked for review. Inspect their type
+size before accepting a compact format. A partial run retains the existing sheet.
+This setting is off by default to preserve the sizing policy of existing recipes.
+
+With five 518 × 728 blocks, one 518 × 412 ending and three 518 × 917 selections at 300 DPI,
+the default margins gave an 814 × 1213 sheet with full coverage and 814 × 1024 with the
+representative frame. An ordinary block retained its pixels on both sides of the spread.
+The taller selections retained about 79.47% of their size with no note reserve.

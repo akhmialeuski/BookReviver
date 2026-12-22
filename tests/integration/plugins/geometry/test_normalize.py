@@ -16,6 +16,7 @@ from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize
 from bookreviver.plugins.kit.cv_image import line_pitch
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
@@ -100,6 +101,16 @@ CLEAN_SCAN_DPI: int = 300
 SPREAD_DPI: float = 450.0
 SPREAD_SHEET: tuple[int, int] = (1300, 1700)
 CLEAN_BODY: Rect = Rect(left=61, top=81, width=518, height=728)
+# A book of the clean page: its ordinary blocks first, then a chapter ending and selections taller than the body
+ORDINARY_COUNT: int = 5
+ENDING_HEIGHT_PX: int = 412
+TALL_HEIGHT_PX: int = 917
+TALL_COUNT: int = 3
+CLEAN_BOOK: tuple[BlockMeasure, ...] = tuple(
+    BlockMeasure(width=CLEAN_BODY.width, height=height, line_height=TARGET_LINE_PX, dpi=CLEAN_SCAN_DPI)
+    for height in (*[CLEAN_BODY.height] * ORDINARY_COUNT, ENDING_HEIGHT_PX, *[TALL_HEIGHT_PX] * TALL_COUNT)
+)
+REPRESENTATIVE: dict[str, object] = {NormalizeParam.REPRESENTATIVE_BLOCK: True}
 # Odd extents become half-pixels at the common resolution.
 ODD_BODY: Rect = Rect(
     left=CLEAN_BODY.left, top=CLEAN_BODY.top, width=CLEAN_BODY.width - 1, height=CLEAN_BODY.height + 1
@@ -1478,3 +1489,35 @@ class TestNormalizeMirroredSides:
             assert right.left == edge
         if alignment is HorizontalAlign.OUTER:
             assert left.left == edge
+
+    def test_representative_book_keeps_regular_print_pixel_exact(self, fx_normalize: Processor, tmp_path: Path) -> None:
+        """Render both sides of the representative sheet and compare every selected scan pixel.
+
+        :param fx_normalize: Margins renderer.
+        :type fx_normalize: Processor
+        :param tmp_path: Output directory.
+        :type tmp_path: Path
+        """
+        settings = {**REPRESENTATIVE, **BookSize(measures=CLEAN_BOOK).by_the_book(current=REPRESENTATIVE)}
+
+        facts = {
+            VersionData.CONTENT_FRAME.value: CLEAN_BODY.to_data(),
+            VersionData.DPI.value: CLEAN_SCAN_DPI,
+            VersionData.LINE_HEIGHT_PX.value: TARGET_LINE_PX,
+        }
+
+        with Image.open(CLEAN_SCAN) as scan:
+            source = scan.convert('L').crop(CLEAN_BODY.pixel_bounds(*scan.size)).tobytes()
+
+        frames = {}
+        for side in (PageSide.LEFT, PageSide.RIGHT):
+            result = run_on(fx_normalize, CLEAN_SCAN, tmp_path, settings, facts=facts, side=side)
+            frames[side] = Rect.from_data(result.data[VersionData.CONTENT_FRAME])
+            placed = Rect.from_data(result.data[VersionData.SCAN_FRAME])
+            assert result.image is not None
+            with Image.open(result.image) as sheet:
+                assert sheet.convert('L').crop(placed.pixel_bounds(*sheet.size)).tobytes() == source
+
+        left, right = frames[PageSide.LEFT], frames[PageSide.RIGHT]
+        assert (left.top, left.width, left.height) == (right.top, right.width, right.height)
+        assert left.left + left.width + right.left == pytest.approx(settings[NormalizeParam.PAGE_WIDTH])

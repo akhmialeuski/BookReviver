@@ -1,4 +1,4 @@
-"""Find the minimum-area book block satisfying an empirical coverage constraint."""
+"""Choose book frames by absolute deviation or minimum area subject to coverage."""
 
 import math
 from fractions import Fraction
@@ -18,6 +18,85 @@ if TYPE_CHECKING:
 
 
 type Dimensions = tuple[float, float]
+
+# A page this close to the medoid on both axes, as a share of the medoid, is an ordinary page the frame holds whole
+ORDINARY_REACH: float = 0.05
+
+
+def _deviations(extents: Sequence[int]) -> dict[int, int]:
+    """Sum absolute pixel distances to every observed extent in one sorted pass.
+
+    :param extents: Projected widths or heights on the output grid.
+    :type extents: Sequence[int]
+    :returns: Total distance at each distinct coordinate.
+    :rtype: dict[int, int]
+    """
+    # Moving the candidate right increases every distance to its left
+    # and decreases every distance to its right. Ties travel zero pixels.
+    ordered = sorted(extents)
+    previous = ordered[0]
+    distance = sum(ordered) - len(ordered) * previous
+    costs: dict[int, int] = {}
+
+    for left, value in enumerate(ordered):
+        right = len(ordered) - left
+        distance += (value - previous) * (left - right)
+        costs[value] = distance
+        previous = value
+
+    return costs
+
+
+def representative_block(boxes: Sequence[Dimensions]) -> Dimensions:
+    """Choose the Manhattan medoid of the projected text blocks.
+
+    :param boxes: Nonempty measured blocks after DPI, type and fixed-axis adjustments.
+    :type boxes: Sequence[Dimensions]
+    :returns: Original fractional dimensions of the winning measurement.
+    :rtype: Dimensions
+    """
+    # A medoid keeps the two dimensions together. A strict majority on
+    # one pixel pair wins regardless of the size of the remaining pages.
+    # Two sorted sweeps avoid a quadratic matrix of pairwise distances.
+    widths = _deviations(extents=[round(width) for width, _ in boxes])
+    heights = _deviations(extents=[round(height) for _, height in boxes])
+
+    # On a tie prefer more space for print, then width, independent of page order.
+    return min(
+        boxes,
+        key=lambda box: (
+            widths[round(box[0])] + heights[round(box[1])],
+            -box[0] * box[1],
+            -box[0],
+        ),
+    )
+
+
+def representative_frame(boxes: Sequence[Dimensions]) -> Dimensions:
+    """Hold every ordinary page whole in a frame found by the medoid of the text blocks.
+
+    :param boxes: Nonempty measured blocks after DPI, type and fixed-axis adjustments.
+    :type boxes: Sequence[Dimensions]
+    :returns: The largest width and height among the pages within the reach of the settled medoid on both axes.
+    :rtype: Dimensions
+    """
+    # A book of one format scatters its frames by a few pixels, so the medoid alone sits in the middle of the
+    # ordinary pages and would reduce every page above it. The reach keeps chapter endings, notes and plates out.
+    ordinary = boxes
+    seen: set[Dimensions] = set()
+
+    # Exceptions pull the first medoid towards them, so it is taken again over the pages within its reach until it
+    # settles. The medoids already seen end the loop when two of them alternate.
+    while (medoid := representative_block(boxes=ordinary)) not in seen:
+        seen.add(medoid)
+        width, height = medoid
+        ordinary = [
+            (wide, tall)
+            for wide, tall in boxes
+            if abs(wide - width) <= ORDINARY_REACH * width and abs(tall - height) <= ORDINARY_REACH * height
+        ]
+
+    return max(wide for wide, _ in ordinary), max(tall for _, tall in ordinary)
 
 
 def smallest_block(boxes: Sequence[Dimensions], coverage: float) -> Dimensions:

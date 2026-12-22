@@ -48,6 +48,7 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, NO_MEASUREMENT, TypeTarget
 from bookreviver.domain.versions import VersionData, physical_dpi
+from bookreviver.plugins.geometry.block_fit import ORDINARY_REACH
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges_of
 from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
 from bookreviver.plugins.kit.base import ModelProcessor, Params
@@ -103,6 +104,8 @@ class NormalizeParams(Params):
                             the page is left unscaled and marked for review.
     :ivar page_width: Width of the page in pixels, 0 for the width by the book.
     :ivar reference_page: One-based position of a template for book sizing, zero for automatic sizing.
+    :ivar representative_block: Size the frame by the ordinary pages around the measured block minimising total
+                                width and height deviations.
     :ivar minimum_area: Optimise both automatic dimensions jointly.
     :ivar height_coverage: Percentage of inlier text blocks to fit at their width-adjusted height.
     :ivar page_height: Height of the page in pixels, 0 for the height by the book.
@@ -172,6 +175,16 @@ class NormalizeParams(Params):
         description='Zero selects the automatic block. To use one full text page, enter its position from 1 '
         'including excluded pages. Applies to automatic dimensions on a full run and to Measure the book. '
         'The book still supplies the DPI and type size.',
+    )
+    representative_block: bool = Field(
+        default=False,
+        title='Use a representative text block',
+        description='Find the measured text block with the smallest total width and height difference '
+        'from all text pages after scaling, and hold whole every page within '
+        f'{ORDINARY_REACH * PERCENT:g}% of it on both axes. Applies across page kinds. '
+        'Overrides coverage and minimum area. '
+        'An explicit reference, fixed dimensions and the reduction limit for notes still apply. '
+        'Short pages keep their white space and oversized pages shrink uniformly for review.',
     )
     minimum_area: bool = Field(
         default=False,
@@ -660,7 +673,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='19',
+        version='20',
         title=MARGINS_TITLE,
         summary='One page size, scale and margins for the book',
         stage=Stage.GEOMETRY,

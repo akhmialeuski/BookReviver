@@ -10,10 +10,12 @@ import {
   uploadFolder,
   waitForIdleJobs,
   writeScaledSheetsFolder,
+  writeTallSheetsFolder,
 } from './support/account';
 import { test } from './support/fixtures';
 import { dragFrom, numbersOf, pairOf } from './support/layer';
 import { countEdits, pageIds, readSettings, runPages } from './support/page-work';
+import { toggleStepInWindow } from './support/steps';
 
 /**
  * The content box and the border of the page on the Margins step: both are found when the step is opened on a page that has
@@ -268,4 +270,60 @@ test('the content box and the border of a page are found on opening, edited with
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });
+});
+
+// Three ordinary pages and two whose text runs longer at the same type, which the sheet by the book grows to hold
+const STRETCHES = [1, 1, 1.3, 1, 1.3] as const;
+
+test('a representative frame survives reload and gives the book a lower sheet than the one that holds every page', async ({
+  page,
+}) => {
+  test.setTimeout(SCENARIO_TIMEOUT_MS);
+  const folder = await writeTallSheetsFolder(STRETCHES);
+
+  try {
+    await openLibrary(page);
+    await createBook(page, 'Representative text frame');
+    await uploadFolder(page, folder, STRETCHES.length);
+    const book = openBookId(page);
+    await waitForIdleJobs(page, book);
+    await markPagesAsText(page);
+
+    await page.goto(`/books/${book}/stages/geometry`);
+    await expect(page.getByTestId('strip-page')).toHaveCount(STRETCHES.length);
+    // These sheets contain synthetic bars without characters. Select pitch-based sizing explicitly.
+    await toggleStepInWindow(page, 'geometry.text_size');
+    await page.getByTestId('recipe-save').click();
+    await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+
+    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await expect(page).toHaveURL(STEP_ADDRESS);
+    await expect(page.getByTestId('run-menu')).toBeEnabled();
+
+    await runAll(page);
+    const [holding] = await sizesOf(page, book);
+    expect(holding).not.toBeNull();
+
+    const choice = page.getByRole('checkbox', { name: 'Use a representative text block' });
+    await expect(choice).not.toBeChecked();
+    await choice.check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('run-menu')).toBeEnabled();
+
+    await runAll(page);
+    await page.reload();
+    await expect(choice).toBeChecked();
+    await expect(page.getByTestId('strip-page')).toHaveCount(STRETCHES.length);
+
+    const sizes = await sizesOf(page, book);
+    expect(sizes).toHaveLength(STRETCHES.length);
+    expect(sizes[0]).not.toBeNull();
+    for (const size of sizes) expect(size).toEqual(sizes[0]);
+    expect(sizes[0]?.height).toBeLessThan(holding?.height ?? 0);
+
+    await choice.scrollIntoViewIfNeeded();
+    await snap(page, 'representative-frame');
+  } finally {
+    await rm(path.dirname(folder), { recursive: true, force: true });
+  }
 });

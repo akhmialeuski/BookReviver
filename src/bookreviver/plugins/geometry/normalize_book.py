@@ -38,7 +38,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
-from bookreviver.plugins.geometry.block_fit import SheetConstraint, smallest_block
+from bookreviver.plugins.geometry.block_fit import SheetConstraint, representative_frame, smallest_block
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -399,11 +399,7 @@ class BookSize:
         target = self._target(current=current)
         # A reference constrains the two extents jointly. Estimating DPI or type from it
         # alone would also copy an unusual font or scanner tag to every page.
-        block = self._block(
-            target=target,
-            coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)),
-            minimum_area=bool(current.get(NormalizeParam.MINIMUM_AREA)),
-        )
+        block = self._block(target=target, selection=current)
         along = {NormalizeParam.MARGIN_TOP: block.height, NormalizeParam.MARGIN_BOTTOM: block.height}
 
         # The margins are shares of the block, in the millimetres of the paper, to a tenth of a millimetre
@@ -462,9 +458,7 @@ class BookSize:
                 self._block(
                     target=auto,
                     current=current,
-                    coverage=float(current.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT)),
-                    minimum_area=bool(current.get(NormalizeParam.MINIMUM_AREA))
-                    and not current.get(NormalizeParam.PAGE_HEIGHT),
+                    selection=current,
                     constraint=SheetConstraint.of(current, margins, target.dpi),
                 ),
                 margins,
@@ -588,12 +582,43 @@ class BookSize:
 
         return boxes, text, notes
 
+    def _text_block(
+        self, text: Sequence[Dimensions], selection: MetadataMap, constraint: SheetConstraint | None
+    ) -> Dimensions:
+        """Select the common frame from scaled text pages.
+
+        :param text: Eligible blocks, projected onto any fixed sheet axis.
+        :type text: Sequence[Dimensions]
+        :param selection: Frame policy shared across recipes.
+        :type selection: MetadataMap
+        :param constraint: Optional fixed axis.
+        :type constraint: SheetConstraint | None
+        :returns: Target width and height before applying the note reserve.
+        :rtype: Dimensions
+        """
+        coverage = float(selection.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT))
+
+        if selection.get(NormalizeParam.REPRESENTATIVE_BLOCK):
+            width, height = representative_frame(boxes=text)
+        elif constraint is not None:
+            # The fixed axis has already imposed its uniform reduction. Estimate
+            # only the remaining axis from the projected boxes, without fitting twice.
+            width = self._text_extent(extents=[wide for wide, _ in text])
+            height = self._text_extent(extents=[tall for _, tall in text], coverage=coverage)
+        elif selection.get(NormalizeParam.MINIMUM_AREA):
+            width, height = smallest_block(text, coverage)
+        else:
+            width = self._text_extent(extents=[wide for wide, _ in text])
+            heights = [tall * min(1.0, width / wide) for wide, tall in text]
+            height = self._text_extent(extents=heights, coverage=coverage)
+
+        return width, height
+
     def _block(
         self,
         target: TypeTarget,
         *,
-        coverage: float = PERCENT,
-        minimum_area: bool = False,
+        selection: MetadataMap,
         constraint: SheetConstraint | None = None,
         current: MetadataMap | None = None,
     ) -> BookBlock:
@@ -604,10 +629,8 @@ class BookSize:
 
         :param target: Output resolution and type measurements.
         :type target: TypeTarget
-        :param coverage: Required percentage of text pages.
-        :type coverage: float
-        :param minimum_area: Cover the same text pages in both dimensions when width is automatic.
-        :type minimum_area: bool
+        :param selection: Settings for choosing a common frame.
+        :type selection: MetadataMap
         :param constraint: Known sheet dimension and its margins.
         :type constraint: SheetConstraint | None
         :param current: Recipe for legacy measurements, omitted when remeasuring all targets.
@@ -617,17 +640,8 @@ class BookSize:
         """
         boxes, text, notes = self._scaled_boxes(target, current, constraint)
 
-        if text and constraint is not None:
-            # The fixed axis has already imposed its uniform reduction. Estimate
-            # only the remaining axis from the projected boxes, without fitting twice.
-            width = self._text_extent(extents=[wide for wide, _ in text])
-            height = self._text_extent(extents=[tall for _, tall in text], coverage=coverage)
-        elif text and minimum_area:
-            width, height = smallest_block(text, coverage)
-        elif text:
-            width = self._text_extent(extents=[wide for wide, _ in text])
-            heights = [tall * min(1.0, width / wide) for wide, tall in text]
-            height = self._text_extent(extents=heights, coverage=coverage)
+        if text:
+            width, height = self._text_block(text=text, selection=selection, constraint=constraint)
         else:
             width = max((box[0] for box in boxes), default=0.0)
             height = max((box[1] for box in boxes), default=0.0)
@@ -852,6 +866,31 @@ class NormalizeBook(BookStep):
             raise ConflictError(message)
         shared: dict[str, float] = {NormalizeParam.BOOK_DPI: values.pop()} if values else {}
 
+        if any(step.get(NormalizeParam.REPRESENTATIVE_BLOCK) for step in steps):
+            shared[NormalizeParam.REPRESENTATIVE_BLOCK] = True
+        else:
+            shared.update(self._coverage(steps))
+
+        field = NormalizeParam.REFERENCE_PAGE
+        positions = {int(step[field]) for step in steps if step.get(field)}
+        if len(positions) > 1:
+            message = f'Conflicting reference page positions across page kinds: {sorted(positions)}.'
+            raise ConflictError(message)
+        if positions:
+            shared[field] = positions.pop()
+
+        return shared
+
+    def _coverage(self, steps: Sequence[MetadataMap]) -> MetadataMap:
+        """Combine coverage settings only when they control selection.
+
+        :param steps: Participating recipes.
+        :type steps: Sequence[MetadataMap]
+        :returns: Shared height coverage and area optimisation.
+        :rtype: MetadataMap
+        :raises ConflictError: If distinct coverage targets were requested.
+        """
+        shared: dict[str, float] = {}
         # A recipe left at maximum coverage must not undo a compact format selected for the book.
         field = NormalizeParam.HEIGHT_COVERAGE
         choices = {float(step[field]) for step in steps if field in step and step[field] != PERCENT}
@@ -863,14 +902,6 @@ class NormalizeBook(BookStep):
 
         if any(step.get(NormalizeParam.MINIMUM_AREA) for step in steps):
             shared[NormalizeParam.MINIMUM_AREA] = True
-
-        field = NormalizeParam.REFERENCE_PAGE
-        positions = {int(step[field]) for step in steps if step.get(field)}
-        if len(positions) > 1:
-            message = f'Conflicting reference page positions across page kinds: {sorted(positions)}.'
-            raise ConflictError(message)
-        if positions:
-            shared[field] = positions.pop()
 
         return shared
 

@@ -45,6 +45,7 @@ class NormalizeParam(LabeledStrEnum):
     MAX_SCALE_CHANGE = 'max_scale_change', 'Largest change of the size of the text, in percent'
     PAGE_WIDTH = 'page_width', 'Width of the page, in pixels'
     REFERENCE_PAGE = 'reference_page', 'Position of the reference block for book sizing'
+    REPRESENTATIVE_BLOCK = 'representative_block', 'Use the most representative text block as the book template'
     MINIMUM_AREA = 'minimum_area', 'Minimise block area for the requested share of text pages'
     HEIGHT_COVERAGE = 'height_coverage', 'Share of text blocks to fit without vertical reduction'
     PAGE_HEIGHT = 'page_height', 'Height of the page, in pixels'

@@ -6,7 +6,13 @@ import pytest
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import MarginScale
-from bookreviver.plugins.geometry.block_fit import SheetConstraint, smallest_block
+from bookreviver.plugins.geometry.block_fit import (
+    ORDINARY_REACH,
+    SheetConstraint,
+    representative_block,
+    representative_frame,
+    smallest_block,
+)
 
 PORTRAIT = (400, 800)
 SQUARE = (600, 600)
@@ -106,3 +112,40 @@ class TestSheetConstraint:
 
         with pytest.raises(ConflictError, match=f'of {width or height} px .* mm of margins'):
             rule.fit((SHEET_WIDTH, SHEET_HEIGHT))
+
+
+class TestRepresentativeBlock:
+    """Check the sorted medoid against an independent exhaustive search."""
+
+    def test_all_small_books(self) -> None:
+        """Check repeated pages, ties, reversed order and mixed aspect ratios."""
+        for pages in combinations_with_replacement(SHAPES, BOOK_LENGTH):
+            candidates = []
+            for width, height in pages:
+                cost = sum(abs(width - w) + abs(height - h) for w, h in pages)
+                candidates.append((cost, -width * height, -width, (width, height)))
+
+            expected = min(candidates)[-1]
+            assert representative_block(boxes=pages) == expected
+            assert representative_block(boxes=pages[::-1]) == expected
+
+    def test_ties_keep_the_original_dimensions(self) -> None:
+        """Compare on the pixel grid while retaining the winning fractional frame."""
+        subpixel = 0.25
+        larger = (SQUARE[0] + subpixel, SQUARE[1] + subpixel)
+        assert representative_block(boxes=[SQUARE, larger]) == larger
+        assert representative_block(boxes=[PORTRAIT, LANDSCAPE]) == LANDSCAPE
+
+
+class TestRepresentativeFrame:
+    """Tests for representative_frame."""
+
+    def test_frame_holds_the_pages_within_reach(self) -> None:
+        """Hold a page close to the medoid whole and leave out a page past the reach on either axis."""
+        width, height = SQUARE
+        reach = ORDINARY_REACH * width
+        near = (width, height + reach / 2)
+        taller = (width, height + 2 * reach)
+        wider = (width + 2 * reach, height)
+
+        assert representative_frame(boxes=[SQUARE, SQUARE, near, taller, wider]) == near
