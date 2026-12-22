@@ -30,7 +30,7 @@ interface CopyProps {
 
 export function CopyProfile(props: CopyProps): React.JSX.Element {
   const [page, setPage] = useState(1);
-  const [source, choose] = useState<BookSchema | null>(null);
+  const [sourceId, setSourceId] = useState<string | null>(null);
   // The page being left stays on the screen while the next one loads, so the list and the pager keep their place and
   // the focus of the button that was pressed
   const books = useQuery({
@@ -48,7 +48,10 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
     }
   }, [target, page]);
 
+  // The chosen book is looked up in the books the server answered last, so a book that has left the page, deleted or
+  // moved by a new book in another tab, clears the choice and its profiles together
   const choices = books.data?.items.filter((book) => book.id !== props.destination) ?? [];
+  const source = choices.find((book) => book.id === sourceId) ?? null;
 
   return (
     <section className="grid gap-3">
@@ -73,9 +76,7 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
               hint={labels.hint}
               disabled={books.isPlaceholderData}
               value={source?.id ?? ''}
-              onChange={(event) =>
-                choose(choices.find((book) => book.id === event.target.value) ?? null)
-              }
+              onChange={(event) => setSourceId(event.target.value)}
             >
               <option value="" disabled>
                 {labels.choose}
@@ -98,7 +99,7 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
             page={page}
             pages={books.data.pages}
             onPageChange={(next) => {
-              choose(null);
+              setSourceId(null);
               setPage(next);
             }}
           />

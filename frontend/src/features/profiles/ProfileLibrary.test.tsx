@@ -368,6 +368,22 @@ describe('ProfileLibrary', () => {
       }
     });
 
+    it('clears the choice and its profiles when the chosen book leaves the list', async () => {
+      await render();
+      await chooseSource();
+      expect(all('source-profile')).toHaveLength(PROFILES.length);
+
+      sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: [{ _id: 'listBooksApiV1BooksGet' }] });
+      });
+      await flush();
+
+      expect(all('source-profile')).toHaveLength(0);
+      expect(container.textContent).not.toContain('Profiles from');
+      expect(byId('copy-profile')).toBeNull();
+    });
+
     it('moves to the last page of books that exists when the one asked for is gone', async () => {
       sdk.books.mockImplementation(({ query }) => ({
         data:
