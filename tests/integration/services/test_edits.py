@@ -15,7 +15,7 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_steps import NewPageEdit, PageStepKey
 from bookreviver.domain.recipes import RecipeDraft, Step
-from bookreviver.domain.stages import Stage, StageState
+from bookreviver.domain.stages import Stage, StageState, StaleReason
 from tests.harness.adapters.storage import upload
 from tests.harness.builders.domain import make_page_stage, open_for
 from tests.harness.builders.spreads import run_stage, stage_of
@@ -68,12 +68,14 @@ class TestSave:
         actor, book_id, page = await prepared(fx_kit)
         runs = fx_kit.fake.runs
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
+
         stored = await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
         listed = await fx_kit.edits().list(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY)
         record = await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)
+
         expect(listed == [stored])
         expect(stored.edit_hash == stored.edit_hash.lower() and len(stored.edit_hash) == 16)
-        expect(record.state is StageState.STALE)
+        expect((record.state, record.stale_reason) == (StageState.STALE, StaleReason.EDIT))
         expect(fx_kit.fake.runs == runs)
         assert_expectations()
 
@@ -312,10 +314,12 @@ class TestDelete:
         await fx_open_book.databases.open(book_id).change(
             lambda repos, _book_record: repos.page_stages.save(make_page_stage(page_id=page.id))
         )
+
         await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
         record = await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)
+
         expect(await fx_kit.edits().list(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY) == [])
-        expect(record.state is StageState.STALE)
+        expect((record.state, record.stale_reason) == (StageState.STALE, StaleReason.EDIT))
         with pytest.raises(NotFoundError):
             await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
         assert_expectations()

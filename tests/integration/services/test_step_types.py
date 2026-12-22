@@ -14,14 +14,14 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import NewPageEdit, PageStepKey, StepLayer
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode, RecipeDraft, RecipeStepKey, Step
-from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.services.step_params import PageLayers
 from tests.harness.builders.domain import directory_of, open_for
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import ProcessingKit
-from tests.harness.builders.spreads import run_stage
+from tests.harness.builders.spreads import run_stage, stage_of
 from tests.harness.fakes.processors import (
     MEASURING_KEY,
     SECOND_KEY,
@@ -426,13 +426,15 @@ class TestPageState:
         actor, book_id, page, recipe = await ran_book(kit)
         await make_fresh(kit, book_id, page)
         await replace(kit, book_id, at(recipe, recipe.steps[0].step_id), MEASURING_KEY)
-        enabled = await state_of_stage(kit, book_id, page)
+        enabled = await stage_of(book_id, page, Stage.GEOMETRY, databases=kit.databases)
+
         off = evolve(strong(FAKE_KEY, STRONG), enabled=False)
         draft = RecipeDraft(steps=[off, strong(MEASURING_KEY, STRONG, recipe.steps[0].step_id)])
         two = await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft)
         await make_fresh(kit, book_id, page)
         await replace(kit, book_id, at(two, two.steps[0].step_id), SECOND_KEY)
-        expect(enabled is StageState.STALE)
+
+        expect((enabled.state, enabled.stale_reason) == (StageState.STALE, StaleReason.RECIPE))
         expect(await state_of_stage(kit, book_id, page) is StageState.FRESH)
         assert_expectations()
 
