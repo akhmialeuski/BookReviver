@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from attrs import evolve
 
 from bookreviver.domain.pages import Page
-from bookreviver.domain.stages import Stage, StageState, StaleReason
+from bookreviver.domain.stages import Stage, StageState
 from bookreviver.services.stage_freshness import StageFreshness
 
 if TYPE_CHECKING:
@@ -58,15 +58,12 @@ class StageUpkeep:
         """
         if written.nothing:
             return
-        if written.processors_changed:
-            repos.page_stages.stale_reason = StaleReason.PROCESSOR
+        repos.page_stages.stale_reason = written.reason(command=repos.page_stages.stale_reason)
         if written.book:
             self._write(repos, self.every_record(repos))
             return
         page_ids: set[PageId] = set(written.page_ids)
         if written.moved_from is not None:
-            if repos.page_stages.stale_reason is None:
-                repos.page_stages.stale_reason = StaleReason.ORDER
             order = repos.pages.order()
             page_ids.update(page_id for page_id, key in order.keys.items() if key >= written.moved_from)
         if not page_ids:

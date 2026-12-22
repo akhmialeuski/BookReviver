@@ -153,6 +153,20 @@ class WrittenInputs:
     book: bool = False
     processors_changed: bool = False
 
+    def reason(self, *, command: StaleReason | None) -> StaleReason | None:
+        """Identify a processor check or a reorder when the command supplies no more specific reason.
+
+        :param command: Cause supplied by the operation on the book, if any.
+        :type command: StaleReason | None
+        :returns: The cause to store for newly stale results, or None if unknown.
+        :rtype: StaleReason | None
+        """
+        if self.processors_changed:
+            return StaleReason.PROCESSOR
+        if command is None and self.moved_from is not None:
+            return StaleReason.ORDER
+        return command
+
     @property
     def nothing(self) -> bool:
         """Whether the change wrote nothing a stage reads."""
