@@ -17,6 +17,7 @@ import { parseProblem } from '@/shared/http/problem';
  */
 
 const sdk = vi.hoisted(() => ({
+  books: vi.fn(),
   list: vi.fn(),
   processors: vi.fn(),
   apply: vi.fn(),
@@ -31,6 +32,7 @@ const files = vi.hoisted(() => ({ save: vi.fn() }));
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
+  listBooksApiV1BooksGet: sdk.books,
   listProfilesApiV1BooksBookIdRecipeProfilesGet: sdk.list,
   listProcessorsApiV1ProcessorsGet: sdk.processors,
   applyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPost: sdk.apply,
@@ -217,6 +219,97 @@ describe('ProfileLibrary', () => {
 
       expect(byId('profiles-empty')?.textContent).toContain('no Geometry profile');
       expect(all('profile-row')).toHaveLength(0);
+    });
+  });
+
+  describe('copying from another book', () => {
+    const source = { id: 'source', details: { title: 'First volume' }, page_count: 42 };
+    const current = { ...source, id: 'book', details: { title: 'Second volume' } };
+
+    async function chooseSource(): Promise<void> {
+      await click(byId('profile-other-book'));
+      const select = document.querySelector<HTMLSelectElement>('select');
+      if (!select) throw new Error('No source selector');
+      expect([...select.options].map((option) => option.value)).toEqual(['', source.id]);
+      await act(async () => {
+        select.value = source.id;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await flush();
+    }
+
+    beforeEach(() => {
+      sdk.books.mockResolvedValue({ data: { items: [current, source], pages: 1 } });
+    });
+
+    it('reads just the chosen book, then imports the snapshot into the open book without applying it', async () => {
+      const snapshot = {
+        version: 2,
+        name: source.details.title,
+        stage: 'geometry',
+        order: 'free',
+        steps: [],
+      };
+      sdk.exporter.mockResolvedValue({ data: snapshot });
+      sdk.importer.mockResolvedValue({ data: profile('copy', { name: snapshot.name }) });
+      await render();
+      expect(sdk.books).not.toHaveBeenCalled();
+      await chooseSource();
+      expect(sdk.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ path: { book_id: source.id } }),
+      );
+      expect(all('source-profile')).toHaveLength(PROFILES.length);
+      expect(byId('profile-rename')).toBeNull();
+      await click(byId('copy-profile'));
+      await flush();
+      expect(sdk.exporter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: { book_id: source.id, profile_id: PROFILES[0]?.id },
+        }),
+      );
+      expect(sdk.importer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: { book_id: current.id },
+          body: snapshot,
+        }),
+      );
+      expect(files.save).not.toHaveBeenCalled();
+      expect(sdk.apply).not.toHaveBeenCalled();
+      expect(byId('profile-library-notice')?.textContent).toContain(snapshot.name);
+    });
+
+    it('does not write a copy if access to the source is lost', async () => {
+      sdk.exporter.mockRejectedValue(new Error('Source removed'));
+      await render();
+      await chooseSource();
+      await click(byId('copy-profile'));
+      await flush();
+      expect(sdk.importer).not.toHaveBeenCalled();
+      expect(byId('copy-profile')).not.toBeNull();
+      expect(byId('profile-library-notice')).toBeNull();
+    });
+
+    it('explains when the account has no other books', async () => {
+      sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
+      await render();
+      await click(byId('profile-other-book'));
+      expect(container.textContent).toContain('There are no other books');
+      expect(sdk.list).toHaveBeenCalledTimes(1);
+    });
+
+    it('includes profiles beyond the first response in source and destination', async () => {
+      const last = profile('last', { name: 'Last profile' });
+      sdk.list.mockImplementation(({ query }) => ({
+        data: {
+          ...profilePage(query.page === 1 ? PROFILES : [last]).data,
+          page: query.page,
+          pages: 2,
+        },
+      }));
+      await render();
+      expect(cardOf(last.name)).toBeDefined();
+      await chooseSource();
+      expect(all('source-profile').at(-1)?.textContent).toContain(last.name);
     });
   });
 

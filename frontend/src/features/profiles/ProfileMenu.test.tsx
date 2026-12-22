@@ -130,7 +130,7 @@ describe('ProfileMenu', () => {
     await vi.waitFor(() => expect(byId('profile-name')?.textContent).toBe('Photographed book'));
     expect(byId('profile-changed')).toBeNull();
     expect(sdk.list).toHaveBeenCalledWith(
-      expect.objectContaining({ query: { size: 100, stage: 'geometry' } }),
+      expect.objectContaining({ query: { size: 100, stage: 'geometry', page: 1 } }),
     );
   });
 

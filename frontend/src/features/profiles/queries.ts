@@ -1,5 +1,9 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Stage } from '@/api';
+import {
+  listProfilesApiV1BooksBookIdRecipeProfilesGet,
+  type RecipeProfileSchema,
+  type Stage,
+} from '@/api';
 import {
   applyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostMutation,
   createProfileApiV1BooksBookIdRecipeProfilesPostMutation,
@@ -7,7 +11,7 @@ import {
   duplicateProfileApiV1BooksBookIdRecipeProfilesProfileIdDuplicatePostMutation,
   exportProfileApiV1BooksBookIdRecipeProfilesProfileIdExportGetOptions,
   importProfileApiV1BooksBookIdRecipeProfilesImportPostMutation,
-  listProfilesApiV1BooksBookIdRecipeProfilesGetOptions,
+  listProfilesApiV1BooksBookIdRecipeProfilesGetQueryKey,
   putProfileApiV1BooksBookIdRecipeProfilesProfileIdPutMutation,
   putRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutMutation,
   renameProfileApiV1BooksBookIdRecipeProfilesProfileIdPatchMutation,
@@ -34,13 +38,30 @@ const LIST_SIZE = 100;
  * @param enabled Whether to read them at all.
  */
 export function useProfiles(bookId: string, stage: Stage | undefined, enabled = true) {
+  const path = { book_id: bookId };
+  const query = stage === undefined ? { size: LIST_SIZE } : { size: LIST_SIZE, stage };
   return useQuery({
-    ...listProfilesApiV1BooksBookIdRecipeProfilesGetOptions({
-      path: { book_id: bookId },
-      query: stage === undefined ? { size: LIST_SIZE } : { size: LIST_SIZE, stage },
-    }),
-    select: (page) => page.items,
+    queryKey: [...listProfilesApiV1BooksBookIdRecipeProfilesGetQueryKey({ path, query }), 'all'],
     enabled,
+    // A newly copied profile is listed last within its stage. Read through
+    // the final page so it can also be selected from the recipe menu.
+    queryFn: async ({ signal }): Promise<RecipeProfileSchema[]> => {
+      const profiles: RecipeProfileSchema[] = [];
+      let page = 1;
+      let pages = 1;
+      while (page <= pages) {
+        const { data } = await listProfilesApiV1BooksBookIdRecipeProfilesGet({
+          path,
+          query: { ...query, page },
+          signal,
+          throwOnError: true,
+        });
+        profiles.push(...data.items);
+        pages = data.pages;
+        page += 1;
+      }
+      return profiles;
+    },
   });
 }
 

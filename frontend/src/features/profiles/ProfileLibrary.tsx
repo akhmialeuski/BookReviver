@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { RecipeKind, RecipeProfileSchema, Stage } from '@/api';
 import { useProcessors } from '@/features/processing/queries';
+import { CopyProfile } from '@/features/profiles/CopyProfile';
 import { type LibraryBook, ProfileCard } from '@/features/profiles/ProfileCard';
 import { type FileProblem, readProfileFile } from '@/features/profiles/profileFile';
 import { useImportProfile, useProfiles } from '@/features/profiles/queries';
@@ -14,7 +15,7 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
 
 /**
  * The library of the profiles of a book: a tab for each stage that has profiles and one for all of them, a card for
- * each profile, and under them the two ways to add one, from the steps of the book and from a file.
+ * each profile, and under them the options for saving and importing profiles.
  *
  * It starts on the stage of the book and its cards apply profiles to the recipe of the kind of page chosen above the
  * list. A file is read here and sent as it is, and the server's answer, which names what is wrong with it, is shown
@@ -44,6 +45,8 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
   const processors = useProcessors();
   const importer = useImportProfile(bookId);
   const [tab, setTab] = useState<Tab>(book.processing.stage);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [kind, setKind] = useState<RecipeKind>(book.processing.recipe?.kind ?? 'text');
   const [notice, setNotice] = useState<string | null>(null);
@@ -72,6 +75,22 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
       { onSuccess: (profile) => setNotice(labels.imported(profile.name)) },
     );
   };
+
+  if (copyOpen) {
+    return (
+      <CopyProfile
+        destination={bookId}
+        titles={titles}
+        onBack={() => setCopyOpen(false)}
+        onCopied={(profile) => {
+          setTab(profile.stage);
+          setCopied(profile.id);
+          setNotice(labels.copy.done(profile.name));
+          setCopyOpen(false);
+        }}
+      />
+    );
+  }
 
   let body: React.JSX.Element;
   if (profiles.isError) {
@@ -117,15 +136,46 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
   } else {
     body = (
       <ul className="grid gap-2">
-        {shown.map((profile) => (
-          <ProfileCard key={profile.id} profile={profile} titles={titles} book={book} kind={kind} />
-        ))}
+        {shown
+          .toSorted((a, b) => Number(b.id === copied) - Number(a.id === copied))
+          .map((profile) => (
+            <ProfileCard
+              key={profile.id}
+              profile={profile}
+              titles={titles}
+              book={book}
+              kind={kind}
+            />
+          ))}
       </ul>
     );
   }
 
   return (
     <div className="grid gap-3" data-testid="profile-library">
+      <Button
+        variant="outline"
+        size="sm"
+        data-testid="profile-other-book"
+        disabled={importer.isPending}
+        onClick={() => {
+          setNotice(null);
+          setProblem(null);
+          importer.reset();
+          setCopyOpen(true);
+        }}
+      >
+        {labels.copy.open}
+      </Button>
+      {notice === null ? null : (
+        <p
+          role="status"
+          className="text-sm text-muted-foreground"
+          data-testid="profile-library-notice"
+        >
+          {notice}
+        </p>
+      )}
       <div role="tablist" aria-label={labels.stages} className="flex flex-wrap gap-1">
         {tabs.map((entry) => (
           <button
@@ -197,11 +247,6 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
           }}
         />
       </div>
-      {notice === null ? null : (
-        <p className="text-xs text-muted-foreground" data-testid="profile-library-notice">
-          {notice}
-        </p>
-      )}
       {problem === null ? null : (
         <div data-testid="profile-import-problem">
           <ErrorAlert message={labels.fileProblems[problem]} />

@@ -14,7 +14,7 @@ from bookreviver.domain.recipes import Step
 from bookreviver.domain.stages import Stage
 from tests.harness.builders.domain import make_recipe_profile, make_record
 from tests.harness.builders.processing import ProcessingFakesProvider
-from tests.harness.builders.seeding import store_book
+from tests.harness.builders.seeding import commit_account, store_book
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     import httpx
     from dishka import Provider
 
+    from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.recipes import RecipeProfile
@@ -187,6 +188,32 @@ async def _store_profile(databases: BookDatabasesFactory, book_id: BookId, profi
 
 class TestProfiles:
     """Tests for saving, listing, renaming and deleting."""
+
+    async def test_another_accounts_profiles_are_not_available_to_copy(
+        self,
+        fx_client: httpx.AsyncClient,
+        fx_database: SqlDatabase,
+        fx_catalogue: CatalogueDatabaseFactory,
+        fx_databases: BookDatabasesFactory,
+    ) -> None:
+        """Check both source reads with a real profile owned by a different account.
+
+        :param fx_client: Authenticated client.
+        :type fx_client: httpx.AsyncClient
+        :param fx_database: Test database.
+        :type fx_database: SqlDatabase
+        :param fx_catalogue: Opens the test catalogue.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_databases: Opens the books.
+        :type fx_databases: BookDatabasesFactory
+        """
+        owner = await commit_account(fx_database)
+        foreign = await store_book(fx_catalogue(), make_record(), owner=owner, databases=fx_databases())
+        profile = await _store_profile(fx_databases, foreign, make_recipe_profile())
+        path = f'{BOOKS_PATH}/{foreign}/recipe-profiles'
+        listing = await fx_client.get(path)
+        snapshot = await fx_client.get(f'{path}/{profile.id}/{EXPORT_SUFFIX}')
+        assert (listing.status_code, snapshot.status_code) == (status.HTTP_404_NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
     async def test_profile_is_created_listed_renamed_and_deleted(
         self, fx_client: httpx.AsyncClient, fx_profiles_path: str

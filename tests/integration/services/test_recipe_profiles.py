@@ -7,11 +7,15 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import InvalidParametersError
+from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode, ProfileDraft, RecipeDraft, RecipeStepKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
-from tests.harness.builders.domain import make_page_stage, make_recipe_profile
+from tests.harness.adapters.statements import StatementLog
+from tests.harness.builders.domain import make_page_stage, make_recipe_profile, make_record
+from tests.harness.builders.seeding import store_book
+from tests.harness.builders.spreads import run_stage
 from tests.harness.fakes.processors import MEASURING_KEY, STRENGTH_PARAMETER, FakeProcessor
 
 if TYPE_CHECKING:
@@ -170,6 +174,50 @@ class TestChangeProfile:
 
 class TestApplyProfile:
     """Tests for applying a profile to a recipe of its book."""
+
+    async def test_another_book_can_use_a_snapshot_after_the_source_profile_is_deleted(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Two independent books share settings without sharing any identifiers.
+
+        :param fx_kit: Services and stores of the test.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens a book without a dependency on the other book.
+        :type fx_open_book: BookOpener
+        """
+        actor, source_id = await fx_kit.seed_book()
+        destination_id = await store_book(
+            fx_kit.catalogue(), make_record(), owner=actor.account_id, databases=fx_kit.databases
+        )
+        page, _ = await fx_kit.seed_scan_page(destination_id)
+        await fx_kit.seed_base_version(destination_id, page)
+        with (
+            StatementLog(engine=fx_kit.database.read_engine) as reads,
+            StatementLog(engine=fx_kit.database.engine) as writes,
+        ):
+            source = fx_open_book(actor, source_id)
+            destination = fx_open_book(actor, destination_id)
+            profiles = fx_kit.profiles()
+            original = await saved(fx_kit, source)
+            steps = [Step(processor_key=s.processor_key, enabled=s.enabled, params=s.params) for s in original.steps]
+            draft = ProfileDraft(name=original.name, order=original.order, steps=steps)
+            copied = await profiles.import_profile(destination, original.stage, draft)
+            await profiles.remove(source, original.id)
+            reopened = fx_open_book(actor, destination_id)
+            applied = await profiles.apply(reopened, copied.id, kind=RecipeKind.TEXT)
+            await run_stage(fx_kit, actor, destination_id, StageRun(stage=Stage.GEOMETRY))
+            result = await fx_open_book.databases.open(destination_id).read(
+                lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
+            )
+        expect(result.state is StageState.FRESH)
+        expect(reads.statements == [])
+        expect(writes.statements == [])
+        expect(original.id != copied.id)
+        expect({s.step_id for s in original.steps}.isdisjoint(s.step_id for s in copied.steps))
+        expect(applied.recipe.profile_id == copied.id)
+        expect(as_made_from(applied.recipe.steps) == copied.steps)
+        expect([(s.enabled, s.params) for s in copied.steps] == [(s.enabled, s.params) for s in original.steps])
+        assert_expectations()
 
     async def test_the_profile_is_reproduced_in_the_recipe_of_a_kind(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
