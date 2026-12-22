@@ -12,7 +12,6 @@ import {
   ZoomOutIcon,
 } from 'lucide-react';
 import { CompareMode } from '@/features/processing/stageParams';
-import { preserveNewFocus } from '@/features/workspace/restoreFocus';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
 import {
@@ -222,7 +221,7 @@ export function CanvasToolbar({
               <span className={BUTTON_WORDS}>{MESSAGES.processing.compare.toggle}</span>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" side="top" onCloseAutoFocus={preserveNewFocus}>
+          <DropdownMenuContent align="end" side="top">
             <DropdownMenuLabel>{MESSAGES.processing.compare.modeLabel}</DropdownMenuLabel>
             {COMPARE_CHOICES.map(([mode, text]) => (
               <DropdownMenuItem

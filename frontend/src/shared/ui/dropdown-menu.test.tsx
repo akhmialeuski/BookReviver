@@ -7,11 +7,24 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu';
+import { OverlayPage } from '@/shared/ui/fixtures';
 
 /**
  * The dropdown menu around Radix: a press on the trigger of another menu still dismisses an open menu, while a
- * press on its own trigger during its fade-out opens it again.
+ * press on its own trigger during its fade-out opens it again. Once it closes, the focus goes back to its trigger only
+ * when the reader has not moved it elsewhere.
  */
+
+function menu(open: boolean): React.JSX.Element {
+  return (
+    <DropdownMenu open={open}>
+      <DropdownMenuTrigger data-testid="trigger">Open</DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem>Pick</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 describe('DropdownMenu', () => {
   let container: HTMLDivElement;
@@ -67,5 +80,36 @@ describe('DropdownMenu', () => {
     await press(triggerOf('b'));
 
     expect(list('a')).toBeNull();
+  });
+
+  describe('focus after the menu closes', () => {
+    let page: OverlayPage;
+
+    beforeEach(() => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      page = new OverlayPage(menu);
+    });
+
+    afterEach(() => {
+      page.remove();
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps the focus the reader moved to the picture before it returns', async () => {
+      await page.close();
+      page.picture.focus();
+
+      await page.settle();
+
+      expect(document.activeElement).toBe(page.picture);
+    });
+
+    it('returns the focus to the trigger when no other element holds it', async () => {
+      await page.close();
+
+      await page.settle();
+
+      expect(document.activeElement).toBe(page.trigger);
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { XIcon } from 'lucide-react';
 import { Dialog as SheetPrimitive } from 'radix-ui';
 import type * as React from 'react';
+import { preserveNewFocus } from '@/shared/lib/focus';
 import { cn } from '@/shared/lib/utils';
 import { MESSAGES } from '@/shared/messages';
 
@@ -25,12 +26,14 @@ function SheetContent({
   className,
   children,
   side = 'right',
+  onCloseAutoFocus = preserveNewFocus,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & { side?: SheetSide }): React.JSX.Element {
   return (
     <SheetPrimitive.Portal>
       <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
       <SheetPrimitive.Content
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           'fixed z-50 flex h-full w-3/4 max-w-sm flex-col bg-background shadow-lg duration-300 data-[state=closed]:animate-out data-[state=open]:animate-in',
           SIDE_CLASSES[side],

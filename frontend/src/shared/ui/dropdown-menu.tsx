@@ -1,6 +1,7 @@
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui';
 import type * as React from 'react';
 import { useRef } from 'react';
+import { preserveNewFocus } from '@/shared/lib/focus';
 import { cn } from '@/shared/lib/utils';
 
 /**
@@ -24,6 +25,7 @@ function DropdownMenuContent({
   align = 'end',
   sideOffset = 6,
   onPointerDownOutside,
+  onCloseAutoFocus = preserveNewFocus,
   ref,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>): React.JSX.Element {
@@ -41,6 +43,7 @@ function DropdownMenuContent({
         }}
         align={align}
         sideOffset={sideOffset}
+        onCloseAutoFocus={onCloseAutoFocus}
         onPointerDownOutside={(event) => {
           onPointerDownOutside?.(event);
           // The list of a menu that has just closed stays mounted while it fades out and still dismisses on a press
