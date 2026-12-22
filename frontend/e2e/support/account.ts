@@ -211,6 +211,28 @@ export async function writeSheetsFolder(
   return root;
 }
 
+/** The size in pixels of a scan of a sheet, and the scale of the text on it, which is 1 unless given. */
+interface SheetScan {
+  width: number;
+  height: number;
+  textScale?: number;
+}
+
+/** Write a folder with one scan for each sheet, numbered in order, and return its path. */
+async function writeSheetScans(name: string, sheets: readonly SheetScan[]): Promise<string> {
+  const root = path.join(await mkdtemp(path.join(tmpdir(), 'bookreviver-')), name);
+  await mkdir(root, { recursive: true });
+
+  for (const [index, { width, height, textScale = 1 }] of sheets.entries()) {
+    await writeFile(
+      path.join(root, `sheet-${String(index + 1).padStart(2, '0')}.png`),
+      sheetPng(Math.round(width), Math.round(height), (index + 1) * 7919, { textScale }),
+    );
+  }
+
+  return root;
+}
+
 /**
  * Write a folder of scans of sheets with lines of words, each taken at its own scale of the text as a scan and a
  * photograph of one book are, and return its path. A scan of a larger scale is larger by the same factor, so the sheet and
@@ -219,20 +241,11 @@ export async function writeSheetsFolder(
  * @param scales The scale of the text of each scan, such as `[1, 1.2]`.
  */
 export async function writeScaledSheetsFolder(scales: readonly number[]): Promise<string> {
-  const root = path.join(await mkdtemp(path.join(tmpdir(), 'bookreviver-')), 'scaled-sheets');
-  await mkdir(root, { recursive: true });
-  for (const [index, scale] of scales.entries()) {
-    await writeFile(
-      path.join(root, `sheet-${String(index + 1).padStart(2, '0')}.png`),
-      sheetPng(
-        Math.round(SHEET_SCAN_SIZE.width * scale),
-        Math.round(SHEET_SCAN_SIZE.height * scale),
-        (index + 1) * 7919,
-        { textScale: scale },
-      ),
-    );
-  }
-  return root;
+  const { width, height } = SHEET_SCAN_SIZE;
+  return writeSheetScans(
+    'scaled-sheets',
+    scales.map((scale) => ({ width: width * scale, height: height * scale, textScale: scale })),
+  );
 }
 
 /**
@@ -243,21 +256,11 @@ export async function writeScaledSheetsFolder(scales: readonly number[]): Promis
  * @param stretches The height of each scan as a multiple of the height of the sheet, such as `[1, 1.3]`.
  */
 export async function writeTallSheetsFolder(stretches: readonly number[]): Promise<string> {
-  const root = path.join(await mkdtemp(path.join(tmpdir(), 'bookreviver-')), 'tall-sheets');
-  await mkdir(root, { recursive: true });
-
-  for (const [index, stretch] of stretches.entries()) {
-    await writeFile(
-      path.join(root, `sheet-${String(index + 1).padStart(2, '0')}.png`),
-      sheetPng(
-        SHEET_SCAN_SIZE.width,
-        Math.round(SHEET_SCAN_SIZE.height * stretch),
-        (index + 1) * 7919,
-      ),
-    );
-  }
-
-  return root;
+  const { width, height } = SHEET_SCAN_SIZE;
+  return writeSheetScans(
+    'tall-sheets',
+    stretches.map((stretch) => ({ width, height: height * stretch })),
+  );
 }
 
 /**
