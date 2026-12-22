@@ -250,12 +250,14 @@ class BookPages:
         for record in records:
             if record.page_id in page_ids and record.stage in stage.earlier and record.head_version_id is not None:
                 heads[record.page_id][record.stage] = record.head_version_id
+
         versions = {
             version.id: version
             for version in self._repos.page_versions.list_by_ids(
                 {head_id for by_stage in heads.values() for head_id in by_stage.values()}
             )
         }
+
         found: dict[PageId, PageVersion] = {}
         for page_id, head_ids in heads.items():
             for earlier in stage.earlier:
@@ -263,4 +265,5 @@ class BookPages:
                 if head is not None and head.has_image:
                     found[page_id] = head
                     break
+
         return found

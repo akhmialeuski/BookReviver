@@ -68,6 +68,7 @@ class StepRows:
         """
         if not pages.items:
             return {}
+
         recipes = {recipe.id: recipe for recipe in repos.recipes.list_for_stage(self._stage)}
         key = next(
             (
@@ -80,10 +81,12 @@ class StepRows:
         )
         if key is None:
             raise NotFoundError(self._step_id)
+
         measure = next((spec.measure for spec in self._processors.specs() if spec.key == key), None)
         if measure is None:
             placed = self._place(repos, [page.id for page in pages.items], recipes, records, heads)
             return {page.id: placed[page.id] for page in pages.items}
+
         # A median always describes the whole book. When the strip already
         # holds every page, its records and heads are that exact population.
         if len(pages.items) < pages.total:
@@ -94,6 +97,7 @@ class StepRows:
                     {record.head_version_id for record in records.values() if record.head_version_id is not None}
                 )
             }
+
         ids = {page.id for page in pages.items} | set(records)
         placed = self._place(repos, list(ids), recipes, records, heads)
         median = self._median(measure, placed.values())
