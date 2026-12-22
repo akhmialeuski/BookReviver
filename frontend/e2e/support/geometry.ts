@@ -37,11 +37,13 @@ export async function liftAndMoveUp(
     if (!step) throw new Error(`Cannot move ${processor} up ${place} places in the text recipe`);
     return step.title;
   };
+
   await windowStepOf(page, processor)
     .getByRole('button', { name: /^Move the/ })
     .focus();
   const lifted = drag.over(titleAt(0));
   await liftWithKeyboard(page, page.getByRole('status').filter({ hasText: lifted }), lifted);
+
   for (let place = 1; place <= places; place += 1) {
     await page.keyboard.press('ArrowUp');
     await announced(

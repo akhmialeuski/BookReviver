@@ -137,15 +137,18 @@ describe('CanvasToolbar', () => {
         onChange: vi.fn(),
         unavailable: null,
       });
+
       const trigger = element('compare-menu');
       await act(async () => {
         trigger.focus();
         trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
       await act(async () => vi.runOnlyPendingTimersAsync());
+
       const choice = element('compare-swipe');
       act(() => choice.click());
       expect(choice.isConnected).toBe(false);
+
       return trigger;
     }
 
@@ -164,6 +167,7 @@ describe('CanvasToolbar', () => {
       act(() => picture.focus());
       await act(async () => vi.runOnlyPendingTimersAsync());
       expect(document.activeElement).toBe(picture);
+
       const down = new KeyboardEvent('keydown', {
         key: ' ',
         code: 'Space',
@@ -173,6 +177,7 @@ describe('CanvasToolbar', () => {
       act(() => {
         document.activeElement?.dispatchEvent(down);
       });
+
       expect(down.defaultPrevented).toBe(true);
       expect(changed).toHaveBeenLastCalledWith(true);
     });

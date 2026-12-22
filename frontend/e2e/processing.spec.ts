@@ -122,6 +122,7 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     // The handle has moved right of centre. Clicking the image must let
     // Space reach the canvas even when the menu has just finished closing.
     await canvas.click();
+
     await page.keyboard.down('Space');
     try {
       await expect(canvas).toHaveAttribute('data-holding', 'true');
@@ -131,6 +132,7 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     } finally {
       await page.keyboard.up('Space');
     }
+
     await expect(canvas).toHaveAttribute('data-holding', 'false');
     await expect(page.getByTestId('compare-handle')).toHaveAttribute('aria-valuenow', '55');
 
