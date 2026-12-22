@@ -17,6 +17,9 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  * canvas, which would change its zoom and move the picture under the pointer. The strip holding them lets the pointer
  * through to the canvas, and each banner takes it back.
  *
+ * The banner of the Split stage says that some scans are wider than tall and look like open books, and offers to cut
+ * them all with one run, after which the cut is checked on each. A run of that banner that fails to start shows its
+ * error here too. How many pages are out of date, and why, is said at the foot of the panel.
  */
 
 const labels = MESSAGES.processing;
