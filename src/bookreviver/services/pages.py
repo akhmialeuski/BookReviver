@@ -379,6 +379,9 @@ class PageService:
 
             moment = datetime.now(UTC)
             changed = [evolve(page, blank_fill=fill, updated_at=moment) for page in changing]
+
+            # The job that makes the leaf current names the same cause, so the record keeps it through both changes
+            repos.page_stages.stale_reason = StaleReason.UPSTREAM
             repos.pages.update_many(changed)
             return self._leaves(self._pages(repos)).stand(changed, book_record)
 

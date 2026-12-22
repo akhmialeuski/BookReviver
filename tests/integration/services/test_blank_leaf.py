@@ -25,7 +25,7 @@ from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.pages import BlankFill, NewPage, NewPageOrigin, PageKind, PageOrigin, RecipeKind
 from bookreviver.domain.recipes import Step
-from bookreviver.domain.stages import Stage, StageState
+from bookreviver.domain.stages import Stage, StageState, StaleReason
 from bookreviver.domain.step_settings import BlankParam, PaperFill
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
 from bookreviver.plugins.geometry.deskew import Deskew
@@ -621,9 +621,12 @@ class TestGetTheScanBack:
         processors = FakeCatalogue([SplitNone(), BlankPage(), BookSizedProcessor(), Deskew()])
         fx_desk.databases.keep_with(StageUpkeep(processors=processors).keep)
         await fx_desk.databases.open(book.book_id).change(add_geometry)
+
         await fx_desk.choose(book, [1], BlankFill.WHITE)
+        chosen = (await fx_desk.heads(book.book_id, blank))[Stage.GEOMETRY]
         await fx_desk.prepare()
-        after_leaf = (await fx_desk.heads(book.book_id, blank))[Stage.GEOMETRY].state
+        made = (await fx_desk.heads(book.book_id, blank))[Stage.GEOMETRY]
+
         await fx_desk.databases.open(book.book_id).change(
             lambda repos, _book_record: repos.page_stages.save(
                 make_page_stage(page_id=blank.id, head_version_id=geometry.id)
@@ -631,9 +634,12 @@ class TestGetTheScanBack:
         )
 
         await fx_desk.choose(book, [1], BlankFill.SCAN)
+        scan = (await fx_desk.heads(book.book_id, blank))[Stage.GEOMETRY]
 
-        expect(after_leaf is StageState.STALE)
-        expect((await fx_desk.heads(book.book_id, blank))[Stage.GEOMETRY].state is StageState.STALE)
+        stale = (StageState.STALE, StaleReason.UPSTREAM)
+        expect((chosen.state, chosen.stale_reason) == stale)
+        expect((made.state, made.stale_reason) == stale)
+        expect((scan.state, scan.stale_reason) == stale)
         assert_expectations()
 
     async def test_the_leaf_is_found_again_when_it_is_chosen_again(self, fx_desk: LeafDesk) -> None:
