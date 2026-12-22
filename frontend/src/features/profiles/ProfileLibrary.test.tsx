@@ -360,6 +360,27 @@ describe('ProfileLibrary', () => {
       }
     });
 
+    it('moves to the last page of books that exists when the one asked for is gone', async () => {
+      sdk.books.mockImplementation(({ query }) => ({
+        data:
+          query.page === 2
+            ? { items: [], pages: 1 }
+            : { items: [current, source], pages: sdk.books.mock.calls.length === 1 ? 2 : 1 },
+      }));
+      await render();
+      await click(byId('profile-other-book'));
+
+      await click(
+        [...container.querySelectorAll('button')].find((button) => button.textContent === 'Next') ??
+          null,
+      );
+      await flush();
+
+      expect(sdk.books.mock.calls.map(([options]) => options.query.page)).toEqual([1, 2, 1]);
+      expect(container.textContent).not.toContain('There are no other books');
+      expect(document.querySelector('select')?.options).toHaveLength(2);
+    });
+
     it('explains when the account has no other books', async () => {
       sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
       await render();

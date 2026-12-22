@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { BookSchema, RecipeProfileSchema } from '@/api';
 import { listBooksApiV1BooksGetOptions } from '@/api/@tanstack/react-query.gen';
-import { BOOKS_PAGE_SIZE } from '@/features/books/paging';
+import { BOOKS_PAGE_SIZE, pageToShow } from '@/features/books/paging';
 import { stepsLine } from '@/features/profiles/ProfileCard';
 import { useCopyProfile, useProfiles } from '@/features/profiles/queries';
 import { describeError } from '@/shared/http/problem';
@@ -32,6 +32,15 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
   const [page, setPage] = useState(1);
   const [source, choose] = useState<BookSchema | null>(null);
   const books = useQuery(listBooksApiV1BooksGetOptions({ query: { page, size: BOOKS_PAGE_SIZE } }));
+
+  // A page can be gone by the time it is asked for, for instance after its only book was deleted in another tab, and
+  // the server answers it with no books, which would read as an empty library
+  const target = books.data === undefined ? page : pageToShow(page, books.data.pages);
+  useEffect(() => {
+    if (target !== page) {
+      setPage(target);
+    }
+  }, [target, page]);
 
   const choices = books.data?.items.filter((book) => book.id !== props.destination) ?? [];
 
