@@ -1257,6 +1257,7 @@ export const MESSAGES = {
         empty: 'There are no other books in your library.',
         nextPage: 'Choose another page to find a different book.',
         from: (title: string) => `Profiles from “${title}”`,
+        emptySource: 'The chosen book has no saved profiles. Choose another book.',
         hint: 'Copy a profile into the open book. Later changes in either book stay separate.',
         back: 'Back to profiles',
         action: 'Copy to this book',

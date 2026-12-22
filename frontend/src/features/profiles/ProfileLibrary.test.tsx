@@ -381,6 +381,19 @@ describe('ProfileLibrary', () => {
       expect(document.querySelector('select')?.options).toHaveLength(2);
     });
 
+    it('says that the chosen book has no profiles, without the actions of the open book', async () => {
+      sdk.list.mockImplementation(({ path }) =>
+        path.book_id === source.id ? EMPTY_PAGE : profilePage(PROFILES),
+      );
+      await render();
+
+      await chooseSource();
+
+      expect(all('source-profile')).toHaveLength(0);
+      expect(container.textContent).toContain('The chosen book has no saved profiles');
+      expect(container.textContent).not.toContain('Import a profile file');
+    });
+
     it('explains when the account has no other books', async () => {
       sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
       await render();

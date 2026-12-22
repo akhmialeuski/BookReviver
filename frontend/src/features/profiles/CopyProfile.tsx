@@ -121,7 +121,9 @@ function SourceProfiles({
       </h2>
       {error ? <ErrorAlert message={describeError(error)} /> : null}
       {profiles.isPending ? <p role="status">{MESSAGES.profiles.page.loading}</p> : null}
-      {profiles.data?.length === 0 ? <p>{MESSAGES.profiles.library.emptyAll}</p> : null}
+      {profiles.data?.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{labels.emptySource}</p>
+      ) : null}
       <ul className="grid gap-2">
         {profiles.data?.map((profile) => (
           <li
