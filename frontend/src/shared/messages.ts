@@ -1208,7 +1208,7 @@ export const MESSAGES = {
       hint: 'Keep these steps as a profile of this book, to apply them to its other recipes',
       title: 'Save as a profile',
       description:
-        'The steps of this recipe are kept as a profile of this book, in their order and with their settings and switches, and the recipe is compared with the new profile from now on. Export the profile to a file to use it in another book.',
+        'The steps of this recipe are kept as a profile of this book, in their order and with their settings and switches, and the recipe is compared with the new profile from now on. To use it in another book, open the profiles of that book and choose “From another book”.',
       nameLabel: 'Name of the profile',
       submit: 'Save the profile',
       submitting: 'Saving…',
@@ -1225,9 +1225,9 @@ export const MESSAGES = {
       stages: 'Stages',
       allStages: 'All stages',
       empty: (stage: string) =>
-        `This book has no ${stage} profile yet. Save the steps of this book with “From this book”, or import a profile file.`,
+        `This book has no ${stage} profile yet. Copy one with “From another book”, save the steps of this book with “From this book”, or import a profile file.`,
       emptyAll:
-        'This book has no profiles yet. Import a profile file, or save the steps of this book.',
+        'This book has no profiles yet. Copy one from another book, save the steps of this book, or import a profile file.',
       loadFailed: 'The profiles could not be read.',
       steps: {
         label: 'Steps',
@@ -1249,6 +1249,22 @@ export const MESSAGES = {
       exportHint: 'Save this profile as a file, to import it into another book or keep it',
       exported: (name: string) => `Saved the profile “${name}” to a file.`,
       more: (name: string) => `More about the profile ${name}`,
+      copy: {
+        open: 'From another book',
+        source: 'Source book',
+        choose: 'Choose a book',
+        loading: 'Loading your books…',
+        empty: 'There are no other books in your library.',
+        nextPage: 'Choose another page to find a different book.',
+        from: (title: string) => `Profiles from “${title}”`,
+        emptySource: 'The chosen book has no saved profiles. Choose another book.',
+        hint: 'Copy a profile into the open book. Later changes in either book stay separate.',
+        back: 'Back to profiles',
+        action: 'Copy to this book',
+        copying: 'Copying…',
+        done: (name: string) =>
+          `Copied “${name}”. Choose a page type and apply the copy when ready.`,
+      },
       fromBook: 'From this book',
       fromBookHint: 'Keep the steps of this book as a new profile',
       import: 'Import a profile file',

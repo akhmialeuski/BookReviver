@@ -1,6 +1,7 @@
 import { queryOptions, type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { listPagesApiV1BooksBookIdPagesGet, type PageSchema } from '@/api';
 import { listPagesApiV1BooksBookIdPagesGetQueryKey } from '@/api/@tanstack/react-query.gen';
+import { readAllPages } from '@/shared/http/allPages';
 
 /**
  * The page manifest of a book as one query shared by the page strip and the viewer.
@@ -22,23 +23,15 @@ export function manifestOptions(bookId: string) {
       path: { book_id: bookId },
       query: { size: MANIFEST_PAGE_SIZE },
     }),
-    queryFn: async ({ signal }): Promise<PageSchema[]> => {
-      const pages: PageSchema[] = [];
-      let page = 1;
-      let total = 1;
-      while (page <= total) {
-        const { data } = await listPagesApiV1BooksBookIdPagesGet({
+    queryFn: ({ signal }): Promise<PageSchema[]> =>
+      readAllPages((page) =>
+        listPagesApiV1BooksBookIdPagesGet({
           path: { book_id: bookId },
           query: { page, size: MANIFEST_PAGE_SIZE },
           signal,
           throwOnError: true,
-        });
-        pages.push(...data.items);
-        total = data.pages;
-        page += 1;
-      }
-      return pages;
-    },
+        }),
+      ),
   });
 }
 

@@ -30,7 +30,10 @@ export interface LibraryBook {
 }
 
 /** Write the steps of a profile in one line, with the steps that are off. */
-function stepsLine(profile: RecipeProfileSchema, titles: ReadonlyMap<string, string>): string {
+export function stepsLine(
+  profile: RecipeProfileSchema,
+  titles: ReadonlyMap<string, string>,
+): string {
   if (profile.steps.length === 0) {
     return labels.steps.none;
   }

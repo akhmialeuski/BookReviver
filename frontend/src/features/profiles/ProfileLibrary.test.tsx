@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOOKS_PAGE_SIZE } from '@/features/books/paging';
 import { deskew, processing, processor, recipe, step } from '@/features/processing/fixtures';
 import { profile, profilePage } from '@/features/profiles/fixtures';
 import { ProfileLibrary } from '@/features/profiles/ProfileLibrary';
@@ -17,6 +18,7 @@ import { parseProblem } from '@/shared/http/problem';
  */
 
 const sdk = vi.hoisted(() => ({
+  books: vi.fn(),
   list: vi.fn(),
   processors: vi.fn(),
   apply: vi.fn(),
@@ -31,6 +33,7 @@ const files = vi.hoisted(() => ({ save: vi.fn() }));
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
+  listBooksApiV1BooksGet: sdk.books,
   listProfilesApiV1BooksBookIdRecipeProfilesGet: sdk.list,
   listProcessorsApiV1ProcessorsGet: sdk.processors,
   applyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPost: sdk.apply,
@@ -216,7 +219,317 @@ describe('ProfileLibrary', () => {
       await render();
 
       expect(byId('profiles-empty')?.textContent).toContain('no Geometry profile');
+      expect(byId('profiles-empty')?.textContent).toContain('“From another book”');
       expect(all('profile-row')).toHaveLength(0);
+    });
+  });
+
+  describe('copying from another book', () => {
+    const source = { id: 'source', details: { title: 'First volume' }, page_count: 42 };
+    const current = { ...source, id: 'book', details: { title: 'Second volume' } };
+
+    async function chooseSource(): Promise<void> {
+      await click(byId('profile-other-book'));
+      const select = document.querySelector<HTMLSelectElement>('select');
+      if (!select) throw new Error('No source selector');
+      expect([...select.options].map((option) => option.value)).toEqual(['', source.id]);
+      await act(async () => {
+        select.value = source.id;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await flush();
+    }
+
+    beforeEach(() => {
+      sdk.books.mockResolvedValue({ data: { items: [current, source], pages: 1 } });
+    });
+
+    it('reads just the chosen book, then imports the snapshot into the open book without applying it', async () => {
+      const snapshot = {
+        version: 2,
+        name: source.details.title,
+        stage: 'geometry',
+        order: 'free',
+        steps: [],
+      };
+      sdk.exporter.mockResolvedValue({ data: snapshot });
+      sdk.importer.mockResolvedValue({ data: profile('copy', { name: snapshot.name }) });
+
+      await render();
+      expect(sdk.books).not.toHaveBeenCalled();
+
+      await chooseSource();
+      expect(sdk.books).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { page: 1, size: BOOKS_PAGE_SIZE } }),
+      );
+      expect(sdk.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ path: { book_id: source.id } }),
+      );
+      expect(all('source-profile')).toHaveLength(PROFILES.length);
+      expect(byId('profile-rename')).toBeNull();
+
+      await click(byId('copy-profile'));
+      await flush();
+
+      expect(sdk.exporter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: { book_id: source.id, profile_id: PROFILES[0]?.id },
+        }),
+      );
+      expect(sdk.importer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: { book_id: current.id },
+          body: snapshot,
+        }),
+      );
+
+      expect(files.save).not.toHaveBeenCalled();
+      expect(sdk.apply).not.toHaveBeenCalled();
+      expect(byId('profile-copy-notice')?.textContent).toContain(snapshot.name);
+    });
+
+    it('does not write a copy if access to the source is lost', async () => {
+      sdk.exporter.mockRejectedValue(new Error('Source removed'));
+      await render();
+      await chooseSource();
+
+      await click(byId('copy-profile'));
+      await flush();
+
+      expect(sdk.importer).not.toHaveBeenCalled();
+      expect(byId('copy-profile')).not.toBeNull();
+      expect(byId('profile-copy-notice')).toBeNull();
+    });
+
+    it('shows why the open book refused the copy, and keeps the picker open', async () => {
+      sdk.importer.mockRejectedValue(
+        parseProblem({ detail: 'The profile names a stage this book does not know' }, 422),
+      );
+      await render();
+      await chooseSource();
+
+      await click(byId('copy-profile'));
+
+      expect(sdk.exporter).toHaveBeenCalledTimes(1);
+      expect(sdk.importer).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain('The profile names a stage this book does not know');
+      expect(byId('copy-profile')).not.toBeNull();
+      expect(byId('profile-copy-notice')).toBeNull();
+    });
+
+    it('still saves the copy when the panel is closed while the profile is read', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      sdk.exporter.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      await render();
+      await chooseSource();
+      await click(byId('copy-profile'));
+
+      await act(async () => {
+        root.render(<QueryClientProvider client={client}>{null}</QueryClientProvider>);
+      });
+      await act(async () => {
+        answer({
+          data: { version: 2, name: 'Snapshot', stage: 'geometry', order: 'free', steps: [] },
+        });
+      });
+      await flush();
+
+      expect(sdk.importer).toHaveBeenCalledWith(
+        expect.objectContaining({ path: { book_id: current.id } }),
+      );
+    });
+
+    describe('when the reader leaves the source while the copy is saved', () => {
+      let settle: { answer: (value: unknown) => void; refuse: (reason: unknown) => void };
+
+      beforeEach(() => {
+        sdk.importer.mockReturnValue(
+          new Promise((answer, refuse) => {
+            settle = { answer, refuse };
+          }),
+        );
+      });
+
+      async function leaveDuringCopy(): Promise<void> {
+        await render();
+        await chooseSource();
+        await click(byId('copy-profile'));
+
+        await click(
+          [...container.querySelectorAll('button')].find(
+            (button) => button.textContent === 'Back to profiles',
+          ) ?? null,
+        );
+      }
+
+      it('shows the copy once it is saved and opens the tab of its stage', async () => {
+        await leaveDuringCopy();
+        expect((byId('profile-other-book') as HTMLButtonElement | null)?.disabled).toBe(true);
+
+        await act(async () => {
+          settle.answer({ data: profile('copy', { name: 'Copied scan' }) });
+        });
+        await flush();
+
+        expect(byId('profile-copy-notice')?.textContent).toContain('Copied scan');
+        expect(
+          all('profile-tab').find((tab) => tab.getAttribute('aria-selected') === 'true')?.dataset
+            .tab,
+        ).toBe('geometry');
+      });
+
+      it('shows why the open book refused the copy in the library', async () => {
+        await leaveDuringCopy();
+
+        await act(async () => {
+          settle.refuse(parseProblem({ detail: 'The profile names an unknown stage' }, 422));
+        });
+        await flush();
+
+        expect(byId('profile-copy-error')?.textContent).toContain(
+          'The profile names an unknown stage',
+        );
+        expect(byId('profile-copy-notice')).toBeNull();
+      });
+    });
+
+    it('keeps the list of books on the screen with the chosen book, so the next one is a change of it away', async () => {
+      const other = { ...source, id: 'other', details: { title: 'Third volume' } };
+      sdk.books.mockResolvedValue({ data: { items: [current, source, other], pages: 1 } });
+      await render();
+      await click(byId('profile-other-book'));
+      const select = document.querySelector<HTMLSelectElement>('select');
+
+      for (const book of [source, other]) {
+        await act(async () => {
+          if (select) {
+            select.value = book.id;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+        await flush();
+
+        expect(document.querySelector('select')).toBe(select);
+        expect(select?.value).toBe(book.id);
+        expect(sdk.list).toHaveBeenLastCalledWith(
+          expect.objectContaining({ path: { book_id: book.id } }),
+        );
+        expect(container.textContent).toContain(book.details.title);
+      }
+    });
+
+    it('clears the choice and its profiles when the chosen book leaves the list', async () => {
+      await render();
+      await chooseSource();
+      expect(all('source-profile')).toHaveLength(PROFILES.length);
+
+      sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: [{ _id: 'listBooksApiV1BooksGet' }] });
+      });
+      await flush();
+
+      expect(all('source-profile')).toHaveLength(0);
+      expect(container.textContent).not.toContain('Profiles from');
+      expect(byId('copy-profile')).toBeNull();
+    });
+
+    it('moves to the last page of books that exists when the one asked for is gone', async () => {
+      sdk.books.mockImplementation(({ query }) => ({
+        data:
+          query.page === 2
+            ? { items: [], pages: 1 }
+            : { items: [current, source], pages: sdk.books.mock.calls.length === 1 ? 2 : 1 },
+      }));
+      await render();
+      await click(byId('profile-other-book'));
+
+      await click(
+        [...container.querySelectorAll('button')].find((button) => button.textContent === 'Next') ??
+          null,
+      );
+      await flush();
+
+      expect(sdk.books.mock.calls.map(([options]) => options.query.page)).toEqual([1, 2, 1]);
+      expect(container.textContent).not.toContain('There are no other books');
+      expect(document.querySelector('select')?.options).toHaveLength(2);
+    });
+
+    it('keeps the list and the pager of the page being left until the next page has come', async () => {
+      const other = { ...source, id: 'other', details: { title: 'Third volume' } };
+      let answer: (value: unknown) => void = () => undefined;
+      sdk.books.mockImplementation(({ query }) =>
+        query.page === 1
+          ? { data: { items: [current, source], pages: 2 } }
+          : new Promise((resolve) => {
+              answer = resolve;
+            }),
+      );
+
+      const next = (): HTMLButtonElement | undefined =>
+        [...container.querySelectorAll('button')].find((button) => button.textContent === 'Next');
+
+      await render();
+      await click(byId('profile-other-book'));
+
+      await click(next() ?? null);
+
+      expect(document.querySelector('select')?.disabled).toBe(true);
+      expect(next()).toBeDefined();
+      expect(container.textContent).not.toContain('Loading your books');
+
+      await act(async () => {
+        answer({ data: { items: [other], pages: 2 } });
+      });
+      await flush();
+
+      expect(document.querySelector('select')?.disabled).toBe(false);
+      expect(
+        [...(document.querySelector('select')?.options ?? [])].map((option) => option.value),
+      ).toEqual(['', other.id]);
+    });
+
+    it('says that the chosen book has no profiles, without the actions of the open book', async () => {
+      sdk.list.mockImplementation(({ path }) =>
+        path.book_id === source.id ? EMPTY_PAGE : profilePage(PROFILES),
+      );
+      await render();
+
+      await chooseSource();
+
+      expect(all('source-profile')).toHaveLength(0);
+      expect(container.textContent).toContain('The chosen book has no saved profiles');
+      expect(container.textContent).not.toContain('Import a profile file');
+    });
+
+    it('explains when the account has no other books', async () => {
+      sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
+      await render();
+      await click(byId('profile-other-book'));
+
+      expect(container.textContent).toContain('There are no other books');
+      expect(sdk.list).toHaveBeenCalledTimes(1);
+    });
+
+    it('includes profiles beyond the first response in source and destination', async () => {
+      const last = profile('last', { name: 'Last profile' });
+      sdk.list.mockImplementation(({ query }) => ({
+        data: {
+          ...profilePage(query.page === 1 ? PROFILES : [last]).data,
+          page: query.page,
+          pages: 2,
+        },
+      }));
+
+      await render();
+      expect(cardOf(last.name)).toBeDefined();
+
+      await chooseSource();
+      expect(all('source-profile').at(-1)?.textContent).toContain(last.name);
     });
   });
 
@@ -340,6 +653,10 @@ describe('ProfileLibrary', () => {
       expect(byId('profile-library-notice')?.textContent).toBe(
         'Imported the profile “From a file”.',
       );
+      // The notice stands under the button that was pressed, at the bottom of a panel that scrolls
+      expect(
+        byId('profile-import')?.compareDocumentPosition(byId('profile-library-notice') as Node),
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     it('turns away a file that is not a profile without a request', async () => {

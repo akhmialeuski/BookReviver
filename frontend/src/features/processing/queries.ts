@@ -45,6 +45,7 @@ import {
   invalidatePageLayers,
   invalidateVersions,
 } from '@/features/books/queries';
+import { readAllPages } from '@/shared/http/allPages';
 
 /**
  * The queries and changes behind the processing workspace: the catalogue of processors, the recipes of a stage, the
@@ -120,23 +121,15 @@ export function versionsOptions(
       path: { book_id: bookId, page_id: pageId },
       query,
     }),
-    queryFn: async ({ signal }): Promise<PageVersionSchema[]> => {
-      const versions: PageVersionSchema[] = [];
-      let page = 1;
-      let total = 1;
-      while (page <= total) {
-        const { data } = await listVersionsApiV1BooksBookIdPagesPageIdVersionsGet({
+    queryFn: ({ signal }): Promise<PageVersionSchema[]> =>
+      readAllPages((page) =>
+        listVersionsApiV1BooksBookIdPagesPageIdVersionsGet({
           path: { book_id: bookId, page_id: pageId },
           query: { ...query, page },
           signal,
           throwOnError: true,
-        });
-        versions.push(...data.items);
-        total = data.pages;
-        page += 1;
-      }
-      return versions;
-    },
+        }),
+      ),
   });
 }
 
@@ -425,23 +418,15 @@ export function useMarkResult(bookId: string) {
 export function useAllScans(bookId: string, enabled: boolean) {
   return useQuery({
     queryKey: [...listScansApiV1BooksBookIdScansGetQueryKey({ path: { book_id: bookId } }), 'all'],
-    queryFn: async ({ signal }): Promise<ScanSchema[]> => {
-      const scans: ScanSchema[] = [];
-      let page = 1;
-      let total = 1;
-      while (page <= total) {
-        const { data } = await listScansApiV1BooksBookIdScansGet({
+    queryFn: ({ signal }): Promise<ScanSchema[]> =>
+      readAllPages((page) =>
+        listScansApiV1BooksBookIdScansGet({
           path: { book_id: bookId },
           query: { page, size: LIST_SIZE },
           signal,
           throwOnError: true,
-        });
-        scans.push(...data.items);
-        total = data.pages;
-        page += 1;
-      }
-      return scans;
-    },
+        }),
+      ),
     enabled,
   });
 }

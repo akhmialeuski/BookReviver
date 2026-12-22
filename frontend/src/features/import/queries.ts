@@ -11,6 +11,7 @@ import {
   listSourcesApiV1BooksBookIdSourcesGetQueryKey,
 } from '@/api/@tanstack/react-query.gen';
 import { jobsOptions } from '@/features/processing/stageQueries';
+import { readAllPages } from '@/shared/http/allPages';
 
 /**
  * The queries behind the Import stage: every file of the book as one list, the report of the files an import did not
@@ -52,21 +53,16 @@ function sourcesOptions(bookId: string) {
       'all',
     ],
     queryFn: async ({ signal }): Promise<ImportedSource[]> => {
-      const sources: ImportedSource[] = [];
-      let page = 1;
-      let total = 1;
-      while (page <= total) {
-        const { data } = await listSourcesApiV1BooksBookIdSourcesGet({
+      const sources = await readAllPages((page) =>
+        listSourcesApiV1BooksBookIdSourcesGet({
           path: { book_id: bookId },
           query: { page, size: SOURCES_PAGE_SIZE },
           signal,
           throwOnError: true,
-        });
-        sources.push(...data.items.filter(isImported));
-        total = data.pages;
-        page += 1;
-      }
-      return sources;
+        }),
+      );
+
+      return sources.filter(isImported);
     },
   });
 }
@@ -88,23 +84,15 @@ function reportOptions(bookId: string) {
       ...listSourcesApiV1BooksBookIdSourcesGetQueryKey({ path: { book_id: bookId } }),
       'report',
     ],
-    queryFn: async ({ signal }): Promise<SourceSchema[]> => {
-      const files: SourceSchema[] = [];
-      let page = 1;
-      let total = 1;
-      while (page <= total) {
-        const { data } = await listSourcesApiV1BooksBookIdSourcesGet({
+    queryFn: ({ signal }): Promise<SourceSchema[]> =>
+      readAllPages((page) =>
+        listSourcesApiV1BooksBookIdSourcesGet({
           path: { book_id: bookId },
           query: { page, size: SOURCES_PAGE_SIZE, status: REPORTED_STATUSES },
           signal,
           throwOnError: true,
-        });
-        files.push(...data.items);
-        total = data.pages;
-        page += 1;
-      }
-      return files;
-    },
+        }),
+      ),
   });
 }
 

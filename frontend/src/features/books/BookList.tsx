@@ -4,7 +4,7 @@ import { listBooksApiV1BooksGetOptions } from '@/api/@tanstack/react-query.gen';
 import { BookCard } from '@/features/books/BookCard';
 import { CreateBookDialog } from '@/features/books/CreateBookDialog';
 import { ImportBookButton } from '@/features/books/ImportBookButton';
-import { pageToShow } from '@/features/books/paging';
+import { BOOKS_PAGE_SIZE, pageToShow } from '@/features/books/paging';
 import { STAGE_STATUS_TONE } from '@/features/stages/stages';
 import { describeError } from '@/shared/http/problem';
 import { cn } from '@/shared/lib/utils';
@@ -19,8 +19,6 @@ import { Pager } from '@/shared/ui/pager';
  * Under the cards a key names the colours of the bar every card draws for the stages of its book.
  */
 
-const PAGE_SIZE = 12;
-
 /** The states the key under the cards names, which are the ones a stage of a started book is in. */
 const LEGEND = ['done', 'attention', 'running', 'waiting'] as const;
 
@@ -33,7 +31,7 @@ export function BookList({
   onPageChange: (page: number, replace?: boolean) => void;
 }): React.JSX.Element {
   const books = useQuery({
-    ...listBooksApiV1BooksGetOptions({ query: { page, size: PAGE_SIZE } }),
+    ...listBooksApiV1BooksGetOptions({ query: { page, size: BOOKS_PAGE_SIZE } }),
     placeholderData: keepPreviousData,
   });
 
