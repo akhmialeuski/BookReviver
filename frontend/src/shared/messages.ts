@@ -1208,7 +1208,7 @@ export const MESSAGES = {
       hint: 'Keep these steps as a profile of this book, to apply them to its other recipes',
       title: 'Save as a profile',
       description:
-        'The steps of this recipe are kept as a profile of this book, in their order and with their settings and switches, and the recipe is compared with the new profile from now on. Export the profile to a file to use it in another book.',
+        'The steps of this recipe are kept as a profile of this book, in their order and with their settings and switches, and the recipe is compared with the new profile from now on. To use it in another book, open the profiles of that book and choose “From another book”.',
       nameLabel: 'Name of the profile',
       submit: 'Save the profile',
       submitting: 'Saving…',
@@ -1225,9 +1225,9 @@ export const MESSAGES = {
       stages: 'Stages',
       allStages: 'All stages',
       empty: (stage: string) =>
-        `This book has no ${stage} profile yet. Save the steps of this book with “From this book”, or import a profile file.`,
+        `This book has no ${stage} profile yet. Copy one with “From another book”, save the steps of this book with “From this book”, or import a profile file.`,
       emptyAll:
-        'This book has no profiles yet. Import a profile file, or save the steps of this book.',
+        'This book has no profiles yet. Copy one from another book, save the steps of this book, or import a profile file.',
       loadFailed: 'The profiles could not be read.',
       steps: {
         label: 'Steps',

@@ -219,6 +219,7 @@ describe('ProfileLibrary', () => {
       await render();
 
       expect(byId('profiles-empty')?.textContent).toContain('no Geometry profile');
+      expect(byId('profiles-empty')?.textContent).toContain('“From another book”');
       expect(all('profile-row')).toHaveLength(0);
     });
   });

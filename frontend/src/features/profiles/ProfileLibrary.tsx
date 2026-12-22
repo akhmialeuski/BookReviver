@@ -14,8 +14,9 @@ import { Button } from '@/shared/ui/button';
 import { ErrorAlert } from '@/shared/ui/error-alert';
 
 /**
- * The library of the profiles of a book: a tab for each stage that has profiles and one for all of them, a card for
- * each profile, and under them the options for saving and importing profiles.
+ * The library of the profiles of a book: above the tabs the button that copies a profile of another book of the
+ * account, a tab for each stage that has profiles and one for all of them, a card for each profile, and under them the
+ * two ways to add one from this side, from the steps of the book and from a file.
  *
  * It starts on the stage of the book and its cards apply profiles to the recipe of the kind of page chosen above the
  * list. A file is read here and sent as it is, and the server's answer, which names what is wrong with it, is shown
