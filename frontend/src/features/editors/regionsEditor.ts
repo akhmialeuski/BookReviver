@@ -20,7 +20,8 @@ export const regionsEditor: EditorDefinition<RegionsShape> = {
   fallback: () => ({ zones: [] }),
   read: readRegions,
   write: writeRegions,
-  describe: ({ zones }) => MESSAGES.processing.timeline.hand.regions(zones.length),
+  describe: ({ zones, paperMarks }) =>
+    MESSAGES.processing.timeline.hand.regions(zones.length, paperMarks?.length ?? 0),
   Canvas: RegionsCanvas,
   Panel: RegionsPanel,
 };

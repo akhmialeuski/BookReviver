@@ -3,6 +3,7 @@ import { Line, Rect } from 'react-konva';
 import { BlockToolbar } from '@/features/editors/BlockToolbar';
 import { EditorLayer } from '@/features/editors/EditorLayer';
 import { SQUARE_HANDLE } from '@/features/editors/handles';
+import { PaperLayer } from '@/features/editors/PaperTools';
 import { layoutOf } from '@/features/editors/RectFrame';
 import { HANDLE_ORDER, handlePoint, moveHandle, nudgeRect } from '@/features/editors/rect';
 import { boundsOf, isDetection, moveCorner, readingNumberOf } from '@/features/editors/regions';
@@ -250,6 +251,7 @@ export function RegionsCanvas({
             onDragEnd={editing.release}
           />
         ))}
+        <PaperLayer frame={frame} image={scene.image} shape={shape} editing={editing} />
       </EditorLayer>
       {blocks && (
         <BlockToolbar

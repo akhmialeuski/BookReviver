@@ -12,7 +12,11 @@ import {
 } from '@/features/editors/registry';
 import type { EditorScene } from '@/features/editors/scene';
 import type { EditorSession, StepChoice } from '@/features/editors/session';
-import { type StepSettings, StepSettingsContext } from '@/features/editors/stepSettings';
+import {
+  type StepSettings,
+  StepSettingsContext,
+  usePaperTools,
+} from '@/features/editors/stepSettings';
 import type { PageContext } from '@/features/editors/types';
 import { useHeld } from '@/features/editors/useHeld';
 import { usePictureSize } from '@/features/editors/usePictureSize';
@@ -24,6 +28,7 @@ import { settingsOf } from '@/features/processing/pageSettings';
 import type { PreviewRequest } from '@/features/processing/preview';
 import {
   usePageSettings,
+  useRemoveValue,
   useRunInFlight,
   useRunStage,
   useSetValue,
@@ -174,10 +179,12 @@ export function useEditorSession({
   const made = skipped ? null : (foundMade ?? (editable.length === 1 ? head : null));
   const focused = focusStepId !== undefined;
 
-  // The settings the open page has for the step, which the editor of the content box reads and sets besides its shape
-  const sets = kind === 'content-box';
+  // The settings the open page has for the step, which the editor of the content box and the paper tools read and set
+  // besides the shape
+  const sets = kind === 'content-box' || processor?.paper_tools === true;
   const pageSettings = usePageSettings(bookId, current?.page.id, stage, sets);
   const setting = useSetValue(bookId);
+  const unsetting = useRemoveValue(bookId);
   const pageSettingsOfStep = settingsOf(pageSettings.data, step?.step_id ?? null);
 
   // Until the row of the page arrives it is not known whether the step has made a result on it, so nothing is shown or
@@ -263,6 +270,7 @@ export function useEditorSession({
   const saved = edits?.find((candidate) => candidate.step_id === step?.step_id);
   const savedGeometry: Geometry | null = saved?.geometry ?? null;
 
+  const paperTools = usePaperTools(`${current?.page.id}|${step?.step_id}`);
   const [opened, setOpened] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const heldShapes = useRef(0);
@@ -366,23 +374,44 @@ export function useEditorSession({
     }
   };
 
-  // A setting of the open page for the step is saved at once, and the stage is run on the page after it, as after an edit
-  const setSetting = (name: string, value: unknown): void => {
+  // The settings of the open page for the step are written one after another as one action, and the stage runs on the
+  // page once after the last. The first write that fails stops the rest and is shown, so the page never runs with only
+  // a part of what was asked
+  const writeInTurn = async (
+    names: readonly string[],
+    write: (name: string, pageId: string, stepId: string) => Promise<unknown>,
+  ): Promise<void> => {
     if (owner === undefined || step === undefined || recipe === undefined) {
       return;
     }
-    setting.mutate(
-      {
-        path: { book_id: bookId, stage, step_id: step.step_id, name },
-        body: { scope: 'pages', page_ids: [owner.id], value },
-      },
-      {
-        onSuccess: () => {
-          setError(null);
-          setWanted({ pageId: owner.id });
-        },
-        onError: (failure) => setError(describeError(failure)),
-      },
+
+    const pageId = owner.id;
+    try {
+      for (const name of names) {
+        await write(name, pageId, step.step_id);
+      }
+      setError(null);
+      setWanted({ pageId });
+    } catch (failure) {
+      setError(describeError(failure));
+    }
+  };
+
+  const setSettings = (values: Readonly<Record<string, unknown>>): void => {
+    void writeInTurn(Object.keys(values), (name, pageId, stepId) =>
+      setting.mutateAsync({
+        path: { book_id: bookId, stage, step_id: stepId, name },
+        body: { scope: 'pages', page_ids: [pageId], value: values[name] },
+      }),
+    );
+  };
+
+  const clearSettings = (names: readonly string[]): void => {
+    void writeInTurn(names, (name, pageId, stepId) =>
+      unsetting.mutateAsync({
+        path: { book_id: bookId, stage, step_id: stepId, name },
+        query: { scope: 'pages', page_ids: [pageId] },
+      }),
     );
   };
 
@@ -485,12 +514,18 @@ export function useEditorSession({
     waiting.current = { key, save: () => commit(next) };
     saveWaiting(waiting.current);
   };
+
   const saving = save.isPending || remove.isPending;
+  const settingBusy = setting.isPending || unsetting.isPending;
   const stepSettings: StepSettings = {
+    ...(processor.paper_tools ? { paper: paperTools } : {}),
     values: pageSettingsOfStep?.effective ?? step?.params ?? {},
-    set: setSetting,
-    busy: saving || setting.isPending || wanted !== null || run.isPending,
+    own: pageSettingsOfStep?.params ?? {},
+    set: setSettings,
+    clear: clearSettings,
+    busy: saving || settingBusy || wanted !== null || run.isPending,
   };
+
   const titleOf = (candidate: EditableStep): string => MESSAGES.editors.steps.kinds[candidate.kind];
   const steps = editable.flatMap((candidate): StepChoice[] => {
     if (recipe === undefined) {
@@ -528,7 +563,7 @@ export function useEditorSession({
       setOpened(openKey);
     },
     hasEdit: savedGeometry !== null,
-    busy: saving || setting.isPending || wanted !== null || run.isPending,
+    busy: saving || settingBusy || wanted !== null || run.isPending,
     error,
     open: () => setOpened(openKey),
     close: () => setOpened(null),

@@ -72,3 +72,13 @@ class TestPluginContract:
         ordered = [spec for spec in fx_processors.specs() if spec.reading_order]
         assert ordered
         assert all(spec.editor is EditorKind.REGIONS for spec in ordered)
+
+    def test_a_plugin_with_paper_tools_is_edited_with_regions(self, fx_processors: EntryPointCatalog) -> None:
+        """Verify the paper tools belong to the regions editor, the one editor that draws them.
+
+        :param fx_processors: The plugins installed through the entry points.
+        :type fx_processors: EntryPointCatalog
+        """
+        tooled = [spec for spec in fx_processors.specs() if spec.paper_tools]
+        assert tooled
+        assert all(spec.editor is EditorKind.REGIONS for spec in tooled)

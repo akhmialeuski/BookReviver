@@ -304,6 +304,7 @@ export function processor(key: string, overrides: Partial<ProcessorSchema> = {})
     before: [],
     requires_after: [],
     book_fields: [],
+    paper_tools: false,
     reading_order: false,
     ...overrides,
   };

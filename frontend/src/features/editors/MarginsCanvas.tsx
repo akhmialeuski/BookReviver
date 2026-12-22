@@ -95,7 +95,7 @@ export function MarginsCanvas({
   const letGoOfSide = (side: MarginSide) => () => {
     const current = latestMargins.current;
     if (current !== null && names !== null && pixelsPerMm !== null && pixelsPerMm > 0) {
-      settings?.set(names[side], settingOf(current[side], pixelsPerMm));
+      settings?.set({ [names[side]]: settingOf(current[side], pixelsPerMm) });
     }
   };
 

@@ -1,4 +1,5 @@
 import { MinusIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { PaperPanel } from '@/features/editors/PaperTools';
 import { addZone, newZone, removeZone } from '@/features/editors/regions';
 import type { PanelProps } from '@/features/editors/types';
 import { type RegionsShape, ZoneMode } from '@/features/processing/shapes';
@@ -22,13 +23,16 @@ export function RegionsPanel({
       onCommit(addZone(shape, newZone(mode, size)));
     }
   };
+
   const entries = shape.zones.map((zone, place) => ({
     id: `zone-${place}`,
     place,
     name: labels.zoneName(zone.mode, place + 1),
   }));
+
   return (
     <div className="grid basis-full gap-2" data-testid="regions-panel">
+      <PaperPanel shape={shape} commit={onCommit} />
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"

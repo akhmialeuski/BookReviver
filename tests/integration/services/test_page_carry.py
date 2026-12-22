@@ -8,16 +8,16 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import InvalidParametersError, NotFoundError
-from bookreviver.domain.geometry import EditorKind, Rotation
+from bookreviver.domain.geometry import EditorKind, PaperAction, PaperMark, Point, Regions, Rotation
 from bookreviver.domain.history import ChangeSource
 from bookreviver.domain.ids import StepId
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import CarryRequest, CarryScope, NewPageEdit, StepLayer
 from bookreviver.domain.pages import PageKind
 from bookreviver.domain.stages import Stage, StageState
-from bookreviver.services.page_carry import CarryOverService
+from bookreviver.services.page_carry import PICTURE_NOT_CARRIED, CarryOverService
 from tests.harness.builders.page_batches import PageValues
-from tests.harness.builders.spreads import run_stage, stage_of
+from tests.harness.builders.spreads import book_of, run_stage, stage_of, use_recipe
 from tests.harness.fakes.processors import FAILING_PARAMETER, STRENGTH_PARAMETER, FakeProcessor
 
 if TYPE_CHECKING:
@@ -41,6 +41,9 @@ SHAPE_ANGLE: float = 1.5
 OWN_ANGLE: float = 2.5
 SHAPE: NewPageEdit = NewPageEdit(kind=EditorKind.ROTATION, geometry=Rotation(degrees=SHAPE_ANGLE))
 OWN_SHAPE: NewPageEdit = NewPageEdit(kind=EditorKind.ROTATION, geometry=Rotation(degrees=OWN_ANGLE))
+PAPER_KEY: str = 'background.paper'
+STAIN: PaperMark = PaperMark(mode=PaperAction.CLEAN, points=(Point(x=220, y=304), Point(x=280, y=304)), radius=24)
+STAIN_SHAPE: NewPageEdit = NewPageEdit(kind=EditorKind.REGIONS, geometry=Regions(paper_marks=(STAIN,)))
 
 
 async def carry_book(kit: ProcessingKit) -> tuple[Actor, BookId, list[Page], list[PageStepKey]]:
@@ -346,6 +349,30 @@ class TestSelected:
             await CarryOverService().carry(
                 fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], CarryScope.SELECTED)
             )
+
+    async def test_regions_with_paper_strokes_are_refused(
+        self, fx_cv_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a stroke of the paper tools, drawn over a stain of one page, is never carried to another page.
+
+        :param fx_cv_kit: The processing kit with the real Background step, whose editor is the regions editor.
+        :type fx_cv_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        for order_key in ORDER_KEYS[:2]:
+            await fx_cv_kit.seed_scan_page(book_id, order_key=order_key)
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, 'split.none')
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.BACKGROUND, PAPER_KEY)
+        source, _ = await book_of(book_id, databases=fx_cv_kit.databases)
+        key = await fx_cv_kit.edit_key(book_id, source, Stage.BACKGROUND, PAPER_KEY)
+        await fx_cv_kit.edits().save(fx_open_book(actor, book_id), key, STAIN_SHAPE, None)
+
+        with pytest.raises(InvalidParametersError, match=PICTURE_NOT_CARRIED):
+            await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(key))
 
     async def test_a_page_of_another_book_is_not_found_and_nothing_is_written(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener

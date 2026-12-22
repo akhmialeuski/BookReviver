@@ -5,8 +5,9 @@ page the step processes should have the same. A carry-over takes the manual edit
 not a part of it, and writes it as the manual edit of each target page, which touches the settings of the page not at
 all. A page that has a shape of its own set by hand is skipped and counted, unless the user asked to write over it,
 since that shape was set for that page on purpose. A page that has the shape already is left as it is and is not
-counted as skipped. An edit that is a mask, such as the strokes of an eraser, belongs to the picture of one page and is
-not carried.
+counted as skipped. An edit that is a mask, such as the strokes of an eraser, and regions that hold the strokes of the
+paper tools belong to the picture of one page and are not carried, since a stroke over a stain on one page would erase
+the text that lies there on another.
 
 The pages of the same kind are those of the kind of the page the shape is taken from, which are processed by the same
 recipe. A page that shows a leaf the program drew passes every step unchanged, so a shape there would do nothing. The
@@ -20,6 +21,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from bookreviver.domain.errors import InvalidParametersError, NotFoundError
+from bookreviver.domain.geometry import Regions
 from bookreviver.domain.history import CarryOver, ChangeSource
 from bookreviver.domain.page_steps import CarryScope, PageStepState, StepLayer
 from bookreviver.domain.pages import PageOrigin
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
 
 SELECTED_NEEDS_PAGES: str = 'A carry-over to the selected pages names at least one page.'
 MASK_NOT_CARRIED: str = 'The edit of this step is a mask painted on one page, which no other page can take.'
+PICTURE_NOT_CARRIED: str = 'The paper strokes of this step belong to one page, which no other page can take.'
 
 
 class CarryOverService:
@@ -110,14 +113,18 @@ class CarryOverService:
         :returns: The hand layer of the step on the source page.
         :rtype: dict[str, Any] | None
         :raises NotFoundError: If no recipe of the stage has the step, or the source page has no shape set by hand.
-        :raises InvalidParametersError: If the edit is a mask, which is never carried.
+        :raises InvalidParametersError: If the edit is a mask or holds paper strokes, which are never carried.
         """
         find_step(repos.recipes, key)
         stored = repos.page_step_states.find(key)
+
         if stored is None or stored.edit is None:
             raise NotFoundError(key)
         if stored.edit.mask_key is not None:
             raise InvalidParametersError(MASK_NOT_CARRIED)
+        if isinstance(stored.edit.geometry, Regions) and stored.edit.geometry.marks_the_picture:
+            raise InvalidParametersError(PICTURE_NOT_CARRIED)
+
         return stored.layer(StepLayer.HAND)
 
     @staticmethod
