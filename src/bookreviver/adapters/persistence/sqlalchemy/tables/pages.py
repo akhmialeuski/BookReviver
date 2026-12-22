@@ -243,6 +243,8 @@ class PageStageRow(BookTable):
                            is on, or null for a page run through all of them.
     :ivar basis_id: The identifier the inputs of the stage gave when the current version was accepted, or null. It
                     is the hash of inputs and no reference: the version it names may never have been made.
+    :ivar judged_id: The identifier the inputs of the stage gave when the stale record was last judged, or null. Like
+                     the basis, it is a hash of inputs and no reference.
     :ivar updated_at: Time the record last changed.
     :ivar page: Page owning the record, never loaded implicitly.
     """
@@ -263,6 +265,7 @@ class PageStageRow(BookTable):
     )
     stale_reason: Mapped[StaleReason | None] = mapped_column(enum_by_value(StaleReason))
     basis_id: Mapped[str | None] = mapped_column(String(VERSION_ID_LENGTH))
+    judged_id: Mapped[str | None] = mapped_column(String(VERSION_ID_LENGTH))
     updated_at: Mapped[datetime]
 
     page: Mapped[PageRow] = relationship(back_populates=Relation.STAGES, lazy=NO_IMPLICIT_LOAD)

@@ -34,6 +34,7 @@ class PageStageMapper(RowMapper[PageStage, PageStageRow]):
             stale_reason=row.stale_reason,
             through_step_id=None if row.through_step_id is None else StepId(row.through_step_id),
             basis_id=None if row.basis_id is None else PageVersionId(row.basis_id),
+            judged_id=None if row.judged_id is None else PageVersionId(row.judged_id),
             updated_at=row.updated_at,
         )
 
@@ -55,5 +56,6 @@ class PageStageMapper(RowMapper[PageStage, PageStageRow]):
             stale_reason=entity.stale_reason,
             through_step_id=entity.through_step_id,
             basis_id=entity.basis_id,
+            judged_id=entity.judged_id,
             updated_at=entity.updated_at,
         )

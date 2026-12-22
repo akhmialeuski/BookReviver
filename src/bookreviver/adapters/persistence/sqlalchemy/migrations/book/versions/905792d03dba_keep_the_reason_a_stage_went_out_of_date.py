@@ -1,6 +1,6 @@
-"""Keep the cause of a stage going out of date when the change is known.
+"""Keep the cause of a stage going out of date when the change is known, and the inputs it was last judged under.
 
-Existing records have no reliable provenance. Leave the new column null for them.
+Existing records have no reliable provenance. Leave both new columns null for them.
 
 Revision ID: 905792d03dba
 Revises: ee864ad01b15
@@ -41,22 +41,24 @@ def downgrade() -> None:
 
 
 def schema_upgrades() -> None:
-    """Add a nullable cause to the stage records, including a check on its vocabulary."""
+    """Add a nullable cause with a check on its vocabulary, and the nullable inputs a stale record was judged under."""
     reasons = ('upstream', 'recipe', 'edit', 'clear', 'undo', 'processor', 'order')
     with op.batch_alter_table('page_stages') as batch_op:
         batch_op.add_column(sa.Column('stale_reason', sa.String(length=max(map(len, reasons))), nullable=True))
+        batch_op.add_column(sa.Column('judged_id', sa.String(length=16), nullable=True))
         batch_op.create_check_constraint('stalereason', sa.column('stale_reason').in_(reasons))
 
 
 def schema_downgrades() -> None:
-    """Remove the named check before SQLite copies the table without the column."""
+    """Remove the named check before SQLite copies the table without the columns."""
     with op.batch_alter_table('page_stages') as batch_op:
         batch_op.drop_constraint('stalereason', type_='check')
+        batch_op.drop_column('judged_id')
         batch_op.drop_column('stale_reason')
 
 
 def data_upgrades() -> None:
-    """Leave existing causes unknown."""
+    """Leave existing causes and judged inputs unknown."""
 
 
 def data_downgrades() -> None:

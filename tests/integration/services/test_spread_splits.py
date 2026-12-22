@@ -21,7 +21,7 @@ from bookreviver.domain.page_steps import NewPageEdit
 from bookreviver.domain.pages import Page
 from bookreviver.domain.recipes import Step
 from bookreviver.domain.slices import SliceRequest
-from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.domain.versions import VersionState
 from bookreviver.plugins.geometry.deskew import Deskew
@@ -144,9 +144,10 @@ class TestSplit:
         await run_geometry_with_a_value_of_the_odd_pages(fx_cv_kit, actor, book_id, second)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
-        assert (
-            await stage_of(book_id, second, Stage.GEOMETRY, databases=fx_cv_kit.databases)
-        ).state is StageState.STALE
+
+        record = await stage_of(book_id, second, Stage.GEOMETRY, databases=fx_cv_kit.databases)
+
+        assert (record.state, record.stale_reason) == (StageState.STALE, StaleReason.ORDER)
 
     async def test_the_page_stays_the_left_half_and_the_right_half_follows_it(self, fx_cv_kit: ProcessingKit) -> None:
         """Verify a new page is inserted right after the page that was split, and the pages after it keep their order.
@@ -375,9 +376,10 @@ class TestUnsplit:
         await run_stage(
             fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,), confirm_unsplit=True)
         )
-        assert (
-            await stage_of(book_id, second, Stage.GEOMETRY, databases=fx_cv_kit.databases)
-        ).state is StageState.STALE
+
+        record = await stage_of(book_id, second, Stage.GEOMETRY, databases=fx_cv_kit.databases)
+
+        assert (record.state, record.stale_reason) == (StageState.STALE, StaleReason.ORDER)
 
     async def test_without_a_confirmation_the_page_fails_and_nothing_is_deleted(self, fx_cv_kit: ProcessingKit) -> None:
         """Verify an unconfirmed run leaves the right half, and says on the stage of the left one that it failed.

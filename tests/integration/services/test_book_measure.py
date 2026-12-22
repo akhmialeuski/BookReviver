@@ -500,7 +500,9 @@ class TestMeasureBook:
             :type _book_record: BookRecord
             """
             record = repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
-            repos.page_stages.save(evolve(record, state=StageState.FRESH, basis_id=None))
+            repos.page_stages.save(
+                evolve(record, state=StageState.FRESH, basis_id=None, stale_reason=None, judged_id=None)
+            )
 
         await fx_cv_kit.databases.open(book_id).change(make_fresh)
         job = await measure(fx_cv_kit, actor, book_id)

@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from attrs import evolve
 
 from bookreviver.domain.pages import Page
-from bookreviver.domain.stages import Stage, StageState
+from bookreviver.domain.stages import Stage
 from bookreviver.services.stage_freshness import StageFreshness
 
 if TYPE_CHECKING:
@@ -58,21 +58,24 @@ class StageUpkeep:
         """
         if written.nothing:
             return
-        repos.page_stages.stale_reason = written.reason(command=repos.page_stages.stale_reason)
+
         if written.book:
-            self._write(repos, self.every_record(repos))
+            self._write(repos, self.every_record(repos), written)
             return
+
         page_ids: set[PageId] = set(written.page_ids)
         if written.moved_from is not None:
             order = repos.pages.order()
             page_ids.update(page_id for page_id, key in order.keys.items() if key >= written.moved_from)
         if not page_ids:
             return
+
         records = repos.page_stages.list_for_pages(page_ids)
         # A page that was written and has a record is stored, while one the change deleted has neither
         if halves := self._other_halves(repos, {record.page_id for record in records}) - page_ids:
             records = [*records, *repos.page_stages.list_for_pages(halves)]
-        self._write(repos, records)
+
+        self._write(repos, records, written)
 
     @staticmethod
     def _other_halves(repos: BookRepositories, page_ids: Collection[PageId]) -> set[PageId]:
@@ -116,19 +119,25 @@ class StageUpkeep:
                 records.extend(repos.page_stages.list_for_stage(stage))
         return records
 
-    def out_of_step(self, repos: BookRepositories, records: Sequence[PageStage]) -> list[PageStage]:
+    def out_of_step(
+        self, repos: BookRepositories, records: Sequence[PageStage], written: WrittenInputs
+    ) -> list[PageStage]:
         """Give the records whose basis or state is not what the inputs of their stages give now, as they should be.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
         :param records: Records read in that transaction.
         :type records: Sequence[PageStage]
-        :returns: Each such record with its basis or its state put right, and none of the records that are in step.
+        :param written: What the change wrote, which gives the cause of each record it takes out of date.
+        :type written: WrittenInputs
+        :returns: Each such record with its basis, its state and its cause put right, and none of the records that are
+                  in step.
         :rtype: list[PageStage]
         """
         expected = self.freshness.expected(repos, records)
         moment = datetime.now(UTC)
         changed: list[PageStage] = []
+
         for record in records:
             if (inputs_id := expected.get(record.key)) is None:
                 continue
@@ -136,20 +145,22 @@ class StageUpkeep:
                 # The version was accepted in this change, under the inputs the change leaves
                 changed.append(evolve(record, basis_id=inputs_id))
                 continue
-            state = StageState.FRESH if inputs_id == record.basis_id else StageState.STALE
-            if state is not record.state:
-                # Record the transition, not subsequent unrelated writes to an already stale page.
-                reason = repos.page_stages.stale_reason if state is StageState.STALE else None
-                changed.append(evolve(record, state=state, stale_reason=reason, updated_at=moment))
+
+            cause = written.reason(record.page_id, command=repos.page_stages.stale_reason)
+            if (judged := record.judged(inputs_id, cause=cause, at=moment)) is not record:
+                changed.append(judged)
+
         return changed
 
-    def _write(self, repos: BookRepositories, records: Sequence[PageStage]) -> None:
+    def _write(self, repos: BookRepositories, records: Sequence[PageStage], written: WrittenInputs) -> None:
         """Write the records that are out of step with the inputs of their stages, in one statement.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
         :param records: Records read in that transaction.
         :type records: Sequence[PageStage]
+        :param written: What the change wrote.
+        :type written: WrittenInputs
         """
-        if changed := self.out_of_step(repos, records):
+        if changed := self.out_of_step(repos, records, written):
             repos.page_stages.save_many(changed)
