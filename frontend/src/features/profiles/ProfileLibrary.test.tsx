@@ -469,10 +469,12 @@ describe('ProfileLibrary', () => {
               answer = resolve;
             }),
       );
-      await render();
-      await click(byId('profile-other-book'));
+
       const next = (): HTMLButtonElement | undefined =>
         [...container.querySelectorAll('button')].find((button) => button.textContent === 'Next');
+
+      await render();
+      await click(byId('profile-other-book'));
 
       await click(next() ?? null);
 
