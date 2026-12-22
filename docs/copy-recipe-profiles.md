@@ -8,7 +8,9 @@
 
 Copying alone leaves the current recipe unchanged. Each book owns its copy.
 Renaming, editing or deleting the original has no effect on the destination.
-To bring later edits across, copy the updated profile and apply it again.
+To bring later edits across, copy the updated profile and apply it again. The
+earlier copy stays in the library under the same name, so rename or delete it
+before copying again.
 
 The picker lists books in the current account and reads profiles only for the
 selected source. For transfers between accounts, use file export and import.
