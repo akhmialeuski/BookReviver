@@ -6,6 +6,7 @@ import type { Processing } from '@/features/processing/useProcessing';
 import { SaveProfileDialog } from '@/features/profiles/SaveProfileDialog';
 import { RecipeBar } from '@/features/workspace/RecipeBar';
 import { ResetSteps } from '@/features/workspace/ResetSteps';
+import { preserveNewFocus } from '@/features/workspace/restoreFocus';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
 import {
@@ -62,6 +63,7 @@ export function StepsWindow({
       <DialogContent
         className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
         data-testid="steps-window"
+        onCloseAutoFocus={preserveNewFocus}
       >
         <DialogHeader>
           <DialogTitle>{labels.title(MESSAGES.stages.names[stage])}</DialogTitle>

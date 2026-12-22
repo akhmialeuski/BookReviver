@@ -103,6 +103,36 @@ describe('StepsWindow', () => {
     vi.unstubAllGlobals();
   });
 
+  describe('focus after closing the steps window', () => {
+    async function closeBeforeFocusReturns(): Promise<void> {
+      vi.useFakeTimers();
+      render();
+      await open();
+      await act(async () => vi.runOnlyPendingTimersAsync());
+      act(() => byId('steps-gear')?.click());
+      expect(byId('steps-window')).toBeNull();
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('keeps focus in the profile menu if it has already opened', async () => {
+      await closeBeforeFocusReturns();
+      const item = document.createElement('button');
+      container.append(item);
+      item.focus();
+      await act(async () => vi.runOnlyPendingTimersAsync());
+      expect(document.activeElement).toBe(item);
+    });
+
+    it('returns to the gear when focus is free', async () => {
+      await closeBeforeFocusReturns();
+      await act(async () => vi.runOnlyPendingTimersAsync());
+      expect(document.activeElement).toBe(byId('steps-gear'));
+    });
+  });
+
   it('is closed until the gear is pressed, and then names the stage and lists the steps in order, with no form of settings', async () => {
     render();
     expect(byId('steps-window')).toBeNull();

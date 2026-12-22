@@ -12,6 +12,7 @@ import {
   ZoomOutIcon,
 } from 'lucide-react';
 import { CompareMode } from '@/features/processing/stageParams';
+import { preserveNewFocus } from '@/features/workspace/restoreFocus';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
 import {
@@ -221,17 +222,7 @@ export function CanvasToolbar({
               <span className={BUTTON_WORDS}>{MESSAGES.processing.compare.toggle}</span>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            side="top"
-            onCloseAutoFocus={(event) => {
-              // Radix restores focus in a later task after the menu unmounts.
-              // Give the trigger focus only if the reader has not already moved
-              // to the image, the swipe handle or another keyboard control.
-              const focused = document.activeElement;
-              if (focused && focused !== document.body) event.preventDefault();
-            }}
-          >
+          <DropdownMenuContent align="end" side="top" onCloseAutoFocus={preserveNewFocus}>
             <DropdownMenuLabel>{MESSAGES.processing.compare.modeLabel}</DropdownMenuLabel>
             {COMPARE_CHOICES.map(([mode, text]) => (
               <DropdownMenuItem
