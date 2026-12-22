@@ -162,6 +162,7 @@ test('a reader copies a Geometry profile from another book and applies the indep
   const sources = page.getByLabel('Source book');
   await sources.selectOption(sourceId);
   await expect(page.getByTestId('source-profile')).toContainText(PROFILE_NAME);
+  await expect(sources).toHaveValue(sourceId);
   await snap(page, 'source-profile');
   await page.getByTestId('copy-profile').click();
   await expect(page.getByTestId('profile-library-notice')).toContainText(PROFILE_NAME);

@@ -1259,7 +1259,6 @@ export const MESSAGES = {
         from: (title: string) => `Profiles from “${title}”`,
         hint: 'Copy a profile into the open book. Later changes in either book stay separate.',
         back: 'Back to profiles',
-        change: 'Choose another book',
         action: 'Copy to this book',
         copying: 'Copying…',
         done: (name: string) =>

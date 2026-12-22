@@ -335,6 +335,31 @@ describe('ProfileLibrary', () => {
       );
     });
 
+    it('keeps the list of books on the screen with the chosen book, so the next one is a change of it away', async () => {
+      const other = { ...source, id: 'other', details: { title: 'Third volume' } };
+      sdk.books.mockResolvedValue({ data: { items: [current, source, other], pages: 1 } });
+      await render();
+      await click(byId('profile-other-book'));
+      const select = document.querySelector<HTMLSelectElement>('select');
+
+      for (const book of [source, other]) {
+        await act(async () => {
+          if (select) {
+            select.value = book.id;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+        await flush();
+
+        expect(document.querySelector('select')).toBe(select);
+        expect(select?.value).toBe(book.id);
+        expect(sdk.list).toHaveBeenLastCalledWith(
+          expect.objectContaining({ path: { book_id: book.id } }),
+        );
+        expect(container.textContent).toContain(book.details.title);
+      }
+    });
+
     it('explains when the account has no other books', async () => {
       sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
       await render();

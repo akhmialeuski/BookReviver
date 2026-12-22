@@ -31,15 +31,10 @@ interface CopyProps {
 export function CopyProfile(props: CopyProps): React.JSX.Element {
   const [page, setPage] = useState(1);
   const [source, choose] = useState<BookSchema | null>(null);
-  const books = useQuery({
-    ...listBooksApiV1BooksGetOptions({ query: { page, size: BOOKS_PAGE_SIZE } }),
-    enabled: source === null,
-  });
-  if (source) {
-    return <SourceProfiles {...props} source={source} onChangeBook={() => choose(null)} />;
-  }
+  const books = useQuery(listBooksApiV1BooksGetOptions({ query: { page, size: BOOKS_PAGE_SIZE } }));
 
   const choices = books.data?.items.filter((book) => book.id !== props.destination) ?? [];
+
   return (
     <section className="grid gap-3">
       <Button variant="outline" size="sm" onClick={props.onBack}>
@@ -56,10 +51,12 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
               {books.data.pages > 1 ? labels.nextPage : labels.empty}
             </p>
           ) : (
+            // The list stays on the screen with the chosen book as its value, so an arrow key on it moves from book to
+            // book, as Chromium changes the value of a closed list at once
             <SelectField
               label={labels.source}
               hint={labels.hint}
-              value=""
+              value={source?.id ?? ''}
               onChange={(event) =>
                 choose(choices.find((book) => book.id === event.target.value) ?? null)
               }
@@ -81,9 +78,17 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
               ))}
             </SelectField>
           )}
-          <Pager page={page} pages={books.data.pages} onPageChange={setPage} />
+          <Pager
+            page={page}
+            pages={books.data.pages}
+            onPageChange={(next) => {
+              choose(null);
+              setPage(next);
+            }}
+          />
         </>
       )}
+      {source === null ? null : <SourceProfiles key={source.id} {...props} source={source} />}
     </section>
   );
 }
@@ -94,9 +99,7 @@ function SourceProfiles({
   destination,
   titles,
   onCopied,
-  onChangeBook,
-  onBack,
-}: CopyProps & { source: BookSchema; onChangeBook: () => void }): React.JSX.Element {
+}: CopyProps & { source: BookSchema }): React.JSX.Element {
   const profiles = useProfiles(source.id, undefined);
   const copy = useCopyProfile(source.id, destination);
   const busy = copy.isPending;
@@ -104,18 +107,9 @@ function SourceProfiles({
 
   return (
     <section className="grid gap-3">
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={onBack}>
-          {labels.back}
-        </Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={onChangeBook}>
-          {labels.change}
-        </Button>
-      </div>
       <h2 className="font-medium break-words">
         {labels.from(source.details.title || MESSAGES.books.untitled)}
       </h2>
-      <p className="text-sm text-muted-foreground">{labels.hint}</p>
       {error ? <ErrorAlert message={describeError(error)} /> : null}
       {profiles.isPending ? <p role="status">{MESSAGES.profiles.page.loading}</p> : null}
       {profiles.data?.length === 0 ? <p>{MESSAGES.profiles.library.emptyAll}</p> : null}
