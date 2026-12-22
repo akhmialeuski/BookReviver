@@ -166,20 +166,26 @@ export function useExportProfile(bookId: string) {
   });
 }
 
+/** A profile and the book it belongs to, which is what a copy from another book names. */
+export interface ProfileOfBook {
+  sourceId: string;
+  profileId: string;
+}
+
 /**
  * Copy a profile of one book into another, through the file an export writes and an import checks.
  *
- * It is one change from the export to the import, so once started it runs to its end even when the picker that started
- * it is closed, and its state is the state of the whole copy.
+ * It is one change from the export to the import, so once started it runs to its end, and its state is the state of the
+ * whole copy. The book it is copied from is given with each copy, so the library of the destination can hold the change
+ * while the picker moves from book to book or closes.
  *
- * @param sourceId The book the profile is copied from.
  * @param destinationId The book the copy is saved in.
  */
-export function useCopyProfile(sourceId: string, destinationId: string) {
+export function useCopyProfile(destinationId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (profileId: string): Promise<RecipeProfileSchema> => {
+    mutationFn: async ({ sourceId, profileId }: ProfileOfBook): Promise<RecipeProfileSchema> => {
       const { data: file } = await exportProfileApiV1BooksBookIdRecipeProfilesProfileIdExportGet({
         path: { book_id: sourceId, profile_id: profileId },
         throwOnError: true,

@@ -4,7 +4,7 @@ import { useProcessors } from '@/features/processing/queries';
 import { CopyProfile } from '@/features/profiles/CopyProfile';
 import { type LibraryBook, ProfileCard } from '@/features/profiles/ProfileCard';
 import { type FileProblem, readProfileFile } from '@/features/profiles/profileFile';
-import { useImportProfile, useProfiles } from '@/features/profiles/queries';
+import { useCopyProfile, useImportProfile, useProfiles } from '@/features/profiles/queries';
 import { SaveProfileDialog } from '@/features/profiles/SaveProfileDialog';
 import { STAGES } from '@/features/stages/stages';
 import { describeError } from '@/shared/http/problem';
@@ -45,6 +45,7 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
   const profiles = useProfiles(bookId, undefined);
   const processors = useProcessors();
   const importer = useImportProfile(bookId);
+  const copy = useCopyProfile(bookId);
 
   const [tab, setTab] = useState<Tab>(book.processing.stage);
   const [kind, setKind] = useState<RecipeKind>(book.processing.recipe?.kind ?? 'text');
@@ -86,6 +87,7 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
       <CopyProfile
         destination={bookId}
         titles={titles}
+        copy={copy}
         onBack={() => setCopyOpen(false)}
         onCopied={(profile) => {
           setTab(profile.stage);
@@ -161,12 +163,13 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
         variant="outline"
         size="sm"
         data-testid="profile-other-book"
-        disabled={importer.isPending}
+        disabled={importer.isPending || copy.isPending}
         onClick={() => {
           setNotice(null);
           setCopied(null);
           setProblem(null);
           importer.reset();
+          copy.reset();
           setCopyOpen(true);
         }}
       >
@@ -181,6 +184,11 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
           {labels.copy.done(copied.name)}
         </p>
       )}
+      {copy.isError ? (
+        <div data-testid="profile-copy-error">
+          <ErrorAlert message={describeError(copy.error)} />
+        </div>
+      ) : null}
       <div role="tablist" aria-label={labels.stages} className="flex flex-wrap gap-1">
         {tabs.map((entry) => (
           <button

@@ -343,6 +343,60 @@ describe('ProfileLibrary', () => {
       );
     });
 
+    describe('when the reader leaves the source while the copy is saved', () => {
+      let settle: { answer: (value: unknown) => void; refuse: (reason: unknown) => void };
+
+      beforeEach(() => {
+        sdk.importer.mockReturnValue(
+          new Promise((answer, refuse) => {
+            settle = { answer, refuse };
+          }),
+        );
+      });
+
+      async function leaveDuringCopy(): Promise<void> {
+        await render();
+        await chooseSource();
+        await click(byId('copy-profile'));
+
+        await click(
+          [...container.querySelectorAll('button')].find(
+            (button) => button.textContent === 'Back to profiles',
+          ) ?? null,
+        );
+      }
+
+      it('shows the copy once it is saved and opens the tab of its stage', async () => {
+        await leaveDuringCopy();
+        expect((byId('profile-other-book') as HTMLButtonElement | null)?.disabled).toBe(true);
+
+        await act(async () => {
+          settle.answer({ data: profile('copy', { name: 'Copied scan' }) });
+        });
+        await flush();
+
+        expect(byId('profile-copy-notice')?.textContent).toContain('Copied scan');
+        expect(
+          all('profile-tab').find((tab) => tab.getAttribute('aria-selected') === 'true')?.dataset
+            .tab,
+        ).toBe('geometry');
+      });
+
+      it('shows why the open book refused the copy in the library', async () => {
+        await leaveDuringCopy();
+
+        await act(async () => {
+          settle.refuse(parseProblem({ detail: 'The profile names an unknown stage' }, 422));
+        });
+        await flush();
+
+        expect(byId('profile-copy-error')?.textContent).toContain(
+          'The profile names an unknown stage',
+        );
+        expect(byId('profile-copy-notice')).toBeNull();
+      });
+    });
+
     it('keeps the list of books on the screen with the chosen book, so the next one is a change of it away', async () => {
       const other = { ...source, id: 'other', details: { title: 'Third volume' } };
       sdk.books.mockResolvedValue({ data: { items: [current, source, other], pages: 1 } });

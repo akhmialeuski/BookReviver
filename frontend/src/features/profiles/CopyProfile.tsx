@@ -4,7 +4,7 @@ import type { BookSchema, RecipeProfileSchema } from '@/api';
 import { listBooksApiV1BooksGetOptions } from '@/api/@tanstack/react-query.gen';
 import { BOOKS_PAGE_SIZE, pageToShow } from '@/features/books/paging';
 import { stepsLine } from '@/features/profiles/ProfileCard';
-import { useCopyProfile, useProfiles } from '@/features/profiles/queries';
+import { type useCopyProfile, useProfiles } from '@/features/profiles/queries';
 import { describeError } from '@/shared/http/problem';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
@@ -24,6 +24,8 @@ const labels = MESSAGES.profiles.library.copy;
 interface CopyProps {
   destination: string;
   titles: ReadonlyMap<string, string>;
+  /** The copy, which the library holds, so its result and its error outlive the picker. */
+  copy: ReturnType<typeof useCopyProfile>;
   onCopied: (profile: RecipeProfileSchema) => void;
   onBack: () => void;
 }
@@ -76,7 +78,14 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
               hint={labels.hint}
               disabled={books.isPlaceholderData}
               value={source?.id ?? ''}
-              onChange={(event) => setSourceId(event.target.value)}
+              onChange={(event) => {
+                // A copy that failed belongs to the book being left
+                if (props.copy.isError) {
+                  props.copy.reset();
+                }
+
+                setSourceId(event.target.value);
+              }}
             >
               <option value="" disabled>
                 {labels.choose}
@@ -113,12 +122,11 @@ export function CopyProfile(props: CopyProps): React.JSX.Element {
 /** The profiles of the chosen book, each with the button that copies it into the open book. */
 function SourceProfiles({
   source,
-  destination,
   titles,
+  copy,
   onCopied,
 }: CopyProps & { source: BookSchema }): React.JSX.Element {
   const profiles = useProfiles(source.id, undefined);
-  const copy = useCopyProfile(source.id, destination);
   const busy = copy.isPending;
   const error = copy.error ?? profiles.error;
 
@@ -146,10 +154,12 @@ function SourceProfiles({
             <Button
               size="sm"
               disabled={busy}
-              onClick={() => copy.mutate(profile.id, { onSuccess: onCopied })}
+              onClick={() =>
+                copy.mutate({ sourceId: source.id, profileId: profile.id }, { onSuccess: onCopied })
+              }
               data-testid="copy-profile"
             >
-              {busy && copy.variables === profile.id ? labels.copying : labels.action}
+              {busy && copy.variables?.profileId === profile.id ? labels.copying : labels.action}
             </Button>
           </li>
         ))}
