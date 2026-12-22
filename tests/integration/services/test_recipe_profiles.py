@@ -191,6 +191,7 @@ class TestApplyProfile:
         )
         page, _ = await fx_kit.seed_scan_page(destination_id)
         await fx_kit.seed_base_version(destination_id, page)
+
         with (
             StatementLog(engine=fx_kit.database.read_engine) as reads,
             StatementLog(engine=fx_kit.database.engine) as writes,
@@ -198,22 +199,28 @@ class TestApplyProfile:
             source = fx_open_book(actor, source_id)
             destination = fx_open_book(actor, destination_id)
             profiles = fx_kit.profiles()
+
             original = await saved(fx_kit, source)
             steps = [Step(processor_key=s.processor_key, enabled=s.enabled, params=s.params) for s in original.steps]
             draft = ProfileDraft(name=original.name, order=original.order, steps=steps)
             copied = await profiles.import_profile(destination, original.stage, draft)
+
             await profiles.remove(source, original.id)
             reopened = fx_open_book(actor, destination_id)
             applied = await profiles.apply(reopened, copied.id, kind=RecipeKind.TEXT)
+
             await run_stage(fx_kit, actor, destination_id, StageRun(stage=Stage.GEOMETRY))
             result = await fx_open_book.databases.open(destination_id).read(
                 lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
             )
+
         expect(result.state is StageState.FRESH)
         expect(reads.statements == [])
         expect(writes.statements == [])
+
         expect(original.id != copied.id)
         expect({s.step_id for s in original.steps}.isdisjoint(s.step_id for s in copied.steps))
+
         expect(applied.recipe.profile_id == copied.id)
         expect(as_made_from(applied.recipe.steps) == copied.steps)
         expect([(s.enabled, s.params) for s in copied.steps] == [(s.enabled, s.params) for s in original.steps])

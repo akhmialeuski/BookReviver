@@ -141,12 +141,15 @@ test('a reader copies a Geometry profile from another book and applies the indep
   test.setTimeout(SCENARIO_TIMEOUT_MS);
   const folder = await writePagesFolder(PAGES);
   await registerAndSignIn(page);
+
   await openNewGeometry(page, 'Photographs of volume one', folder);
   const sourceId = openBookId(page);
   const sourceUrl = page.url();
+
   const perspective = 'geometry.perspective';
   await toggleStepInWindow(page, perspective);
   expect(await isStepOn(page, perspective)).toBe(false);
+
   await page.getByTestId('profile-button').click();
   await page.getByTestId('profile-save-new').click();
   await page.getByLabel('Name of the profile').fill(PROFILE_NAME);
@@ -158,30 +161,36 @@ test('a reader copies a Geometry profile from another book and applies the indep
   expect(await isStepOn(page, perspective)).toBe(true);
   await openLibrary(page);
   await expect(cardsOf(page, PROFILE_NAME)).toHaveCount(0);
+
   await page.getByTestId('profile-other-book').click();
   const sources = page.getByLabel('Source book');
   await sources.selectOption(sourceId);
   await expect(page.getByTestId('source-profile')).toContainText(PROFILE_NAME);
   await expect(sources).toHaveValue(sourceId);
   await snap(page, 'source-profile');
+
   await page.getByTestId('copy-profile').click();
   await expect(page.getByTestId('profile-copy-notice')).toContainText(PROFILE_NAME);
   expect(openBookId(page)).toBe(destinationId);
   const copy = cardsOf(page, PROFILE_NAME);
   await expect(copy).toHaveCount(1);
+
   await copy.getByTestId('profile-apply-book').click();
   await expect(copy.getByTestId('profile-notice')).toContainText('Applied the profile');
   await snap(page, 'applied-copy');
+
   await closeLibrary(page);
   await page.reload();
   await expect(page.getByTestId('profile-button')).toContainText(PROFILE_NAME);
   expect(await isStepOn(page, perspective)).toBe(false);
   await openLibrary(page);
+
   const localName = 'Volume two only';
   await copy.getByTestId('profile-rename').click();
   await page.getByLabel('New name').fill(localName);
   await page.getByTestId('profile-rename-submit').click();
   await expect(cardsOf(page, localName)).toHaveCount(1);
+
   await page.goto(sourceUrl);
   await openLibrary(page);
   await expect(cardsOf(page, PROFILE_NAME)).toHaveCount(1);

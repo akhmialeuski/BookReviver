@@ -254,8 +254,10 @@ describe('ProfileLibrary', () => {
       };
       sdk.exporter.mockResolvedValue({ data: snapshot });
       sdk.importer.mockResolvedValue({ data: profile('copy', { name: snapshot.name }) });
+
       await render();
       expect(sdk.books).not.toHaveBeenCalled();
+
       await chooseSource();
       expect(sdk.books).toHaveBeenCalledWith(
         expect.objectContaining({ query: { page: 1, size: BOOKS_PAGE_SIZE } }),
@@ -265,8 +267,10 @@ describe('ProfileLibrary', () => {
       );
       expect(all('source-profile')).toHaveLength(PROFILES.length);
       expect(byId('profile-rename')).toBeNull();
+
       await click(byId('copy-profile'));
       await flush();
+
       expect(sdk.exporter).toHaveBeenCalledWith(
         expect.objectContaining({
           path: { book_id: source.id, profile_id: PROFILES[0]?.id },
@@ -278,6 +282,7 @@ describe('ProfileLibrary', () => {
           body: snapshot,
         }),
       );
+
       expect(files.save).not.toHaveBeenCalled();
       expect(sdk.apply).not.toHaveBeenCalled();
       expect(byId('profile-copy-notice')?.textContent).toContain(snapshot.name);
@@ -287,8 +292,10 @@ describe('ProfileLibrary', () => {
       sdk.exporter.mockRejectedValue(new Error('Source removed'));
       await render();
       await chooseSource();
+
       await click(byId('copy-profile'));
       await flush();
+
       expect(sdk.importer).not.toHaveBeenCalled();
       expect(byId('copy-profile')).not.toBeNull();
       expect(byId('profile-copy-notice')).toBeNull();
@@ -399,6 +406,7 @@ describe('ProfileLibrary', () => {
       sdk.books.mockResolvedValue({ data: { items: [current], pages: 1 } });
       await render();
       await click(byId('profile-other-book'));
+
       expect(container.textContent).toContain('There are no other books');
       expect(sdk.list).toHaveBeenCalledTimes(1);
     });
@@ -412,8 +420,10 @@ describe('ProfileLibrary', () => {
           pages: 2,
         },
       }));
+
       await render();
       expect(cardOf(last.name)).toBeDefined();
+
       await chooseSource();
       expect(all('source-profile').at(-1)?.textContent).toContain(last.name);
     });

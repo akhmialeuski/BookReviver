@@ -45,17 +45,21 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
   const profiles = useProfiles(bookId, undefined);
   const processors = useProcessors();
   const importer = useImportProfile(bookId);
+
   const [tab, setTab] = useState<Tab>(book.processing.stage);
+  const [kind, setKind] = useState<RecipeKind>(book.processing.recipe?.kind ?? 'text');
+
   const [copyOpen, setCopyOpen] = useState(false);
   const [copied, setCopied] = useState<RecipeProfileSchema | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
-  const [kind, setKind] = useState<RecipeKind>(book.processing.recipe?.kind ?? 'text');
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<FileProblem | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
+
   const titles = new Map(
     (processors.data ?? []).map((processor) => [processor.key, processor.title]),
   );
+
   const all = profiles.data ?? [];
   const stages = stagesOf(all, book.processing.stage);
   const tabs: Tab[] = [...stages, ALL];

@@ -211,8 +211,10 @@ class TestProfiles:
         foreign = await store_book(fx_catalogue(), make_record(), owner=owner, databases=fx_databases())
         profile = await _store_profile(fx_databases, foreign, make_recipe_profile())
         path = f'{BOOKS_PATH}/{foreign}/recipe-profiles'
+
         listing = await fx_client.get(path)
         snapshot = await fx_client.get(f'{path}/{profile.id}/{EXPORT_SUFFIX}')
+
         assert (listing.status_code, snapshot.status_code) == (status.HTTP_404_NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
     async def test_profile_is_created_listed_renamed_and_deleted(
