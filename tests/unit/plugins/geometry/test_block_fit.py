@@ -124,6 +124,7 @@ class TestRepresentativeBlock:
             for width, height in pages:
                 cost = sum(abs(width - w) + abs(height - h) for w, h in pages)
                 candidates.append((cost, -width * height, -width, (width, height)))
+
             expected = min(candidates)[-1]
             assert representative_block(boxes=pages) == expected
             assert representative_block(boxes=pages[::-1]) == expected

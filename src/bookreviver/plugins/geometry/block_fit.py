@@ -37,11 +37,13 @@ def _deviations(extents: Sequence[int]) -> dict[int, int]:
     previous = ordered[0]
     distance = sum(ordered) - len(ordered) * previous
     costs: dict[int, int] = {}
+
     for left, value in enumerate(ordered):
         right = len(ordered) - left
         distance += (value - previous) * (left - right)
         costs[value] = distance
         previous = value
+
     return costs
 
 
@@ -58,6 +60,7 @@ def representative_block(boxes: Sequence[Dimensions]) -> Dimensions:
     # Two sorted sweeps avoid a quadratic matrix of pairwise distances.
     widths = _deviations(extents=[round(width) for width, _ in boxes])
     heights = _deviations(extents=[round(height) for _, height in boxes])
+
     # On a tie prefer more space for print, then width, independent of page order.
     return min(
         boxes,
