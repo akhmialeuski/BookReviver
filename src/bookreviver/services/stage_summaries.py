@@ -156,9 +156,11 @@ class StageSummaries:
             pages = repos.pages.list_window(request)
             window = repos.page_stages.list_for_pages([page.id for page in pages.items])
             records = {record.page_id: record for record in window if record.stage is stage}
+
             head_ids = {record.head_version_id for record in records.values() if record.head_version_id is not None}
             heads = {version.id: version for version in repos.page_versions.list_by_ids(head_ids)}
             markers = self._markers(repos, heads.values())
+
             steps = (
                 {}
                 if step_id is None
@@ -166,11 +168,13 @@ class StageSummaries:
                     repos, pages, records, heads
                 )
             )
+
             # Only pages without a picture at the requested position need
             # earlier stages. Reuse this transaction's window for those pages.
             pictures = self._pictures(records=records, heads=heads, steps=steps)
             missing = [page.id for page in pages.items if page.id not in pictures]
             pictures.update(BookContent(repos).pages.inputs(stage, missing, records=window))
+
             rows: list[StageRow] = []
             for page in pages.items:
                 record = records.get(page.id)
@@ -180,6 +184,7 @@ class StageSummaries:
                 if record is None:
                     rows.append(StageRow(page_id=page.id, kind=page.recipe_kind, step=step, picture=picture))
                     continue
+
                 rows.append(
                     StageRow(
                         page_id=page.id,
@@ -194,6 +199,7 @@ class StageSummaries:
                         picture=picture,
                     )
                 )
+
             return Slice(items=rows, total=pages.total)
 
         return await book.read(work)

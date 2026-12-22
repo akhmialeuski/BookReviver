@@ -1,15 +1,9 @@
 import { EraserIcon } from 'lucide-react';
-import {
-  BRUSH_MAX_PERCENT,
-  BRUSH_MIN_PERCENT,
-  BRUSH_STEP_PERCENT,
-  useBrushPercent,
-} from '@/features/editors/brush';
+import { BrushSize } from '@/features/editors/BrushStrokes';
 import type { PanelProps } from '@/features/editors/types';
 import type { BrushShape } from '@/features/processing/shapes';
 import { MESSAGES } from '@/shared/messages';
 import { Button } from '@/shared/ui/button';
-import { Slider } from '@/shared/ui/slider';
 
 /**
  * The part of the brush editor in the panel: the size of the brush, and the button that takes every stroke back.
@@ -18,25 +12,9 @@ import { Slider } from '@/shared/ui/slider';
 const labels = MESSAGES.editors.brush;
 
 export function BrushPanel({ shape, onCommit }: PanelProps<BrushShape>): React.JSX.Element {
-  const [percent, setPercent] = useBrushPercent();
   return (
     <div className="grid basis-full gap-2" data-testid="brush-panel">
-      <div className="grid gap-1 text-sm">
-        <span className="font-medium">{labels.size}</span>
-        <div className="flex items-center gap-3">
-          <Slider
-            min={BRUSH_MIN_PERCENT}
-            max={BRUSH_MAX_PERCENT}
-            step={BRUSH_STEP_PERCENT}
-            value={[percent]}
-            thumbLabel={labels.size}
-            onValueChange={([next]) => next !== undefined && setPercent(next)}
-          />
-          <span className="w-44 shrink-0 text-muted-foreground" data-testid="brush-size">
-            {labels.sizeValue(percent)}
-          </span>
-        </div>
-      </div>
+      <BrushSize />
       <Button
         variant="outline"
         size="sm"

@@ -68,6 +68,7 @@ class StepRows:
         """
         if not pages.items:
             return {}
+
         recipes = {recipe.id: recipe for recipe in repos.recipes.list_for_stage(self._stage)}
         key = next(
             (
@@ -80,10 +81,12 @@ class StepRows:
         )
         if key is None:
             raise NotFoundError(self._step_id)
+
         measure = next((spec.measure for spec in self._processors.specs() if spec.key == key), None)
         if measure is None:
             placed = self._place(repos, [page.id for page in pages.items], recipes, records, heads)
             return {page.id: placed[page.id] for page in pages.items}
+
         # A median always describes the whole book. When the strip already
         # holds every page, its records and heads are that exact population.
         if len(pages.items) < pages.total:
@@ -94,6 +97,7 @@ class StepRows:
                     {record.head_version_id for record in records.values() if record.head_version_id is not None}
                 )
             }
+
         ids = {page.id for page in pages.items} | set(records)
         placed = self._place(repos, list(ids), recipes, records, heads)
         median = self._median(measure, placed.values())
@@ -178,9 +182,9 @@ class StepRows:
         :rtype: tuple[dict[PageVersionId, list[PageVersion]], dict[PageVersionId, PageVersion]]
         """
         chains = {head.id: [head] for head in heads}
-        seen = {head.id: {head.id} for head in heads}
         before: dict[PageVersionId, PageVersion] = {}
         walking = {head.id: head for head in heads}
+
         while walking:
             inputs = {
                 version.id: version
@@ -188,20 +192,23 @@ class StepRows:
                     {first.input_id for first in walking.values() if first.input_id is not None}
                 )
             }
+
             ahead: dict[PageVersionId, PageVersion] = {}
             for head_id, first in walking.items():
                 earlier = None if first.input_id is None else inputs.get(first.input_id)
                 if earlier is None:
                     continue
-                if earlier.stage is first.stage and earlier.id not in seen[head_id]:
-                    seen[head_id].add(earlier.id)
+
+                if earlier.stage is first.stage:
                     chains[head_id].append(earlier)
                     ahead[head_id] = earlier
                 else:
                     before[head_id] = earlier
+
             walking = ahead
-        # Backward traversal with constant-time ID membership and one
-        # reversal keeps deep recipes linear in the number of versions.
+
+        # The walk goes from the last step to the first, so each chain is turned to put the first step first
         for chain in chains.values():
             chain.reverse()
+
         return chains, before

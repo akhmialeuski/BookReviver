@@ -1,23 +1,27 @@
 # Correcting paper on a single page
 
-Open **Background → Paper and illumination** and scroll to **This page**.
+Open **Background > Paper and illumination** and scroll to **This page**.
 The tools use the input to this step. Run Geometry and Layout before choosing a sample.
-If you change the crop or scale later, check the positions again.
+If you change the crop or scale later, check the strokes again.
 
-* **Pick paper colour** samples one pixel. Click an unprinted area away from shadows,
-  stains and text. The page stores the location and reads the colour again on each run.
-  A reduced preview can mix adjacent pixels. Check the full result near fine details.
+* **Pick paper colour** reads the colour of one pixel of the picture shown and pins it on
+  the page: the page's **Paper** becomes **A colour you pick** with that colour. Click an
+  unprinted area away from shadows, stains and text. The colour is read once, so a later
+  crop that moves the page does not change it. The picture shown is a compressed copy of
+  the input, so the colour can differ from the scan by a few levels.
 * **Protect ink** keeps the original scan under the green stroke. Use it for marginalia,
   faint accents or a stamp that Layout missed. Include only the detail you need.
   The brush preserves any dirt or shadow inside its footprint too.
 * **Clean stain** replaces everything under the red stroke with the target paper colour.
   It can erase letters and artwork. Reduce the brush diameter for small spots.
-* Click for a dot or drag to draw. At a crossing the last stroke wins. **Undo stroke**
-  removes the latest stroke. **Use recipe colour** clears the sample and keeps both brushes.
+* Click for a dot or drag to draw. At a crossing the last stroke wins. A stroke that reaches
+  past the edge of the page is cut at the edge. **Undo stroke** removes the latest stroke.
+  **Use recipe colour** takes the picked colour back from the page and keeps both brushes.
 
 The brushes take precedence over picture polygons. Corrected pixels stay out of the
-illumination estimate. A page with a picked sample also stays out of the automatic
-book colour calculation. Running Background on all pages reuses each page's own edits.
+illumination estimate. A page with a picked colour gives no paper sample, so it also stays
+out of the automatic book colour calculation. Running Background on all pages reuses each
+page's own edits and settings.
 
 For a colour stamp in Cleanup, choose **Mixed**, enable **Use picture zones from Layout
 and Background** and turn on **Keep original picture colours**. With colour preservation

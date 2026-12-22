@@ -44,9 +44,11 @@ test('a collection deletes the results a run replaced and keeps the good and the
   test.setTimeout(SCENARIO_TIMEOUT_MS);
   const folder = await writePagesFolder(PAGES);
   const entries = page.locator(RESULT_ROWS);
+
   let bookId = '';
   let pageId = '';
   let bookPath = '';
+
   let good: string;
   let unmarked: string;
   let commented: string;
@@ -123,14 +125,17 @@ test('a collection deletes the results a run replaced and keeps the good and the
     bookId = openBookId(page);
     bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     [pageId = ''] = await pageIds(page);
+
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
+
     // The import leaves jobs behind it, and a run asked for while they last is refused
     await waitForIdleJobs(page, bookId);
     await runPages(page);
     await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
       timeout: RUN_TIMEOUT_MS,
     });
+
     await page.getByTestId('strip-page').first().click();
     // The results are in the history that ends the panel, which is collapsed until it is opened
     await openTimeline(page);
@@ -165,9 +170,11 @@ test('a collection deletes the results a run replaced and keeps the good and the
       { headers: await changeHeaders(page), data: { mark: null, comment: '' } },
     );
     expect(response.ok()).toBe(true);
+
     const report = await collectable();
     expect(report.versions).toBeGreaterThanOrEqual(1);
     expect(report.size_bytes).toBeGreaterThan(0);
+
     await openClearing();
     const noun = report.versions === 1 ? 'result' : 'results';
     await expect(page.getByRole('dialog')).toContainText(`${report.versions} old ${noun}`);
@@ -179,8 +186,10 @@ test('a collection deletes the results a run replaced and keeps the good and the
     await page.getByTestId('clear-old-results-submit').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await waitForIdleJobs(page, bookId);
+
     expect(await statusOf(good)).toBe(404);
     expect(await collectable()).toMatchObject({ versions: 0 });
+
     await openResults();
     await expect.poll(listed, { timeout: RUN_TIMEOUT_MS }).toEqual([latest, commented]);
     await snap(page, 'retained-results');

@@ -234,7 +234,7 @@ def _restore_sheet(
 
     :param image: Placed page.
     :type image: Samples
-    :param corrections: Final artwork mask.
+    :param corrections: Artwork and brush masks of the page.
     :type corrections: Corrections
     :param params: Target surface and margin policy.
     :type params: PaperParams
@@ -282,6 +282,7 @@ def _restore_sheet(
     cv2.copyTo(image, protected, page)
     if corrections.cleared is not None:
         np.copyto(page, tone, where=corrections.cleared[..., None].astype(np.bool_))
+
     return page, sample
 
 
@@ -311,7 +312,7 @@ class Paper(ModelProcessor):
         :type step_input: StepInput
         :returns: Restored page.
         :rtype: StepResult
-        :raises ConflictError: If the input is missing.
+        :raises ConflictError: If the input is missing or a stroke of the paper tools no longer fits the page.
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
@@ -325,9 +326,6 @@ class Paper(ModelProcessor):
         stored = facts.get(VersionData.PICTURE_REGIONS)
         found = Regions.from_data(stored) if isinstance(stored, dict) else Regions()
         corrections = Corrections.of(image, found, step_input)
-        if corrections.colour:
-            # A picked page has its own tone and must not vote for the common book colour.
-            params = params.model_copy(update={'surface': PaperSurface.SAMPLE, 'colour': corrections.colour})
 
         frame = content_frame_of(facts)
         page, sample = _restore_sheet(image, corrections, params, step_input, frame)

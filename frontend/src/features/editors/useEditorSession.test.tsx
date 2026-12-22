@@ -17,11 +17,13 @@ import {
   scan,
   spread,
   step,
+  stepSettings,
   version,
 } from '@/features/processing/fixtures';
 import { usePageHistory } from '@/features/processing/historyQueries';
 import { joinRows, type StripItem } from '@/features/processing/strip';
 import { ProblemError } from '@/shared/http/problem';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * The page editor of a stage as the screen sees it: when there is one, what a save sends and when the stage is run
@@ -52,6 +54,7 @@ const sdk = vi.hoisted(() => ({
   versions: vi.fn(),
   settings: vi.fn(),
   putSetting: vi.fn(),
+  removeSetting: vi.fn(),
   history: vi.fn(),
   preview: vi.fn(),
   job: vi.fn(),
@@ -68,6 +71,7 @@ vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   listBookJobsApiV1BooksBookIdJobsGet: sdk.jobs,
   listSettingsApiV1BooksBookIdPagesPageIdSettingsStageGet: sdk.settings,
   putValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePut: sdk.putSetting,
+  deleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDelete: sdk.removeSetting,
   listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGet: sdk.history,
   previewStepApiV1BooksBookIdStagesStagePreviewPost: sdk.preview,
   readJobApiV1BooksBookIdJobsJobIdGet: sdk.job,
@@ -323,26 +327,35 @@ describe('useEditorSession', () => {
         disconnect(): void {}
       },
     );
+
     for (const mock of Object.values(sdk)) {
       mock.mockReset();
     }
+
     handed.line = { start: { x: 10, y: 0 }, end: { x: 12, y: 600 } };
+
     sdk.edits.mockResolvedValue(listOf());
     sdk.put.mockResolvedValue({ data: edit({}) });
     sdk.remove.mockResolvedValue({ data: undefined });
     sdk.run.mockResolvedValue({ data: JOB });
     sdk.undo.mockResolvedValue(undone('hand'));
     sdk.jobs.mockResolvedValue(jobsOf());
+
     sdk.settings.mockResolvedValue({
       data: { items: [], total: 0, page: 1, size: 50, pages: 1 },
     });
     sdk.putSetting.mockResolvedValue({
       data: { batch_id: 'batch', changes: [] },
     });
+    sdk.removeSetting.mockResolvedValue({
+      data: { batch_id: 'batch', changes: [] },
+    });
+
     sdk.versions.mockResolvedValue({ data: { items: [], total: 0, page: 1, size: 50, pages: 1 } });
     sdk.history.mockResolvedValue({ data: { items: [], total: 0, page: 1, size: 100, pages: 1 } });
     sdk.preview.mockResolvedValue({ data: JOB });
     sdk.job.mockResolvedValue({ data: JOB });
+
     session = null;
     container = document.createElement('div');
     document.body.append(container);
@@ -1365,6 +1378,73 @@ describe('useEditorSession', () => {
       await settle();
 
       expect(session?.steps.map((entry) => entry.manual)).toEqual([true, false, false]);
+    });
+  });
+
+  describe('with the paper tools of the Background stage', () => {
+    const PAPER_STEP = 'id-background.paper';
+    const paper = recipe('p', { stage: 'background', steps: [step('background.paper')] });
+
+    const PAPER_STATE = processing({
+      stage: 'background',
+      catalogue: [
+        processor('background.paper', {
+          stage: 'background',
+          editor: 'regions',
+          paper_tools: true,
+        }),
+      ],
+      recipe: paper,
+      recipes: [paper],
+    });
+
+    const picked = { surface: 'sample', colour: '#b09070' };
+
+    beforeEach(() => {
+      sdk.settings.mockResolvedValue({
+        data: {
+          items: [stepSettings(PAPER_STEP, { params: picked, effective: picked })],
+          total: 1,
+          page: 1,
+          size: 50,
+          pages: 1,
+        },
+      });
+    });
+
+    async function takeBackThePick(): Promise<void> {
+      await render({ state: PAPER_STATE, focusStepId: PAPER_STEP });
+      await settle();
+
+      const reset = [...container.querySelectorAll('button')].find(
+        (button) => button.textContent === MESSAGES.editors.paper.reset,
+      );
+      await act(async () => reset?.click());
+      await settle();
+      await settle();
+    }
+
+    it('takes the picked fields back one after another and runs the stage once', async () => {
+      await takeBackThePick();
+
+      expect(sdk.removeSetting.mock.calls.map(([options]) => options.path.name)).toEqual([
+        'surface',
+        'colour',
+      ]);
+      expect(sdk.run).toHaveBeenCalledTimes(1);
+      expect(session?.error).toBeNull();
+    });
+
+    it('stops at the first write that fails, says why and runs nothing', async () => {
+      sdk.removeSetting.mockRejectedValueOnce(
+        new ProblemError('The book is closed.', 409, null, []),
+      );
+
+      await takeBackThePick();
+
+      expect(sdk.removeSetting).toHaveBeenCalledTimes(1);
+      expect(sdk.run).not.toHaveBeenCalled();
+      expect(session?.error).toBe('The book is closed.');
     });
   });
 

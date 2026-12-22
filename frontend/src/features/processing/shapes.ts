@@ -76,6 +76,17 @@ export const ZoneMode = {
 /** One mode of a zone (derived from {@link ZoneMode}). */
 export type ZoneMode = (typeof ZoneMode)[keyof typeof ZoneMode];
 
+/** What a brush stroke of the paper tools does to the pixels under it. */
+export const PaperAction = {
+  /** The stroke keeps the original pixels of the scan. */
+  Protect: 'protect',
+  /** The stroke paints the pixels with the colour of the paper. */
+  Clean: 'clean',
+} as const;
+
+/** One action of a paper brush (derived from {@link PaperAction}). */
+export type PaperAction = (typeof PaperAction)[keyof typeof PaperAction];
+
 /** A polygon the reader drew, or the step found, on the page: a rectangle is one of four points. */
 export interface ZoneShape {
   mode: ZoneMode;
@@ -126,16 +137,17 @@ export interface RegionsShape {
   blocks?: LayoutBlock[];
   /** Whether the step finds the other blocks again on a rerun. Set only with at least one pinned block. */
   refreshBlocks?: boolean;
-  paperPoint?: Point;
+  /** The protect and clean strokes of the paper tools in the order they were drawn, the last one winning. */
   paperMarks?: PaperMark[];
   zones: ZoneShape[];
 }
 
-/** One stroke of the brush of the eraser: the path of its centre and the radius it paints round it, in image pixels. */
+/** A protect or clean stroke of the paper tools, in the pixels of the step input. */
 export interface PaperMark extends StrokeShape {
-  mode: ZoneMode;
+  mode: PaperAction;
 }
 
+/** One stroke of the brush of the eraser: the path of its centre and the radius it paints round it, in image pixels. */
 export interface StrokeShape {
   radius: number;
   points: Point[];
@@ -351,23 +363,21 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
   if (!zones.every((zone) => zone !== null)) return null;
 
   const result: RegionsShape = { zones };
-  if (geometry?.paper_point !== undefined) {
-    const point = pointOf(geometry.paper_point);
-    if (!point) return null;
-    result.paperPoint = point;
-  }
+
   if (geometry?.paper_marks !== undefined) {
     const marks = geometry.paper_marks;
     if (!Array.isArray(marks)) return null;
+
     result.paperMarks = [];
     for (const item of marks) {
       const record = recordOf(item);
-      const mode = Object.values(ZoneMode).find((candidate) => candidate === record?.mode);
+      const mode = Object.values(PaperAction).find((candidate) => candidate === record?.mode);
       const stroke = readBrush({ strokes: [item] })?.strokes[0];
       if (!mode || !stroke) return null;
       result.paperMarks.push({ ...stroke, mode });
     }
   }
+
   if (geometry?.blocks === undefined) return result;
   const blocks = readBlocks(geometry.blocks);
   if (blocks === null) return null;
@@ -378,7 +388,6 @@ export function readRegions(geometry: Geometry | null): RegionsShape | null {
 /** Write the zones the way the server reads them. */
 export function writeRegions(regions: RegionsShape): Geometry {
   return {
-    ...(regions.paperPoint ? { paper_point: regions.paperPoint } : {}),
     ...(regions.paperMarks?.length ? { paper_marks: regions.paperMarks } : {}),
     ...(regions.blocks === undefined
       ? {}

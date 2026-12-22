@@ -15,6 +15,8 @@ from bookreviver.domain.geometry import (
     LayoutRegion,
     Line,
     Mesh,
+    PaperAction,
+    PaperMark,
     Point,
     Quad,
     Rect,
@@ -53,6 +55,10 @@ PIN: LayoutRegion = LayoutRegion(
 )
 # Doubling the size, as a page is made at twice its resolution
 DOUBLING: tuple[float, ...] = (2, 0, 0, 0, 2, 0, 0, 0, 1)
+# A paper stroke that cleans a stain, as the paper tools of Background draw it on the full page
+PAPER: Regions = Regions(
+    paper_marks=(PaperMark(mode=PaperAction.CLEAN, points=(Point(x=40, y=60), Point(x=80, y=60)), radius=8),)
+)
 # The right half of the spread starts 1100 px from the left edge
 RIGHT_HALF: tuple[float, ...] = (1, 0, -1100, 0, 1, 0, 0, 0, 1)
 # A rotation by 30 degrees counter-clockwise about the origin of a canvas, then a shift of the canvas
@@ -181,6 +187,7 @@ class TestGeometryFromData:
             Regions(),
             Regions(zones=(ZONE_ADD, ZONE_REMOVE)),
             Regions(blocks=(PIN,), refresh_blocks=True),
+            PAPER,
             BrushStrokes(),
             BrushStrokes(strokes=(STROKE, Stroke(radius=2, points=(Point(x=5, y=5),)))),
         ],
@@ -196,6 +203,7 @@ class TestGeometryFromData:
             'no-zones',
             'zones',
             'pinned-blocks',
+            'paper-strokes',
             'no-strokes',
             'strokes',
         ],
@@ -348,6 +356,32 @@ class TestRegions:
             ),
             refresh_blocks=True,
         )
+
+    def test_scaling_the_regions_scales_every_paper_stroke_with_its_radius(self) -> None:
+        """Verify a paper stroke drawn on the full page is brought down to the pixels of a preview, radius included."""
+        half = PAPER.scaled(0.5)
+
+        assert half == Regions(
+            paper_marks=(PaperMark(mode=PaperAction.CLEAN, points=(Point(x=20, y=30), Point(x=40, y=30)), radius=4),)
+        )
+
+    def test_a_paper_stroke_with_an_unknown_action_is_rejected(self) -> None:
+        """Reject a brush action no editor sends, which the edit form turns into a refusal."""
+        data = {'zones': [], 'paper_marks': [{'radius': 1, 'points': [{'x': 0, 'y': 0}], 'mode': 'unknown'}]}
+
+        with pytest.raises(ValueError, match="'unknown'"):
+            geometry_from_data(EditorKind.REGIONS, data)
+
+    @pytest.mark.parametrize(('regions', 'marks'), [(PAPER, True), (Regions(zones=(ZONE_ADD,)), False)])
+    def test_only_paper_strokes_mark_the_picture_of_the_page(self, regions: Regions, *, marks: bool) -> None:
+        """Verify the regions that hold paper strokes say so, which keeps a carry-over from taking them.
+
+        :param regions: The regions under test.
+        :type regions: Regions
+        :param marks: Whether they belong to the picture of one page.
+        :type marks: bool
+        """
+        assert regions.marks_the_picture is marks
 
     def test_a_flag_that_is_not_a_bool_is_rejected(self) -> None:
         """Reject a truthy value in place of the flag, which the stored data would not match."""

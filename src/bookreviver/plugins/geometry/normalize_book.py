@@ -38,7 +38,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
 from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeTarget
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
-from bookreviver.plugins.geometry.block_fit import SheetConstraint, representative_block, smallest_block
+from bookreviver.plugins.geometry.block_fit import SheetConstraint, representative_frame, smallest_block
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -597,8 +597,9 @@ class BookSize:
         :rtype: Dimensions
         """
         coverage = float(selection.get(NormalizeParam.HEIGHT_COVERAGE, PERCENT))
+
         if selection.get(NormalizeParam.REPRESENTATIVE_BLOCK):
-            width, height = representative_block(boxes=text)
+            width, height = representative_frame(boxes=text)
         elif constraint is not None:
             # The fixed axis has already imposed its uniform reduction. Estimate
             # only the remaining axis from the projected boxes, without fitting twice.
@@ -610,6 +611,7 @@ class BookSize:
             width = self._text_extent(extents=[wide for wide, _ in text])
             heights = [tall * min(1.0, width / wide) for wide, tall in text]
             height = self._text_extent(extents=heights, coverage=coverage)
+
         return width, height
 
     def _block(

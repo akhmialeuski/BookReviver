@@ -33,6 +33,13 @@ class ZoneMode(LabeledStrEnum):
     REMOVE = 'remove', 'Not a picture'
 
 
+class PaperAction(LabeledStrEnum):
+    """What a brush stroke on the paper does to the pixels under it."""
+
+    PROTECT = 'protect', 'Protect ink'
+    CLEAN = 'clean', 'Clean stain'
+
+
 class EditorKind(LabeledStrEnum):
     """The editor a processor offers for the manual edit of its input."""
 
@@ -90,6 +97,16 @@ class Point:
         :rtype: dict[str, float]
         """
         return {'x': self.x, 'y': self.y}
+
+    def scaled(self, factor: float) -> Self:
+        """Return the point in the pixels of an image resized by a factor.
+
+        :param factor: Size of the new image over the size of the old one.
+        :type factor: float
+        :returns: The point with both coordinates multiplied by the factor.
+        :rtype: Self
+        """
+        return type(self)(x=self.x * factor, y=self.y * factor)
 
 
 @frozen(kw_only=True)
@@ -287,7 +304,7 @@ class Mesh:
         :returns: The mesh with every coordinate multiplied by the factor.
         :rtype: Self
         """
-        return type(self)(rows=tuple(tuple(Point(x=p.x * factor, y=p.y * factor) for p in row) for row in self.rows))
+        return type(self)(rows=tuple(tuple(p.scaled(factor) for p in row) for row in self.rows))
 
     def to_data(self) -> dict[str, list[list[dict[str, float]]]]:
         """Return the mesh as JSON data.
@@ -455,7 +472,7 @@ class Zone:
         :returns: The zone with every coordinate multiplied by the factor.
         :rtype: Self
         """
-        return type(self)(mode=self.mode, points=tuple(Point(x=p.x * factor, y=p.y * factor) for p in self.points))
+        return type(self)(mode=self.mode, points=tuple(p.scaled(factor) for p in self.points))
 
     def to_data(self) -> dict[str, Any]:
         """Return the zone as JSON data.
@@ -536,12 +553,13 @@ class Regions:
                   an empty tuple for a page they left with none, or None for a page whose blocks the step finds.
     :ivar refresh_blocks: Whether the step finds the other blocks of the page again on a rerun and keeps only the
                           ones the person corrected, which needs at least one of them.
+    :ivar paper_marks: The protect and clean strokes of the paper tools in the order they were drawn, a later stroke
+                       winning where it crosses an earlier one.
     """
 
     ZONES_KEY: ClassVar[str] = 'zones'
     BLOCKS_KEY: ClassVar[str] = 'blocks'
     REFRESH_BLOCKS_KEY: ClassVar[str] = 'refresh_blocks'
-    SAMPLE_KEY: ClassVar[str] = 'paper_point'
     MARKS_KEY: ClassVar[str] = 'paper_marks'
 
     editor: ClassVar[EditorKind] = EditorKind.REGIONS
@@ -549,7 +567,6 @@ class Regions:
     zones: tuple[Zone, ...] = ()
     blocks: tuple[LayoutRegion, ...] | None = None
     refresh_blocks: bool = field(default=False, validator=validators.instance_of(bool))
-    paper_point: Point | None = None
     paper_marks: tuple[PaperMark, ...] = ()
 
     def __attrs_post_init__(self) -> None:
@@ -559,6 +576,11 @@ class Regions:
         """
         if self.refresh_blocks and not self.blocks:
             raise ValueError(PINS_MISSING)
+
+    @property
+    def marks_the_picture(self) -> bool:
+        """Whether the regions hold paper strokes, which belong to the picture of one page."""
+        return bool(self.paper_marks)
 
     def scaled(self, factor: float) -> Self:
         """Return the zones in the pixels of an image resized by a factor.
@@ -582,9 +604,6 @@ class Regions:
             zones=tuple(zone.scaled(factor) for zone in self.zones),
             blocks=blocks,
             refresh_blocks=self.refresh_blocks,
-            paper_point=None
-            if self.paper_point is None
-            else Point(x=self.paper_point.x * factor, y=self.paper_point.y * factor),
             paper_marks=tuple(mark.scaled(factor) for mark in self.paper_marks),
         )
 
@@ -596,8 +615,6 @@ class Regions:
         """
         data: dict[str, Any] = {self.ZONES_KEY: [zone.to_data() for zone in self.zones]}
 
-        if self.paper_point is not None:
-            data[self.SAMPLE_KEY] = self.paper_point.to_data()
         if self.paper_marks:
             data[self.MARKS_KEY] = [mark.to_data() for mark in self.paper_marks]
 
@@ -629,7 +646,6 @@ class Regions:
             zones=tuple(Zone.from_data(zone) for zone in data[cls.ZONES_KEY]),
             blocks=blocks,
             refresh_blocks=data.get(cls.REFRESH_BLOCKS_KEY, False),
-            paper_point=Point(**data[cls.SAMPLE_KEY]) if cls.SAMPLE_KEY in data else None,
             paper_marks=tuple(PaperMark.from_data(mark) for mark in data.get(cls.MARKS_KEY, ())),
         )
 
@@ -667,26 +683,27 @@ class Stroke:
         """
         return cls(radius=data[cls.RADIUS_KEY], points=tuple(Point(**point) for point in data[cls.POINTS_KEY]))
 
+    def scaled(self, factor: float) -> Self:
+        """Return the stroke in the pixels of an image resized by a factor.
+
+        :param factor: Size of the new image over the size of the old one.
+        :type factor: float
+        :returns: The stroke with its path and radius multiplied by the factor.
+        :rtype: Self
+        """
+        return evolve(self, points=tuple(p.scaled(factor) for p in self.points), radius=self.radius * factor)
+
 
 @frozen(kw_only=True)
 class PaperMark(Stroke):
-    """An ordered correction on the paper layer.
+    """A protect or clean stroke of the paper tools, in the pixels of the step input.
 
-    :ivar mode: Add protection or remove ink under the stroke.
+    :ivar mode: What the stroke does to the pixels under it.
     """
 
-    mode: ZoneMode
+    MODE_KEY: ClassVar[str] = 'mode'
 
-    def scaled(self, factor: float) -> Self:
-        """Map the path and radius together to a preview.
-
-        :param factor: Ratio of image widths.
-        :type factor: float
-        :returns: A mark in raster coordinates.
-        :rtype: Self
-        """
-        points = tuple(Point(x=p.x * factor, y=p.y * factor) for p in self.points)
-        return evolve(self, points=points, radius=self.radius * factor)
+    mode: PaperAction
 
     @override
     def to_data(self) -> dict[str, Any]:
@@ -695,7 +712,7 @@ class PaperMark(Stroke):
         :returns: Edit fields in page pixels.
         :rtype: dict[str, Any]
         """
-        return {**super().to_data(), Zone.MODE_KEY: self.mode.value}
+        return {**super().to_data(), self.MODE_KEY: self.mode.value}
 
     @classmethod
     @override
@@ -708,7 +725,7 @@ class PaperMark(Stroke):
         :rtype: Self
         """
         stroke = Stroke.from_data(data)
-        return cls(mode=ZoneMode(data[Zone.MODE_KEY]), points=stroke.points, radius=stroke.radius)
+        return cls(mode=PaperAction(data[cls.MODE_KEY]), points=stroke.points, radius=stroke.radius)
 
 
 @frozen(kw_only=True)

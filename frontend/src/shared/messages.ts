@@ -1623,7 +1623,11 @@ export const MESSAGES = {
         quad: 'Four corners set by hand',
         mesh: 'Mesh set by hand',
         mask: 'Mask painted by hand',
-        regions: (count: number) => `${count} ${pluralize(count, 'region', 'regions')}`,
+        regions: (zones: number, strokes = 0) =>
+          [
+            `${zones} ${pluralize(zones, 'region', 'regions')}`,
+            ...(strokes > 0 ? [`${strokes} paper ${pluralize(strokes, 'stroke', 'strokes')}`] : []),
+          ].join(', '),
         unknown: 'Set by hand',
       },
       failed: 'The history of this page could not be read.',
@@ -1779,12 +1783,13 @@ export const MESSAGES = {
       sample: 'Pick paper colour',
       protect: 'Protect ink',
       clear: 'Clean stain',
-      undo: 'Undo stroke',
+      undo: (count: number) => `Undo stroke (${count})`,
       reset: 'Use recipe colour',
-      hint: 'Pick a point on unprinted paper. The step samples it from the input scan on each run.',
+      hint: 'Pick a point on unprinted paper. This page takes the colour of that pixel as its paper.',
       paint:
         'Drag over the page. Green keeps the original pixels. Red paints with the paper colour. The last stroke wins.',
-      sampled: (x: number, y: number) => `Paper sample at (${x}, ${y})`,
+      pickFailed: 'The colour of the picture could not be read. Pick the point again.',
+      sampled: (colour: string) => `Paper colour of this page: ${colour}`,
     },
     regions: {
       name: 'Picture zones',

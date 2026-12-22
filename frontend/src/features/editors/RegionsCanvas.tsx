@@ -251,7 +251,7 @@ export function RegionsCanvas({
             onDragEnd={editing.release}
           />
         ))}
-        <PaperLayer frame={frame} shape={shape} editing={editing} commit={onCommit} />
+        <PaperLayer frame={frame} image={scene.image} shape={shape} editing={editing} />
       </EditorLayer>
       {blocks && (
         <BlockToolbar

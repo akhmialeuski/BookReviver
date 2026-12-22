@@ -23,11 +23,13 @@ export function RegionsPanel({
       onCommit(addZone(shape, newZone(mode, size)));
     }
   };
+
   const entries = shape.zones.map((zone, place) => ({
     id: `zone-${place}`,
     place,
     name: labels.zoneName(zone.mode, place + 1),
   }));
+
   return (
     <div className="grid basis-full gap-2" data-testid="regions-panel">
       <PaperPanel shape={shape} commit={onCommit} />
