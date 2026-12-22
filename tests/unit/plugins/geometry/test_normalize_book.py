@@ -742,6 +742,9 @@ class TestRepresentativeSheet:
         assert mixed.by_the_book(current=settings) == template.by_the_book(current=settings)
         assert mixed.measured(current=settings) == template.measured(current=settings)
 
+        holding = mixed.by_the_book(current={**settings, NormalizeParam.REPRESENTATIVE_BLOCK: False})
+        assert mixed.by_the_book(current=settings)[NormalizeParam.PAGE_HEIGHT] < holding[NormalizeParam.PAGE_HEIGHT]
+
     def test_reference_and_note_limit_have_priority(self) -> None:
         """A chosen page overrides the vote and a protected note sets a lower bound."""
         settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True}

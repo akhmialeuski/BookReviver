@@ -1490,17 +1490,6 @@ class TestNormalizeMirroredSides:
         if alignment is HorizontalAlign.OUTER:
             assert left.left == edge
 
-    def test_representative_sheet_holds_only_the_ordinary_blocks(self) -> None:
-        """Size the book of the clean page as its ordinary blocks alone, lower than the sheet that holds every block."""
-        book = BookSize(measures=CLEAN_BOOK)
-
-        sized = book.by_the_book(current=REPRESENTATIVE)
-        ordinary = BookSize(measures=CLEAN_BOOK[:ORDINARY_COUNT]).by_the_book(current=REPRESENTATIVE)
-        holding = book.by_the_book(current={})
-
-        assert sized[NormalizeParam.PAGE_HEIGHT] == ordinary[NormalizeParam.PAGE_HEIGHT]
-        assert sized[NormalizeParam.PAGE_HEIGHT] < holding[NormalizeParam.PAGE_HEIGHT]
-
     def test_representative_book_keeps_regular_print_pixel_exact(self, fx_normalize: Processor, tmp_path: Path) -> None:
         """Render both sides of the representative sheet and compare every selected scan pixel.
 
