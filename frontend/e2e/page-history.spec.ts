@@ -552,7 +552,6 @@ test('a reader reads the changes and the results of a step in one timeline that 
       await expect(page.getByTestId('stale-summary')).toHaveText(
         '1 page out of date · history cleared',
       );
-      await expect(page.getByTestId('stale-banner')).toHaveCount(0);
 
       expect(row.version?.id).toBe(before.step.input_version?.id);
     };

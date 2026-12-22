@@ -211,7 +211,6 @@ test('a border of the content is dragged on Select content without the picture l
     // The automatic run can already be in progress when the save finishes.
     // Check the edit itself, not a transient notification before the run.
     await expect.poll(() => saves.length, { timeout: RUN_TIMEOUT_MS }).toBe(1);
-    await expect(page.getByTestId('stale-banner')).toHaveCount(0);
     await expectCanvasStill();
     await settled();
     await expectCanvasStill();

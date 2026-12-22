@@ -171,6 +171,7 @@ describe('RunControls', () => {
     ['processor', 'processor updated'],
     ['order', 'page order changed'],
     ['upstream', 'earlier result changed'],
+    ['page', 'kind, content or group changed'],
   ] as const)('names the recorded cause %s', (cause, message) => {
     render(
       processing(),
