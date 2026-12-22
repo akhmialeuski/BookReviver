@@ -14,7 +14,7 @@ if TYPE_CHECKING:
         PageVersionId,
     )
     from bookreviver.domain.stage_summaries import StageTally, StepTally
-    from bookreviver.domain.stages import Stage
+    from bookreviver.domain.stages import Stage, StaleReason
     from bookreviver.domain.versions import ProcessorRef
 
 
@@ -25,6 +25,10 @@ class PageStageRepository(KeyedRepository[PageStage, PageStageKey]):
     loses only that reference. Storing a record raises ``NotFoundError`` when its page, its head version or its recipe
     is not stored, and ``find`` returns None for a stage that has not run on the page.
     """
+
+    # Only the command knows whether identical writes came from an edit, undo or clear.
+    # This is transaction-local and never decides whether a record is stale.
+    stale_reason: StaleReason | None = None
 
     @abstractmethod
     def list_for_page(self, page_id: PageId) -> Sequence[PageStage]:

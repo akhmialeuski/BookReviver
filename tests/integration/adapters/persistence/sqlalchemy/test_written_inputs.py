@@ -227,7 +227,7 @@ class TestWrittenInputs:
         touched = await fx_watched.wrote(
             lambda repos, book_record: repos.book_record.update(evolve(book_record, updated_at=LATER))
         )
-        assert (checked, touched) == (WHOLE_BOOK, NOTHING)
+        assert (checked, touched) == (evolve(WHOLE_BOOK, processors_changed=True), NOTHING)
 
     async def test_versions_deleted_by_one_statement_say_the_whole_book(self, fx_watched: WatchedBook) -> None:
         """Verify a delete that does not name its pages is taken to reach any page, since it may empty a record.

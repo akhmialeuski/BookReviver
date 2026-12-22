@@ -313,7 +313,7 @@ class RecipeBook:
             steps=self.check(recipe.stage, draft.steps, order=draft.order),
             updated_at=datetime.now(UTC),
         )
-        repos.stale_reason = StaleReason.RECIPE
+        repos.page_stages.stale_reason = StaleReason.RECIPE
         repos.recipes.update(changed)
         return changed
 

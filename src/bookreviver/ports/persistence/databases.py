@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.stages import StaleReason, WrittenInputs
+    from bookreviver.domain.stages import WrittenInputs
 
 
 # How long, in seconds, a change waits for another change of the same book before it gives up with ``BookBusyError``
@@ -60,7 +60,6 @@ class CatalogueRepositories(ABC):
 class BookRepositories(ABC):
     """Every repository of one transaction of a book, which the work of ``BookDatabase.read`` and ``change`` receives.
 
-    :ivar stale_reason: What took the result out of date, when known.
     :ivar book_record: Repository of the record of the book, of this transaction.
     :ivar sources: Source repository of this transaction.
     :ivar scans: Scan repository of this transaction.
@@ -77,9 +76,6 @@ class BookRepositories(ABC):
     :ivar book_places: Repository of the place the reader left the book at, of this transaction.
     """
 
-    # Only the command knows whether identical writes came from an edit, undo or clear.
-    # This is transaction-local and never decides whether a record is stale.
-    stale_reason: StaleReason | None = None
     book_record: BookRecordRepository
     sources: SourceRepository
     scans: ScanRepository

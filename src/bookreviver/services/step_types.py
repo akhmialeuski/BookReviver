@@ -130,7 +130,7 @@ class StepRetyping:
             return ()
         book = self.repos.pages.order().page_ids
         leaving = self._pages_keeping_the_step(book)
-        self.repos.stale_reason = StaleReason.RECIPE
+        self.repos.page_stages.stale_reason = StaleReason.RECIPE
         change = self._write(processor_key, order)
         taking = self._pages_keeping_the_step(book)
         pages = [page_id for page_id in book if page_id in leaving or page_id in taking]

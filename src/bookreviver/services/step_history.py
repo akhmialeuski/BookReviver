@@ -109,7 +109,7 @@ class StepOnPage:
         :raises NotFoundError: If the book has no such page, or the step has no standing change with this identifier.
         :raises ConflictError: If a layer changed after the change that is taken back.
         """
-        self.repos.stale_reason = StaleReason.UNDO
+        self.repos.page_stages.stale_reason = StaleReason.UNDO
         return StepUndo(self, change_id).write()
 
     def clear(self) -> tuple[ClearedStep, Sequence[PageVersionId]]:
@@ -119,7 +119,7 @@ class StepOnPage:
         :rtype: tuple[ClearedStep, Sequence[PageVersionId]]
         :raises NotFoundError: If the book has no such page, or no recipe of the stage has the step.
         """
-        self.repos.stale_reason = StaleReason.CLEAR
+        self.repos.page_stages.stale_reason = StaleReason.CLEAR
         return StepClear(self).delete()
 
 
