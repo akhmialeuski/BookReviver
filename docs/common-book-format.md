@@ -99,3 +99,19 @@ With five 518 × 728 blocks, one 518 × 412 ending and three 518 × 917 selectio
 the default margins gave an 814 × 1213 sheet with full coverage and 814 × 1024 with the
 representative frame. An ordinary block retained its pixels on both sides of the spread.
 The taller selections retained about 79.47% of their size with no note reserve.
+
+## When a spot pulls the frame into the gutter
+
+In Geometry, open **Select content** and choose **By the blocks of ink and Docling Heron**.
+Run it on a sample page, then on the book before measuring the common sheet. Existing manual
+frames take precedence. The ink-only method keeps its previous behaviour.
+
+To group words into lines, the detector closes narrow gaps in the ink mask. This can join
+a stain to the first or last word. With Heron enabled, Select content checks the original
+ink of the retained blocks for empty columns. It can exclude an outer strip separated by
+white paper when the strip lies alongside body text and overlaps no detected region.
+The scan itself stays unchanged. A frame that excludes ink is marked for review because
+a handwritten note can look like an isolated stain.
+
+Check the result before accepting it. A stain that touches a letter or falls inside a
+detected paragraph can still widen the frame. Adjust the frame by hand in that case.

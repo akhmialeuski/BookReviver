@@ -19,13 +19,14 @@ from bookreviver.domain.sides import SheetEdge
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import Binarization, CropMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.crop import CropParams, FrameSearch
+from bookreviver.plugins.geometry.crop import Crop, CropParams, FrameSearch
 from bookreviver.plugins.kit.heron import Block
-from bookreviver.ports.processing import StepInput
+from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import INK, LINE_PITCH_PX, PAPER, WORD_HEIGHT_PX, save, text_page
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.images.synthetic import SHEET_SIZE_PX, draw_sheet
+from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -650,7 +651,7 @@ class TestCrop:
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.crop', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.RECT)
-        expect(spec.version == '6')
+        expect(spec.version == '7')
         assert_expectations()
 
     def test_parameters_stored_before_the_methods_existed_keep_the_blocks_of_ink(self, fx_crop: Processor) -> None:
@@ -820,3 +821,97 @@ class TestCropByLayout:
 
         assert protected == uncertain
         assert protected.left <= SIDE_STAIN.left
+
+    @pytest.mark.parametrize('side', [SheetEdge.LEFT, SheetEdge.RIGHT])
+    @pytest.mark.parametrize('binarization', [Binarization.OTSU, Binarization.ADAPTIVE])
+    def test_a_stain_joined_by_closing_does_not_move_the_frame(
+        self, fx_crop: Processor, tmp_path: Path, side: SheetEdge, binarization: Binarization
+    ) -> None:
+        """Compare the frame before and after a mark across a white gutter narrower than the closing kernel.
+
+        :param fx_crop: Content frame processor.
+        :type fx_crop: Processor
+        :param tmp_path: Directory for the generated scans.
+        :type tmp_path: Path
+        :param side: Edge carrying a stain.
+        :type side: SheetEdge
+        :param binarization: Method used to segment the ink.
+        :type binarization: Binarization
+        """
+        page = Image.new('L', LAYOUT_SCAN, PAPER)
+        pen = ImageDraw.Draw(page)
+        right = BODY_BOX.left + BODY_BOX.width
+        for top in range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX):
+            pen.rectangle((BODY_BOX.left, top, right, top + WORD_HEIGHT_PX), fill=INK)
+        body = Block(kind=BlockKind.TEXT, rect=BODY_BOX, score=None)
+        params = {METHOD: CropMethod.LAYOUT, BINARIZATION: binarization}
+        gap = WORD_HEIGHT_PX // 2
+        left = BODY_BOX.left - gap - SIDE_STAIN.width if side is SheetEdge.LEFT else right + gap
+        stain = Rect(left=left, top=SIDE_STAIN.top, width=SIDE_STAIN.width, height=SIDE_STAIN.height)
+        protected = Block(kind=BlockKind.PICTURE, rect=stain, score=None)
+        with patch(LAYOUT_DETECT, side_effect=([body], [body], [body, protected])):
+            clean = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path, params)
+            pen.rectangle(stain.pixel_bounds(*LAYOUT_SCAN), fill=INK)
+            scan = save(image=page, path=tmp_path / PAGE_NAME)
+            marked = run_on(fx_crop, scan, tmp_path, params)
+            picture = run_on(fx_crop, scan, tmp_path, params)
+        assert marked.data[VersionData.FRAME] == clean.data[VersionData.FRAME]
+        assert marked.review == ReviewReason.LOW_CONFIDENCE
+        assert picture.data[VersionData.FRAME] != clean.data[VersionData.FRAME]
+        assert picture.review is None
+
+    @pytest.mark.skipif(not HERON_MODEL.is_file(), reason=HERON_MISSING)
+    def test_a_stain_beside_real_type_leaves_the_placed_page_unchanged(
+        self, fx_normalize: Processor, tmp_path: Path
+    ) -> None:
+        """Run Heron, Select content and Margins on the same scan with and without a simulated binding stain.
+
+        :param fx_normalize: Margins processor.
+        :type fx_normalize: Processor
+        :param tmp_path: Output directory for the processed pages.
+        :type tmp_path: Path
+        """
+        crop = Crop()
+        crop.configure(ProcessorSettings(models_dir=MODELS_DIR))
+        params = {METHOD: CropMethod.LAYOUT}
+        # Fixture coordinates on book_clean_page.jpg. The dot is separated from the print by white
+        # paper, but the horizontal closing used to group the words bridges that gap.
+        binding_stain = (42, 697, 54, 709)
+        with Image.open(CLEAN_PAGE) as scan:
+            page = scan.convert('RGB')
+        ImageDraw.Draw(page).ellipse(binding_stain, fill='black')
+        marked = save(image=page, path=tmp_path / PAGE_NAME)
+        placed = []
+        for path in (CLEAN_PAGE, marked):
+            selected = run_on(crop, path, tmp_path, params)
+            assert selected.image == path
+            result = run_on(fx_normalize, path, tmp_path, {}, facts=selected.data)
+            assert result.image is not None
+            with Image.open(result.image) as rendered:
+                placed.append((selected.data[VersionData.FRAME], rendered.size, rendered.convert('RGB').tobytes()))
+        assert placed[0] == placed[1]
+
+    def test_a_stroke_outside_a_tight_layout_box_keeps_its_detached_dot(
+        self, fx_crop: Processor, tmp_path: Path
+    ) -> None:
+        """A narrow detection must not clip an overhanging letter or its disconnected mark.
+
+        :param fx_crop: Content frame processor.
+        :type fx_crop: Processor
+        :param tmp_path: Directory for the scan.
+        :type tmp_path: Path
+        """
+        page = Image.new('L', LAYOUT_SCAN, PAPER)
+        pen = ImageDraw.Draw(page)
+        baseline = SIDE_STAIN.top
+        overhang = BODY_BOX.left - WORD_HEIGHT_PX
+        pen.rectangle((overhang, baseline, BODY_BOX.left + BODY_BOX.width, baseline + WORD_HEIGHT_PX), fill=INK)
+        dot_top = baseline - WORD_HEIGHT_PX
+        pen.rectangle((overhang, dot_top, BODY_BOX.left - 1, baseline - WORD_HEIGHT_PX // 2), fill=INK)
+        scan = save(image=page, path=tmp_path / PAGE_NAME)
+        with patch(LAYOUT_DETECT, return_value=[Block(kind=BlockKind.TEXT, rect=BODY_BOX, score=None)]):
+            result = run_on(fx_crop, scan, tmp_path, {METHOD: CropMethod.LAYOUT})
+        frame = Rect.from_data(result.data[VersionData.FRAME])
+        assert frame.left <= overhang
+        assert frame.top <= dot_top
+        assert result.review is None
