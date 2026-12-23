@@ -262,10 +262,10 @@ class FrameSearch:
         )
 
         smeared = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel, iterations=SMEAR_ITERATIONS)
-        count, found, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=8)
+        _, found, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=8)
         labels = np.asarray(found, dtype=np.intp)
 
-        ink_per_block = np.bincount(labels.ravel(), weights=(ink > 0).ravel(), minlength=count)
+        ink_per_block = np.bincount(labels.ravel(), weights=(ink > 0).ravel(), minlength=len(stats))
         kept = (ink_per_block >= MIN_BLOCK_INK_SHARE * width * height) & (
             ink_per_block >= MIN_BLOCK_FILL * stats[:, cv2.CC_STAT_AREA]
         )
@@ -287,11 +287,45 @@ class FrameSearch:
                 excluded = bool((kept & ~supported).any())
                 kept &= supported
 
+            bands = self._separate_margins(ink=np.where(kept[labels], ink, 0), regions=regions)
+            if bands is not None:
+                return bands, float(bands[:, cv2.CC_STAT_AREA].sum()) / np.count_nonzero(ink), True
+
         return (
             np.asarray(stats[kept], dtype=np.int_),
             float(ink_per_block[kept].sum()) / np.count_nonzero(ink),
             excluded,
         )
+
+    def _separate_margins(self, ink: Samples, regions: tuple[Block, ...]) -> Indices | None:
+        """Split accidental bridges made by closing, without cutting through a column of original ink.
+
+        :param ink: Original ink belonging to retained blocks, before morphological closing.
+        :type ink: Samples
+        :param regions: Layout detections in the input coordinates.
+        :type regions: tuple[Block, ...]
+        :returns: Ink bounds and counts after removing isolated outer bands, or None to keep the original blocks.
+        :rtype: Indices | None
+        """
+        # Vertical projection (the X cut of XY-cut) gives an exact separator: a column with no ink
+        # anywhere on the page. A detached accent and its letter in the same columns stay together.
+        columns = np.flatnonzero(ink.any(axis=0))
+        cuts = np.flatnonzero(np.diff(columns) > 1) + 1
+        if not cuts.size:
+            return None
+        bounds = []
+        for band in np.split(columns, cuts):
+            start = int(band[0])
+            strip = ink[:, start : int(band[-1]) + 1]
+            _, top, width, height = cv2.boundingRect(strip)
+            bounds.append((start, top, width, height, np.count_nonzero(strip)))
+        stats = np.asarray(bounds, dtype=np.int_)
+        # Only trim outer bands. Preserve inter-column material and fall back to the block
+        # decision if the detector cannot vouch for any part of the print.
+        kept = np.flatnonzero(self._supported(stats=stats, regions=regions))
+        if not kept.size or (kept[0] == 0 and kept[-1] == len(stats) - 1):
+            return None
+        return stats[kept[0] : kept[-1] + 1]
 
     def _supported(self, stats: Indices, regions: tuple[Block, ...]) -> NDArray[np.bool_]:
         """Test lateral isolation by intersecting ink boxes with layout regions on the original scan.
@@ -446,7 +480,7 @@ class Crop(ModelProcessor, ModelUser):
     params_model = CropParams
     spec = ProcessorSpec(
         key='geometry.crop',
-        version='6',
+        version='7',
         title='Select content',
         summary='Finds the borders of the content and leaves the page as it is',
         stage=Stage.GEOMETRY,
