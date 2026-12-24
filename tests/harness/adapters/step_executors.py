@@ -19,14 +19,13 @@ from typing import TYPE_CHECKING, override
 from attrs import frozen
 
 from bookreviver.adapters.execution.process_pool import ProcessPoolStepExecutor, ThreadVariable
-from bookreviver.core.plugins import Processor
+from bookreviver.core.plugins import Processor, ProcessorCatalog
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import ProcessorSpec
 from bookreviver.domain.stages import Stage
 from bookreviver.ports.processing import StepInput, StepOutput, StepResult
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
-from tests.harness.fakes.processing import FakeCatalogue
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -235,14 +234,14 @@ class ForeignErrorProcessor(ProbeProcessor):
 class ProbeCatalogueSource:
     """Builds the catalogue of the processors above; a value, so it travels to a pool process."""
 
-    def __call__(self) -> FakeCatalogue:
+    def __call__(self) -> ProcessorCatalog:
         """Build the catalogue.
 
         :returns: A catalogue of a probe, a failing processor, a waiting one, one that reports the thread limits, one
                   that kills its process and one that raises an error that does not unpickle.
-        :rtype: FakeCatalogue
+        :rtype: ProcessorCatalog
         """
-        return FakeCatalogue(
+        return ProcessorCatalog(
             [
                 ProbeProcessor(),
                 FailingProcessor(),

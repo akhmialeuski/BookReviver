@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.anyio
 
-# The stages the fake catalogue of the kit has a processor for, which are available with the ones done by hand
+# The stages the catalogue of the kit has a processor for, which are available with the ones done by hand
 STAGES_WITH_A_PROCESSOR: frozenset[Stage] = frozenset({Stage.PAGE_SPLIT, Stage.GEOMETRY, Stage.CLEANUP})
 PAGE_KEYS: tuple[str, ...] = ('a0', 'a1', 'a2')
 FOURTH_KEY: str = 'a3'

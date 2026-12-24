@@ -2,6 +2,7 @@
 
 from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
+from unittest.mock import ANY, call
 from uuid import uuid4
 
 import pytest
@@ -27,6 +28,7 @@ from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.persistence import BookDatabase
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.adapters.counting import CountingBookDatabase
+from tests.harness.adapters.imaging import watched_writes
 from tests.harness.builders.domain import make_job, make_page, open_for
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.page_services import make_page_service
@@ -43,7 +45,6 @@ from tests.harness.builders.spreads import head_of, run_stage, stage_of
 from tests.harness.builders.stage_heads import seed_head
 from tests.harness.concurrency.held_steps import steps_held
 from tests.harness.concurrency.meanwhile import change_while_writing
-from tests.harness.fakes.processing import PREVIEW_TOKEN
 from tests.harness.fakes.processors import (
     FAILING_PARAMETER,
     RAN_KEY,
@@ -51,6 +52,7 @@ from tests.harness.fakes.processors import (
     AutoSplitProcessor,
     FakeProcessor,
 )
+from tests.harness.images.documents import JPEG_FORMAT, image_format
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -458,9 +460,10 @@ class TestRunStage:
         :type expected: Rendition
         """
         actor, book_id, page = await prepared_page(fx_kit, image_policy=policy)
-        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        with watched_writes(fx_kit.writer) as write:
+            await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         version = await head_of(fx_kit, book_id, page, Stage.GEOMETRY)
-        expect(fx_kit.writer.calls == [(expected, ColorMode.GRAY)])
+        expect(write.call_args_list == [call(ANY, ANY, full=expected, color_mode=ColorMode.GRAY)])
         expect(version.renditions is not None and version.renditions.full is expected)
         assert_expectations()
 
@@ -807,10 +810,10 @@ class TestPreviewStep:
         async with fx_kit.files.assets(book_id).readable(
             BookKeys.version_rendition(version, Rendition.PREVIEW)
         ) as file:
-            content = file.read_bytes()
+            preview_format = image_format(file)
         record = await found_stage(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)
         expect((version.state, fx_kit.fake.previews, fx_kit.fake.runs) == (VersionState.READY, 1, 0))
-        expect(content == PREVIEW_TOKEN)
+        expect(preview_format == JPEG_FORMAT)
         expect(record is None)
         assert_expectations()
 

@@ -15,8 +15,8 @@ from bookreviver.api.schemas.accounts import AccountRead
 from bookreviver.app.main import create_app
 from bookreviver.app.providers.accounts import SESSION_COOKIE
 from bookreviver.app.settings import OAuthClient
-from tests.harness.fakes.accounts import AUTH_PATH, CSRF_HEADER, ME_PATH
 from tests.harness.fakes.oauth import FAKE_CLIENT_ID, NO_EMAIL_CODE, SIGN_IN_EMAIL, FakeOAuth2
+from tests.harness.http.accounts import AUTH_PATH, CSRF_HEADER, ME_PATH
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from httpx_oauth.oauth2 import BaseOAuth2
 
     from bookreviver.app.settings import Settings
-    from tests.harness.fakes.accounts import RecordingMailer, Visitor
+    from tests.harness.http.accounts import MailLog, Visitor
 
 pytestmark = pytest.mark.anyio
 
@@ -149,15 +149,13 @@ class TestGoogleSignIn:
         return await client.get(f'{AUTH_PATH}/{GOOGLE}/callback', params=params, headers={CSRF_HEADER: ''})
 
     @patch(GOOGLE_HTTP_CLIENT, _google_client)
-    async def test_callback_creates_verified_account_and_signs_in(
-        self, fx_visitor: Visitor, fx_mailer: RecordingMailer
-    ) -> None:
+    async def test_callback_creates_verified_account_and_signs_in(self, fx_visitor: Visitor, fx_mail: MailLog) -> None:
         """Verify a first Google sign-in creates a verified account, signs it in and sends no mail.
 
         :param fx_visitor: Signed-out visitor of the application.
         :type fx_visitor: Visitor
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         """
         callback = await self._sign_in_with_google(fx_visitor.client)
         me = await fx_visitor.client.get(ME_PATH)
@@ -166,7 +164,7 @@ class TestGoogleSignIn:
         expect(SESSION_COOKIE in callback.cookies)
         expect(account.email == EMAIL)
         expect(account.is_verified is True)
-        expect(not fx_mailer.sent)
+        expect(not fx_mail.sent)
         assert_expectations()
 
     @patch(GOOGLE_HTTP_CLIENT, _google_client)

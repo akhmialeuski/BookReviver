@@ -1,9 +1,9 @@
-"""Building the processing services of a test over the test's database, the local asset store and fake processors.
+"""Building the processing services of a test over the test's database, the local asset store and test processors.
 
 ``ProcessingKit`` holds what the services of one test share, and builds a service, the jobs of the workers, the edit
 service or the page settings service over a new catalogue database, as a new request or job would get one. The processors
-are fakes that copy their input, and the writer of renditions copies the image it is given and writes token files, so
-no image library is needed to tell which files a version has and in which format its ``full`` was asked for.
+are test processors that copy their input, and the files of a version are written and cut by the libvips adapters the
+application builds.
 """
 
 from datetime import timedelta
@@ -13,6 +13,7 @@ from attrs import evolve
 from dishka import Provider, Scope, provide
 
 from bookreviver.adapters.ordering.fractional import FractionalOrderKeys
+from bookreviver.adapters.tracing.null import NullTracer
 from bookreviver.app.recipe_defaults import load_default_recipes
 from bookreviver.app.settings import ProcessingSettings
 from bookreviver.core.book import Book
@@ -48,6 +49,7 @@ from bookreviver.services.stage_summaries import StageSummaries
 from bookreviver.services.stage_upkeep import StageUpkeep
 from bookreviver.services.stage_work import StageEngine
 from bookreviver.services.steps import StepRunner
+from tests.harness.adapters.imaging import vips_renditions, vips_tiler
 from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.recording_events import RecordingEventBus
 from tests.harness.builders.domain import (
@@ -60,16 +62,11 @@ from tests.harness.builders.domain import (
     make_source,
     open_for,
 )
-from tests.harness.builders.page_services import FakeTiler, make_page_service
+from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.seeding import commit_account, store_book
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
-from tests.harness.fakes.processing import (
-    IMAGE_SIZE_PX,
-    FakeCatalogue,
-    FakeRenditionWriter,
-)
 from tests.harness.fakes.processors import CleanupProcessor, FakeProcessor
-from tests.harness.fakes.recording_tracer import RecordingTracer
+from tests.harness.images.documents import gray_jpeg
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -87,11 +84,14 @@ if TYPE_CHECKING:
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase, PageVersionRepository
     from bookreviver.ports.runtime import JobControl
+    from bookreviver.ports.tracing import Tracer
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.database import LocatedBookDatabases
     from tests.harness.builders.domain import BookOpener
 
-IMAGE_CONTENT: bytes = b'image'
+# The side of the image every seeded version holds, and the image itself: one gray tone, as the JPEG its key names
+IMAGE_SIZE_PX: int = 100
+IMAGE_CONTENT: bytes = gray_jpeg((IMAGE_SIZE_PX, IMAGE_SIZE_PX))
 PREVIEW_RETENTION_HOURS: int = 24
 PREVIEW_LONG_SIDE_PX: int = 2048
 # How many versions of one stage of a page the helper that reads them returns, which is more than any test makes
@@ -129,9 +129,9 @@ class ProcessingKit:
     :ivar fake: The fake geometry processor, which counts its runs and previews.
     :ivar cleanup: The fake cleanup processor.
     :ivar processors: The catalogue of the processors the services can run.
-    :ivar writer: The fake writer of renditions.
-    :ivar tiler: The fake tiler.
-    :ivar tracer: Tracer of the runs of the kit, which keeps the spans of the pages and steps they run.
+    :ivar writer: The libvips writer of the files of a version, as the application builds it.
+    :ivar tiler: The libvips tiler, as the application builds it.
+    :ivar tracer: Tracer of the runs of the kit, which times the pages and the steps they run.
     """
 
     def __init__(
@@ -141,6 +141,7 @@ class ProcessingKit:
         *,
         processors: Sequence[Processor] | None = None,
         defaults: DefaultRecipes = DEFAULTS,
+        tracer: Tracer | None = None,
     ) -> None:
         """Build the kit over the catalogue, the books and the files of the test.
 
@@ -156,6 +157,9 @@ class ProcessingKit:
         :type processors: Sequence[Processor] | None
         :param defaults: The recipes the stages start with.
         :type defaults: DefaultRecipes
+        :param tracer: Tracer of the runs, such as the tracer of ``fx_span_file`` for a test that reads the spans, or
+                       None for the null tracer.
+        :type tracer: Tracer | None
         """
         self._defaults = defaults
         self.database = database
@@ -168,12 +172,12 @@ class ProcessingKit:
         BookJobs.register(self.board.open)
         self.fake = FakeProcessor()
         self.cleanup = CleanupProcessor()
-        self.writer = FakeRenditionWriter()
-        self.tiler = FakeTiler()
-        self.tracer = RecordingTracer()
+        self.writer = vips_renditions()
+        self.tiler = vips_tiler()
+        self.tracer = NullTracer() if tracer is None else tracer
         # Pages a run processes at the same time, one unless a test sets more
         self.parallel_pages = 1
-        self.processors = FakeCatalogue(processors or [SplitNone(), self.fake, self.cleanup])
+        self.processors = ProcessorCatalog(processors or [SplitNone(), self.fake, self.cleanup])
         self._runner = StepRunner(
             executor=InProcessStepExecutor(self.processors),
             renditions=self.writer,
@@ -343,7 +347,7 @@ class ProcessingKit:
         :returns: The service.
         :rtype: PageService
         """
-        return make_page_service((self.events, self.board))
+        return make_page_service((self.events, self.board), renditions=self.writer)
 
     def edits(self) -> EditService:
         """Build the edit service over a new catalogue database.
@@ -656,7 +660,7 @@ async def stage_versions(
 
 
 class ProcessingFakesProvider(Provider):
-    """Replaces the application's catalogue of processors and its default recipes with the fakes of the tests.
+    """Replaces the application's catalogue of processors and its default recipes with the test processors.
 
     The imaging adapters stay the application's own, so a run of the fake processors writes real files with libvips.
     The steps run in threads over this catalogue through ``InProcessExecutorProvider``, which ``fx_app`` adds first.
@@ -671,7 +675,7 @@ class ProcessingFakesProvider(Provider):
         :returns: The catalogue of the tests.
         :rtype: ProcessorCatalog
         """
-        return FakeCatalogue([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor()])
+        return ProcessorCatalog([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor()])
 
     @provide(override=True)
     def default_recipes(self) -> DefaultRecipes:

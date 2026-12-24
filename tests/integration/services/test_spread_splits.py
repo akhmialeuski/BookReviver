@@ -25,6 +25,7 @@ from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReas
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.domain.versions import VersionState
 from bookreviver.plugins.geometry.deskew import Deskew
+from tests.harness.adapters.imaging import watched_writes
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.processing import stored_job
 from tests.harness.builders.spreads import (
@@ -217,10 +218,10 @@ class TestSplit:
         actor, book_id, [first] = await seed_spreads(fx_cv_kit)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
-        written = len(fx_cv_kit.writer.calls)
         # The run names the page, which a run of the whole book would leave out as fresh
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
-        expect(len(fx_cv_kit.writer.calls) == written)
+        with watched_writes(fx_cv_kit.writer) as write:
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
+        expect(not write.called)
         expect(len(await book_of(book_id, databases=fx_cv_kit.databases)) == 2)
         assert_expectations()
 

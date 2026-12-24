@@ -10,6 +10,7 @@ from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.adapters.ordering.fractional import FractionalOrderKeys
+from bookreviver.api.schemas.iiif import IIIF_INFO_FILE
 from bookreviver.core.book import Book
 from bookreviver.domain.books import BookResource
 from bookreviver.domain.errors import ConflictError, NotAPlaceholderError, NotFoundError, ScanAlreadyInBookError
@@ -37,8 +38,6 @@ from tests.harness.builders.domain import (
     make_source,
 )
 from tests.harness.builders.page_services import (
-    PREVIEW_CONTENT,
-    THUMBNAIL_CONTENT,
     make_page_service,
 )
 from tests.harness.builders.seeding import (
@@ -52,8 +51,7 @@ from tests.harness.builders.seeding import (
     store_book,
 )
 from tests.harness.concurrency.book_hold import hold_book_in_thread
-from tests.harness.fakes.acting_renditions import ActingRenditionWriter
-from tests.harness.fakes.processing import FakeRenditionWriter
+from tests.harness.images.documents import JPEG_FORMAT, image_format
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -63,7 +61,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookDirectoryName, BookId
-    from bookreviver.domain.images import ColorMode, RenditionInfo
     from bookreviver.domain.jobs import Job
     from bookreviver.domain.pages import Page, PageOverview
     from bookreviver.domain.sources import Scan
@@ -72,6 +69,7 @@ if TYPE_CHECKING:
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory, LocatedBookDatabases
+    from tests.harness.adapters.imaging import WriterSpies
     from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.adapters.storage import SharedBookDirectories
     from tests.harness.builders.domain import BookOpener
@@ -90,48 +88,10 @@ LOST_NOTES: str = 'Lost'
 THIRD_LABEL: str = '[3]'
 FIRST_LABEL: str = '[1]'
 WRITTEN_VICTIM: str = 'written'
+SHRUNK: tuple[Rendition, Rendition] = (Rendition.PREVIEW, Rendition.THUMBNAIL)
 FIRST_SCAN_SIZE: tuple[int, int, float | None] = (100, 400, 100.0)
 # Widths, heights and resolutions whose medians are 200, 300 and 200.0
 SIZES: list[tuple[int, int, float | None]] = [(100, 500, 100.0), (300, 100, 300.0), (200, 300, 200.0)]
-
-
-class FlakyRenditionWriter(FakeRenditionWriter):
-    """A writer of the files of a version that fails the first times it is asked, as a full disk would.
-
-    :ivar attempts: Number of times it was asked.
-    """
-
-    def __init__(self, *, fail_first: int) -> None:
-        """Fail the first ``fail_first`` calls.
-
-        :param fail_first: Number of calls to fail before one succeeds.
-        :type fail_first: int
-        """
-        super().__init__()
-        self.attempts = 0
-        self._fail_first = fail_first
-
-    @override
-    async def write(self, image: Path, target_dir: Path, *, full: Rendition, color_mode: ColorMode) -> RenditionInfo:
-        """Fail, or write the files as the fake writer does.
-
-        :param image: Image to write.
-        :type image: Path
-        :param target_dir: Directory to create.
-        :type target_dir: Path
-        :param full: Format of the ``full`` image.
-        :type full: Rendition
-        :param color_mode: Colour of the image.
-        :type color_mode: ColorMode
-        :returns: What the fake writer returns.
-        :rtype: RenditionInfo
-        :raises OSError: For the first calls.
-        """
-        self.attempts += 1
-        if self.attempts <= self._fail_first:
-            err_msg = 'No space left on device'
-            raise OSError(err_msg)
-        return await super().write(image, target_dir, full=full, color_mode=color_mode)
 
 
 def _scans_layout(sizes: Sequence[tuple[int, int, float | None]] = (FIRST_SCAN_SIZE,)) -> BookLayout:
@@ -1160,9 +1120,8 @@ class TestPrepareImages:
         expect(version.state is VersionState.READY)
         expect(version.renditions == Renditions(ready=True, full=Rendition.FULL_PNG))
         expect(_white_leaf_facts(directory / Rendition.FULL_PNG) == ('1', (64, 48), True, 1))
-        expect((directory / Rendition.PREVIEW).read_bytes() == PREVIEW_CONTENT)
-        expect((directory / Rendition.THUMBNAIL).read_bytes() == THUMBNAIL_CONTENT)
-        expect((directory / Rendition.TILES / 'info.json').is_file())
+        expect([image_format(directory / name) for name in SHRUNK] == [JPEG_FORMAT, JPEG_FORMAT])
+        expect((directory / Rendition.TILES / IIIF_INFO_FILE).is_file())
         assert_expectations()
 
     async def test_copies_the_scan_of_a_bound_page_into_its_own_directory(
@@ -1249,6 +1208,7 @@ class TestPrepareImages:
         fx_actor: Actor,
         fx_events: RecordingEventBus,
         fx_open_book: BookOpener,
+        fx_writers: WriterSpies,
     ) -> None:
         """Verify a version the maker failed on is stored as failed, the job ends failed, and a later job makes it.
 
@@ -1258,8 +1218,10 @@ class TestPrepareImages:
         :type fx_events: RecordingEventBus
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
+        :param fx_writers: Builds the libvips writers the test makes fail or act.
+        :type fx_writers: WriterSpies
         """
-        flaky = FlakyRenditionWriter(fail_first=1)
+        flaky = fx_writers.failing_first(1)
 
         def service() -> PageService:
             """Build a service whose maker of blank leaves fails once, over the board that runs its jobs.
@@ -1485,6 +1447,7 @@ class TestPrepareImagesWhileTheBookChanges:
         fx_leaves: TwoLeaves,
         victim: str,
         fx_open_book: BookOpener,
+        fx_writers: WriterSpies,
     ) -> None:
         """Verify the job ends succeeded with the other page ready and no file left for the deleted one.
 
@@ -1499,6 +1462,8 @@ class TestPrepareImagesWhileTheBookChanges:
         :type victim: str
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
+        :param fx_writers: Builds the libvips writers the test makes fail or act.
+        :type fx_writers: WriterSpies
         """
         events, board = fx_runtime
         book_id, pages, root = fx_leaves
@@ -1516,7 +1481,7 @@ class TestPrepareImagesWhileTheBookChanges:
 
         service = make_page_service(
             fx_runtime,
-            renditions=ActingRenditionWriter(delete_in_another_transaction),
+            renditions=fx_writers.acting_on_first(delete_in_another_transaction),
         )
 
         # The board of the fixture holds the job of the two leaves, and it runs here through the service that deletes
@@ -1549,6 +1514,7 @@ class TestPrepareImagesWhileTheBookChanges:
         fx_actor: Actor,
         fx_events: RecordingEventBus,
         fx_open_book: BookOpener,
+        fx_writers: WriterSpies,
     ) -> None:
         """Verify an unexpected error stores the version as failed with its reason, ends the job failed, frees the book.
 
@@ -1560,8 +1526,10 @@ class TestPrepareImagesWhileTheBookChanges:
         :type fx_events: RecordingEventBus
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
+        :param fx_writers: Builds the libvips writers the test makes fail or act.
+        :type fx_writers: WriterSpies
         """
-        flaky = FlakyRenditionWriter(fail_first=1)
+        flaky = fx_writers.failing_first(1)
 
         def service() -> PageService:
             """Build a service whose maker of blank leaves fails once, over the board that runs its jobs.
@@ -1596,6 +1564,7 @@ class TestPrepareImagesWhileTheBookChanges:
         fx_actor: Actor,
         fx_events: RecordingEventBus,
         fx_open_book: BookOpener,
+        fx_writers: WriterSpies,
     ) -> None:
         """Verify one job runs at a time, and the version committed meanwhile is not missed.
 
@@ -1608,6 +1577,8 @@ class TestPrepareImagesWhileTheBookChanges:
         :type fx_events: RecordingEventBus
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
+        :param fx_writers: Builds the libvips writers the test makes fail or act.
+        :type fx_writers: WriterSpies
         """
         queued_while_running: list[int] = []
         added: list[Page] = []
@@ -1629,7 +1600,7 @@ class TestPrepareImagesWhileTheBookChanges:
             added.extend(await _add_leaves(request_service, fx_actor, book_id, 1, opener=fx_open_book))
             queued_while_running.append(len(_prepare_jobs(board)))
 
-        acting = ActingRenditionWriter(add_a_leaf)
+        acting = fx_writers.acting_on_first(add_a_leaf)
 
         def job_service() -> PageService:
             """Build the service a job runs through, whose first leaf is written while another request adds one.

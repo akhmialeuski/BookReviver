@@ -9,7 +9,6 @@ from bookreviver.app.main import create_app
 from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.plugins.split.split_none import SplitNone
 from tests.harness.builders.processing import InProcessExecutorProvider
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import FakeProcessor
 
 if TYPE_CHECKING:
@@ -32,7 +31,7 @@ class NoBlankLeafProvider(Provider):
         :returns: The catalogue.
         :rtype: ProcessorCatalog
         """
-        return FakeCatalogue([SplitNone(), FakeProcessor()])
+        return ProcessorCatalog([SplitNone(), FakeProcessor()])
 
 
 class TestBasePlugins:

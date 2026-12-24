@@ -75,9 +75,9 @@ COLLECTABLE_PATH: str = '/versions/collectable'
 
 @pytest.fixture
 def fx_extra_providers() -> Sequence[Provider]:
-    """Replace the catalogue of processors with the fakes of the tests.
+    """Replace the catalogue of processors with the test processors.
 
-    :returns: The provider of the fake catalogue and recipes.
+    :returns: The provider of the catalogue of the test processors and the recipes.
     :rtype: Sequence[Provider]
     """
     return [ProcessingFakesProvider()]

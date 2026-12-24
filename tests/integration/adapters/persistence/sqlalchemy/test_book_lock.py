@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId, PageId
     from bookreviver.ports.persistence import BookRepositories
     from tests.harness.adapters.database import LocatedBookDatabases
-    from tests.harness.adapters.tracers import AskingTracer
+    from tests.harness.adapters.tracers import SpanStarts
 
 pytestmark = pytest.mark.anyio
 
@@ -40,7 +40,7 @@ class TestMoveAgainstJobWrite:
     """Tests for a change that moves pages while a job writes one of them, on SQLite."""
 
     async def test_a_job_write_asked_inside_a_group_move_waits_and_both_writes_are_kept(
-        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_tracer: AskingTracer
+        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_span_starts: SpanStarts
     ) -> None:
         """Verify the job's change waits for the move, reads the new order, and writes the content type over it.
 
@@ -52,8 +52,8 @@ class TestMoveAgainstJobWrite:
         :type fx_traced_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed book of the database, which has no page yet.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test, which tells when the job has asked for its change.
-        :type fx_tracer: AskingTracer
+        :param fx_span_starts: Watch of the tracer of the test, which tells when the job has asked for its change.
+        :type fx_span_starts: SpanStarts
         """
         database = fx_traced_databases().open(fx_book)
         pages = [make_page(order_key=key) for key in ORDER_KEYS]
@@ -93,7 +93,7 @@ class TestMoveAgainstJobWrite:
         async with anyio.create_task_group() as group:
             group.start_soon(partial(database.change, move_the_group))
             await entered.wait()
-            job_asking = fx_tracer.ask_after(1)
+            job_asking = fx_span_starts.ask_after(1)
             group.start_soon(partial(database.change, job_writes_content))
             await job_asking.wait()
             await anyio.wait_all_tasks_blocked()

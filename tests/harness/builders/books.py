@@ -17,6 +17,7 @@ from tests.harness.builders.seeding import (
     ensure_account,
     seed_book,
 )
+from tests.harness.images.documents import gray_jpeg
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,7 +31,9 @@ if TYPE_CHECKING:
     from tests.harness.builders.domain import BookOpener
 
 SCANS_PER_SOURCE: int = 3
-IMAGE: bytes = b'jpeg'
+# The full image of every scan, a small JPEG of one gray tone, which the libvips writer and tiler can read
+IMAGE_SIDE_PX: int = 64
+IMAGE: bytes = gray_jpeg((IMAGE_SIDE_PX, IMAGE_SIDE_PX))
 
 
 class Book(NamedTuple):

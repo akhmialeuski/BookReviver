@@ -14,6 +14,7 @@ from PIL import Image
 
 from bookreviver.adapters.persistence.sqlalchemy.book_database import SqlAlchemyBookDatabase
 from bookreviver.core.book import Book
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.books import BookResource
 from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.errors import ConflictError, NotFoundError
@@ -48,8 +49,6 @@ from tests.harness.builders.domain import (
 )
 from tests.harness.builders.page_services import make_base_versions, make_page_service
 from tests.harness.builders.seeding import store_book
-from tests.harness.fakes.acting_renditions import ActingRenditionWriter
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import BookSizedProcessor
 from tests.harness.images.samples import pixel, ruled_page, same_colour
 
@@ -68,6 +67,7 @@ if TYPE_CHECKING:
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.pages import PageService
+    from tests.harness.adapters.imaging import WriterSpies
     from tests.harness.adapters.page_writes import PageWrites
     from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.builders.domain import BookOpener
@@ -618,7 +618,7 @@ class TestGetTheScanBack:
             repos.page_versions.add(geometry)
             repos.page_stages.save(make_page_stage(page_id=blank.id, head_version_id=geometry.id))
 
-        processors = FakeCatalogue([SplitNone(), BlankPage(), BookSizedProcessor(), Deskew()])
+        processors = ProcessorCatalog([SplitNone(), BlankPage(), BookSizedProcessor(), Deskew()])
         fx_desk.databases.keep_with(StageUpkeep(processors=processors).keep)
         await fx_desk.databases.open(book.book_id).change(add_geometry)
 
@@ -973,7 +973,7 @@ class TestJobsReCheckWhatTheyApply:
     """Tests for the steps of the jobs that store a result, which read again what the result depends on."""
 
     async def test_a_leaf_whose_choice_was_taken_back_while_it_was_written_is_not_made_current(
-        self, fx_desk: LeafDesk
+        self, fx_desk: LeafDesk, fx_writers: WriterSpies
     ) -> None:
         """Verify the job deletes a leaf the page does not show any longer instead of storing it, and ends alone.
 
@@ -983,6 +983,8 @@ class TestJobsReCheckWhatTheyApply:
 
         :param fx_desk: What the tests of the choice of leaves share.
         :type fx_desk: LeafDesk
+        :param fx_writers: Builds the libvips writers the test makes fail or act.
+        :type fx_writers: WriterSpies
         """
         book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
         blank = book.pages[1]
@@ -996,7 +998,7 @@ class TestJobsReCheckWhatTheyApply:
             """
             await fx_desk.choose(book, [1], BlankFill.SCAN)
 
-        job = await fx_desk.prepare_with(book.book_id, ActingRenditionWriter(take_the_scan_back))
+        job = await fx_desk.prepare_with(book.book_id, fx_writers.acting_on_first(take_the_scan_back))
 
         expect(job.state is JobState.SUCCEEDED)
         expect(await fx_desk.leaves(book.book_id, blank) == [])
