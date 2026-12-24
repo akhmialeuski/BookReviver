@@ -1,4 +1,4 @@
-"""Fakes of the import feature: the real imaging adapters watched and steered by a test, and the rig around them.
+"""The import feature under test: the real imaging adapters watched and steered by a test, and the rig around them.
 
 The import service runs on the application's own adapters, the local stores over a temporary directory and the real
 reader and tiler over small generated files, so a test proves the whole path from an upload to the files of a page.
@@ -20,13 +20,12 @@ from bookreviver.adapters.imaging import (
     ImageFormat,
     PdfFormat,
     SourceReader,
-    VipsRenditionWriter,
-    VipsTiler,
 )
 from bookreviver.adapters.ordering.fractional import FractionalOrderKeys
 from bookreviver.adapters.storage import LocalSourceStore
 from bookreviver.app.settings import ImagingSettings
 from bookreviver.core.book import Book
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.pagination import Pagination
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.sources import UploadedSource
@@ -43,13 +42,13 @@ from bookreviver.services.recipes import RecipeBook
 from bookreviver.services.scan_cuts import ScanCutter
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.steps import StepRunner
+from tests.harness.adapters.imaging import vips_renditions, vips_tiler
 from tests.harness.adapters.recording_events import RecordingEventBus
 from tests.harness.adapters.storage import SharedBookDirectories, upload
 from tests.harness.builders.processing import DEFAULTS, PREVIEW_LONG_SIDE_PX, PREVIEW_RETENTION_HOURS
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
 from tests.harness.fakes.jobs import JobFakes
-from tests.harness.fakes.processing import FakeCatalogue
-from tests.harness.images.documents import PdfPage, ScanImage, write_image, write_pdf
+from tests.harness.images.documents import JPEG_FORMAT, PdfPage, ScanImage, write_image, write_pdf
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -74,7 +73,6 @@ if TYPE_CHECKING:
 PAGE_WIDTH_PX: int = 200
 PAGE_HEIGHT_PX: int = 300
 GRAY_MODE: str = 'L'
-JPEG_FORMAT: str = 'JPEG'
 MAX_FILES: int = 100
 MAX_BYTES: int = 10 * 1024 * 1024
 DEFAULT_PARALLEL_SCANS: int = 2
@@ -482,12 +480,7 @@ class ImportRig:
                 ),
             )
         )
-        tiler = VipsTiler(
-            tile_size_px=imaging.tile_size_px,
-            preview_long_side_px=imaging.preview_long_side_px,
-            thumbnail_long_side_px=imaging.thumbnail_long_side_px,
-            jpeg_quality=imaging.jpeg_quality,
-        )
+        tiler = vips_tiler()
         events = RecordingEventBus.current()
         files = CrashingBookDirectories(root=root)
         BookDirectory.register(files.open)
@@ -530,12 +523,8 @@ class ImportRig:
         :rtype: StepRunner
         """
         return StepRunner(
-            executor=InProcessStepExecutor(FakeCatalogue([SplitNone()])),
-            renditions=VipsRenditionWriter(
-                preview_long_side_px=ImagingSettings().preview_long_side_px,
-                thumbnail_long_side_px=ImagingSettings().thumbnail_long_side_px,
-                jpeg_quality=ImagingSettings().jpeg_quality,
-            ),
+            executor=InProcessStepExecutor(ProcessorCatalog([SplitNone()])),
+            renditions=vips_renditions(),
             tiler=self.tiler,
         )
 
@@ -569,7 +558,7 @@ class ImportRig:
         :rtype: ImportService
         """
         catalogue = catalogue or self.open_catalogue()
-        processors = FakeCatalogue(self.processors)
+        processors = ProcessorCatalog(self.processors)
         config = ProcessingConfig(
             preview_retention=timedelta(hours=PREVIEW_RETENTION_HOURS),
             preview_long_side_px=PREVIEW_LONG_SIDE_PX,
@@ -579,7 +568,7 @@ class ImportRig:
             inspector=self.inspector,
             cutter=ScanCutter(
                 rasterizer=self.rasterizer,
-                base_versions=BaseVersions(tiler=self.tiler, processors=FakeCatalogue([SplitNone(), BlankPage()])),
+                base_versions=BaseVersions(tiler=self.tiler, processors=ProcessorCatalog([SplitNone(), BlankPage()])),
                 runner=self.runner(),
                 records=records,
             ),

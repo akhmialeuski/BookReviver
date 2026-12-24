@@ -16,7 +16,7 @@ from tests.harness.adapters.storage import BookFiles
 from tests.harness.builders.processing import InProcessExecutorProvider
 from tests.harness.concurrency.board_idle import JobsIdle
 from tests.harness.concurrency.scripted_runner import ScriptedRunner
-from tests.harness.fakes.accounts import SignedInUser
+from tests.harness.http.accounts import SignedInUser
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence

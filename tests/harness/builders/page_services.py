@@ -1,13 +1,11 @@
 """Building the page service of a test over a catalogue database of the test's database and the local asset store."""
 
-from typing import TYPE_CHECKING, override
-
-import anyio
+from typing import TYPE_CHECKING
 
 from bookreviver.adapters.ordering.fractional import FractionalOrderKeys
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.plugins.pages.blank import BlankPage
 from bookreviver.plugins.split.split_none import SplitNone
-from bookreviver.ports.imaging import Tiler
 from bookreviver.ports.runtime import BookEvents, BookJobs
 from bookreviver.services.base_versions import BaseVersions
 from bookreviver.services.book_steps import BookSteps
@@ -15,84 +13,29 @@ from bookreviver.services.pages import PageService
 from bookreviver.services.pages_work import PageKeeping
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.steps import StepRunner
+from tests.harness.adapters.imaging import vips_renditions, vips_tiler
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
-from tests.harness.fakes.processing import FakeCatalogue, FakeRenditionWriter
 from tests.harness.fakes.processors import BookSizedProcessor
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-    from bookreviver.ports.imaging import RenditionWriter
+    from bookreviver.ports.imaging import RenditionWriter, Tiler
     from bookreviver.ports.ordering import OrderKeys
     from tests.harness.adapters.manual_board import ManualJobBoard
     from tests.harness.adapters.recording_events import RecordingEventBus
-
-# What the fake tiler writes, so a test can tell that a rendition of a version was cut
-PREVIEW_CONTENT: bytes = b'preview'
-THUMBNAIL_CONTENT: bytes = b'thumbnail'
-INFO_NAME: str = 'info.json'
-# The image information document of a fake pyramid, which the API fills in when it serves it
-EMPTY_INFO: str = '{}'
-
-
-class FakeTiler(Tiler):
-    """A tiler that writes a token file for every rendition and cuts nothing, so a test needs no real image.
-
-    :ivar cut: Images it was asked to cut, in order, whatever the rendition.
-    """
-
-    def __init__(self) -> None:
-        """Start with nothing cut."""
-        self.cut: list[Path] = []
-
-    @override
-    async def tile(self, image: Path, target_dir: Path) -> None:
-        """Write a directory holding an empty ``info.json``.
-
-        :param image: Image to cut.
-        :type image: Path
-        :param target_dir: Directory to create.
-        :type target_dir: Path
-        """
-        self.cut.append(image)
-        directory = anyio.Path(target_dir)
-        await directory.mkdir(parents=True)
-        await (directory / INFO_NAME).write_text(EMPTY_INFO)
-
-    @override
-    async def preview(self, image: Path, target: Path) -> None:
-        """Write a token preview.
-
-        :param image: Image to shrink.
-        :type image: Path
-        :param target: Path to write at.
-        :type target: Path
-        """
-        self.cut.append(image)
-        await anyio.Path(target).write_bytes(PREVIEW_CONTENT)
-
-    @override
-    async def thumbnail(self, image: Path, target: Path) -> None:
-        """Write a token thumbnail.
-
-        :param image: Image to shrink.
-        :type image: Path
-        :param target: Path to write at.
-        :type target: Path
-        """
-        self.cut.append(image)
-        await anyio.Path(target).write_bytes(THUMBNAIL_CONTENT)
 
 
 def make_base_versions(tiler: Tiler | None = None) -> BaseVersions:
     """Build the builder of base versions over the real processors of a whole scan and of a blank leaf.
 
-    :param tiler: Tiler that cuts the files of a scan, or None for one that writes tokens.
+    :param tiler: Tiler that cuts the files of a scan, such as a mock of the port in a unit test, or None for the
+                  libvips tiler.
     :type tiler: Tiler | None
     :returns: The builder, whose catalogue names the two processors by their roles.
     :rtype: BaseVersions
     """
-    return BaseVersions(tiler=tiler or FakeTiler(), processors=FakeCatalogue([SplitNone(), BlankPage()]))
+    return BaseVersions(
+        tiler=vips_tiler() if tiler is None else tiler, processors=ProcessorCatalog([SplitNone(), BlankPage()])
+    )
 
 
 def make_page_service(
@@ -108,24 +51,24 @@ def make_page_service(
     :type runtime: tuple[RecordingEventBus, ManualJobBoard]
     :param order_keys: Order keys to build keys with, or None for the fractional-indexing adapter.
     :type order_keys: OrderKeys | None
-    :param renditions: Writer of the files of a version, or None for one that copies the image and writes tokens.
+    :param renditions: Writer of the files of a version, or None for the libvips writer.
     :type renditions: RenditionWriter | None
     :returns: The service, whose processors are the real ``split.none`` and ``pages.blank``, and whose tiler and writer of
-              renditions write token files.
+              renditions are the libvips ones the application builds.
     :rtype: PageService
     """
     events, board = runtime
     BookEvents.register(events.open)
     BookJobs.register(board.open)
-    tiler = FakeTiler()
-    catalogue = FakeCatalogue([SplitNone(), BlankPage(), BookSizedProcessor()])
+    tiler = vips_tiler()
+    catalogue = ProcessorCatalog([SplitNone(), BlankPage(), BookSizedProcessor()])
     return PageService(
         keeping=PageKeeping(
             order_keys=order_keys or FractionalOrderKeys(),
             base_versions=BaseVersions(tiler=tiler, processors=catalogue),
             runner=StepRunner(
                 executor=InProcessStepExecutor(catalogue),
-                renditions=renditions or FakeRenditionWriter(),
+                renditions=vips_renditions() if renditions is None else renditions,
                 tiler=tiler,
             ),
             book_steps=BookSteps(catalogue),

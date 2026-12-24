@@ -15,7 +15,7 @@ from bookreviver.adapters.persistence.sqlalchemy.accounts import AccessTokenData
 from bookreviver.api.access import AccessDep
 from bookreviver.api.schemas.accounts import AccountRead
 from bookreviver.app.providers.accounts import SESSION_COOKIE, AccountMail, UserManager
-from tests.harness.fakes.accounts import (
+from tests.harness.http.accounts import (
     CSRF_COOKIE,
     DETAIL_FIELD,
     EMAIL_FIELD,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from bookreviver.app.settings import Settings
-    from tests.harness.fakes.accounts import HashCalls, RecordingMailer, Visitor
+    from tests.harness.http.accounts import HashCalls, MailLog, Visitor
 
 pytestmark = pytest.mark.anyio
 
@@ -106,37 +106,37 @@ def fx_actor_route(fx_app: FastAPI) -> None:
 class TestRegister:
     """Tests for POST /auth/register."""
 
-    async def test_new_account_gets_verification_mail(self, fx_visitor: Visitor, fx_mailer: RecordingMailer) -> None:
+    async def test_new_account_gets_verification_mail(self, fx_visitor: Visitor, fx_mail: MailLog) -> None:
         """Verify a registration creates an unverified account and mails a link to confirm the address.
 
         :param fx_visitor: Signed-out visitor of the application.
         :type fx_visitor: Visitor
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         """
         response = await fx_visitor.register(EMAIL)
         account = AccountRead.model_validate(response.json())
         expect(response.status_code == HTTPStatus.CREATED)
         expect(account.email == EMAIL)
         expect(account.is_verified is False)
-        expect([(message.to, message.subject) for message in fx_mailer.sent] == [(EMAIL, AccountMail.VERIFY.subject)])
+        expect([(message.to, message.subject) for message in fx_mail.sent] == [(EMAIL, AccountMail.VERIFY.subject)])
         assert_expectations()
 
-    async def test_taken_address_answers_like_a_new_one(self, fx_visitor: Visitor, fx_mailer: RecordingMailer) -> None:
+    async def test_taken_address_answers_like_a_new_one(self, fx_visitor: Visitor, fx_mail: MailLog) -> None:
         """Verify registering a taken address looks like success, mails its owner and leaves the account alone.
 
         :param fx_visitor: Signed-out visitor of the application.
         :type fx_visitor: Visitor
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         """
         await fx_visitor.sign_up(EMAIL)
-        fx_mailer.sent.clear()
+        fx_mail.clear()
         response = await fx_visitor.register(EMAIL, NEW_PASSWORD)
         expect(response.status_code == HTTPStatus.CREATED)
         expect(response.json().keys() == AccountRead.model_json_schema()['properties'].keys())
         expect(AccountRead.model_validate(response.json()).is_verified is False)
-        expect([message.subject for message in fx_mailer.sent] == [AccountMail.ALREADY_REGISTERED.subject])
+        expect([message.subject for message in fx_mail.sent] == [AccountMail.ALREADY_REGISTERED.subject])
         expect((await fx_visitor.login(EMAIL, NEW_PASSWORD)).status_code == HTTPStatus.BAD_REQUEST)
         expect((await fx_visitor.login(EMAIL)).status_code == HTTPStatus.NO_CONTENT)
         assert_expectations()
@@ -146,22 +146,20 @@ class TestRegister:
         ['x' * (UserManager.password_min_length - 1), f'my address is {EMAIL}'],
         ids=['too-short', 'contains-email'],
     )
-    async def test_weak_password_is_refused(
-        self, fx_visitor: Visitor, fx_mailer: RecordingMailer, password: str
-    ) -> None:
+    async def test_weak_password_is_refused(self, fx_visitor: Visitor, fx_mail: MailLog, password: str) -> None:
         """Verify a password breaking a rule is refused with a reason, and no account is created.
 
         :param fx_visitor: Signed-out visitor of the application.
         :type fx_visitor: Visitor
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         :param password: Password that breaks one of the rules.
         :type password: str
         """
         response = await fx_visitor.register(EMAIL, password)
         expect(response.status_code == HTTPStatus.BAD_REQUEST)
         expect(response.json()[DETAIL_FIELD]['code'] == ErrorCode.REGISTER_INVALID_PASSWORD)
-        expect(not fx_mailer.sent)
+        expect(not fx_mail.sent)
         assert_expectations()
 
 
@@ -329,18 +327,18 @@ class TestLogout:
 class TestPasswordReset:
     """Tests for POST /auth/forgot-password and POST /auth/reset-password."""
 
-    async def test_mailed_token_replaces_password(self, fx_visitor: Visitor, fx_mailer: RecordingMailer) -> None:
+    async def test_mailed_token_replaces_password(self, fx_visitor: Visitor, fx_mail: MailLog) -> None:
         """Verify the reset mail's token sets a new password and retires the old one.
 
         :param fx_visitor: Signed-out visitor of the application.
         :type fx_visitor: Visitor
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         """
         await fx_visitor.sign_up(EMAIL)
         await fx_visitor.client.post(LOGOUT_PATH)
         forgot = await fx_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: EMAIL})
-        token = fx_mailer.token(AccountMail.RESET.subject)
+        token = fx_mail.token(AccountMail.RESET.subject)
         reset = await fx_visitor.client.post(RESET_PATH, json={TOKEN_PARAMETER: token, PASSWORD_FIELD: NEW_PASSWORD})
         expect(forgot.status_code == HTTPStatus.ACCEPTED)
         expect(reset.status_code == HTTPStatus.OK)
@@ -349,21 +347,21 @@ class TestPasswordReset:
         assert_expectations()
 
     async def test_reset_ends_every_session_of_the_account(
-        self, fx_visitor: Visitor, fx_mailer: RecordingMailer, fx_app: FastAPI
+        self, fx_visitor: Visitor, fx_mail: MailLog, fx_app: FastAPI
     ) -> None:
         """Verify a session opened before the reset gets 401 afterwards, and no session row of the account is left.
 
         :param fx_visitor: Signed-out visitor of the application.
         :type fx_visitor: Visitor
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         :param fx_app: The running application, whose container reads the session rows.
         :type fx_app: FastAPI
         """
         await fx_visitor.sign_up(EMAIL)
         old = fx_visitor.client.cookies[SESSION_COOKIE]
         await fx_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: EMAIL})
-        token = fx_mailer.token(AccountMail.RESET.subject)
+        token = fx_mail.token(AccountMail.RESET.subject)
         before = await _status_with_session(fx_visitor.client, old)
 
         await fx_visitor.client.post(RESET_PATH, json={TOKEN_PARAMETER: token, PASSWORD_FIELD: NEW_PASSWORD})
@@ -376,18 +374,18 @@ class TestPasswordReset:
         assert_expectations()
 
     async def test_unknown_address_answers_like_a_known_one(
-        self, fx_browser: httpx.AsyncClient, fx_mailer: RecordingMailer
+        self, fx_browser: httpx.AsyncClient, fx_mail: MailLog
     ) -> None:
         """Verify asking to reset an unregistered address is accepted silently and sends nothing.
 
         :param fx_browser: Signed-out client that passes the CSRF check.
         :type fx_browser: httpx.AsyncClient
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         """
         response = await fx_browser.post(FORGOT_PATH, json={EMAIL_FIELD: OTHER_EMAIL})
         expect(response.status_code == HTTPStatus.ACCEPTED)
-        expect(not fx_mailer.sent)
+        expect(not fx_mail.sent)
         assert_expectations()
 
 
@@ -570,7 +568,7 @@ class TestHashingOffTheLoop:
         assert_expectations()
 
     async def test_forgot_password_hashes_off_the_loop(
-        self, fx_visitor: Visitor, fx_hash_calls: HashCalls, fx_mailer: RecordingMailer
+        self, fx_visitor: Visitor, fx_hash_calls: HashCalls, fx_mail: MailLog
     ) -> None:
         """Verify asking to reset a password hashes the stored hash once for the token, in a worker thread.
 
@@ -578,21 +576,21 @@ class TestHashingOffTheLoop:
         :type fx_visitor: Visitor
         :param fx_hash_calls: Record of the password helper calls of the test.
         :type fx_hash_calls: HashCalls
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         """
         await fx_visitor.sign_up(EMAIL)
         await fx_visitor.client.post(LOGOUT_PATH)
         fx_hash_calls.clear()
         response = await fx_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: EMAIL})
         expect(response.status_code == HTTPStatus.ACCEPTED)
-        expect([message.subject for message in fx_mailer.sent][-1:] == [AccountMail.RESET.subject])
+        expect([message.subject for message in fx_mail.sent][-1:] == [AccountMail.RESET.subject])
         expect(fx_hash_calls.steps == [HashStep.HASH])
         expect(threading.get_ident() not in fx_hash_calls.threads)
         assert_expectations()
 
     async def test_reset_password_checks_and_hashes_off_the_loop(
-        self, fx_visitor: Visitor, fx_hash_calls: HashCalls, fx_mailer: RecordingMailer
+        self, fx_visitor: Visitor, fx_hash_calls: HashCalls, fx_mail: MailLog
     ) -> None:
         """Verify a reset checks the token's fingerprint, then hashes the new password, both in a worker thread.
 
@@ -600,13 +598,13 @@ class TestHashingOffTheLoop:
         :type fx_visitor: Visitor
         :param fx_hash_calls: Record of the password helper calls of the test.
         :type fx_hash_calls: HashCalls
-        :param fx_mailer: Recording mailer of the application.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
         """
         await fx_visitor.sign_up(EMAIL)
         await fx_visitor.client.post(LOGOUT_PATH)
         await fx_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: EMAIL})
-        token = fx_mailer.token(AccountMail.RESET.subject)
+        token = fx_mail.token(AccountMail.RESET.subject)
         fx_hash_calls.clear()
         response = await fx_visitor.client.post(RESET_PATH, json={TOKEN_PARAMETER: token, PASSWORD_FIELD: NEW_PASSWORD})
         expect(response.status_code == HTTPStatus.OK)

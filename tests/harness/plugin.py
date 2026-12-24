@@ -25,6 +25,7 @@ pytest_plugins = (
     'tests.harness.fixtures.databases',
     'tests.harness.fixtures.books',
     'tests.harness.fixtures.jobs',
+    'tests.harness.fixtures.tracing',
 )
 
 # The directory under the root of the project that holds one directory per level

@@ -3,11 +3,11 @@
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.recipes import Step
 from bookreviver.services.recipe_order import RecipeOrder
 from bookreviver.services.recipes import DefaultRecipes, RecipeBook
 from tests.harness.builders.domain import make_recipe
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import BOOK_SIZED_KEY, AutoSplitProcessor, BookSizedProcessor, FakeProcessor
 
 MISSING_KEY: str = 'split.not-installed'
@@ -22,7 +22,7 @@ class TestLeavesToBook:
         A run that stops before the step that reads the book leaves nothing to it, so its pages stay fresh when another
         page changes.
         """
-        catalogue = FakeCatalogue([FakeProcessor(), BookSizedProcessor()])
+        catalogue = ProcessorCatalog([FakeProcessor(), BookSizedProcessor()])
         recipes = RecipeBook(processors=catalogue, defaults=DefaultRecipes({}), order=RecipeOrder(catalogue))
         recipe = evolve(
             make_recipe(), steps=(Step(processor_key=FakeProcessor.spec.key), Step(processor_key=BOOK_SIZED_KEY))
@@ -37,8 +37,8 @@ class TestBookStages:
 
     def test_only_the_stage_of_an_installed_plugin_that_reads_the_book_is_named(self) -> None:
         """Verify a measure asks for the recipes of the stages a plugin that reads the book belongs to, and no other."""
-        reading = FakeCatalogue([FakeProcessor(), BookSizedProcessor()])
-        plain = FakeCatalogue([FakeProcessor()])
+        reading = ProcessorCatalog([FakeProcessor(), BookSizedProcessor()])
+        plain = ProcessorCatalog([FakeProcessor()])
         expect(
             RecipeBook(processors=reading, defaults=DefaultRecipes({}), order=RecipeOrder(reading)).book_stages()
             == [BookSizedProcessor.spec.stage]
@@ -52,7 +52,7 @@ class TestBookStepOf:
 
     def test_the_first_step_that_reads_the_book_is_given_with_its_half(self) -> None:
         """Verify a measure finds the place of the step it writes into and the half that measures, and none without."""
-        catalogue = FakeCatalogue([FakeProcessor(), BookSizedProcessor()])
+        catalogue = ProcessorCatalog([FakeProcessor(), BookSizedProcessor()])
         recipes = RecipeBook(processors=catalogue, defaults=DefaultRecipes({}), order=RecipeOrder(catalogue))
         plain, reading = Step(processor_key=FakeProcessor.spec.key), Step(processor_key=BOOK_SIZED_KEY)
         expect(
@@ -68,7 +68,7 @@ class TestUnattended:
 
     def test_only_an_installed_step_that_says_so_runs_without_the_user(self) -> None:
         """Verify a step is unattended by the spec of its processor, and never when the processor is not installed."""
-        catalogue = FakeCatalogue([FakeProcessor(), AutoSplitProcessor()])
+        catalogue = ProcessorCatalog([FakeProcessor(), AutoSplitProcessor()])
         recipes = RecipeBook(processors=catalogue, defaults=DefaultRecipes({}), order=RecipeOrder(catalogue))
         expect(recipes.unattended(Step(processor_key=AutoSplitProcessor.spec.key)))
         expect(not recipes.unattended(Step(processor_key=FakeProcessor.spec.key)))

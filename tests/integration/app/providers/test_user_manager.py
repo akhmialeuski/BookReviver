@@ -13,7 +13,7 @@ from bookreviver.adapters.persistence.sqlalchemy.accounts import OAuthAccountTab
 from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
 from bookreviver.app.providers.accounts import UserManager
 from tests.harness.builders.seeding import commit_account
-from tests.harness.fakes.accounts import PASSWORD
+from tests.harness.http.accounts import PASSWORD
 
 if TYPE_CHECKING:
     from dishka import AsyncContainer

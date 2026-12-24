@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.pages import Page
     from bookreviver.domain.versions import PageVersion
+    from tests.harness.adapters.tracers import SpanFile
     from tests.harness.builders.domain import BookOpener
     from tests.harness.builders.processing import ProcessingKit
 
@@ -214,29 +215,31 @@ class TestOnePageSizeForTheBook:
         assert_expectations()
 
     async def test_progress_counts_the_pass_that_measures_the_book_as_tasks(
-        self, fx_cv_kit: ProcessingKit, fx_open_book: BookOpener
+        self, fx_traced_cv_kit: ProcessingKit, fx_open_book: BookOpener, fx_span_file: SpanFile
     ) -> None:
         """Verify a run of three pages plans a task for each step it makes, the first pass that measures them included.
 
         A page whose step leaves the page size to the book is taken as far as that step once to find its box, and then
         run by the size of the book, so every page makes two versions and the run has twice as many tasks as pages.
 
-        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
-        :type fx_cv_kit: ProcessingKit
+        :param fx_traced_cv_kit: The processing kit with the real OpenCV plugins, whose runs are timed.
+        :type fx_traced_cv_kit: ProcessingKit
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
+        :param fx_span_file: The tracer of the kit with the file of its spans.
+        :type fx_span_file: SpanFile
         """
-        actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
-        fx_cv_kit.tracer.finished.clear()
+        actor, book_id, pages = await seed_sheet_book(fx_traced_cv_kit)
+        fx_span_file.forget()
 
-        job = await fx_cv_kit.service().start_run(
+        job = await fx_traced_cv_kit.service().start_run(
             fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
         )
-        await fx_cv_kit.work_queue()
+        await fx_traced_cv_kit.work_queue()
 
         tasks = len(pages) * TASKS_PER_PAGE
-        expect(stored_job(fx_cv_kit, job.id).progress == Progress(done=tasks, total=tasks))
-        expect(len(fx_cv_kit.tracer.named(SpanName.STEP)) == tasks)
+        expect(stored_job(fx_traced_cv_kit, job.id).progress == Progress(done=tasks, total=tasks))
+        expect(len(fx_span_file.spans(SpanName.STEP)) == tasks)
         assert_expectations()
 
     async def test_the_block_is_placed_and_not_the_sheet_it_lies_on(self, fx_cv_kit: ProcessingKit) -> None:

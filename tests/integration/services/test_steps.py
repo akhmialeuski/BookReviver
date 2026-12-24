@@ -1,13 +1,15 @@
 """Tests for the runner of processors: running a step and storing its output as the files of a version."""
 
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock, patch
 
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.api.schemas.iiif import IIIF_INFO_FILE
 from bookreviver.core.book import Book
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.geometry import TransformKind
 from bookreviver.domain.images import ColorMode, ImagePolicy, Rendition, Renditions
@@ -19,20 +21,22 @@ from bookreviver.ports.persistence import BookDatabase
 from bookreviver.ports.processing import StepOutput
 from bookreviver.ports.storage import BookDirectory
 from bookreviver.services.steps import StepRun, StepRunner
+from tests.harness.adapters.imaging import vips_renditions, vips_tiler
 from tests.harness.adapters.storage import book_directory
-from tests.harness.builders.books import IMAGE
 from tests.harness.builders.domain import (
     EPOCH,
+    PAGE_HEIGHT_PX,
+    PAGE_WIDTH_PX,
     directory_of,
     make_page,
     make_scan,
     make_source,
     new_book_id,
 )
-from tests.harness.builders.page_services import INFO_NAME, FakeTiler, make_base_versions
+from tests.harness.builders.page_services import make_base_versions
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
-from tests.harness.fakes.processing import PREVIEW_TOKEN, FakeCatalogue, FakeRenditionWriter
 from tests.harness.fakes.processors import FakeProcessor
+from tests.harness.images.documents import JPEG_FORMAT, gray_jpeg, image_format
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -44,6 +48,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.anyio
 
+# The full image of the scan, a gray JPEG of the size the scan of the rig says it has
+IMAGE: bytes = gray_jpeg((PAGE_WIDTH_PX, PAGE_HEIGHT_PX))
 MASK_BYTES: bytes = b'mask'
 MESH_BYTES: bytes = b'{"grid":[]}'
 
@@ -60,14 +66,14 @@ def _ready_scan() -> Scan:
 
 
 class Rig:
-    """A runner of processors over a local asset store, with the fake writer and tiler that record what they cut.
+    """A runner of processors over a local asset store, with the libvips writer and tiler the application builds.
 
     :ivar book_id: Identifier of the book of the scan.
     :ivar book: The book of the scan, whose asset store the runner stores files in.
     :ivar assets: The asset store of the book.
     :ivar runner: The runner under test.
-    :ivar tiler: The fake tiler.
-    :ivar writer: The fake writer of renditions.
+    :ivar tiler: The libvips tiler.
+    :ivar writer: The libvips writer of renditions.
     :ivar fake: The fake processor the catalogue offers beside ``split.none``.
     :ivar scan: A scan whose ``full`` image is not stored yet.
     :ivar version: The pending base version of a page shown from the scan.
@@ -84,11 +90,11 @@ class Rig:
         BookDatabase.register(lambda _dir_name: Mock(spec=BookDatabase))
         self.book = Book(directory_of(self.book_id))
         self.assets = self.book.assets
-        self.tiler = FakeTiler()
-        self.writer = FakeRenditionWriter()
+        self.tiler = vips_tiler()
+        self.writer = vips_renditions()
         self.fake = FakeProcessor()
         self.runner = StepRunner(
-            executor=InProcessStepExecutor(FakeCatalogue([SplitNone(), self.fake])),
+            executor=InProcessStepExecutor(ProcessorCatalog([SplitNone(), self.fake])),
             renditions=self.writer,
             tiler=self.tiler,
         )
@@ -165,12 +171,14 @@ class TestStore:
         :type fx_storage_root: Path
         """
         await fx_step_rig.store_scan()
-        ready = await fx_step_rig.make()
+        tiler = fx_step_rig.tiler
+        with patch.object(tiler, 'tile', autospec=True, side_effect=tiler.tile) as tile:
+            ready = await fx_step_rig.make()
         directory = book_directory(fx_storage_root, fx_step_rig.book_id) / BookKeys.version_directory(ready)
         expect((directory / Rendition.FULL_JPEG).read_bytes() == IMAGE)
-        expect((directory / Rendition.PREVIEW).read_bytes() == PREVIEW_TOKEN)
-        expect((directory / Rendition.TILES / INFO_NAME).is_file())
-        expect(all(image == directory / Rendition.FULL_JPEG for image in fx_step_rig.tiler.cut))
+        expect(image_format(directory / Rendition.PREVIEW) == JPEG_FORMAT)
+        expect((directory / Rendition.TILES / IIIF_INFO_FILE).is_file())
+        tile.assert_awaited_once_with(directory / Rendition.FULL_JPEG, ANY)
         expect((ready.state, ready.tiles_ready) == (VersionState.READY, True))
         expect(ready.renditions == Renditions(ready=True, full=Rendition.FULL_JPEG))
         assert_expectations()
@@ -237,7 +245,7 @@ class TestStore:
         directory = book_directory(fx_storage_root, fx_step_rig.book_id) / BookKeys.version_directory(ready)
         cut = await fx_step_rig.runner.cut_tiles(fx_step_rig.book, ready)
         expect((ready.tiles_ready, cut.tiles_ready) == (False, True))
-        expect((directory / Rendition.TILES / INFO_NAME).is_file())
+        expect((directory / Rendition.TILES / IIIF_INFO_FILE).is_file())
         assert_expectations()
 
     async def test_preview_run_stores_the_preview_file_alone(self, fx_step_rig: Rig, fx_storage_root: Path) -> None:

@@ -1,4 +1,4 @@
-"""The contract of a plugin, which is one step of a recipe, and the catalogue that finds the plugins.
+"""The contract of a plugin, which is one step of a recipe, and the catalogue that holds the plugins.
 
 A plugin is a step, such as deskewing a page. The built-in ones live in ``plugins/`` and are registered through the
 entry point group ``bookreviver.processors`` that an external package also uses, so the application cannot tell them
@@ -25,7 +25,7 @@ from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.processors import ProcessorRole
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from bookreviver.core.content import BookContent
     from bookreviver.domain.ids import PageId
@@ -213,10 +213,27 @@ class ModelUser(ABC):
         """
 
 
-class ProcessorCatalog(ABC):
-    """The processors the application can run, found by their key."""
+class ProcessorCatalog:
+    """The processors the application can run, found by their key.
 
-    @abstractmethod
+    The catalogue only holds the processors it is given. Where they come from is the business of ``app``, which loads
+    them from the entry points of their packages.
+    """
+
+    def __init__(self, processors: Iterable[Processor]) -> None:
+        """Offer the given processors under the keys of their specs.
+
+        :param processors: The processors, each with a key of its own.
+        :type processors: Iterable[Processor]
+        :raises ValueError: If two processors have the same key.
+        """
+        self._processors: dict[str, Processor] = {}
+        for processor in processors:
+            if processor.spec.key in self._processors:
+                err_msg = f'Two processors have the key {processor.spec.key}.'
+                raise ValueError(err_msg)
+            self._processors[processor.spec.key] = processor
+
     def get(self, key: str) -> Processor:
         """Return the processor with this key.
 
@@ -226,14 +243,17 @@ class ProcessorCatalog(ABC):
         :rtype: Processor
         :raises NotFoundError: If no processor has this key.
         """
+        if (processor := self._processors.get(key)) is None:
+            raise NotFoundError(key)
+        return processor
 
-    @abstractmethod
     def specs(self) -> Sequence[ProcessorSpec]:
         """List what every processor says about itself, by key.
 
         :returns: The specs of all the processors of the catalogue.
         :rtype: Sequence[ProcessorSpec]
         """
+        return [self._processors[key].spec for key in sorted(self._processors)]
 
     def of_role(self, role: ProcessorRole) -> ProcessorSpec:
         """Find the processor the application asks for a job of its own, by the role its spec declares.

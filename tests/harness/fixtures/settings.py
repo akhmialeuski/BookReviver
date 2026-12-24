@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from bookreviver.app.settings import AuthSettings, Settings
+from bookreviver.app.settings import AuthSettings, MailSettings, Settings
 from bookreviver.domain.accounts import Actor
 from tests.harness.builders.domain import new_account_id
 
@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
 
 TEST_SECRET: str = 'test-secret-that-is-long-enough-for-signing'
+# No SMTP server, so the mail of a test goes to the log whatever the environment of the machine sets
+NO_SMTP_HOST: str = ''
 
 
 @pytest.fixture
@@ -21,14 +23,15 @@ def fx_settings(tmp_path: Path) -> Settings:
 
     :param tmp_path: Temporary directory of the test, holding the data directory.
     :type tmp_path: Path
-    :returns: Settings with a test secret, cookies allowed over plain HTTP and no built frontend, so a build on the
-              developer's machine never changes what a test sees.
+    :returns: Settings with a test secret, cookies allowed over plain HTTP, mail written to the log and no built
+              frontend, so the machine of a developer never changes what a test sees or sends.
     :rtype: Settings
     """
     return Settings(
         data_dir=tmp_path / 'data',
         frontend_dir=tmp_path / 'no-frontend',
         auth=AuthSettings(secret=TEST_SECRET, cookie_secure=False),
+        mail=MailSettings(smtp_host=NO_SMTP_HOST),
     )
 
 

@@ -21,8 +21,7 @@ from delayed_assert import assert_expectations, expect
 from bookreviver.app.providers.accounts import AccountMail
 from bookreviver.app.tracing import LoopLagProbe
 from bookreviver.domain.spans import SpanAttribute, SpanName
-from tests.harness.adapters.tracers import AskingTracer
-from tests.harness.fakes.accounts import (
+from tests.harness.http.accounts import (
     EMAIL_FIELD,
     FORGOT_PATH,
     LOGOUT_PATH,
@@ -37,7 +36,8 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from tests.harness.fakes.accounts import RecordingMailer, Visitor
+    from tests.harness.adapters.tracers import SpanFile, SpanStarts
+    from tests.harness.http.accounts import MailLog, Visitor
 
 pytestmark = [pytest.mark.anyio, pytest.mark.timing]
 
@@ -65,32 +65,60 @@ async def fx_warm_visitor(fx_visitor: Visitor) -> Visitor:
     return fx_visitor
 
 
-async def lags_during(operation: Callable[[], Awaitable[httpx.Response]]) -> tuple[httpx.Response, list[float]]:
-    """Run ``operation`` while the lag probe ticks, and return its response with the lag of every tick it spanned.
+class LagWatch:
+    """Runs the lag probe of the application over the OpenTelemetry tracer of the test, around one operation."""
 
-    The operation starts once the first tick is asleep. After it, the test waits for one more tick to start, which
-    means the tick asleep when the operation ended has ended too and holds its lag.
+    def __init__(self, span_file: SpanFile, starts: SpanStarts) -> None:
+        """Watch the ticks with the tracer of ``span_file``.
 
-    :param operation: The requests whose effect on the event loop is measured.
-    :type operation: Callable[[], Awaitable[httpx.Response]]
-    :returns: The response of the operation, and the lag of each tick in milliseconds.
-    :rtype: tuple[httpx.Response, list[float]]
+        :param span_file: The tracer the probe records its ticks with, and the file they are read from.
+        :type span_file: SpanFile
+        :param starts: Watch of that tracer, which tells when a tick has started.
+        :type starts: SpanStarts
+        """
+        self._span_file = span_file
+        self._starts = starts
+
+    async def lags_during(
+        self, operation: Callable[[], Awaitable[httpx.Response]]
+    ) -> tuple[httpx.Response, list[float]]:
+        """Run ``operation`` while the lag probe ticks, and return its response with the lag of every tick it spanned.
+
+        The operation starts once the first tick is asleep. After it, the test waits for one more tick to start, which
+        means the tick asleep when the operation ended has ended too and holds its lag.
+
+        :param operation: The requests whose effect on the event loop is measured.
+        :type operation: Callable[[], Awaitable[httpx.Response]]
+        :returns: The response of the operation, and the lag of each tick in milliseconds.
+        :rtype: tuple[httpx.Response, list[float]]
+        """
+        probe = LoopLagProbe(tracer=self._span_file.tracer, interval_seconds=PROBE_INTERVAL_S)
+        asleep = self._starts.ask_after(1, name=SpanName.LOOP_LAG)
+        responses: list[httpx.Response] = []
+        async with anyio.create_task_group() as group:
+            group.start_soon(probe.run)
+            await asleep.wait()
+            responses.append(await operation())
+            ended = self._starts.ask_after(1, name=SpanName.LOOP_LAG)
+            await ended.wait()
+            group.cancel_scope.cancel()
+        # The tick that started last was still asleep when the probe was cancelled, so it never ended and is not written
+        ticks = self._span_file.spans(SpanName.LOOP_LAG)
+        return responses[0], [float(tick.attributes[SpanAttribute.LAG_MS]) for tick in ticks]
+
+
+@pytest.fixture
+def fx_lag_watch(fx_span_file: SpanFile, fx_span_starts: SpanStarts) -> LagWatch:
+    """Build the watch of the lag of the event loop of one test.
+
+    :param fx_span_file: The OpenTelemetry tracer of the test with the file of its spans.
+    :type fx_span_file: SpanFile
+    :param fx_span_starts: Watch of that tracer.
+    :type fx_span_starts: SpanStarts
+    :returns: The watch, whose probe has not started.
+    :rtype: LagWatch
     """
-    tracer = AskingTracer()
-    probe = LoopLagProbe(tracer=tracer, interval_seconds=PROBE_INTERVAL_S)
-    asleep = tracer.ask_after(1, name=SpanName.LOOP_LAG)
-    responses: list[httpx.Response] = []
-    async with anyio.create_task_group() as group:
-        group.start_soon(probe.run)
-        await asleep.wait()
-        responses.append(await operation())
-        ended = tracer.ask_after(1, name=SpanName.LOOP_LAG)
-        await ended.wait()
-        group.cancel_scope.cancel()
-    # The tick that started last was still asleep when the probe was cancelled, so it carries no lag
-    ticks = tracer.named(SpanName.LOOP_LAG)
-    lags = [float(tick.attributes[SpanAttribute.LAG_MS]) for tick in ticks if SpanAttribute.LAG_MS in tick.attributes]
-    return responses[0], lags
+    return LagWatch(fx_span_file, fx_span_starts)
 
 
 def expect_on_time(response: httpx.Response, status: HTTPStatus, lags: list[float]) -> None:
@@ -112,31 +140,37 @@ def expect_on_time(response: httpx.Response, status: HTTPStatus, lags: list[floa
 class TestHashingLeavesTheLoopOnTime:
     """Tests that registration, sign-in, password reset and a password change never hold the event loop for a hash."""
 
-    async def test_registration(self, fx_warm_visitor: Visitor) -> None:
+    async def test_registration(self, fx_warm_visitor: Visitor, fx_lag_watch: LagWatch) -> None:
         """Verify registering an account, which hashes its password, delays no tick of the probe beyond the bound.
 
         :param fx_warm_visitor: Signed-out visitor of a warm application.
         :type fx_warm_visitor: Visitor
+        :param fx_lag_watch: Watch of the lag of the event loop.
+        :type fx_lag_watch: LagWatch
         """
-        response, lags = await lags_during(lambda: fx_warm_visitor.register(EMAIL))
+        response, lags = await fx_lag_watch.lags_during(lambda: fx_warm_visitor.register(EMAIL))
         expect_on_time(response, HTTPStatus.CREATED, lags)
 
-    async def test_sign_in(self, fx_warm_visitor: Visitor) -> None:
+    async def test_sign_in(self, fx_warm_visitor: Visitor, fx_lag_watch: LagWatch) -> None:
         """Verify signing in, which checks the password, delays no tick of the probe beyond the bound.
 
         :param fx_warm_visitor: Signed-out visitor of a warm application.
         :type fx_warm_visitor: Visitor
+        :param fx_lag_watch: Watch of the lag of the event loop.
+        :type fx_lag_watch: LagWatch
         """
-        response, lags = await lags_during(lambda: fx_warm_visitor.login(WARM_UP_EMAIL))
+        response, lags = await fx_lag_watch.lags_during(lambda: fx_warm_visitor.login(WARM_UP_EMAIL))
         expect_on_time(response, HTTPStatus.NO_CONTENT, lags)
 
-    async def test_password_reset(self, fx_warm_visitor: Visitor, fx_mailer: RecordingMailer) -> None:
+    async def test_password_reset(self, fx_warm_visitor: Visitor, fx_mail: MailLog, fx_lag_watch: LagWatch) -> None:
         """Verify asking for a reset and setting the new password, which hash three times, delay no tick beyond the bound.
 
         :param fx_warm_visitor: Signed-out visitor of a warm application.
         :type fx_warm_visitor: Visitor
-        :param fx_mailer: Recording mailer the reset token is read from.
-        :type fx_mailer: RecordingMailer
+        :param fx_mail: Mail the reset token is read from.
+        :type fx_mail: MailLog
+        :param fx_lag_watch: Watch of the lag of the event loop.
+        :type fx_lag_watch: LagWatch
         """
 
         async def reset() -> httpx.Response:
@@ -146,22 +180,24 @@ class TestHashingLeavesTheLoopOnTime:
             :rtype: httpx.Response
             """
             await fx_warm_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: WARM_UP_EMAIL})
-            token = fx_mailer.token(AccountMail.RESET.subject)
+            token = fx_mail.token(AccountMail.RESET.subject)
             return await fx_warm_visitor.client.post(
                 RESET_PATH, json={TOKEN_PARAMETER: token, PASSWORD_FIELD: NEW_PASSWORD}
             )
 
-        response, lags = await lags_during(reset)
+        response, lags = await fx_lag_watch.lags_during(reset)
         expect_on_time(response, HTTPStatus.OK, lags)
 
-    async def test_password_change(self, fx_warm_visitor: Visitor) -> None:
+    async def test_password_change(self, fx_warm_visitor: Visitor, fx_lag_watch: LagWatch) -> None:
         """Verify changing the password of the signed-in account delays no tick of the probe beyond the bound.
 
         :param fx_warm_visitor: Signed-out visitor of a warm application.
         :type fx_warm_visitor: Visitor
+        :param fx_lag_watch: Watch of the lag of the event loop.
+        :type fx_lag_watch: LagWatch
         """
         await fx_warm_visitor.login(WARM_UP_EMAIL)
-        response, lags = await lags_during(
+        response, lags = await fx_lag_watch.lags_during(
             lambda: fx_warm_visitor.client.patch(ME_PATH, json={PASSWORD_FIELD: NEW_PASSWORD})
         )
         expect_on_time(response, HTTPStatus.OK, lags)
@@ -170,7 +206,7 @@ class TestHashingLeavesTheLoopOnTime:
 class TestFirstRequestLeavesTheLoopOnTime:
     """Tests that the first request of a freshly started application holds the event loop no longer than a later one."""
 
-    async def test_first_registration(self, fx_visitor: Visitor) -> None:
+    async def test_first_registration(self, fx_visitor: Visitor, fx_lag_watch: LagWatch) -> None:
         """Verify the first registration in a fresh application delays no tick of the probe beyond the bound.
 
         The registration is the first request to reach the ORM and the hasher, so the mappers SQLAlchemy would
@@ -178,6 +214,8 @@ class TestFirstRequestLeavesTheLoopOnTime:
 
         :param fx_visitor: Signed-out visitor of an application that has served no registration.
         :type fx_visitor: Visitor
+        :param fx_lag_watch: Watch of the lag of the event loop.
+        :type fx_lag_watch: LagWatch
         """
-        response, lags = await lags_during(lambda: fx_visitor.register(EMAIL))
+        response, lags = await fx_lag_watch.lags_during(lambda: fx_visitor.register(EMAIL))
         expect_on_time(response, HTTPStatus.CREATED, lags)

@@ -1,9 +1,10 @@
 """Tests for the ``write.block`` spans SqlDatabase makes around the changes that hold the writer.
 
-The recording tracer is given to the database, so each change of a catalogue database leaves one span with the kind of the
-block, the book it held, the wait for the writer, the holding, the commit and how it ended. Two catalogue databases over one
-file show the wait. They are ordered by events and never by a sleep: the second change asks for the writer while the
-first holds it in a blocked thread, and only then is the first let go. A change refused the writer ends its span as not
+The OpenTelemetry tracer of the test is given to the database, and the spans are read from its file. Each change of a
+catalogue database leaves one span with the kind of the block, the book it held, the wait for the writer, the holding,
+the commit and how it ended. Two catalogue databases over one file show the wait. They are ordered by events and never
+by a sleep: the second change asks for the writer while the first holds it in a blocked thread, and only then is the
+first let go. A change refused the writer ends its span as not
 begun, whether the queue of its process or SQLite refused it.
 """
 
@@ -27,12 +28,12 @@ from tests.harness.concurrency.wait_limits import IMPATIENT_SECONDS
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from bookreviver.app.trace_report import Span
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookId
     from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase, CatalogueRepositories
     from tests.harness.adapters.database import LocatedBookDatabases
-    from tests.harness.adapters.tracers import AskingTracer
-    from tests.harness.fakes.recording_tracer import RecordingSpan
+    from tests.harness.adapters.tracers import SpanFile, SpanStarts
 
 pytestmark = pytest.mark.anyio
 
@@ -53,11 +54,11 @@ class Refuser(StrEnum):
     QUEUE = 'refused-by-the-queue-of-the-process'
 
 
-def milliseconds(span: RecordingSpan, key: SpanAttribute) -> float:
+def milliseconds(span: Span, key: SpanAttribute) -> float:
     """Read a duration attribute of a span.
 
     :param span: An ended ``write.block`` span.
-    :type span: RecordingSpan
+    :type span: Span
     :param key: The attribute, which holds milliseconds.
     :type key: SpanAttribute
     :returns: The duration.
@@ -72,7 +73,7 @@ class TestWriteBlockSpan:
     """Tests for the span of one change of one catalogue database."""
 
     async def test_book_change_makes_one_span_of_its_book_with_its_timings(
-        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_tracer: AskingTracer
+        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_span_file: SpanFile
     ) -> None:
         """Verify a committed ``Book.change`` gives one span with its kind, its book, its timings and its end.
 
@@ -83,21 +84,21 @@ class TestWriteBlockSpan:
         :type fx_traced_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed book of the database.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         """
         page = make_page()
         await fx_traced_databases().open(fx_book).change(lambda repos, _book_record: repos.pages.add(page))
-        (span,) = fx_tracer.named(SpanName.WRITE_BLOCK)
-        expect(span.attributes[SpanAttribute.BLOCK_KIND] is BlockKind.BOOK)
+        (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
+        expect(span.attributes[SpanAttribute.BLOCK_KIND] == BlockKind.BOOK)
         expect(span.attributes[SpanAttribute.BOOK] == str(fx_book))
-        expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] is BlockOutcome.COMMITTED)
+        expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.COMMITTED)
         for key in TIMINGS:
             expect(milliseconds(span, key) >= 0, f'{key} is negative')
         assert_expectations()
 
     async def test_block_counts_the_statements_of_its_work_and_their_time_in_sqlite(
-        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_tracer: AskingTracer
+        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_span_file: SpanFile
     ) -> None:
         """Verify the span of a change carries how many statements its work ran and the time they took.
 
@@ -108,8 +109,8 @@ class TestWriteBlockSpan:
         :type fx_traced_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed book of the database.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         """
         book = fx_traced_databases().open(fx_book)
         one, first, second = (make_page(order_key=key) for key in ORDER_KEYS)
@@ -128,7 +129,7 @@ class TestWriteBlockSpan:
 
         await book.change(lambda repos, _book_record: repos.pages.add(one))
         await book.change(add_two)
-        small, large = fx_tracer.named(SpanName.WRITE_BLOCK)
+        small, large = fx_span_file.spans(SpanName.WRITE_BLOCK)
         fewer, more = small.attributes[SpanAttribute.SQL_COUNT], large.attributes[SpanAttribute.SQL_COUNT]
         assert isinstance(fewer, int)
         assert isinstance(more, int)
@@ -140,7 +141,7 @@ class TestWriteBlockSpan:
         assert_expectations()
 
     async def test_block_is_a_child_of_the_span_current_at_its_caller(
-        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_tracer: AskingTracer
+        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_span_file: SpanFile
     ) -> None:
         """Verify the ``write.block`` span, started on the event loop, has the span of its caller as its parent.
 
@@ -151,18 +152,18 @@ class TestWriteBlockSpan:
         :type fx_traced_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed book of the database.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         """
         page = make_page()
-        with fx_tracer.span(SpanName.STEP):
+        with fx_span_file.tracer.span(SpanName.STEP):
             await fx_traced_databases().open(fx_book).change(lambda repos, _book_record: repos.pages.add(page))
-        (step,) = fx_tracer.named(SpanName.STEP)
-        (block,) = fx_tracer.named(SpanName.WRITE_BLOCK)
-        assert block.parent is step
+        (step,) = fx_span_file.spans(SpanName.STEP)
+        (block,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
+        assert block.parent_id == step.span_id
 
     async def test_block_that_fails_makes_a_span_marked_rolled_back(
-        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_tracer: AskingTracer
+        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_span_file: SpanFile
     ) -> None:
         """Verify a change whose work raises is rolled back, and its span says so and has no commit time.
 
@@ -170,8 +171,8 @@ class TestWriteBlockSpan:
         :type fx_traced_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed book of the database.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         """
 
         def write_then_fail(repos: BookRepositories, _book_record: BookRecord) -> None:
@@ -188,31 +189,31 @@ class TestWriteBlockSpan:
 
         with pytest.raises(RuntimeError, match=FAILED_BLOCK):
             await fx_traced_databases().open(fx_book).change(write_then_fail)
-        (span,) = fx_tracer.named(SpanName.WRITE_BLOCK)
-        expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] is BlockOutcome.ROLLED_BACK)
+        (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
+        expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.ROLLED_BACK)
         expect(SpanAttribute.COMMIT_MS not in span.attributes)
         expect(milliseconds(span, SpanAttribute.WAIT_MS) >= 0)
         expect(milliseconds(span, SpanAttribute.HOLD_MS) >= 0)
         assert_expectations()
 
     async def test_change_is_of_the_other_kind_and_names_no_book(
-        self, fx_traced_catalogue: Callable[..., CatalogueDatabase], fx_tracer: AskingTracer
+        self, fx_traced_catalogue: Callable[..., CatalogueDatabase], fx_span_file: SpanFile
     ) -> None:
         """Verify a change outside the content of a book is marked as the other kind, with no book.
 
         :param fx_traced_catalogue: Function opening a catalogue database over the traced catalogue and books.
         :type fx_traced_catalogue: Callable[..., CatalogueDatabase]
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         """
         await fx_traced_catalogue().change(lambda _repos: None)
-        (span,) = fx_tracer.named(SpanName.WRITE_BLOCK)
-        expect(span.attributes[SpanAttribute.BLOCK_KIND] is BlockKind.OTHER)
+        (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
+        expect(span.attributes[SpanAttribute.BLOCK_KIND] == BlockKind.OTHER)
         expect(SpanAttribute.BOOK not in span.attributes)
         assert_expectations()
 
     async def test_read_makes_no_write_block_span(
-        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_tracer: AskingTracer
+        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_span_file: SpanFile
     ) -> None:
         """Verify a read leaves no ``write.block`` span, since it never asks for the writer.
 
@@ -220,14 +221,14 @@ class TestWriteBlockSpan:
         :type fx_traced_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed book of the database.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         """
         await fx_traced_databases().open(fx_book).read(lambda repos: repos.book_record.get())
-        assert fx_tracer.named(SpanName.WRITE_BLOCK) == []
+        assert fx_span_file.spans(SpanName.WRITE_BLOCK) == []
 
     async def test_limit_bounds_the_wait_for_the_writer_and_never_the_work(
-        self, fx_traced_catalogue: Callable[..., CatalogueDatabase], fx_tracer: AskingTracer
+        self, fx_traced_catalogue: Callable[..., CatalogueDatabase], fx_span_file: SpanFile
     ) -> None:
         """Verify a work that lasts several times the limit of its change still commits, with its holding on the span.
 
@@ -236,8 +237,8 @@ class TestWriteBlockSpan:
 
         :param fx_traced_catalogue: Function opening a catalogue database over the traced catalogue and books.
         :type fx_traced_catalogue: Callable[..., CatalogueDatabase]
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         """
         work_seconds = IMPATIENT_SECONDS * WORK_FACTOR
 
@@ -250,8 +251,8 @@ class TestWriteBlockSpan:
             threading.Event().wait(work_seconds)
 
         await fx_traced_catalogue(wait_seconds=IMPATIENT_SECONDS).change(last_longer_than_the_limit)
-        (span,) = fx_tracer.named(SpanName.WRITE_BLOCK)
-        expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] is BlockOutcome.COMMITTED)
+        (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
+        expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.COMMITTED)
         expect(milliseconds(span, SpanAttribute.HOLD_MS) > IMPATIENT_SECONDS * MILLISECONDS_PER_SECOND)
         assert_expectations()
 
@@ -260,7 +261,11 @@ class TestWaitForTheWriter:
     """Tests for changes of two catalogue databases, of which the second asks while the first holds the writer."""
 
     async def test_second_block_waits_at_least_as_long_as_the_first_held_the_writer_after_it_began_to_wait(
-        self, fx_traced_databases: Callable[..., LocatedBookDatabases], fx_book: BookId, fx_tracer: AskingTracer
+        self,
+        fx_traced_databases: Callable[..., LocatedBookDatabases],
+        fx_book: BookId,
+        fx_span_file: SpanFile,
+        fx_span_starts: SpanStarts,
     ) -> None:
         """Verify the wait of the second change covers what is left of the holding of the first, which ends later.
 
@@ -272,11 +277,13 @@ class TestWaitForTheWriter:
         :type fx_traced_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed book of the database.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
+        :param fx_span_starts: Watch of the tracer, which tells when the second change has asked for the writer.
+        :type fx_span_starts: SpanStarts
         """
         database = fx_traced_databases().open(fx_book)
-        second_asking = fx_tracer.ask_after(2)
+        second_asking = fx_span_starts.ask_after(2)
         # Both are set inside the task group, which the type checker cannot know runs its body to the end
         asking_seen = released = perf_counter()
         # The hold ends first, when the block ends, and the group then waits for the change that queued behind it
@@ -288,7 +295,7 @@ class TestWaitForTheWriter:
             released = perf_counter()
 
         # The second change cannot end before the first, so the spans end in the order of the changes
-        held, waited = fx_tracer.named(SpanName.WRITE_BLOCK)
+        held, waited = fx_span_file.spans(SpanName.WRITE_BLOCK)
         still_held_ms = (released - asking_seen) * MILLISECONDS_PER_SECOND
         expect(milliseconds(waited, SpanAttribute.WAIT_MS) >= still_held_ms)
         expect(milliseconds(waited, SpanAttribute.WAIT_MS) > 0)
@@ -301,7 +308,7 @@ class TestWaitForTheWriter:
         fx_traced_databases: Callable[..., LocatedBookDatabases],
         fx_impatient_databases: Callable[..., LocatedBookDatabases],
         fx_book: BookId,
-        fx_tracer: AskingTracer,
+        fx_span_file: SpanFile,
         refuser: Refuser,
     ) -> None:
         """Verify a change refused the writer ends its span as not begun, with no holding, and the holder commits.
@@ -319,8 +326,8 @@ class TestWaitForTheWriter:
         :type fx_impatient_databases: Callable[..., LocatedBookDatabases]
         :param fx_book: Committed record of the book.
         :type fx_book: BookId
-        :param fx_tracer: Tracer of the test.
-        :type fx_tracer: AskingTracer
+        :param fx_span_file: Tracer of the test, with the file of its spans.
+        :type fx_span_file: SpanFile
         :param refuser: What refuses the asking change, which decides the registry of the holder.
         :type refuser: Refuser
         """
@@ -329,9 +336,9 @@ class TestWaitForTheWriter:
         async with hold_book_in_thread(holder.open(fx_book)):
             with pytest.raises(BookBusyError):
                 await asker.open(fx_book).change(lambda _repos, _book_record: None)
-        refused, held = fx_tracer.named(SpanName.WRITE_BLOCK)
-        expect(refused.attributes[SpanAttribute.BLOCK_OUTCOME] is BlockOutcome.NOT_BEGUN)
+        refused, held = fx_span_file.spans(SpanName.WRITE_BLOCK)
+        expect(refused.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.NOT_BEGUN)
         expect(milliseconds(refused, SpanAttribute.WAIT_MS) > 0 or refuser is Refuser.SQLITE)
         expect(SpanAttribute.HOLD_MS not in refused.attributes)
-        expect(held.attributes[SpanAttribute.BLOCK_OUTCOME] is BlockOutcome.COMMITTED)
+        expect(held.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.COMMITTED)
         assert_expectations()
