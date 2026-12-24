@@ -131,12 +131,14 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   does a few at a time. A run of a stage processes as many pages together as the step executor has processes for full
   runs (`processing.step_processes` less `processing.preview_step_processes`), and the page split one at a time.
 - A port or a library client gets a fake in `tests/harness/fakes` only when its real counterpart leaves the test
-  process, as the pool of step processes and the OAuth client of fastapi-users do. One whose adapters run in the
-  process is tested on them, and a unit test takes `create_autospec` of the port. `tests/harness/fakes` also holds the
-  test processors and the bundle of the job adapters. Every new port gets a contract test suite that runs against every
-  adapter and its fake, if it has one. `src` holds no code that only tests select. The persistence tests run on the
-  SQLAlchemy adapter over SQLite files in the test's directory, the catalogue and every book copied from a template of
-  its schema built once per test process.
+  process, as the pool of step processes and the OAuth client of fastapi-users do. One whose adapters run in the process
+  is tested on them, and a unit test takes `create_autospec` of the port. The rules of a service are tested in
+  `tests/unit/services` on `MockedBook` of `tests/harness/builders/book_mocks.py`, whose repositories are autospec mocks
+  of their ports, and a scenario that needs a later read to see an earlier write, or a race, stays in
+  `tests/integration/services`. `tests/harness/fakes` also holds the test processors and the bundle of the job adapters.
+  Every new port gets a contract test suite that runs against every adapter and its fake, if it has one. `src` holds no
+  code that only tests select. The persistence tests run on the SQLAlchemy adapter over SQLite files in the test's
+  directory, the catalogue and every book copied from a template of its schema built once per test process.
 
 ## Types and classes
 
