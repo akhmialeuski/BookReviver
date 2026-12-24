@@ -13,15 +13,15 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
-import { toggleStepInWindow } from './support/steps';
+import { measureTypeByLines } from './support/steps';
 
 /**
  * Making the pages of a book alike: the book is measured and the Geometry stage puts the content box of every page on a page of
  * one size with the lines at one distance.
  *
  * The two scans show the same kind of sheet at two scales of the text, as a scan and a photograph of one book do. Measuring the
- * book writes the median line height and the size of the largest box into the settings of the Margins step, and a run of the
- * stage on all pages then gives every page that size. The editor of the box and the margins has a scenario of its own, in
+ * book writes the median line height into the settings of the Text size step and the size of the largest box into those of the
+ * Margins step, and a run of the stage on all pages then gives every page that size with the lines at that distance. The editor of the box and the margins has a scenario of its own, in
  * `margins-content-box.spec.ts`.
  */
 
@@ -39,6 +39,7 @@ const NOMINAL_BLOCK_MM = 100;
 // How far the height of the page may be from what the grown margin makes it, in pixels
 const HEIGHT_TOLERANCE_PX = 2;
 const NORMALIZE_TITLE = 'Margins';
+const TEXT_SIZE_TITLE = 'Text size';
 
 /** What the server holds about the current result of the Geometry stage of one page. */
 interface Result {
@@ -96,6 +97,15 @@ test('the book is measured and its pages come out of one size with the lines at 
   let pageHeight = 0;
   let lineHeight = 0;
   let bookId = '';
+  // The line height of the book is a setting of the Text size step, whose panel is opened to read it and shut again on Margins
+  const lineHeightOfTheBook = async (): Promise<number> => {
+    await page.getByTestId('bar-step').filter({ hasText: TEXT_SIZE_TITLE }).click();
+    await expect(page.getByTestId('step-panel-title')).toHaveText(TEXT_SIZE_TITLE);
+    const height = Number(await field('line_height').inputValue());
+    await page.getByTestId('bar-step').filter({ hasText: NORMALIZE_TITLE }).click();
+    await expect(page.getByTestId('step-panel-title')).toHaveText(NORMALIZE_TITLE);
+    return height;
+  };
 
   await test.step('the stage runs on the scans with the settings a book starts with', async () => {
     await openLibrary(page);
@@ -109,10 +119,8 @@ test('the book is measured and its pages come out of one size with the lines at 
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
 
-    // These sheets contain synthetic bars without characters. Select pitch-based sizing explicitly.
-    await toggleStepInWindow(page, 'geometry.text_size');
-    await page.getByTestId('recipe-save').click();
-    await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+    // These sheets contain synthetic bars without characters, so the type is measured by the lines
+    await measureTypeByLines(page);
 
     await runAll(page);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
@@ -132,7 +140,7 @@ test('the book is measured and its pages come out of one size with the lines at 
     await waitForIdleJobs(page, bookId);
     pageWidth = Number(await field('page_width').inputValue());
     pageHeight = Number(await field('page_height').inputValue());
-    lineHeight = Number(await field('line_height').inputValue());
+    lineHeight = await lineHeightOfTheBook();
     expect(pageWidth).toBeGreaterThan(0);
     expect(pageHeight).toBeGreaterThan(pageWidth);
     expect(lineHeight).toBeGreaterThan(0);
@@ -177,7 +185,7 @@ test('the book is measured and its pages come out of one size with the lines at 
     );
     await expect(field('margin_top')).toHaveValue(String(handTop));
     await expect(field('page_width')).toHaveValue(String(pageWidth));
-    await expect(field('line_height')).toHaveValue(String(lineHeight));
+    expect(await lineHeightOfTheBook()).toBe(lineHeight);
     await normalize.getByTestId('use-measured-margins').scrollIntoViewIfNeeded();
     await snap(page, 'normalize-manual-margin-kept');
     // Asking for the measured margins again and measuring puts the measured margin back

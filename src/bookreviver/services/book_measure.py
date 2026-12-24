@@ -9,6 +9,10 @@ nothing written. What is measured and how is the plugin's own: ``BookMeasure`` f
 for the steps of the stage together, since a plugin may give the recipes of a stage one value they share, and writes
 the answers.
 
+Each plugin measures the versions the pages have now. A step that reads what an earlier step of the recipe made, such
+as Margins reading the factor of the type Text size chose, therefore measures the pages as they were placed, so after
+the targets of the earlier step change the pages are run again before the book is measured.
+
 Changing the parameters of a recipe leaves the pages it processed stale by the rules every change of a recipe follows,
 and runs nothing.
 """
@@ -105,10 +109,14 @@ class BookMeasure:
             stored = {recipe.id: recipe.updated_at for recipe in repos.recipes.list_all()}
             if any(stored.get(holder.recipe.id) != holder.recipe.updated_at for holder in holders):
                 raise ConflictError(MEASURE_OUTDATED)
+            # A recipe with several steps that read the book is written once, with every one of them measured
+            recipes = {holder.recipe.id: holder.recipe for holder in holders}
+            steps = {recipe_id: list(recipe.steps) for recipe_id, recipe in recipes.items()}
             for holder, fields in zip(holders, measured, strict=True):
-                written = evolve(holder.step, params={**holder.step.params, **fields})
-                if written.params != holder.step.params:
-                    self._write(repos, holder, written)
+                steps[holder.recipe.id][holder.position] = evolve(holder.step, params={**holder.step.params, **fields})
+            for recipe_id, recipe in recipes.items():
+                if tuple(steps[recipe_id]) != tuple(recipe.steps):
+                    self._write(repos, recipe, steps[recipe_id])
 
         await book.change(work)
 
@@ -145,7 +153,7 @@ class BookMeasure:
         :type book: Book
         :param stage: The stage whose recipes are read.
         :type stage: Stage
-        :returns: The steps a measure writes into, the first of each recipe.
+        :returns: The steps a measure writes into, the first of each processor in each recipe.
         :rtype: list[_Holder]
         :raises NotFoundError: If the stage has no recipe.
         """
@@ -153,23 +161,22 @@ class BookMeasure:
             return []
         holders: list[_Holder] = []
         for recipe in await self._recipes.recipes(book, stage):
-            if (found := self._recipes.book_step_of(recipe)) is not None:
-                position, book_step = found
-                holders.append(_Holder(recipe=recipe, position=position, book_step=book_step))
+            holders.extend(
+                _Holder(recipe=recipe, position=position, book_step=book_step)
+                for position, book_step in self._recipes.book_steps_of(recipe)
+            )
         return holders
 
-    def _write(self, repos: BookRepositories, holder: _Holder, step: Step) -> None:
-        """Store the recipe with the measured step, which leaves the pages it processed stale, for the caller.
+    def _write(self, repos: BookRepositories, recipe: Recipe, steps: Sequence[Step]) -> None:
+        """Store the recipe with the measured steps, which leaves the pages it processed stale, for the caller.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
-        :param holder: The recipe and the place of the step in it.
-        :type holder: _Holder
-        :param step: The step with the measured parameters.
-        :type step: Step
+        :param recipe: The recipe as it was read.
+        :type recipe: Recipe
+        :param steps: The steps of the recipe, with the measured parameters.
+        :type steps: Sequence[Step]
         :raises InvalidParametersError: If what was measured does not fit the bounds of the step.
         """
-        recipe, position = holder.recipe, holder.position
-        steps = (*recipe.steps[:position], step, *recipe.steps[position + 1 :])
         # The steps keep the order they were saved in, whatever mode that was
-        self._recipes.rewrite(repos, recipe, RecipeDraft(steps=steps, order=OrderMode.FREE))
+        self._recipes.rewrite(repos, recipe, RecipeDraft(steps=tuple(steps), order=OrderMode.FREE))

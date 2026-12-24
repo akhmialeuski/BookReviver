@@ -18,25 +18,20 @@ from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import BOOK_SIZED_KEY, BookSizedProcessor, FakeProcessor
 
 if TYPE_CHECKING:
-    from bookreviver.domain.ids import RecipeId
+    from bookreviver.domain.ids import RecipeId, StepId
     from bookreviver.domain.metadata import MetadataMap
 
 PAGE_WIDTH_PX: int = 500
 PAGE_HEIGHT_PX: int = 700
-LINE_HEIGHT_PX: float = 30.0
 # Parameters of the step that reads the book with every field the book could give set by hand
-ALL_GIVEN: dict[str, object] = {
-    NormalizeParam.PAGE_WIDTH: PAGE_WIDTH_PX,
-    NormalizeParam.PAGE_HEIGHT: PAGE_HEIGHT_PX,
-    NormalizeParam.LINE_HEIGHT: LINE_HEIGHT_PX,
-}
+ALL_GIVEN: dict[str, object] = {NormalizeParam.PAGE_WIDTH: PAGE_WIDTH_PX, NormalizeParam.PAGE_HEIGHT: PAGE_HEIGHT_PX}
 
 
-def recipe_run(books: dict[RecipeId, MetadataMap]) -> RecipeRun:
+def recipe_run(books: dict[RecipeId, dict[StepId, MetadataMap]]) -> RecipeRun:
     """Build the work of a run whose recipes the book already gave some fields, over a catalogue with the fakes.
 
-    :param books: What the book gave each recipe.
-    :type books: dict[RecipeId, MetadataMap]
+    :param books: What the book gave each step of each recipe.
+    :type books: dict[RecipeId, dict[StepId, MetadataMap]]
     :returns: The work, which reads nothing of the book or the job to share the sheet.
     :rtype: RecipeRun
     """
@@ -61,10 +56,15 @@ class TestShareExtents:
         auto = evolve(make_recipe(), steps=(step,))
         fixed = evolve(make_recipe(), steps=(evolve(step, params={width: PAGE_WIDTH_PX}),))
         off = evolve(make_recipe(), steps=(evolve(step, params=ALL_GIVEN, enabled=False),))
-        run = recipe_run({auto.id: {width: PAGE_WIDTH_PX, height: PAGE_WIDTH_PX}, fixed.id: {height: PAGE_HEIGHT_PX}})
+        run = recipe_run(
+            {
+                auto.id: {step.step_id: {width: PAGE_WIDTH_PX, height: PAGE_WIDTH_PX}},
+                fixed.id: {step.step_id: {height: PAGE_HEIGHT_PX}},
+            }
+        )
 
         run.share_extents([auto, fixed, off], None)
 
-        expect(run.books[auto.id] == {width: PAGE_WIDTH_PX, height: PAGE_HEIGHT_PX})
-        expect(run.books[fixed.id] == {height: PAGE_HEIGHT_PX})
+        expect(run.books[auto.id] == {step.step_id: {width: PAGE_WIDTH_PX, height: PAGE_HEIGHT_PX}})
+        expect(run.books[fixed.id] == {step.step_id: {height: PAGE_HEIGHT_PX}})
         assert_expectations()

@@ -60,6 +60,7 @@
         "geometry.deskew",
         "geometry.dewarp",
         "geometry.crop",
+        "geometry.text_size",
         "geometry.normalize"
       ],
       "params": {
@@ -70,9 +71,11 @@
           "method": "page-edges",
           "independent_gutters": true
         },
-        "geometry.normalize": {
-          "fill": "paper",
+        "geometry.text_size": {
           "keep_type": true
+        },
+        "geometry.normalize": {
+          "fill": "paper"
         }
       },
       "off": []
@@ -83,6 +86,7 @@
         "geometry.deskew",
         "geometry.dewarp",
         "geometry.crop",
+        "geometry.text_size",
         "geometry.normalize"
       ],
       "params": {
@@ -93,9 +97,11 @@
           "method": "page-edges",
           "independent_gutters": true
         },
-        "geometry.normalize": {
-          "fill": "paper",
+        "geometry.text_size": {
           "keep_type": true
+        },
+        "geometry.normalize": {
+          "fill": "paper"
         }
       },
       "off": []

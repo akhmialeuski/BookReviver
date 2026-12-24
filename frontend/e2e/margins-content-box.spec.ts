@@ -15,7 +15,7 @@ import {
 import { test } from './support/fixtures';
 import { dragFrom, numbersOf, pairOf } from './support/layer';
 import { countEdits, pageIds, readSettings, runPages } from './support/page-work';
-import { toggleStepInWindow } from './support/steps';
+import { measureTypeByLines } from './support/steps';
 
 /**
  * The content box and the border of the page on the Margins step: both are found when the step is opened on a page that has
@@ -291,10 +291,8 @@ test('a representative frame survives reload and gives the book a lower sheet th
 
     await page.goto(`/books/${book}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(STRETCHES.length);
-    // These sheets contain synthetic bars without characters. Select pitch-based sizing explicitly.
-    await toggleStepInWindow(page, 'geometry.text_size');
-    await page.getByTestId('recipe-save').click();
-    await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+    // These sheets contain synthetic bars without characters, so the type is measured by the lines
+    await measureTypeByLines(page);
 
     await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
     await expect(page).toHaveURL(STEP_ADDRESS);

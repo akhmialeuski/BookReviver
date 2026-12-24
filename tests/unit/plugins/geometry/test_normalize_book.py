@@ -1,10 +1,9 @@
 """Tests for the size of the page of the book, which holds every box as the normalize step will place it.
 
-The step scales a box to the target line height, except where the line height of its page is farther from the target
-than ``max_scale_change``: that page is left at its own size. The size of the page of the book is worked out from the
-boxes as they will stand, so a box the step leaves alone is counted as it is. The page holds the text block of the book,
-the largest box of the pages of text within Tukey's fence, and a page whose type the step does not scale is fitted into
-it rather than making it larger.
+Text size gives every page the factor of its type, and the step scales the box of the page by it. The size of the page
+of the book is worked out from the boxes as they will stand. The page holds the text block of the book, the largest box
+of the pages of text within Tukey's fence, and a page whose type is not the body type of the book is fitted into it
+rather than making it larger.
 """
 
 import math
@@ -21,7 +20,6 @@ from bookreviver.plugins.geometry.normalize_book import (
     BookSize,
     NormalizeBook,
     PageSetting,
-    wants_the_book,
 )
 from tests.harness.builders.domain import make_page, make_page_version
 
@@ -32,12 +30,6 @@ KNOWN_DPI = 300
 FIXED_WIDTH_PX = 500
 FIXED_HEIGHT_PX = 700
 BLOCK_PX: tuple[float, float] = (300.0, 600.0)
-# The line height of the book, which the median of the pages is
-TARGET_LINE_PX: float = 30.0
-# The height of a small letter of the book, which the measure records beside the line height
-LETTER_PX: float = 14.0
-# The share of the box that the margins the measure writes add, which are 8, 10, 10 and 8 percent of the box
-MEASURED_SHARE: float = 1.18
 # The margins of a step that was not measured, which are 25 mm across the page and 25 mm down it
 DEFAULT_SIDE_MM: float = 25.0
 SIZE_TOLERANCE_PX: float = 3.0
@@ -50,14 +42,7 @@ FULL_HEIGHTS_PX = (1350, 1380, 1400, 1420, 1440, 1460)
 COMPACT_COVERAGE = 80.0
 ALTERNATE_COVERAGE = 90.0
 CHAPTER_END_HEIGHT = 180.0
-CASE_ARG: str = 'case'
 NORMALIZE_KEY: str = 'geometry.normalize'
-# The resolution, the height of the body letter and the sheet of a book whose pages were scanned at two resolutions
-BOOK_DPI: int = 300
-BODY_LETTER_PX: int = 20
-SHEET_PX: tuple[int, int] = (600, 800)
-# A resolution two recipes cannot share with BOOK_DPI
-CONFLICTING_DPI: int = 600
 # Blocks of every shape, from short and wide to tall and narrow, and the sizing that asks for the smallest block
 SHORT_BLOCK_PX: tuple[int, int] = (400, 200)
 PORTRAIT_BLOCK_PX: tuple[int, int] = (400, 800)
@@ -71,20 +56,15 @@ BLOCK_SHAPES: tuple[tuple[int, int], ...] = (
     LANDSCAPE_BLOCK_PX,
     WIDE_BLOCK_PX,
 )
-SHAPE_LINE_PX: int = 30
 SHAPE_DPI: int = 254
 PLATE_SIDE_MM: float = 20.0
 PLATE_TOP_MM: float = 30.0
-# Line pitches of the ordinary pages of the sheet a book keeps and of a chapter set in another type
-RETAINED_PITCH_PX: float = 24.0
-CHAPTER_PITCH_PX: float = 32.0
 BODY_SHEET_PX: tuple[int, int] = (FIXED_WIDTH_PX, FIXED_HEIGHT_PX)
 TURNED_SHEET_PX: tuple[int, int] = (FIXED_HEIGHT_PX, FIXED_WIDTH_PX)
 # A page of the book whose selection holds the running text and a band of notes under it, and pages without notes
 NOTES_PAGE_WIDTH_PX: int = 600
 NOTES_FRAME_HEIGHT_PX: int = 900
 NOTES_BODY_HEIGHT_PX: int = 600
-NOTES_LINE_PX: int = 20
 NOTES_BOOK_LENGTH: int = 24
 ANNOTATED_COUNT: int = 7
 NOTES_NARROW_WIDTH_PX: int = 400
@@ -97,13 +77,11 @@ NOTES_COVERAGE: float = 95.0
 # A selection with a running head over the running text, and a chapter opening that has none
 HEADED_FRAME_HEIGHT_PX: int = 700
 OPENING_HEIGHT_PX: int = 650
-ORDINARY_BLOCK: BlockMeasure = BlockMeasure(
-    width=NOTES_PAGE_WIDTH_PX, height=NOTES_BODY_HEIGHT_PX, line_height=NOTES_LINE_PX
-)
+ORDINARY_BLOCK: BlockMeasure = BlockMeasure(width=NOTES_PAGE_WIDTH_PX, height=NOTES_BODY_HEIGHT_PX, text=True)
 ANNOTATED_BLOCK: BlockMeasure = BlockMeasure(
     width=NOTES_PAGE_WIDTH_PX,
     height=NOTES_FRAME_HEIGHT_PX,
-    line_height=NOTES_LINE_PX,
+    text=True,
     body_height=NOTES_BODY_HEIGHT_PX,
 )
 COMPLETE_BLOCK: BlockMeasure = evolve(ANNOTATED_BLOCK, body_height=None)
@@ -138,7 +116,7 @@ class CompleteFrameCase(NamedTuple):
 COMPLETE_FRAME_CASES: dict[str, CompleteFrameCase] = {
     'no-ordinary-peer': CompleteFrameCase(pages=[ANNOTATED_BLOCK], reference=None, params={}),
     'peer-keeps-its-type': CompleteFrameCase(
-        pages=[ANNOTATED_BLOCK, evolve(ORDINARY_BLOCK, keep_type=True)], reference=None, params={}
+        pages=[ANNOTATED_BLOCK, evolve(ORDINARY_BLOCK, text=False)], reference=None, params={}
     ),
     'annotated-template': CompleteFrameCase(
         pages=[ORDINARY_BLOCK, ANNOTATED_BLOCK], reference=ANNOTATED_BLOCK, params={}
@@ -151,117 +129,39 @@ COMPLETE_FRAME_CASES: dict[str, CompleteFrameCase] = {
 }
 
 
-class CapCase(NamedTuple):
-    """A page whose line height is far from the target, the limit the step has, and the largest box that results.
+class TestBookSizeTakesTheScale:
+    """Tests for the boxes the page of the book holds: each is counted at the factor Text size gave its type."""
 
-    :ivar current: The parameters of the step.
-    :ivar far_line_height: The line height of the page whose box is the one to watch, in pixels.
-    :ivar width: Width of the largest box of the book as the step places the boxes, in pixels.
-    :ivar height: Height of the largest box of the book, in pixels.
-    """
+    @pytest.mark.parametrize(
+        ('scale', 'text'),
+        [(1.0, True), (1.5, True), (1.5, False)],
+        ids=['the-type-of-the-book', 'a-type-brought-up', 'a-plate-brought-to-the-resolution'],
+    )
+    def test_the_block_holds_the_box_at_its_scale(self, scale: float, *, text: bool) -> None:
+        """Verify the block of a book of one page is its box multiplied by the factor of its type.
 
-    current: MetadataMap
-    far_line_height: float
-    width: float
-    height: float
-
-
-CAP_CASES: tuple[CapCase, ...] = (
-    # 20 is a third below the target, past the default limit of 25 percent, so the page stays 300 by 600 and is no
-    # page of text, and the block is the two pages on the target
-    CapCase(current={}, far_line_height=20.0, width=300.0, height=600.0),
-    # With the limit at 50 percent the same page is scaled by half again, to 450 by 900, inside Tukey's fence
-    CapCase(current={NormalizeParam.MAX_SCALE_CHANGE: 50.0}, far_line_height=20.0, width=450.0, height=900.0),
-    # 22.5 is exactly a quarter below the target, which is still within the limit, so the box becomes 400 by 800
-    CapCase(current={}, far_line_height=22.5, width=400.0, height=800.0),
-    # 22.4 is just past the limit, so the box stays as it is and the block is the pages on the target
-    CapCase(current={}, far_line_height=22.4, width=300.0, height=600.0),
-    # A limit of 0 scales no page that is not on the target, so the block is the pages on the target
-    CapCase(current={NormalizeParam.MAX_SCALE_CHANGE: 0.0}, far_line_height=20.0, width=300.0, height=600.0),
-)
-CAP_IDS: tuple[str, ...] = (
-    'beyond-the-default-limit',
-    'a-wider-limit-of-the-step',
-    'exactly-at-the-limit',
-    'just-past-the-limit',
-    'no-change-allowed',
-)
-
-
-def book_with(far_line_height: float) -> list[BlockMeasure]:
-    """Make the boxes of a book: two pages on the target and one far from it.
-
-    Three pages are too few for Tukey's fence to mark one as an outlier, so the block is the largest page of text.
-
-    :param far_line_height: The line height of the last page, in pixels.
-    :type far_line_height: float
-    :returns: The measures, whose median line height is the target.
-    :rtype: list[BlockMeasure]
-    """
-    width, height = BLOCK_PX
-    on_target = [BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX) for _ in range(2)]
-    return [*on_target, BlockMeasure(width=width, height=height, line_height=far_line_height)]
-
-
-class TestBookSizeCapsTheScale:
-    """Tests for the boxes the page of the book holds: each is brought to the target as far as the step brings it."""
-
-    @pytest.mark.parametrize(CASE_ARG, CAP_CASES, ids=CAP_IDS)
-    def test_the_measured_page_holds_the_boxes_as_the_step_places_them(self, case: CapCase) -> None:
-        """Verify the page is the largest box the step gives a page, with the margins the measure writes.
-
-        :param case: The limit of the step, the far page and the largest box that results.
-        :type case: CapCase
-        """
-        measured = BookSize(book_with(case.far_line_height)).measured(case.current)
-        expected = (case.width * MEASURED_SHARE, case.height * MEASURED_SHARE)
-        assert (measured[NormalizeParam.PAGE_WIDTH], measured[NormalizeParam.PAGE_HEIGHT]) == pytest.approx(
-            expected, abs=SIZE_TOLERANCE_PX
-        )
-
-    @pytest.mark.parametrize(CASE_ARG, CAP_CASES, ids=CAP_IDS)
-    def test_the_page_by_the_book_holds_the_boxes_as_the_step_places_them(self, case: CapCase) -> None:
-        """Verify a run that takes the page by the book gives the same page, with the margins the step has.
-
-        :param case: The limit of the step, the far page and the largest box that results.
-        :type case: CapCase
-        """
-        page = BookSize(book_with(case.far_line_height)).by_the_book(case.current)
-        # The margins of a step that was not measured are 25 mm across and 25 mm down, in millimetres of a box that is
-        # taken for 100 mm wide, so each is a quarter of the width of the box
-        margin_px = case.width * DEFAULT_SIDE_MM / NOMINAL_BLOCK_MM
-        expected = (case.width + margin_px, case.height + margin_px)
-        assert (page[NormalizeParam.PAGE_WIDTH], page[NormalizeParam.PAGE_HEIGHT]) == pytest.approx(
-            expected, abs=SIZE_TOLERANCE_PX
-        )
-
-    def test_a_page_of_another_recipe_counts_by_the_limit_of_its_own_step(self) -> None:
-        """Verify the limit of the step being measured does not enlarge a page that its own step leaves at its size.
-
-        The far page is a third below the target and was placed by a step that allows no change, so it stays out of
-        the text block even though the step being measured would scale it by half again, to 450 by 900.
-        """
-        *on_target, far = book_with(far_line_height=20.0)
-        pinned = [*on_target, BlockMeasure(width=far.width, height=far.height, line_height=far.line_height, limit=0.0)]
-        page = BookSize(pinned).by_the_book({NormalizeParam.MAX_SCALE_CHANGE: 50.0})
-        width, height = BLOCK_PX
-        margin_px = width * DEFAULT_SIDE_MM / NOMINAL_BLOCK_MM
-        assert (page[NormalizeParam.PAGE_WIDTH], page[NormalizeParam.PAGE_HEIGHT]) == pytest.approx(
-            (width + margin_px, height + margin_px), abs=SIZE_TOLERANCE_PX
-        )
-
-    def test_the_resolution_of_the_margins_follows_the_scale_the_step_applies(self) -> None:
-        """Verify a page the step leaves at its size does not make the pixels of a millimetre larger than they are.
-
-        The page is 20 pixels between lines against 30, which is past the limit, so it stays at 300 dpi; counted as
-        scaled it would be at 450 dpi and the margins in millimetres would come out a third shorter.
+        :param scale: The factor Text size chose for the page.
+        :type scale: float
+        :param text: Whether the type of the page is the body type of the book.
+        :type text: bool
         """
         width, height = BLOCK_PX
-        on_target = [BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX, dpi=300.0) for _ in range(3)]
-        far = BlockMeasure(width=100.0, height=200.0, line_height=20.0, dpi=300.0)
-        measured = BookSize([*on_target, far]).measured({})
+        page = BookSize([BlockMeasure(width=width, height=height, scale=scale, text=text)]).by_the_book(NO_MARGINS)
+
+        assert (page[NormalizeParam.PAGE_WIDTH], page[NormalizeParam.PAGE_HEIGHT]) == pytest.approx(
+            (width * scale, height * scale), abs=SIZE_TOLERANCE_PX
+        )
+
+    def test_the_margins_are_millimetres_of_the_resolution_of_the_book(self) -> None:
+        """Verify the margins the measure writes are counted at the median resolution the pages were brought to."""
+        width, height = BLOCK_PX
+        pages = [BlockMeasure(width=width, height=height, text=True, dpi=KNOWN_DPI) for _ in range(3)]
+        far = BlockMeasure(width=100.0, height=200.0, dpi=KNOWN_DPI)
+
+        measured = BookSize([*pages, far]).measured({})
+
         # A tenth of a block of 300 pixels at 300 dpi is 2.54 mm
-        assert measured[NormalizeParam.MARGIN_INNER] == pytest.approx(width / 10 / (300.0 / MM_PER_INCH), abs=0.05)
+        assert measured[NormalizeParam.MARGIN_INNER] == pytest.approx(width / 10 / (KNOWN_DPI / MM_PER_INCH), abs=0.05)
 
 
 class TestBookSizeTakesTheTextBlock:
@@ -284,7 +184,7 @@ class TestBookSizeTakesTheTextBlock:
     def test_coverage_uses_real_heights_and_excludes_short_endings(self) -> None:
         """The empirical quantile covers five of six regular pages after removing the short chapter ending."""
         pages = [
-            BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
+            BlockMeasure(width=TEXT_WIDTH_PX, height=height, text=True, dpi=KNOWN_DPI)
             for height in (*FULL_HEIGHTS_PX, CHAPTER_END_HEIGHT)
         ]
         book = BookSize(measures=pages)
@@ -296,7 +196,7 @@ class TestBookSizeTakesTheTextBlock:
     def test_fixed_width_controls_automatic_height_without_dpi(self) -> None:
         """Fit to the inner width derived from the user's sheet before determining its height."""
         width, height = WIDE_SCAN_PX
-        book = BookSize(measures=[BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX)])
+        book = BookSize(measures=[BlockMeasure(width=width, height=height, text=True)])
         page = book.by_the_book(current={NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX})
         inner = FIXED_WIDTH_PX * NOMINAL_BLOCK_MM / (NOMINAL_BLOCK_MM + DEFAULT_SIDE_MM)
         assert page[NormalizeParam.PAGE_HEIGHT] == math.ceil(height * inner / width + FIXED_WIDTH_PX - inner)
@@ -315,12 +215,11 @@ class TestBookSizeTakesTheTextBlock:
     def test_height_follows_the_uniform_width_fit(self) -> None:
         """A block outside only the width fence must contribute its fitted height to both measurements."""
         pages = [
-            BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
-            for height in FULL_HEIGHTS_PX
+            BlockMeasure(width=TEXT_WIDTH_PX, height=height, text=True, dpi=KNOWN_DPI) for height in FULL_HEIGHTS_PX
         ]
 
         width, height = WIDE_SCAN_PX
-        pages.append(BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI))
+        pages.append(BlockMeasure(width=width, height=height, text=True, dpi=KNOWN_DPI))
 
         book = BookSize(measures=pages)
         expected = height * TEXT_WIDTH_PX / width
@@ -342,23 +241,23 @@ class TestBookSizeTakesTheTextBlock:
         tallest of the six.
         """
         width, height = BLOCK_PX
-        pages = [BlockMeasure(width=width, height=height + index * 2, line_height=TARGET_LINE_PX) for index in range(6)]
-        tall = BlockMeasure(width=width, height=OUTLIER_HEIGHT_PX, line_height=TARGET_LINE_PX)
+        pages = [BlockMeasure(width=width, height=height + index * 2, text=True) for index in range(6)]
+        tall = BlockMeasure(width=width, height=OUTLIER_HEIGHT_PX, text=True)
         assert self.page_of([*pages, tall]) == pytest.approx((width, height + 10), abs=SIZE_TOLERANCE_PX)
 
     def test_a_page_whose_type_is_kept_is_fitted_into_the_block_of_the_text(self) -> None:
-        """Verify a plate wider than the text, whose type the step keeps, does not make the page of the book wider."""
+        """Verify a plate wider than the text, whose type is not the body type, does not make the page wider."""
         width, height = BLOCK_PX
-        text = [BlockMeasure(width=width, height=height, line_height=TARGET_LINE_PX) for _ in range(2)]
-        plate = BlockMeasure(width=width * 2, height=height, line_height=None, keep_type=True)
+        text = [BlockMeasure(width=width, height=height, text=True) for _ in range(2)]
+        plate = BlockMeasure(width=width * 2, height=height)
         assert self.page_of([*text, plate]) == pytest.approx(BLOCK_PX, abs=SIZE_TOLERANCE_PX)
 
     def test_a_book_with_no_page_of_text_holds_every_box(self) -> None:
-        """Verify the block of a book of pages whose type is kept is the largest box in each direction."""
+        """Verify the block of a book without a page of body type is the largest box in each direction."""
         width, height = BLOCK_PX
         boxes = [
-            BlockMeasure(width=width, height=height, line_height=None, keep_type=True),
-            BlockMeasure(width=width / 2, height=OUTLIER_HEIGHT_PX, line_height=None, keep_type=True),
+            BlockMeasure(width=width, height=height),
+            BlockMeasure(width=width / 2, height=OUTLIER_HEIGHT_PX),
         ]
         assert self.page_of(boxes) == pytest.approx((width, OUTLIER_HEIGHT_PX), abs=SIZE_TOLERANCE_PX)
 
@@ -367,10 +266,7 @@ class TestBookSizeTakesTheTextBlock:
         plugin = NormalizeBook(key=NORMALIZE_KEY)
         assert plugin.common_inputs([{}, SMALLEST_AREA]) == SMALLEST_AREA
 
-        pages = [
-            BlockMeasure(width=width, height=height, line_height=SHAPE_LINE_PX, dpi=SHAPE_DPI)
-            for width, height in BLOCK_SHAPES
-        ]
+        pages = [BlockMeasure(width=width, height=height, text=True, dpi=SHAPE_DPI) for width, height in BLOCK_SHAPES]
         book = BookSize(pages)
         ordinary = book.by_the_book(current=SMALLEST_AREA)
 
@@ -381,7 +277,7 @@ class TestBookSizeTakesTheTextBlock:
         assert NormalizeParam.PAGE_WIDTH not in book.by_the_book(current=fixed_width)
 
         width, height = smallest_block(BLOCK_SHAPES, COMPACT_COVERAGE)
-        matching = BookSize([BlockMeasure(width=width, height=height, line_height=SHAPE_LINE_PX, dpi=SHAPE_DPI)])
+        matching = BookSize([BlockMeasure(width=width, height=height, text=True, dpi=SHAPE_DPI)])
         assert ordinary == matching.by_the_book(current={})
         assert book.measured(current=SMALLEST_AREA) == matching.measured(current={})
 
@@ -393,37 +289,14 @@ class TestNormalizeBook:
         ('params', 'left'),
         [
             ({}, True),
-            ({NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX, NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX}, True),
-            (
-                {
-                    NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX,
-                    NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX,
-                    NormalizeParam.LINE_HEIGHT: TARGET_LINE_PX,
-                },
-                False,
-            ),
-            (
-                {
-                    NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX,
-                    NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX,
-                    NormalizeParam.LINE_HEIGHT: TARGET_LINE_PX,
-                    NormalizeParam.BOOK_DPI: KNOWN_DPI,
-                },
-                False,
-            ),
-            (
-                {
-                    NormalizeParam.PAGE_WIDTH: 0,
-                    NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX,
-                    NormalizeParam.LINE_HEIGHT: TARGET_LINE_PX,
-                },
-                True,
-            ),
+            ({NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX}, True),
+            ({NormalizeParam.PAGE_WIDTH: 0, NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX}, True),
+            ({NormalizeParam.PAGE_WIDTH: FIXED_WIDTH_PX, NormalizeParam.PAGE_HEIGHT: FIXED_HEIGHT_PX}, False),
         ],
-        ids=['nothing-given', 'no-line-height', 'no-resolution', 'everything-given', 'a-zero-width'],
+        ids=['nothing-given', 'no-height', 'a-zero-width', 'both-sides'],
     )
     def test_a_field_that_is_zero_or_missing_is_left_to_the_book(self, params: MetadataMap, *, left: bool) -> None:
-        """Verify the page size and the line height are left to the book until each has a value.
+        """Verify the page size is left to the book until both of its sides have a value.
 
         :param params: Parameters of the step as a recipe stores them.
         :type params: MetadataMap
@@ -431,18 +304,6 @@ class TestNormalizeBook:
         :type left: bool
         """
         assert NormalizeBook(NORMALIZE_KEY).leaves_to_book(params) is left
-
-    def test_a_book_of_pages_without_a_resolution_is_settled_by_its_measure(self) -> None:
-        """Verify the measure of a book whose pages carry no DPI, such as photographs, leaves nothing to the book."""
-        measures = [
-            BlockMeasure(width=BLOCK_PX[0], height=BLOCK_PX[1], line_height=TARGET_LINE_PX, letters=LETTER_PX)
-            for _ in range(3)
-        ]
-
-        written = BookSize(measures).measured({})
-
-        assert NormalizeParam.BOOK_DPI not in written
-        assert not wants_the_book(written)
 
     @pytest.mark.parametrize(
         ('params', 'size'),
@@ -467,88 +328,12 @@ class TestNormalizeBook:
         assert NormalizeBook(NORMALIZE_KEY).page_size(params) == size
 
 
-class TestBookSizeByTheType:
-    """Tests for the resolution and the letter height the measure of the book settles on."""
-
-    def test_measure_normalises_before_median_and_partial_run_holds_the_sheet(self) -> None:
-        """Measure two resolutions, exclude special type, and keep the established sheet during a partial run."""
-        measures = [
-            BlockMeasure(width=300, height=500, line_height=36, dpi=300, letters=20),
-            BlockMeasure(width=600, height=1000, line_height=96, dpi=600, letters=40),
-            BlockMeasure(width=100, height=120, line_height=16, dpi=300, letters=9, keep_type=True),
-        ]
-
-        params = BookSize(measures=measures).by_the_book(current={})
-
-        assert params[NormalizeParam.BOOK_DPI] == BOOK_DPI
-        assert params[NormalizeParam.LETTER_HEIGHT] == BODY_LETTER_PX
-        assert params[NormalizeParam.LINE_HEIGHT] == 42
-        held = PageSetting(line_height=42, width=600, height=800, dpi=300, letters=20)
-        single = BookSize(measures=[BlockMeasure(width=1500, height=2000, line_height=96, dpi=600, letters=40)])
-
-        repeated = single.by_the_book(current={}, held=held)
-
-        assert repeated[NormalizeParam.PAGE_WIDTH] == SHEET_PX[0]
-        assert repeated[NormalizeParam.PAGE_HEIGHT] == SHEET_PX[1]
-        assert repeated[NormalizeParam.BOOK_DPI] == BOOK_DPI
-
-    def test_uncalibrated_scans_cannot_move_a_known_physical_reference(self) -> None:
-        """Verify only calibrated pages establish the type and DPI when one is available."""
-        known = BlockMeasure(width=300, height=400, letters=20, dpi=300, line_height=None)
-        wrong = BlockMeasure(width=600, height=800, letters=40, dpi=72, match=True, line_height=None)
-        unknown = BlockMeasure(width=600, height=800, letters=40, dpi=None, match=True, line_height=None)
-
-        assert BookSize([known, wrong, unknown]).by_the_book({}) == BookSize([known]).by_the_book({})
-
-    @pytest.mark.parametrize('tag', [None, 72, 600])
-    def test_unreliable_resolution_cannot_change_the_book_pitch(self, tag: int | None) -> None:
-        """Ignore raw line spacing when a trusted physical measurement is available.
-
-        :param tag: Absent or superseded DPI.
-        :type tag: int | None
-        """
-        reference = BlockMeasure(width=518, height=728, letters=9, dpi=300, line_height=20)
-        other = BlockMeasure(width=1036, height=1456, letters=18, dpi=tag, match=True, line_height=40)
-        original = BookSize([reference])
-        mixed = BookSize([reference, other])
-
-        assert mixed.by_the_book({}) == original.by_the_book({})
-        assert mixed.measured({}) == original.measured({})
-
-    def test_pitch_uses_the_glyph_ratio_when_only_the_short_page_has_dpi(self) -> None:
-        """The measured reference letter remains usable when its page has a single line."""
-        title = BlockMeasure(width=518, height=100, letters=9, dpi=300, line_height=None)
-        other = BlockMeasure(width=1036, height=1456, letters=18, dpi=72, match=True, line_height=40)
-        target = BookSize([title, other])
-
-        assert target.by_the_book({})['line_height'] == 20
-        assert target.measured({})['line_height'] == 20
-
-
-class TestCommonInputs:
-    """Tests for NormalizeBook.common_inputs."""
-
-    def test_explicit_dpi_is_an_equality_constraint(self) -> None:
-        """Reject contradictory book resolutions and ignore missing settings."""
-        plugin = NormalizeBook(NORMALIZE_KEY)
-        explicit = {NormalizeParam.BOOK_DPI.value: BOOK_DPI}
-        other = {NormalizeParam.BOOK_DPI.value: CONFLICTING_DPI}
-
-        assert plugin.common_inputs([{}, {}]) == {}
-        assert plugin.common_inputs([{}, explicit, explicit]) == explicit
-        assert plugin.common_inputs([explicit, {}]) == explicit
-        with pytest.raises(ConflictError, match=NormalizeParam.BOOK_DPI.value):
-            plugin.common_inputs([explicit, other, {}])
-
-
 class TestBookSizeByTheBook:
     """Tests for BookSize.by_the_book."""
 
     def test_illustration_only_book_fits_the_projected_block(self) -> None:
         """Verify every box is kept when no page supplies a body font, fitting before adding margins."""
-        plate = BlockMeasure(
-            width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, line_height=None, keep_type=True, dpi=SHAPE_DPI
-        )
+        plate = BlockMeasure(width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, dpi=SHAPE_DPI)
         book = BookSize([plate])
 
         fitted = book.by_the_book(
@@ -571,32 +356,16 @@ class TestBookSizeByTheBook:
 class TestPageSettingRetained:
     """Tests for PageSetting.retained."""
 
-    def test_fonts_do_not_split_votes_for_the_existing_sheet(self) -> None:
-        """Verify the majority sheet is chosen before the line pitches of its ordinary pages are compared."""
+    def test_the_sheet_most_pages_were_placed_on_is_kept(self) -> None:
+        """Verify the majority sheet is the one a run of some pages keeps, and a book placed on none keeps none."""
         version = make_page_version(page_id=make_page().id)
 
         placed = [
-            evolve(
-                version,
-                params={
-                    NormalizeParam.PAGE_WIDTH: width,
-                    NormalizeParam.PAGE_HEIGHT: height,
-                    NormalizeParam.LINE_HEIGHT: pitch,
-                    NormalizeParam.KEEP_TYPE: keep,
-                },
-            )
-            for (width, height), pitch, keep in (
-                (TURNED_SHEET_PX, CHAPTER_PITCH_PX, False),
-                (TURNED_SHEET_PX, CHAPTER_PITCH_PX, False),
-                (BODY_SHEET_PX, RETAINED_PITCH_PX, False),
-                (BODY_SHEET_PX, CHAPTER_PITCH_PX, True),
-                (BODY_SHEET_PX, CHAPTER_PITCH_PX, True),
-            )
+            evolve(version, params={NormalizeParam.PAGE_WIDTH: width, NormalizeParam.PAGE_HEIGHT: height})
+            for width, height in (TURNED_SHEET_PX, BODY_SHEET_PX, BODY_SHEET_PX)
         ]
 
-        assert PageSetting.retained([version, *placed]) == PageSetting(
-            width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX, line_height=RETAINED_PITCH_PX
-        )
+        assert PageSetting.retained([version, *placed]) == PageSetting(width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX)
         assert PageSetting.retained([version]) is None
 
 
@@ -769,7 +538,7 @@ class TestRepresentativeSheet:
         """
         settings = {**NO_MARGINS, NormalizeParam.REPRESENTATIVE_BLOCK: True}
         pages = [
-            BlockMeasure(width=TEXT_WIDTH_PX, height=height, line_height=TARGET_LINE_PX, dpi=KNOWN_DPI)
+            BlockMeasure(width=TEXT_WIDTH_PX, height=height, text=True, dpi=KNOWN_DPI)
             for height in (*FULL_HEIGHTS_PX, *short)
         ]
 

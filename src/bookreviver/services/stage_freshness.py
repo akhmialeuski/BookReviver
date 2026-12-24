@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from bookreviver.core.plugins import Processor, ProcessorCatalog
-    from bookreviver.domain.ids import PageId, RecipeId, ScanId
+    from bookreviver.domain.ids import PageId, RecipeId, ScanId, StepId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepState
     from bookreviver.domain.recipes import Recipe, RecipeKind, Step
@@ -50,6 +50,9 @@ if TYPE_CHECKING:
     from bookreviver.domain.step_values import StepValues
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
+
+# A record of a stage and a step of its recipe that reads the book
+type ChainKey = tuple[PageStageKey, StepId]
 
 
 class StageFreshness:
@@ -381,56 +384,56 @@ class BookChains:
         :type judgement: StageJudgement
         """
         self._judgement = judgement
-        # The first step that reads the book among the steps of each record that has one
-        self._first: dict[PageStageKey, Step] = {}
-        # The version that step made on the way to the current version of each record
-        self._made: dict[PageStageKey, PageVersion] = {}
-        # What the book gives the steps of each record, worked out once
-        self._given: dict[PageStageKey, MetadataMap] = {}
+        # The steps that read the book among the steps of each record that has one, the first of each processor
+        self._reading: dict[ChainKey, Step] = {}
+        # The version each of those steps made on the way to the current version of its record
+        self._made: dict[ChainKey, PageVersion] = {}
+        # What the book gives each of those steps, worked out once
+        self._given: dict[ChainKey, MetadataMap] = {}
         self._walk(self._starts())
 
-    def _starts(self) -> dict[PageStageKey, tuple[PageVersionId, int]]:
-        """Find the records with a step that reads the book, with how many versions back from the current one it is.
+    def _starts(self) -> dict[ChainKey, tuple[PageVersionId, int]]:
+        """Find the steps that read the book of each record, with how many versions back from the current one each is.
 
-        :returns: The current version of each such record and the number of versions to walk back.
-        :rtype: dict[PageStageKey, tuple[PageVersionId, int]]
+        :returns: The current version of the record of each such step and the number of versions to walk back.
+        :rtype: dict[ChainKey, tuple[PageVersionId, int]]
         """
         judgement = self._judgement
         book_steps = judgement.work.freshness.book_steps
-        starts: dict[PageStageKey, tuple[PageVersionId, int]] = {}
+        starts: dict[ChainKey, tuple[PageVersionId, int]] = {}
         for record in judgement.records:
             recipe = judgement.recipes.get(judgement.pages[record.page_id].recipe_kind)
             steps = () if recipe is None else judgement.steps(record, recipe)
-            place = book_steps.position(steps)
-            if place is not None and record.head_version_id is not None:
-                self._first[record.key] = steps[place]
-                starts[record.key] = (record.head_version_id, len(steps) - 1 - place)
+            if record.head_version_id is None:
+                continue
+            for place, step, _ in book_steps.first_of_each(enumerate(steps)):
+                key = (record.key, step.step_id)
+                self._reading[key] = step
+                starts[key] = (record.head_version_id, len(steps) - 1 - place)
         return starts
 
-    def _walk(self, current: dict[PageStageKey, tuple[PageVersionId, int]]) -> None:
+    def _walk(self, current: dict[ChainKey, tuple[PageVersionId, int]]) -> None:
         """Walk back from the current versions, one level of all the chains for each read.
 
         :param current: The version each chain stands on and the number of versions still to walk back.
-        :type current: dict[PageStageKey, tuple[PageVersionId, int]]
+        :type current: dict[ChainKey, tuple[PageVersionId, int]]
         """
         while current:
             current = self._level(current)
 
-    def _level(
-        self, current: dict[PageStageKey, tuple[PageVersionId, int]]
-    ) -> dict[PageStageKey, tuple[PageVersionId, int]]:
+    def _level(self, current: dict[ChainKey, tuple[PageVersionId, int]]) -> dict[ChainKey, tuple[PageVersionId, int]]:
         """Read one level of the chains, keep the versions of the chains that reached the step, and step the others.
 
         A chain whose version is gone, or that reaches a base version first, ends with nothing kept.
 
         :param current: The version each chain stands on and the number of versions still to walk back.
-        :type current: dict[PageStageKey, tuple[PageVersionId, int]]
+        :type current: dict[ChainKey, tuple[PageVersionId, int]]
         :returns: The chains that go on, each standing on the version before.
-        :rtype: dict[PageStageKey, tuple[PageVersionId, int]]
+        :rtype: dict[ChainKey, tuple[PageVersionId, int]]
         """
         ids = {version_id for version_id, _ in current.values()}
         versions = {version.id: version for version in self._judgement.work.repos.page_versions.list_by_ids(ids)}
-        following: dict[PageStageKey, tuple[PageVersionId, int]] = {}
+        following: dict[ChainKey, tuple[PageVersionId, int]] = {}
         for key, (version_id, back) in current.items():
             version = versions.get(version_id)
             if version is not None and back == 0:
@@ -448,38 +451,39 @@ class BookChains:
         :type step: Step
         :returns: The fields with their values, or None for a step that does not read the book or is given nothing.
         :rtype: MetadataMap | None
-        :raises NotFoundError: If the processor of the first step that reads the book is not installed.
+        :raises NotFoundError: If the processor of the step is not installed.
         """
-        if self._judgement.work.freshness.book_steps.of(step) is None:
+        key = (record.key, step.step_id)
+        if key not in self._reading:
             return None
-        if (given := self._given.get(record.key)) is None:
-            given = self._given[record.key] = self._gave(record)
+        if (given := self._given.get(key)) is None:
+            given = self._given[key] = self._gave(key)
         return given or None
 
-    def _gave(self, record: PageStage) -> MetadataMap:
-        """Work out what the book gave the steps of a record when the version on the way to its current one was made.
+    def _gave(self, key: ChainKey) -> MetadataMap:
+        """Work out what the book gave a step of a record when the version on the way to its current one was made.
 
-        A run asks the book for the fields the parameters of its first step that reads the book leave to it, which the
-        value 0 does. The values are not worked out again: they are the ones the version says the book gave, so a field
-        the recipe gave when the version was made and leaves to the book now has no value, and the version the inputs
-        give is not the current one. A version made before it kept what the book gave says nothing, and every field
-        left to the book now is taken from its parameters.
+        A run asks the book for the fields the parameters of a step that reads the book leave to it, which the value 0
+        does. The values are not worked out again: they are the ones the version says the book gave, so a field the
+        recipe gave when the version was made and leaves to the book now has no value, and the version the inputs give
+        is not the current one. A version made before it kept what the book gave says nothing, and every field left to
+        the book now is taken from its parameters.
 
-        :param record: The record.
-        :type record: PageStage
-        :returns: The fields the first step leaves to the book now, with the values the book gave, none when the
-                  record has no such step, the step leaves nothing, or its version is gone.
+        :param key: The record and the step.
+        :type key: ChainKey
+        :returns: The fields the step leaves to the book now, with the values the book gave, none when the step leaves
+                  nothing or its version is gone.
         :rtype: MetadataMap
         :raises NotFoundError: If the processor of the step is not installed.
         """
         work = self._judgement.work
-        first, made = self._first.get(record.key), self._made.get(record.key)
-        book_step = None if first is None else work.freshness.book_steps.of(first)
-        if first is None or made is None or book_step is None:
+        step, made = self._reading[key], self._made.get(key)
+        book_step = work.freshness.book_steps.of(step)
+        if made is None or book_step is None:
             return {}
 
-        processor = work.freshness.processors.get(first.processor_key)
-        params = work.check(processor, first.params)
+        processor = work.freshness.processors.get(step.processor_key)
+        params = work.check(processor, step.params)
         if not book_step.leaves_to_book(params):
             return {}
 

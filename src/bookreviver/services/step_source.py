@@ -15,7 +15,9 @@ from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.versions import PageSize, VersionScale
 
 if TYPE_CHECKING:
-    from bookreviver.domain.ids import PageVersionId, StorageKey
+    from collections.abc import Mapping
+
+    from bookreviver.domain.ids import PageVersionId, StepId, StorageKey
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.sources import Scan
     from bookreviver.domain.versions import PageVersion
@@ -30,8 +32,9 @@ class StepSource:
     :ivar data: ``data`` of the version, or the facts of the scan.
     :ivar scale: Whether the image is the full one or the preview, which is what the step reading it runs on.
     :ivar ratio: Size of the image over the size of the full image, 1 for a full run.
-    :ivar book: What the book gives the step that reads the book for the fields its parameters leave to it, which lies
-                under the settings of the page, or None for a run that has not worked it out.
+    :ivar book: What the book gives each step that reads the book for the fields its parameters leave to it, by step,
+                which lies under the settings of the page. A step that is not in it has not been asked yet, as the one
+                a run measures the pages with has not, and None is a run that has asked the book nothing.
     """
 
     version_id: PageVersionId | None
@@ -39,7 +42,7 @@ class StepSource:
     data: MetadataMap
     scale: VersionScale = VersionScale.FULL
     ratio: float = 1.0
-    book: MetadataMap | None = None
+    book: Mapping[StepId, MetadataMap] | None = None
 
     @staticmethod
     def preview_ratio(width_px: int, height_px: int, preview_long_side_px: int) -> float:
