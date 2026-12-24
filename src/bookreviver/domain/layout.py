@@ -1,4 +1,4 @@
-"""The kinds of the blocks of a page, which a model of the layout finds or a person draws."""
+"""The kinds of the blocks of a page, which a model of the layout finds or a person draws, and how it finds them."""
 
 from bookreviver.domain.labels import LabeledStrEnum
 
@@ -66,3 +66,12 @@ class BlockKind(LabeledStrEnum):
         :rtype: frozenset[BlockKind]
         """
         return frozenset(cls) - cls.artwork()
+
+
+class LayoutMethod(LabeledStrEnum):
+    """How ``layout.blocks`` finds the blocks of a page."""
+
+    # Docling Heron, a neural detector of the classes of DocLayNet, which needs its model
+    HERON = 'heron', 'Docling Heron neural model'
+    # The page layout analysis of Tesseract, which finds columns, pictures and rules without a neural model
+    CLASSICAL = 'classical', 'Tesseract page layout analysis, without a neural model'

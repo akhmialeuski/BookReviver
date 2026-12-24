@@ -27,6 +27,8 @@ URL = f'https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve
 DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
 MODEL_NAME: str = 'heron.onnx'
 CONFIDENCE = 0.6
+# The share of the union two detections may have in common before the weaker is dropped
+OVERLAP: float = 0.5
 # The kinds the model finds, in the order of the numbers it gives its classes
 CLASSES: tuple[BlockKind, ...] = (
     BlockKind.CAPTION,
@@ -213,7 +215,7 @@ def reading_order(blocks: list[Block]) -> list[Block]:
 
 
 def detect(
-    page: Image.Image, settings: ProcessorSettings | None, confidence: float = CONFIDENCE, overlap: float = 0.5
+    page: Image.Image, settings: ProcessorSettings | None, confidence: float = CONFIDENCE, overlap: float = OVERLAP
 ) -> list[Block]:
     """Locate text and illustrations before destructive pixel operations.
 
