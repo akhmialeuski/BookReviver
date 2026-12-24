@@ -9,13 +9,13 @@ one that cuts it out and puts it on a blank page of the size the parameters give
 ``geometry.crop`` already cut is read as well, since its frame is brought into the pixels of the cut page. A size of 0
 makes the page the box and its margins, which a run of the book replaces with the size by the book before the step runs.
 
-First convert the scan to the book DPI. Then match the height of the body letters, falling back to line spacing
-when the book has no glyph target. The change limit applies only to the second correction. Compose the two uniform
-scales and the fit to the reserved area before resampling. Short pages keep their whitespace, and oversized blocks
-are reduced uniformly and flagged for review.
+The box is scaled by the factor ``geometry.text_size`` chose for the type of the page, which converts the scan to the
+resolution of the book and brings its type to the type of the book, and without Text size the box keeps its size.
+The factor and the fit to the reserved area are composed before resampling, so the strokes are interpolated once.
+Short pages keep their whitespace, and oversized blocks are reduced uniformly and flagged for review.
 
-The book DPI fixes the conversion of millimetres to pixels, so a scan at 300 dpi and one at 600 dpi get the same
-margin. A page whose resolution is unknown takes the width of the content box of the book for a block of
+The resolution of the book fixes the conversion of millimetres to pixels, so a scan at 300 dpi and one at 600 dpi get
+the same margin. A page whose resolution is unknown takes the width of the content box of the book for a block of
 ``NOMINAL_BLOCK_MM`` millimetres, which keeps the margins in proportion to the text. The two margins at the sides are
 told apart by the side of the book the page lies on: the inner margin is the one at the gutter, on the left of a right
 page and on the right of a left page, so the margins of the two pages of a spread mirror. A book without spreads asks
@@ -46,7 +46,7 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
-from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, NO_MEASUREMENT, TypeTarget
+from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.geometry.block_fit import ORDINARY_REACH
 from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges_of
@@ -59,8 +59,6 @@ from bookreviver.plugins.kit.cv_image import (
     color_mode_of,
     content_frame_of,
     image_data,
-    letter_height,
-    line_pitch,
     paper_colour,
     read_samples,
     settle_review,
@@ -85,23 +83,17 @@ HALF: float = 2.0
 # The bounds of the sizes in pixels, wide enough for a scan of a large page at a high resolution
 MAX_PAGE_PX: int = 20_000
 MAX_MARGIN_MM: float = 50.0
-MAX_LINE_HEIGHT_PX: float = 1_000.0
+# The targets of the type, which the step held before Text size took them over
+LEGACY_TYPE_PARAMS: frozenset[TypeParam] = frozenset(TypeParam) - {TypeParam.METHOD}
 NO_ROOM: str = 'The margins leave no room for text on the page: they take {margins} of {page} pixels.'
 TOO_SMALL: str = 'A page of {page} pixels is too small: give at least {smallest} pixels, or 0 to size it by the book.'
 
 
 class NormalizeParams(Params):
-    """How the content box is scaled and where it is put on the page.
+    """Where the content box is put on the page of the book, and the size of that page.
 
     :ivar margins_source: Whether measuring the book writes the four margins, or the user set them and the measure
                           leaves them as they are. The step itself places the box by the margins either way.
-    :ivar book_dpi: Resolution of all pages after placement.
-    :ivar letter_height: Target height of the body type at book DPI.
-    :ivar keep_type: Preserve type size during DPI conversion.
-    :ivar line_height: Target distance between the lines of text in pixels, 0 to take the one of the book, or to keep
-                       the size of the text where the book has none.
-    :ivar max_scale_change: How far the line height of a page may be from the target, in percent of the target, before
-                            the page is left unscaled and marked for review.
     :ivar page_width: Width of the page in pixels, 0 for the width by the book.
     :ivar reference_page: One-based position of a template for book sizing, zero for automatic sizing.
     :ivar representative_block: Size the frame by the ordinary pages around the measured block minimising total
@@ -125,40 +117,6 @@ class NormalizeParams(Params):
         title=MARGINS_TITLE,
         description='measured lets Measure the book fill in the four margins, manual keeps the margins you set '
         'and the measure leaves them as they are',
-    )
-    book_dpi: float = Field(
-        default=0,
-        ge=0,
-        allow_inf_nan=False,
-        title='Book DPI',
-        description='Output resolution before matching type. Zero takes the median known scan DPI.',
-    )
-    letter_height: float = Field(
-        default=0,
-        ge=0,
-        le=MAX_LINE_HEIGHT_PX,
-        title='Body letter height, px',
-        description='Zero uses the median measured glyph height at book DPI. Takes priority over line spacing.',
-    )
-    keep_type: bool = Field(
-        default=False,
-        title='Keep original type size',
-        description='Apply DPI conversion only. Use for chapters with different type or illustrated pages.',
-    )
-    line_height: float = Field(
-        default=0.0,
-        ge=0,
-        le=MAX_LINE_HEIGHT_PX,
-        title='Line height',
-        description='Distance between the lines of text, in pixels; 0 takes the median of the pages of the book when '
-        'the book is run, and keeps the size of the text when one page is. Measure the book fills it in',
-    )
-    max_scale_change: float = Field(
-        default=DEFAULT_MAX_SCALE_CHANGE,
-        ge=0,
-        le=PERCENT,
-        title='Largest change of size',
-        description='Maximum type difference after DPI conversion. Larger differences go to review.',
     )
     page_width: int = Field(
         default=0,
@@ -260,6 +218,23 @@ class NormalizeParams(Params):
         title='Fill',
         description='What fills the page round the box: the colour of the paper, or white',
     )
+
+    @model_validator(mode='before')
+    @classmethod
+    def drop_legacy_type(cls, raw: object) -> object:
+        """Leave out the targets of the type that the step held before Text size took them over.
+
+        The migration of the books moves them out of the recipes, the profiles and the layers of the pages, but the
+        history of a page keeps the layers as they were, so undoing a change of an earlier release gives them back.
+
+        :param raw: The parameters as a recipe or a form gives them.
+        :type raw: object
+        :returns: The parameters without the targets of the type, or the value as it came when it is not a mapping.
+        :rtype: object
+        """
+        if isinstance(raw, dict):
+            return {name: value for name, value in raw.items() if name not in LEGACY_TYPE_PARAMS}
+        return raw
 
     @model_validator(mode='after')
     def check_page_size(self) -> Self:
@@ -427,14 +402,15 @@ class Placing:
 
     :ivar bounds: Left, top, right and bottom of the box in the pixels of the image read.
     :ivar target: The place of the box on the page, in the pixels of the full page.
-    :ivar factor: The factor the box is scaled by.
+    :ivar factor: The factor the box is scaled by: the one Text size chose, less what fitting it into the page takes.
     :ivar review: Why the page needs a look, or None.
     """
 
     def __init__(self, step_input: StepInput, params: NormalizeParams, image: Samples, content: Content | None) -> None:
-        """Cut the box out of the image, measure its lines, and work out the page and the place of the box on it.
+        """Cut the box out of the image, take the factor of its type, and work out the page and the place of the box.
 
-        :param step_input: The data of the input version, the side of the page and the scale of the image.
+        :param step_input: The data of the input version, with the factor of the type, the side of the page and the
+                           scale of the image.
         :type step_input: StepInput
         :param params: The parameters of the step.
         :type params: NormalizeParams
@@ -453,54 +429,22 @@ class Placing:
         left, top, right, bottom = self.bounds
         self._block = image[top:bottom, left:right]
 
-        reference = step_input.input_data.get(VersionData.REFERENCE_HEIGHT)
-        known = step_input.input_data.get(VersionData.LINE_HEIGHT_PX)
+        facts = step_input.input_data
+        chosen = facts.get(VersionData.TYPE_SCALE)
+        # Text size chooses the factor of the type, and without it the box keeps its size and its resolution
+        self._type_scale = float(chosen) if isinstance(chosen, int | float) and chosen > 0 else 1.0
+        self._body_type = facts.get(VersionData.BODY_TYPE) is True
+        self.factor = self._type_scale
+        self.review: ReviewReason | None = ReviewReason.NOT_APPLIED if content is None else None
 
-        # A rejected sample (e.g. only footnotes) cannot establish the body pitch.
-        # Exclude it from both the book median and this placement, keeping DPI conversion.
-        if reference == NO_MEASUREMENT:
-            self._measured: float | None = None
-        elif content is not None and content.from_input and isinstance(known, int | float):
-            self._measured = float(known)
-        else:
-            pitch = line_pitch(self._block)
-            self._measured = None if pitch is None else pitch / self._scale
-
-        self._dpi = physical_dpi(step_input.input_data.get(VersionData.DPI)) or 0.0
-        self._corrected = bool(self._dpi) and step_input.input_data.get(VersionData.DPI_CORRECTED) is True
-        self._match = bool(step_input.input_data.get(VersionData.MATCH_TYPE))
-        self._letters = (
-            float(reference)
-            if isinstance(reference, int | float)
-            else (
-                letter_height(block=self._block, scale=self._scale, pitch=self._measured)
-                if content and not params.keep_type
-                else 0.0
-            )
-        )
-
-        target = TypeTarget(
-            dpi=params.book_dpi, letters=params.letter_height, pitch=params.line_height, limit=params.max_scale_change
-        )
-        self._source = 0.0 if self._match and not self._corrected else self._dpi
-        self.factor, self.review = target.factor(
-            source=self._source,
-            letters=self._letters,
-            pitch=self._measured or 0,
-            keep=params.keep_type or content is None,
-            match=self._match,
-        )
-
-        if content is None:
-            self.review = ReviewReason.NOT_APPLIED
+        known = facts.get(VersionData.LINE_HEIGHT_PX)
+        self._pitch = float(known) if isinstance(known, int | float) and known > 0 else None
 
         block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
-        # Matching glyphs supersedes scanner tags, but an explicit calibration
-        # still defines millimetres for this scan and the book-wide fit.
-        # Without a calibrated page, all pages use the same sheet-based margin scale.
         # The margins are laid out at this resolution, and fitting the block below shrinks only the block, so the page
         # keeps it as its own: a resolution taken after the fit would turn the margins into more millimetres than given.
-        self._output_dpi = params.book_dpi or self._source * self.factor
+        resolution = VersionData.TYPE_DPI if VersionData.TYPE_SCALE in facts else VersionData.DPI
+        self._output_dpi = physical_dpi(facts.get(resolution)) or 0.0
         self._plan = PagePlan(params, step_input.side, block, self._output_dpi or None)
         self.target, self._box = self._placement(block)
 
@@ -620,10 +564,8 @@ class Placing:
             VersionData.FRAME: self.target.to_data(),
             # FRAME tracks the placed block. Cleanup must see the entire reserved area, even on a short page.
             VersionData.CONTENT_FRAME: self._plan.area.to_data(),
-            VersionData.SCAN_DPI: self._dpi,
-            VersionData.DPI_CORRECTED: self._corrected,
-            VersionData.GLYPH_HEIGHT: self._letters,
-            VersionData.MATCH_TYPE: self._match,
+            VersionData.TYPE_SCALE: self._type_scale,
+            VersionData.BODY_TYPE: self._body_type,
             VersionData.CONFIDENCE: 0.0 if content is None else content.confidence,
             VersionData.SKIPPED: False,
         }
@@ -655,8 +597,8 @@ class Placing:
                 ).to_data(),
             }
 
-        if self._measured is not None:
-            data[VersionData.LINE_HEIGHT_PX] = self._measured * self.factor
+        if self._pitch is not None:
+            data[VersionData.LINE_HEIGHT_PX] = self._pitch * self.factor
 
         if self._output_dpi:
             data[VersionData.DPI] = self._output_dpi
@@ -667,15 +609,15 @@ class Placing:
 
 
 class Normalize(ModelProcessor):
-    """Scales the content box of a page to the size of the text of the book and puts it on a page of the book."""
+    """Puts the content box of a page, scaled by the factor of its type, on a page of the book with its margins."""
 
     params_model = NormalizeParams
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='20',
+        version='21',
         title=MARGINS_TITLE,
-        summary='One page size, scale and margins for the book',
+        summary='One page size and margins for the book',
         stage=Stage.GEOMETRY,
         scope=ProcessorScope.PAGE,
         outputs=frozenset({VersionOutput.IMAGE}),
@@ -684,12 +626,15 @@ class Normalize(ModelProcessor):
         by_page_side=True,
         book_fields=tuple(name.value for name in BOOK_FIELDS),
         after=(
-            OrderRule(processor_key='geometry.text_size', reason='Measure type before placing it on the book sheet.'),
+            OrderRule(
+                processor_key='geometry.text_size',
+                reason='Margins applies the factor Text size chooses for the type, so it comes after Text size.',
+            ),
             OrderRule(
                 processor_key='geometry.perspective',
                 reason=(
-                    'Margins scales the content box by the height of its lines, '
-                    'which is measured on an upright sheet, '
+                    'Margins places the content box Select content finds, '
+                    'which is found on an upright sheet, '
                     'so it usually comes after Perspective.'
                 ),
             ),
@@ -700,8 +645,8 @@ class Normalize(ModelProcessor):
             OrderRule(
                 processor_key='geometry.dewarp',
                 reason=(
-                    'Margins scales the content box by the height of its lines, '
-                    'which is measured on a flat page, '
+                    'Margins places the content box Select content finds, '
+                    'which is found on a flat page, '
                     'so it usually comes after Dewarp.'
                 ),
             ),

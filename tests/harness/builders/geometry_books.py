@@ -2,7 +2,8 @@
 
 The fake processor runs on pages of the fake kit: a page of its own, a recipe of two steps of it, or a book of text
 pages with the step a value of a part of the book is given for. The sheets are scans with a block of text of another
-size on each, as the pages of a book without Select content are, which the real Margins step sizes by the book.
+size on each, as the pages of a book without Select content are, which the real Text size and Margins steps size by the
+book.
 """
 
 from typing import TYPE_CHECKING
@@ -14,6 +15,7 @@ from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_values import ValueField, ValueTarget
+from bookreviver.domain.text_scale import TypeMethod, TypeParam
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import book_of, run_stage, stage_of, use_recipe
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeProcessor
@@ -32,6 +34,9 @@ if TYPE_CHECKING:
 
 GEOMETRY_RUN: StageRun = StageRun(stage=Stage.GEOMETRY)
 NORMALIZE: str = 'geometry.normalize'
+TEXT_SIZE: str = 'geometry.text_size'
+# Text size measures the type by the ink of the block, so the books of the tests need no model of recognition
+BY_THE_LINES: MetadataMap = {TypeParam.METHOD: TypeMethod.LINES}
 SPLIT_NONE: str = 'split.none'
 SHEET_SIZE_PX: tuple[int, int] = (900, 1_200)
 # The size of the text page each block is cut from, and where the block lies on its sheet, for the three pages
@@ -201,8 +206,9 @@ async def seed_kinds_book(
     *,
     pages: Sequence[tuple[PageKind, Image.Image]],
     params: Mapping[RecipeKind, MetadataMap],
+    types: Mapping[RecipeKind, MetadataMap] | None = None,
 ) -> tuple[Actor, BookId, list[Page]]:
-    """Seed a book of pages of some kinds, split whole, with Margins as the one Geometry step of every recipe kind.
+    """Seed a book of pages of some kinds, split whole, with Text size and Margins as the Geometry steps of every kind.
 
     :param kit: What the processing services of the test share.
     :type kit: ProcessingKit
@@ -210,6 +216,9 @@ async def seed_kinds_book(
     :type pages: Sequence[tuple[PageKind, Image.Image]]
     :param params: The parameters of Margins in the recipe of a kind, which is left empty for a kind not given.
     :type params: Mapping[RecipeKind, MetadataMap]
+    :param types: The parameters of Text size in the recipe of a kind beside its measure by the lines, none unless
+                  given.
+    :type types: Mapping[RecipeKind, MetadataMap] | None
     :returns: The actor, the book and the pages in book order.
     :rtype: tuple[Actor, BookId, list[Page]]
     """
@@ -221,8 +230,12 @@ async def seed_kinds_book(
         split = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
         await kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, split, kind=recipe)
 
-        margins = RecipeDraft(steps=[Step(processor_key=NORMALIZE, params=dict(params.get(recipe, {})))])
-        await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, margins, kind=recipe)
+        typed = {**BY_THE_LINES, **(types or {}).get(recipe, {})}
+        steps = [
+            Step(processor_key=TEXT_SIZE, params=typed),
+            Step(processor_key=NORMALIZE, params=dict(params.get(recipe, {}))),
+        ]
+        await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=steps), kind=recipe)
 
     await run_stage(kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
 

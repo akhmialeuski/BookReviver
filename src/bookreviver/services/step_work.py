@@ -19,11 +19,11 @@ call. This module imports ``page_work`` for them, and ``page_work`` never import
 
 import logging
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
 from attrs import evolve, frozen
 
-from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import ConflictError, DomainError
 from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.keys import BookKeys
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from bookreviver.core.plugins import Processor
+    from bookreviver.domain.ids import StepId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageEdit
     from bookreviver.domain.recipes import Step
@@ -95,7 +96,8 @@ class StepChain:
     async def measure(self, source: StepSource) -> PageVersion | None:
         """Make the steps as they stand, and give the version of the last one.
 
-        The chain is the steps as far as the one that reads the book.
+        The chain is the steps as far as one that reads the book, and the source carries what the book gave the steps
+        before it that read the book too.
 
         :param source: What the first step reads.
         :type source: StepSource
@@ -105,27 +107,32 @@ class StepChain:
         version = await self.make(source)
         return None if version is None or version.state is not VersionState.READY else version
 
-    async def book_of(self, source: StepSource) -> MetadataMap:
-        """Work out what the book gives the step that reads it, on a page that is run or previewed alone.
+    async def book_of(self, source: StepSource) -> dict[StepId, MetadataMap]:
+        """Work out what the book gives the steps that read it, on a page that is run or previewed alone.
+
+        The steps are asked in their order, each once the page was taken as far as it with what the book gave the steps
+        before it, since a later step reads what an earlier one made of the book.
 
         :param source: What the first step reads.
         :type source: StepSource
-        :returns: The fields of the step that are by the book with their values, none when the step has no field by the
-                  book or no page has a result of it.
-        :rtype: MetadataMap
+        :returns: The fields of each step that reads the book with their values, by step, none for a step with no field
+                  by the book or when no page has a result of it.
+        :rtype: dict[StepId, MetadataMap]
         """
-        work, steps = self.page_work.work, self.steps
-        if (fields := work.engine.book_fields(steps)) is None:
-            return {}
-        made = await StepChain(self.page_work, steps[: fields.position + 1]).measure(source)
-        fresh = {} if made is None else {self.page_work.page.id: made}
-        stage = self.page_work.stage
-        return await work.book.read(
-            lambda repos: fields.book_step.from_book(BookContent(repos), stage, fields.params, fresh)
-        )
+        work, steps, stage = self.page_work.work, self.steps, self.page_work.stage
+        fields = work.engine.book_fields(steps)
+        books: dict[StepId, MetadataMap] = {each.step.step_id: {} for each in fields if not each.leaves}
+        for each in fields:
+            if not each.leaves:
+                continue
+            chain = StepChain(self.page_work, steps[: each.position + 1])
+            made = await chain.measure(evolve(source, book=dict(books)))
+            fresh = {} if made is None else {self.page_work.page.id: made}
+            books[each.step.step_id] = await work.book.read(partial(each.given, stage=stage, fresh=fresh))
+        return books
 
     async def with_book(self, source: StepSource) -> StepSource:
-        """Give the source with what the book gives the step that reads it, worked out for this page alone.
+        """Give the source with what the book gives the steps that read it, worked out for this page alone.
 
         :param source: What the first step reads.
         :type source: StepSource
@@ -162,13 +169,13 @@ class StepWork:
     def book(self) -> MetadataMap | None:
         """The fields the book gives the step, laid over its parameters, none when the book gives it nothing.
 
-        None for a step that does not read the book, and for a chain that has not asked the book yet, as the one that
-        measures a page has not: such a step says nothing of the book in the version it makes or finds.
+        None for a step that does not read the book, and for a step the chain has not asked the book for yet, as the
+        one a page is measured with has not: such a step says nothing of the book in the version it makes or finds.
         """
-        source = self.source
-        if source.book is None or self.page_work.work.engine.book_steps.of(self.step) is None:
+        book = self.source.book
+        if book is None or self.step.step_id not in book or self.page_work.work.engine.book_steps.of(self.step) is None:
             return None
-        return dict(source.book)
+        return dict(book[self.step.step_id])
 
     async def make(self) -> PageVersion:
         """Make the version of the step, or return the one a run made before from the same inputs.

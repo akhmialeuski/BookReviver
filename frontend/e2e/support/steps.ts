@@ -38,6 +38,23 @@ export async function toggleStepInWindow(page: Page, processor: string): Promise
   await closeStepsWindow(page);
 }
 
+/**
+ * Have the Text size step measure the type by the lines of text and save the recipe, for synthetic sheets of bars that
+ * hold no character Tesseract could read.
+ */
+export async function measureTypeByLines(page: Page): Promise<void> {
+  await page.getByTestId('bar-step').filter({ hasText: 'Text size' }).click();
+  await expect(page.getByTestId('step-panel-title')).toHaveText('Text size');
+  // The choice of the measure is a button that shows the chosen one, which is the reference characters at first
+  await page
+    .getByTestId('panel-settings')
+    .getByRole('button', { name: 'Reference characters', exact: true })
+    .click();
+  await page.getByRole('option', { name: 'Lines of text', exact: true }).click();
+  await page.getByTestId('recipe-save').click();
+  await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+}
+
 /** Tell whether the first step of a processor is switched on, as the window of the gear draws it. */
 export async function isStepOn(page: Page, processor: string): Promise<boolean> {
   await openStepsWindow(page);

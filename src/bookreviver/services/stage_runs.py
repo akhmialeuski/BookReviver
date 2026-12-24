@@ -24,8 +24,9 @@ versions in the cache when nothing changed. ``PreviewRun`` runs the steps of a f
 never changes what is current.
 
 A step whose plugin has a half that reads the book (``BookStep``) may leave some of its parameters to the book. A run
-of the whole book asks the plugin once, with the versions of the step its pages were just taken to, and keeps the
-answer for every page of the recipe; a run of a page or a preview asks it for that page alone.
+of the whole book asks each such plugin once, with the versions of the step its pages were just taken to, and keeps
+the answer for every page of the recipe; a run of a page or a preview asks it for that page alone. A recipe with two
+such steps is asked a step at a time in their order, so the later step is measured with what the book gave the earlier.
 
 No transaction is held while a processor computes. A page deleted before a run ends is reported as skipped, and
 nothing of the run is stored. A step on a page is a task of the job, which tells its control that the task is done
@@ -153,20 +154,29 @@ class PageRun(PageWork):
             return await self._fail()
         return await self._fail() if outcome is RunOutcome.FAILED else outcome
 
-    async def measured(self) -> PageVersion | None:
-        """Make the steps of the recipe up to the step that reads the book, and give the version that step made.
+    async def measured(self, key: str) -> PageVersion | None:
+        """Make the steps of the recipe up to the step of a processor that reads the book, and give its version.
 
         A run of the whole book gives every page what the step found on all of them, so it takes every page as far as
-        the step first. The versions this makes are the ones the run finds again. Called with no transaction open.
+        the step first, with what the book already gave the steps before it. The versions this makes are the ones the
+        run finds again. Called with no transaction open.
 
-        :returns: The version of the step on the page, or None when the page has no image or a step failed.
+        :param key: Key of the processor of the step.
+        :type key: str
+        :returns: The version of the step on the page, or None when the page has no image, a step failed, or the
+                  recipe has no such step that leaves a field to the book.
         :rtype: PageVersion | None
         """
-        if (fields := self.work.engine.book_fields(self.steps)) is None:
+        reading = self.work.engine.book_fields(self.steps)
+        fields = next((each for each in reading if each.step.processor_key == key), None)
+        if fields is None or not fields.leaves:
             return None
         if (source := await self.source(VersionScale.FULL)) is None:
             return None
-        return await StepChain(self, self.steps[: fields.position + 1]).measure(source)
+        # The step being measured is given nothing yet, which the version it makes records as having no book
+        settled = self._run.books.get(self.recipe.id, {})
+        book = {step_id: given for step_id, given in settled.items() if step_id != fields.step.step_id}
+        return await StepChain(self, self.steps[: fields.position + 1]).measure(evolve(source, book=book))
 
     async def _split(self, source: StepSource, *, confirmed: bool) -> RunOutcome:
         """Split the page by the recipe, which is a task of the job like any step.
@@ -334,16 +344,16 @@ class PageRun(PageWork):
         holds = inputs_hold and (basis.undoing is None or basis.undoing.deletes_as(undoing))
         return holds, undoing
 
-    async def _book(self, source: StepSource) -> MetadataMap:
-        """Give what the book gives the step that reads it on the page: what the run worked out, or else the page's own.
+    async def _book(self, source: StepSource) -> Mapping[StepId, MetadataMap]:
+        """Give what the book gives the steps that read it on the page: what the run worked out, or else the page's own.
 
-        A run of the whole book asked the plugin once for all its pages. A page that is run alone asks it with its own
-        version of the step, beside what the other pages hold.
+        A run of the whole book asked the plugins once for all its pages. A page that is run alone asks them with its
+        own versions of the steps, beside what the other pages hold.
 
         :param source: What the first step reads.
         :type source: StepSource
-        :returns: The fields of the step that are by the book with their values, none when there is nothing to give.
-        :rtype: MetadataMap
+        :returns: The fields of each step that are by the book with their values, by step.
+        :rtype: Mapping[StepId, MetadataMap]
         """
         worked = self._run.books.get(self.recipe.id)
         return worked if worked is not None else await StepChain(self, self.steps).book_of(source)
@@ -382,7 +392,8 @@ class RecipeRun(StageWork):
 
     :ivar runs: What opened the work, through which the recipes and the stage records are reached.
     :ivar splits: The splitting of a scan into the pages of a spread, and its undoing.
-    :ivar books: What the book gives the step that reads it, by recipe, once a run of the whole book worked it out.
+    :ivar books: What the book gives the steps that read it, by recipe and step, once a run of the whole book worked it
+                 out.
     """
 
     def __init__(self, runs: StageRuns, *, book: Book, book_record: BookRecord, control: JobControl) -> None:
@@ -402,7 +413,7 @@ class RecipeRun(StageWork):
         super().__init__(engine=runs.engine, book=book, book_record=book_record, control=control)
         self.runs = runs
         self.splits = runs.splits(self)
-        self.books: dict[RecipeId, MetadataMap] = {}
+        self.books: dict[RecipeId, dict[StepId, MetadataMap]] = {}
 
     async def run(
         self,
@@ -427,50 +438,80 @@ class RecipeRun(StageWork):
         """
         return await PageRun(self, page, recipe, through_step_id=through_step_id).run(confirmed=confirmed)
 
-    async def measure(self, page: Page, recipe: Recipe, *, through_step_id: StepId | None = None) -> PageVersion | None:
-        """Make the steps of the recipe up to the step that reads the book, and give the version that step made.
+    async def measure(
+        self, page: Page, recipe: Recipe, key: str, *, through_step_id: StepId | None = None
+    ) -> PageVersion | None:
+        """Make the steps of the recipe up to the step of a processor that reads the book, and give its version.
 
         :param page: Page to measure.
         :type page: Page
         :param recipe: Recipe of the stage the page is run by.
         :type recipe: Recipe
+        :param key: Key of the processor of the step.
+        :type key: str
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
         :returns: The version of the step on the page, or None when the page has no image or a step failed.
         :rtype: PageVersion | None
         """
-        return await PageRun(self, page, recipe, through_step_id=through_step_id).measured()
+        return await PageRun(self, page, recipe, through_step_id=through_step_id).measured(key)
+
+    def settling(self, recipes: Mapping[PageId, Recipe], *, through_step_id: StepId | None = None) -> list[str]:
+        """Start what the book gives the recipes of the run, and order the processors that read the book.
+
+        Every step that reads the book is given nothing until its processor is settled, so a step that leaves nothing
+        to the book is known to have been asked.
+
+        :param recipes: Active recipe for each scheduled page.
+        :type recipes: Mapping[PageId, Recipe]
+        :param through_step_id: Last enabled step to include.
+        :type through_step_id: StepId | None
+        :returns: The keys of the processors, each after the ones before it in every recipe.
+        :rtype: list[str]
+        :raises ConflictError: If two recipes put two of the processors in opposite orders.
+        """
+        reading = {
+            recipe.id: self.engine.book_steps.reading(recipe, through_step_id=through_step_id)
+            for recipe in recipes.values()
+        }
+        for recipe_id, steps in reading.items():
+            self.books[recipe_id] = {step.step_id: {} for step, _ in steps}
+        return self.engine.book_steps.settling_order(
+            [[step.processor_key for step, _ in steps] for steps in reading.values()]
+        )
 
     async def settle_book(
         self,
         recipes: Mapping[PageId, Recipe],
-        measurements: Mapping[str, Mapping[PageId, PageVersion]],
+        key: str,
+        measurements: Mapping[PageId, PageVersion],
         *,
         through_step_id: StepId | None = None,
     ) -> None:
-        """Resolve one measurement snapshot per book processor before rendering.
+        """Resolve one measurement snapshot of one processor that reads the book, for every recipe of the run.
 
         :param recipes: Active recipe for each scheduled page.
         :type recipes: Mapping[PageId, Recipe]
-        :param measurements: Successful first-pass versions grouped by processor.
-        :type measurements: Mapping[str, Mapping[PageId, PageVersion]]
+        :param key: Key of the processor.
+        :type key: str
+        :param measurements: Successful first-pass versions of the processor.
+        :type measurements: Mapping[PageId, PageVersion]
         :param through_step_id: Last enabled step to include.
         :type through_step_id: StepId | None
         """
         active = {recipe.id: recipe for recipe in recipes.values()}
-        steps_by_key: dict[str, dict[RecipeId, Step]] = {}
-        plugins: dict[str, BookStep] = {}
+        group: dict[RecipeId, Step] = {}
+        plugin: BookStep | None = None
         for recipe in active.values():
-            if (found := self.engine.book_steps.first(recipe, through_step_id=through_step_id)) is not None:
-                step, plugins[step.processor_key] = found
-                steps_by_key.setdefault(step.processor_key, {})[recipe.id] = step
+            for step, book_step in self.engine.book_steps.reading(recipe, through_step_id=through_step_id):
+                if step.processor_key == key:
+                    group[recipe.id], plugin = step, book_step
 
-        for key, group in steps_by_key.items():
-            participants = [page for page, recipe in recipes.items() if recipe.id in group]
-            stage = active[next(iter(group))].stage
-            await self._settle_group(stage, plugins[key], group, measurements.get(key, {}), participants)
-
-        self.share_extents(list(active.values()), through_step_id)
+        if plugin is None:
+            return
+        participants = [page for page, recipe in recipes.items() if recipe.id in group]
+        stage = active[next(iter(group))].stage
+        await self._settle_group(stage, plugin, group, measurements, participants)
 
     async def _settle_group(
         self,
@@ -512,7 +553,7 @@ class RecipeRun(StageWork):
         # selection affect the estimate but must not invalidate unrelated recipes.
         inherited = {name: shared[name] for name in processor.spec.book_fields if name in shared}
         for uid, fields in zip(automatic, measured, strict=True):
-            self.books[uid] = {**fields, **inherited}
+            self.books.setdefault(uid, {})[group[uid].step_id] = {**fields, **inherited}
 
     def share_extents(self, recipes: Sequence[Recipe], through_step_id: StepId | None) -> None:
         """Give every recipe of the run that leaves a dimension of the sheet to the book the largest value of it.
@@ -528,29 +569,30 @@ class RecipeRun(StageWork):
         :type through_step_id: StepId | None
         """
         for (_, name), group in self._extents(recipes, through_step_id).items():
-            extent = max(self.books[recipe_id][name] for recipe_id in group)
-            for recipe_id in group:
-                self.books[recipe_id] = {**self.books[recipe_id], name: extent}
+            extent = max(self.books[recipe_id][step_id][name] for recipe_id, step_id in group)
+            for recipe_id, step_id in group:
+                given = self.books[recipe_id]
+                given[step_id] = {**given[step_id], name: extent}
 
-    def _extents(self, recipes: Sequence[Recipe], through_step_id: StepId | None) -> dict[ExtentKey, list[RecipeId]]:
-        """Find the recipes the book gave each dimension of the sheet they leave to it.
+    def _extents(
+        self, recipes: Sequence[Recipe], through_step_id: StepId | None
+    ) -> dict[ExtentKey, list[tuple[RecipeId, StepId]]]:
+        """Find the steps the book gave each dimension of the sheet they leave to it.
 
         :param recipes: The distinct recipes of the run.
         :type recipes: Sequence[Recipe]
         :param through_step_id: The last step the run goes over, or None for every step that is on.
         :type through_step_id: StepId | None
-        :returns: The recipes the book gave a value, by processor and dimension.
-        :rtype: dict[ExtentKey, list[RecipeId]]
+        :returns: The recipe and the step of each value the book gave, by processor and dimension.
+        :rtype: dict[ExtentKey, list[tuple[RecipeId, StepId]]]
         """
-        left: dict[ExtentKey, list[RecipeId]] = {}
+        left: dict[ExtentKey, list[tuple[RecipeId, StepId]]] = {}
         for recipe in recipes:
-            if (found := self.engine.book_steps.first(recipe, through_step_id=through_step_id)) is None:
-                continue
-
-            step, book_step = found
-            for name in book_step.shared_extents:
-                if not step.params.get(name) and name in self.books.get(recipe.id, {}):
-                    left.setdefault((step.processor_key, name), []).append(recipe.id)
+            given = self.books.get(recipe.id, {})
+            for step, book_step in self.engine.book_steps.reading(recipe, through_step_id=through_step_id):
+                for name in book_step.shared_extents:
+                    if not step.params.get(name) and name in given.get(step.step_id, {}):
+                        left.setdefault((step.processor_key, name), []).append((recipe.id, step.step_id))
 
         return left
 

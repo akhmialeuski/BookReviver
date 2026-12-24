@@ -316,7 +316,7 @@ export function margins(overrides: Partial<ProcessorSchema> = {}): ProcessorSche
     title: 'Margins',
     parameters: MARGINS_PARAMETERS,
     editor: 'content-box',
-    book_fields: ['page_width', 'page_height', 'line_height'],
+    book_fields: ['page_width', 'page_height'],
     ...overrides,
   });
 }

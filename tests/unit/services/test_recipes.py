@@ -47,19 +47,19 @@ class TestBookStages:
         assert_expectations()
 
 
-class TestBookStepOf:
-    """Tests for RecipeBook.book_step_of."""
+class TestBookStepsOf:
+    """Tests for RecipeBook.book_steps_of."""
 
-    def test_the_first_step_that_reads_the_book_is_given_with_its_half(self) -> None:
+    def test_the_first_step_of_each_plugin_that_reads_the_book_is_given_with_its_half(self) -> None:
         """Verify a measure finds the place of the step it writes into and the half that measures, and none without."""
         catalogue = FakeCatalogue([FakeProcessor(), BookSizedProcessor()])
         recipes = RecipeBook(processors=catalogue, defaults=DefaultRecipes({}), order=RecipeOrder(catalogue))
         plain, reading = Step(processor_key=FakeProcessor.spec.key), Step(processor_key=BOOK_SIZED_KEY)
         expect(
-            recipes.book_step_of(evolve(make_recipe(), steps=(plain, reading, reading)))
-            == (1, BookSizedProcessor.book_step)
+            recipes.book_steps_of(evolve(make_recipe(), steps=(plain, reading, reading)))
+            == [(1, BookSizedProcessor.book_step)]
         )
-        expect(recipes.book_step_of(evolve(make_recipe(), steps=(plain,))) is None)
+        expect(recipes.book_steps_of(evolve(make_recipe(), steps=(plain,))) == [])
         assert_expectations()
 
 

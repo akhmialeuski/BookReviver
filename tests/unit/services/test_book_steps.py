@@ -16,15 +16,11 @@ PLAIN_KEY: str = FakeProcessor.spec.key
 MISSING_KEY: str = 'geometry.not-installed'
 PAGE_WIDTH_PX: int = 500
 PAGE_HEIGHT_PX: int = 700
-LINE_HEIGHT_PX: float = 30.0
-BOOK_DPI: float = 300.0
 # Parameters of the step that reads the book with every field the book could give set by hand
-ALL_GIVEN: dict[str, object] = {
-    NormalizeParam.PAGE_WIDTH: PAGE_WIDTH_PX,
-    NormalizeParam.PAGE_HEIGHT: PAGE_HEIGHT_PX,
-    NormalizeParam.LINE_HEIGHT: LINE_HEIGHT_PX,
-    NormalizeParam.BOOK_DPI: BOOK_DPI,
-}
+ALL_GIVEN: dict[str, object] = {NormalizeParam.PAGE_WIDTH: PAGE_WIDTH_PX, NormalizeParam.PAGE_HEIGHT: PAGE_HEIGHT_PX}
+TYPE_KEY: str = 'geometry.text_size'
+SHEET_KEY: str = 'geometry.normalize'
+LAYOUT_KEY: str = 'layout.blocks'
 
 
 def finder() -> BookSteps:
@@ -48,16 +44,20 @@ class TestOf:
         assert_expectations()
 
 
-class TestPosition:
-    """Tests for BookSteps.position."""
+class TestFirstOfEach:
+    """Tests for BookSteps.first_of_each."""
 
-    def test_the_first_step_that_reads_the_book_is_found(self) -> None:
-        """Verify the place of the step among the steps, and none among steps of plain plugins."""
+    def test_the_first_step_of_each_processor_that_reads_the_book_is_found(self) -> None:
+        """Verify the place of the first such step among the steps, and none among steps of plain plugins."""
         steps = finder()
-        plain, reading = Step(processor_key=PLAIN_KEY), Step(processor_key=BOOK_SIZED_KEY)
-        expect(steps.position([plain, reading, reading]) == 1)
-        expect(steps.position([plain]) is None)
-        expect(steps.position([]) is None)
+        plain, reading, again = (
+            Step(processor_key=PLAIN_KEY),
+            Step(processor_key=BOOK_SIZED_KEY),
+            Step(processor_key=BOOK_SIZED_KEY),
+        )
+        expect(steps.first_of_each(enumerate([plain, reading, again])) == [(1, reading, BookSizedProcessor.book_step)])
+        expect(steps.first_of_each(enumerate([plain])) == [])
+        expect(steps.first_of_each([]) == [])
         assert_expectations()
 
 
@@ -80,11 +80,7 @@ class TestLeavesToBook:
         recipe = make_recipe()
         left = evolve(recipe, steps=(Step(processor_key=PLAIN_KEY), Step(processor_key=BOOK_SIZED_KEY)))
         given = evolve(recipe, steps=(Step(processor_key=BOOK_SIZED_KEY, params=ALL_GIVEN),))
-        automatic_dpi = {key: value for key, value in ALL_GIVEN.items() if key != NormalizeParam.BOOK_DPI}
 
-        expect(
-            not steps.leaves_to_book(evolve(recipe, steps=(Step(processor_key=BOOK_SIZED_KEY, params=automatic_dpi),)))
-        )
         expect(steps.leaves_to_book(left))
         expect(not steps.leaves_to_book(given))
         expect(not steps.leaves_to_book(evolve(recipe, steps=(Step(processor_key=PLAIN_KEY),))))
@@ -101,19 +97,60 @@ class TestLeavesToBook:
         assert_expectations()
 
 
-class TestFirst:
-    """Tests for BookSteps.first."""
+class TestReading:
+    """Tests for BookSteps.reading."""
 
-    def test_the_first_step_that_reads_the_book_is_given_with_its_half(self) -> None:
-        """Verify the step after a plain one is found, and none once the run stops before it or the step is off."""
+    def test_the_steps_that_read_the_book_are_given_with_their_half(self) -> None:
+        """Verify the step after a plain one is found once, and none once the run stops before it or the step is off."""
         steps = finder()
-        recipe = evolve(make_recipe(), steps=(Step(processor_key=PLAIN_KEY), Step(processor_key=BOOK_SIZED_KEY)))
+        recipe = evolve(
+            make_recipe(),
+            steps=(
+                Step(processor_key=PLAIN_KEY),
+                Step(processor_key=BOOK_SIZED_KEY),
+                Step(processor_key=BOOK_SIZED_KEY),
+            ),
+        )
         off = evolve(recipe, steps=(recipe.steps[0], evolve(recipe.steps[1], enabled=False)))
 
-        expect(steps.first(recipe) == (recipe.steps[1], BookSizedProcessor.book_step))
-        expect(steps.first(recipe, through_step_id=recipe.steps[0].step_id) is None)
-        expect(steps.first(off) is None)
+        expect(steps.reading(recipe) == [(recipe.steps[1], BookSizedProcessor.book_step)])
+        expect(steps.reading(recipe, through_step_id=recipe.steps[0].step_id) == [])
+        expect(steps.reading(off) == [])
         assert_expectations()
+
+
+class TestSettlingOrder:
+    """Tests for BookSteps.settling_order."""
+
+    @pytest.mark.parametrize(
+        ('sequences', 'order'),
+        [
+            pytest.param([[TYPE_KEY, SHEET_KEY]], [TYPE_KEY, SHEET_KEY], id='one-recipe'),
+            pytest.param([[SHEET_KEY], [TYPE_KEY, SHEET_KEY]], [TYPE_KEY, SHEET_KEY], id='a-recipe-without-the-first'),
+            pytest.param(
+                [[TYPE_KEY], [SHEET_KEY, LAYOUT_KEY], [TYPE_KEY, SHEET_KEY]],
+                [TYPE_KEY, SHEET_KEY, LAYOUT_KEY],
+                id='three-processors',
+            ),
+            pytest.param([[], []], [], id='none'),
+        ],
+    )
+    def test_a_processor_is_settled_after_those_before_it_in_every_recipe(
+        self, sequences: list[list[str]], order: list[str]
+    ) -> None:
+        """Verify a processor waits for the ones before it in any recipe, even when another recipe starts with it.
+
+        :param sequences: The keys of the processors that read the book in each recipe.
+        :type sequences: list[list[str]]
+        :param order: The order they are settled in.
+        :type order: list[str]
+        """
+        assert BookSteps.settling_order(sequences) == order
+
+    def test_opposite_orders_are_refused(self) -> None:
+        """Verify two recipes that put two processors in opposite orders leave no order to settle them in."""
+        with pytest.raises(ConflictError, match='opposite orders'):
+            BookSteps.settling_order([[TYPE_KEY, SHEET_KEY], [SHEET_KEY, TYPE_KEY]])
 
 
 class TestSharedInputs:

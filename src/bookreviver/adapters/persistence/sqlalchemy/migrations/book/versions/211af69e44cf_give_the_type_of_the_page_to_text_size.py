@@ -1,0 +1,670 @@
+"""Give the type of the page to Text size.
+
+Margins kept the targets of the type in its parameters: the resolution of the book, the height of the letter and of
+the line, whether a page keeps its type and how far it may change. Text size now owns them and chooses the factor of the
+type, which Margins applies. The schema stays as it is, and the fields move in every place a step keeps its settings:
+the parameters of the recipes and of the profiles, the settings a page changes and the values of the odd pages, the
+even pages and the groups.
+
+A Geometry recipe whose Margins step has no Text size step before it gets one, which measures the type by the ink of the
+block, as Margins did, and a Text size step that was off is turned on with that measure. A Text size step placed after
+Margins is put right before it. The downgrade moves the fields back to Margins and drops the measure from Text size. A
+Text size step that measured by the lines is turned off, which is how the earlier release measured the type by the ink,
+and the steps the upgrade added stay in their recipes, off. Both directions take the fields out of the parameters the
+recipes keep for the types a step had before, which the release on the other side refuses. Both directions log what
+they changed.
+
+Revision ID: 211af69e44cf
+Revises: 905792d03dba
+Create Date: 2026-12-24 21:49:27.714202
+"""
+
+import logging
+import warnings
+from collections import defaultdict
+from datetime import UTC, datetime
+from itertools import starmap
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from uuid import uuid4
+
+import advanced_alchemy.types.datetime
+import advanced_alchemy.types.guid
+import sqlalchemy as sa
+from alembic import op
+from fractional_indexing import generate_key_between
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from uuid import UUID
+
+__all__ = ('data_downgrades', 'data_upgrades', 'downgrade', 'schema_downgrades', 'schema_upgrades', 'upgrade')
+
+# Revision identifiers, used by Alembic
+revision: str = '211af69e44cf'
+down_revision: str | Sequence[str] | None = '905792d03dba'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+logger = logging.getLogger(__name__)
+
+GEOMETRY: Final = 'geometry'
+MARGINS: Final = 'geometry.normalize'
+TEXT_SIZE: Final = 'geometry.text_size'
+# The parameters of the type that move from Margins to Text size
+TYPE_FIELDS: Final = ('book_dpi', 'letter_height', 'keep_type', 'line_height', 'max_scale_change')
+# The measure of Text size, and the one by the ink of the block that Margins made
+METHOD: Final = 'method'
+BY_THE_LINES: Final = 'lines'
+# The keys of a step in the JSON list of a profile
+PROCESSOR_KEY: Final = 'processor_key'
+PARAMS: Final = 'params'
+ENABLED: Final = 'enabled'
+STEP_ID: Final = 'step_id'
+
+_GUID: Final = advanced_alchemy.types.guid.GUID(length=16)
+_MOMENT: Final = advanced_alchemy.types.datetime.DateTimeUTC(timezone=True)
+
+
+class Place(NamedTuple):
+    """The place of a step in a recipe of the Geometry stage, with the type of the step.
+
+    :ivar recipe_id: The recipe.
+    :ivar step_id: The step.
+    :ivar order_key: The fractional key that orders the steps of the recipe.
+    :ivar enabled: Whether the step runs in the recipe.
+    :ivar type_key: Key of the processor of the step.
+    """
+
+    recipe_id: UUID
+    step_id: UUID
+    order_key: str
+    enabled: bool
+    type_key: str
+
+
+class Layer(NamedTuple):
+    """One row of a layer of values of a step: what a page, a part of the book or a group gives it.
+
+    :ivar owner: The page, the part or the group, as the column that tells the rows apart holds it, whose type is
+                 that of the column.
+    :ivar step_id: The step.
+    :ivar params: The fields the row gives the step.
+    """
+
+    owner: Any
+    step_id: UUID
+    params: dict[str, Any]
+
+
+# The tables as the data moves read and write them, typed so identifiers, times and JSON convert
+RECIPES: Final = sa.table('recipes', sa.column('id', _GUID), sa.column('stage', sa.String()))
+STEPS: Final = sa.table(
+    'steps',
+    sa.column('id', _GUID),
+    sa.column('stage', sa.String()),
+    sa.column('type_key', sa.String()),
+    sa.column('origin_step_id', _GUID),
+    sa.column('created_at', _MOMENT),
+    sa.column('removed_at', _MOMENT),
+)
+PLACES: Final = sa.table(
+    'recipe_steps',
+    sa.column('recipe_id', _GUID),
+    sa.column('step_id', _GUID),
+    sa.column('stage', sa.String()),
+    sa.column('order_key', sa.String()),
+    sa.column('enabled', sa.Boolean()),
+)
+STEP_PARAMS: Final = sa.table(
+    'recipe_step_params',
+    sa.column('recipe_id', _GUID),
+    sa.column('step_id', _GUID),
+    sa.column('type_key', sa.String()),
+    sa.column('params', sa.JSON()),
+)
+RECORDS: Final = sa.table(
+    'page_stages', sa.column('page_id', _GUID), sa.column('stage', sa.String()), sa.column('recipe_id', _GUID)
+)
+PAGE_STATES: Final = sa.table(
+    'page_step_states',
+    sa.column('page_id', _GUID),
+    sa.column('stage', sa.String()),
+    sa.column('step_id', _GUID),
+    sa.column('type_key', sa.String()),
+    sa.column('params', sa.JSON()),
+    sa.column('updated_at', _MOMENT),
+)
+STEP_VALUES: Final = sa.table(
+    'step_values',
+    sa.column('step_id', _GUID),
+    sa.column('type_key', sa.String()),
+    sa.column('scope', sa.String()),
+    sa.column('stage', sa.String()),
+    sa.column('params', sa.JSON()),
+    sa.column('updated_at', _MOMENT),
+)
+GROUP_VALUES: Final = sa.table(
+    'group_values',
+    sa.column('step_id', _GUID),
+    sa.column('type_key', sa.String()),
+    sa.column('group_id', sa.Integer()),
+    sa.column('stage', sa.String()),
+    sa.column('params', sa.JSON()),
+    sa.column('updated_at', _MOMENT),
+)
+PROFILES: Final = sa.table(
+    'recipe_profiles', sa.column('id', _GUID), sa.column('stage', sa.String()), sa.column('steps', sa.JSON())
+)
+# The column that tells the rows of a layer of values apart, besides the step and its type
+LAYERS: Final = ((STEP_VALUES, 'scope'), (GROUP_VALUES, 'group_id'))
+
+
+def upgrade() -> None:
+    """Change the schema, then the data, in the transaction of the migration, which commits or rolls back whole."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', category=UserWarning)
+        schema_upgrades()
+        data_upgrades()
+
+
+def downgrade() -> None:
+    """Revert the data, then the schema, in the transaction of the migration, which commits or rolls back whole."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', category=UserWarning)
+        data_downgrades()
+        schema_downgrades()
+
+
+def schema_upgrades() -> None:
+    """Leave the schema as it is, since only the parameters move."""
+
+
+def schema_downgrades() -> None:
+    """Leave the schema as it is, since only the parameters move back."""
+
+
+def data_upgrades() -> None:
+    """Move the fields of the type from Margins to Text size, adding the Text size step a recipe lacks."""
+    move = TypeMove(op.get_bind(), source=MARGINS, target=TEXT_SIZE)
+    pairs = move.recipes_up()
+    move.strip(MARGINS, TYPE_FIELDS)
+    move.layers(pairs)
+    for profile_id, steps in move.profiles():
+        move.save_profile(profile_id, profile_up(steps))
+    logger.info('Gave the type of the page to Text size in %d recipes', len(pairs))
+
+
+def data_downgrades() -> None:
+    """Move the fields of the type back to Margins, and drop the measure of Text size."""
+    move = TypeMove(op.get_bind(), source=TEXT_SIZE, target=MARGINS)
+    pairs = move.recipes_down()
+    move.strip(TEXT_SIZE, (*TYPE_FIELDS, METHOD))
+    move.layers(pairs)
+    for profile_id, steps in move.profiles():
+        move.save_profile(profile_id, profile_down(steps))
+    logger.info('Gave the type of the page back to Margins in %d recipes', len(pairs))
+
+
+def split(params: dict[str, Any], names: Iterable[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Take some fields out of parameters.
+
+    :param params: The parameters.
+    :type params: dict[str, Any]
+    :param names: The names of the fields to take out.
+    :type names: Iterable[str]
+    :returns: The parameters without the fields, and the fields.
+    :rtype: tuple[dict[str, Any], dict[str, Any]]
+    """
+    taken = {name: params[name] for name in names if name in params}
+    return {name: value for name, value in params.items() if name not in taken}, taken
+
+
+def profile_up(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Move the fields of the type of a Geometry profile into its Text size step, adding the step it lacks.
+
+    :param steps: The steps of the profile as its JSON list holds them.
+    :type steps: list[dict[str, Any]]
+    :returns: The steps with the fields moved, and a Text size step right before Margins where there was none.
+    :rtype: list[dict[str, Any]]
+    """
+    keys = [step.get(PROCESSOR_KEY) for step in steps]
+    if MARGINS not in keys:
+        return steps
+    margins = keys.index(MARGINS)
+    kept, moved = split(dict(steps[margins].get(PARAMS, {})), TYPE_FIELDS)
+    result = [dict(step) for step in steps]
+    result[margins] = {**result[margins], PARAMS: kept}
+    if TEXT_SIZE not in keys:
+        added = {
+            PROCESSOR_KEY: TEXT_SIZE,
+            PARAMS: {METHOD: BY_THE_LINES, **moved},
+            ENABLED: steps[margins].get(ENABLED, True),
+            STEP_ID: str(uuid4()),
+        }
+        return [*result[:margins], added, *result[margins:]]
+    text = keys.index(TEXT_SIZE)
+    params = {**result[text].get(PARAMS, {}), **moved}
+    if result[text].get(ENABLED) is False:
+        params[METHOD] = BY_THE_LINES
+    measure = {**result[text], PARAMS: params, ENABLED: True}
+    others = [step for index, step in enumerate(result) if index != text]
+    place = others.index(result[margins])
+    return [*others[:place], measure, *others[place:]]
+
+
+def profile_down(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Move the fields of the type of a Geometry profile back into its Margins step, and drop the measure.
+
+    :param steps: The steps of the profile as its JSON list holds them.
+    :type steps: list[dict[str, Any]]
+    :returns: The steps with the fields moved back.
+    :rtype: list[dict[str, Any]]
+    """
+    keys = [step.get(PROCESSOR_KEY) for step in steps]
+    if TEXT_SIZE not in keys:
+        return steps
+    text = keys.index(TEXT_SIZE)
+    kept, moved = split(dict(steps[text].get(PARAMS, {})), TYPE_FIELDS)
+    by_the_lines = kept.pop(METHOD, None) == BY_THE_LINES
+    result = [dict(step) for step in steps]
+    result[text] = {**result[text], PARAMS: kept}
+    if by_the_lines:
+        result[text][ENABLED] = False
+    if MARGINS in keys:
+        margins = keys.index(MARGINS)
+        result[margins] = {**result[margins], PARAMS: {**result[margins].get(PARAMS, {}), **moved}}
+    return result
+
+
+class TypeMove:
+    """Moves the fields of the type between the two steps of every Geometry recipe of one book, in one direction.
+
+    :ivar source: Key of the processor whose step gives the fields up.
+    :ivar target: Key of the processor whose step takes them.
+    """
+
+    def __init__(self, connection: sa.Connection, *, source: str, target: str) -> None:
+        """Work in the transaction of the migration.
+
+        :param connection: Connection of the migration.
+        :type connection: sa.Connection
+        :param source: Key of the processor whose step gives the fields up.
+        :type source: str
+        :param target: Key of the processor whose step takes them.
+        :type target: str
+        """
+        self._connection = connection
+        self.source = source
+        self.target = target
+        self._now = datetime.now(UTC)
+        self._added: dict[UUID, UUID] = {}
+
+    def recipes_up(self) -> dict[tuple[UUID, UUID], UUID]:
+        """Move the fields of every Geometry recipe from Margins to its Text size step, adding the step it lacks.
+
+        :returns: The Text size step of each recipe and Margins step it holds.
+        :rtype: dict[tuple[UUID, UUID], UUID]
+        """
+        pairs: dict[tuple[UUID, UUID], UUID] = {}
+        for recipe_id, places in self._places().items():
+            margins = next((place for place in places if place.type_key == MARGINS), None)
+            if margins is None:
+                continue
+            moved = self._take(recipe_id, margins.step_id, MARGINS, TYPE_FIELDS)
+            text = next((place for place in places if place.type_key == TEXT_SIZE), None)
+            if text is None:
+                text_id = self._add_text_size(recipe_id, places, margins)
+                self._insert_params(recipe_id, text_id, {METHOD: BY_THE_LINES, **moved})
+            else:
+                text_id = text.step_id
+                self._place_before(recipe_id, places, text, margins)
+                extra = {} if text.enabled else {METHOD: BY_THE_LINES}
+                self._give(recipe_id, text_id, TEXT_SIZE, {**moved, **extra})
+            pairs[recipe_id, margins.step_id] = text_id
+        return pairs
+
+    def recipes_down(self) -> dict[tuple[UUID, UUID], UUID]:
+        """Move the fields of every Geometry recipe from its Text size step back to Margins, dropping the measure.
+
+        :returns: The Margins step of each recipe and Text size step it holds.
+        :rtype: dict[tuple[UUID, UUID], UUID]
+        """
+        pairs: dict[tuple[UUID, UUID], UUID] = {}
+        for recipe_id, places in self._places().items():
+            text = next((place for place in places if place.type_key == TEXT_SIZE), None)
+            if text is None:
+                continue
+            moved = self._take(recipe_id, text.step_id, TEXT_SIZE, (*TYPE_FIELDS, METHOD))
+            if moved.pop(METHOD, None) == BY_THE_LINES:
+                self._switch(recipe_id, text.step_id, enabled=False)
+            margins = next((place for place in places if place.type_key == MARGINS), None)
+            if margins is not None:
+                self._give(recipe_id, margins.step_id, MARGINS, moved)
+                pairs[recipe_id, text.step_id] = margins.step_id
+        return pairs
+
+    def layers(self, pairs: dict[tuple[UUID, UUID], UUID]) -> None:
+        """Move the fields the pages, the odd and even pages and the groups give the step that gives them up.
+
+        A page takes the step of the recipe its record of the stage names, and a value of a part of the book goes to
+        the step of every recipe that holds the step it was given for.
+
+        :param pairs: The step that takes the fields, by recipe and by the step that gives them up.
+        :type pairs: dict[tuple[UUID, UUID], UUID]
+        """
+        by_step: dict[UUID, set[UUID]] = defaultdict(set)
+        for (_, step_id), target_id in pairs.items():
+            by_step[step_id].add(target_id)
+        query = sa.select(RECORDS.c.page_id, RECORDS.c.recipe_id).where(RECORDS.c.stage == GEOMETRY)
+        recipes: dict[UUID, UUID] = dict(self._connection.execute(query).all())
+        for row in self._rows(PAGE_STATES, 'page_id'):
+            recipe_id = recipes.get(row.owner)
+            chosen = None if recipe_id is None else pairs.get((recipe_id, row.step_id))
+            targets = {chosen} if chosen is not None else by_step.get(row.step_id, set())
+            self._move_row(PAGE_STATES, row, 'page_id', targets)
+        for table, column in LAYERS:
+            for row in self._rows(table, column):
+                self._move_row(table, row, column, by_step.get(row.step_id, set()))
+
+    def profiles(self) -> list[tuple[UUID, list[dict[str, Any]]]]:
+        """Read the steps of every Geometry profile of the book.
+
+        :returns: The identifier and the steps of each profile.
+        :rtype: list[tuple[UUID, list[dict[str, Any]]]]
+        """
+        query = sa.select(PROFILES.c.id, PROFILES.c.steps).where(PROFILES.c.stage == GEOMETRY)
+        return [(row.id, list(row.steps)) for row in self._connection.execute(query)]
+
+    def save_profile(self, profile_id: UUID, steps: list[dict[str, Any]]) -> None:
+        """Store the steps of a profile.
+
+        :param profile_id: The profile.
+        :type profile_id: UUID
+        :param steps: Its steps.
+        :type steps: list[dict[str, Any]]
+        """
+        self._connection.execute(sa.update(PROFILES).where(PROFILES.c.id == profile_id).values(steps=steps))
+
+    def _places(self) -> dict[UUID, list[Place]]:
+        """Read the steps of every Geometry recipe in their order, with the type of each.
+
+        :returns: The places of the steps of each recipe, by recipe.
+        :rtype: dict[UUID, list[Place]]
+        """
+        query = (
+            sa.select(PLACES.c.recipe_id, PLACES.c.step_id, PLACES.c.order_key, PLACES.c.enabled, STEPS.c.type_key)
+            .join(STEPS, sa.and_(STEPS.c.id == PLACES.c.step_id, STEPS.c.stage == PLACES.c.stage))
+            .join(RECIPES, RECIPES.c.id == PLACES.c.recipe_id)
+            .where(RECIPES.c.stage == GEOMETRY)
+            .order_by(PLACES.c.recipe_id, PLACES.c.order_key)
+        )
+        places: dict[UUID, list[Place]] = defaultdict(list)
+        for row in self._connection.execute(query):
+            places[row.recipe_id].append(Place(*row))
+        return places
+
+    def strip(self, type_key: str, names: Iterable[str]) -> None:
+        """Take fields out of every row of parameters of a type, also of the steps that have another type now.
+
+        A recipe keeps the parameters of each type a step has had, so the step finds them again when it is given that
+        type back, and the release on the other side of the revision refuses the fields its step of the type lacks.
+
+        :param type_key: The type.
+        :type type_key: str
+        :param names: The names of the fields.
+        :type names: Iterable[str]
+        """
+        names = tuple(names)
+        columns = STEP_PARAMS.c
+        query = sa.select(columns.recipe_id, columns.step_id, columns.params).where(columns.type_key == type_key)
+        for recipe_id, step_id, params in self._connection.execute(query).all():
+            kept, taken = split(dict(params), names)
+            if taken:
+                update = sa.update(STEP_PARAMS).where(*self._params_key(recipe_id, step_id, type_key))
+                self._connection.execute(update.values(params=kept))
+
+    def _switch(self, recipe_id: UUID, step_id: UUID, *, enabled: bool) -> None:
+        """Turn a step of a recipe on or off.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param step_id: The step.
+        :type step_id: UUID
+        :param enabled: Whether the step runs.
+        :type enabled: bool
+        """
+        places = PLACES.c
+        switch = sa.update(PLACES).where(places.recipe_id == recipe_id, places.step_id == step_id)
+        self._connection.execute(switch.values(enabled=enabled))
+
+    def _params_of(self, recipe_id: UUID, step_id: UUID, type_key: str) -> dict[str, Any] | None:
+        """Read the parameters a recipe gives a step of a type.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param step_id: The step.
+        :type step_id: UUID
+        :param type_key: The type of the step.
+        :type type_key: str
+        :returns: The parameters, or None when the recipe keeps none for the type.
+        :rtype: dict[str, Any] | None
+        """
+        query = sa.select(STEP_PARAMS.c.params).where(*self._params_key(recipe_id, step_id, type_key))
+        found = self._connection.execute(query).scalar_one_or_none()
+        return None if found is None else dict(found)
+
+    @staticmethod
+    def _params_key(recipe_id: UUID, step_id: UUID, type_key: str) -> tuple[sa.ColumnElement[bool], ...]:
+        """Name the row of the parameters a recipe gives a step of a type.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param step_id: The step.
+        :type step_id: UUID
+        :param type_key: The type of the step.
+        :type type_key: str
+        :returns: The conditions on the row.
+        :rtype: tuple[sa.ColumnElement[bool], ...]
+        """
+        columns = STEP_PARAMS.c
+        return columns.recipe_id == recipe_id, columns.step_id == step_id, columns.type_key == type_key
+
+    def _take(self, recipe_id: UUID, step_id: UUID, type_key: str, names: Iterable[str]) -> dict[str, Any]:
+        """Take fields out of the parameters a recipe gives a step.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param step_id: The step.
+        :type step_id: UUID
+        :param type_key: The type of the step.
+        :type type_key: str
+        :param names: The names of the fields.
+        :type names: Iterable[str]
+        :returns: The fields that were taken.
+        :rtype: dict[str, Any]
+        """
+        params = self._params_of(recipe_id, step_id, type_key)
+        if params is None:
+            return {}
+        kept, taken = split(params, names)
+        if taken:
+            update = sa.update(STEP_PARAMS).where(*self._params_key(recipe_id, step_id, type_key)).values(params=kept)
+            self._connection.execute(update)
+        return taken
+
+    def _give(self, recipe_id: UUID, step_id: UUID, type_key: str, fields: dict[str, Any]) -> None:
+        """Lay fields over the parameters a recipe gives a step, and turn the step on when it takes the measure.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param step_id: The step.
+        :type step_id: UUID
+        :param type_key: The type of the step.
+        :type type_key: str
+        :param fields: The fields.
+        :type fields: dict[str, Any]
+        """
+        if METHOD in fields:
+            self._switch(recipe_id, step_id, enabled=True)
+        if not fields:
+            return
+        params = self._params_of(recipe_id, step_id, type_key)
+        if params is None:
+            self._insert_params(recipe_id, step_id, fields, type_key)
+            return
+        update = sa.update(STEP_PARAMS).where(*self._params_key(recipe_id, step_id, type_key))
+        self._connection.execute(update.values(params={**params, **fields}))
+
+    def _insert_params(self, recipe_id: UUID, step_id: UUID, params: dict[str, Any], type_key: str = TEXT_SIZE) -> None:
+        """Store the parameters a recipe gives a step of a type.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param step_id: The step.
+        :type step_id: UUID
+        :param params: The parameters.
+        :type params: dict[str, Any]
+        :param type_key: The type of the step.
+        :type type_key: str
+        """
+        row = {'recipe_id': recipe_id, 'step_id': step_id, 'type_key': type_key, 'params': params}
+        self._connection.execute(sa.insert(STEP_PARAMS).values(row))
+
+    def _add_text_size(self, recipe_id: UUID, places: Sequence[Place], margins: Place) -> UUID:
+        """Add a Text size step to a recipe, right before its Margins step.
+
+        The recipes that hold one Margins step share the Text size step added before it, as they share Margins.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param places: The places of the steps of the recipe in their order.
+        :type places: Sequence[Place]
+        :param margins: The place of Margins.
+        :type margins: Place
+        :returns: The identifier of the step.
+        :rtype: UUID
+        """
+        step_id = self._added.get(margins.step_id)
+        if step_id is None:
+            step_id = self._added[margins.step_id] = uuid4()
+            step = {'id': step_id, 'stage': GEOMETRY, 'type_key': TEXT_SIZE, 'created_at': self._now}
+            self._connection.execute(sa.insert(STEPS).values(step))
+        place = {
+            'recipe_id': recipe_id,
+            'step_id': step_id,
+            'stage': GEOMETRY,
+            'order_key': self._key_before(places, margins),
+            'enabled': margins.enabled,
+        }
+        self._connection.execute(sa.insert(PLACES).values(place))
+        return step_id
+
+    def _place_before(self, recipe_id: UUID, places: Sequence[Place], text: Place, margins: Place) -> None:
+        """Put the Text size step of a recipe right before Margins when it stands after it.
+
+        :param recipe_id: The recipe.
+        :type recipe_id: UUID
+        :param places: The places of the steps of the recipe in their order.
+        :type places: Sequence[Place]
+        :param text: The place of Text size.
+        :type text: Place
+        :param margins: The place of Margins.
+        :type margins: Place
+        """
+        if text.order_key < margins.order_key:
+            return
+        others = [place for place in places if place.step_id != text.step_id]
+        key = self._key_before(others, margins)
+        places_c = PLACES.c
+        move = sa.update(PLACES).where(places_c.recipe_id == recipe_id, places_c.step_id == text.step_id)
+        self._connection.execute(move.values(order_key=key))
+        logger.info('Put the Text size step of recipe %s before its Margins step', recipe_id)
+
+    @staticmethod
+    def _key_before(places: Sequence[Place], margins: Place) -> str:
+        """Give an order key between Margins and the step before it.
+
+        :param places: The places of the steps of the recipe in their order.
+        :type places: Sequence[Place]
+        :param margins: The place of Margins.
+        :type margins: Place
+        :returns: The order key.
+        :rtype: str
+        """
+        index = next(index for index, place in enumerate(places) if place.step_id == margins.step_id)
+        before = places[index - 1].order_key if index else None
+        return generate_key_between(before, margins.order_key)
+
+    def _rows(self, table: sa.TableClause, column: str) -> list[Layer]:
+        """Read the rows of a layer that the step giving the fields up has in the Geometry stage.
+
+        :param table: The table of the layer.
+        :type table: sa.TableClause
+        :param column: The column that tells its rows apart besides the step.
+        :type column: str
+        :returns: The rows.
+        :rtype: list[Layer]
+        """
+        columns = table.c
+        query = sa.select(columns[column], columns.step_id, columns.params).where(
+            columns.stage == GEOMETRY, columns.type_key == self.source
+        )
+        return list(starmap(Layer, self._connection.execute(query)))
+
+    def _move_row(self, table: sa.TableClause, row: Layer, column: str, targets: Iterable[UUID]) -> None:
+        """Move the fields of the type of one row of a layer to the rows of the steps that take them.
+
+        :param table: The table of the layer.
+        :type table: sa.TableClause
+        :param row: The row of the step that gives the fields up.
+        :type row: Layer
+        :param column: The column that tells the rows apart besides the step.
+        :type column: str
+        :param targets: The steps that take the fields.
+        :type targets: Iterable[UUID]
+        """
+        params = dict(row.params)
+        names = TYPE_FIELDS if self.source == MARGINS else (*TYPE_FIELDS, METHOD)
+        kept, moved = split(params, names)
+        moved.pop(METHOD, None)
+        if len(kept) == len(params):
+            return
+        owner = row.owner
+        source = self._layer_key(table, column, owner, row.step_id, self.source)
+        self._connection.execute(sa.update(table).where(*source).values(params=kept, updated_at=self._now))
+        for target_id in targets:
+            target = self._layer_key(table, column, owner, target_id, self.target)
+            found = self._connection.execute(sa.select(table.c.params).where(*target)).first()
+            if found is None:
+                values = {column: owner, 'step_id': target_id, 'type_key': self.target, 'stage': GEOMETRY}
+                self._connection.execute(sa.insert(table).values({**values, 'params': moved, 'updated_at': self._now}))
+            else:
+                merged = {**(found.params or {}), **moved}
+                self._connection.execute(sa.update(table).where(*target).values(params=merged, updated_at=self._now))
+
+    @staticmethod
+    def _layer_key(
+        table: sa.TableClause, column: str, owner: Any, step_id: UUID, type_key: str
+    ) -> tuple[sa.ColumnElement[bool], ...]:
+        """Name the row of a layer that a page, a part of the book or a group keeps for a step of a type.
+
+        :param table: The table of the layer.
+        :type table: sa.TableClause
+        :param column: The column that tells the rows apart besides the step.
+        :type column: str
+        :param owner: The value of that column.
+        :type owner: Any
+        :param step_id: The step.
+        :type step_id: UUID
+        :param type_key: The type of the step.
+        :type type_key: str
+        :returns: The conditions on the row.
+        :rtype: tuple[sa.ColumnElement[bool], ...]
+        """
+        columns = table.c
+        return (
+            columns[column] == owner,
+            columns.step_id == step_id,
+            columns.type_key == type_key,
+            columns.stage == GEOMETRY,
+        )

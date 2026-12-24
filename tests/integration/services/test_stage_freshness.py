@@ -527,7 +527,9 @@ class TestFreshnessOfAStepThatReadsTheBook:
         in_full = evolve(by_the_book, params={**by_the_book.params, **same})
 
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        # The pages are fresh by the recipe that gives the size in full, so the run names them to go over them
+        named = StageRun(stage=Stage.GEOMETRY, page_ids=tuple(page.id for page in pages))
+        await run_stage(fx_cv_kit, actor, book_id, named)
         given_in_full = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
 
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[by_the_book]))

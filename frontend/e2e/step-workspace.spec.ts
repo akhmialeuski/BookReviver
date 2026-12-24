@@ -26,8 +26,8 @@ import { countRunJobs, readStageRows, runPages } from './support/page-work';
  * of date without a run, which the button of the footer makes.
  */
 
-// Plates preserve their physical scale and omit the text measurement step.
-const PLATE_STEPS = TEXT_GEOMETRY.filter((step) => step.processor !== 'geometry.text_size');
+// Plates have the steps of text, and their Text size step keeps their type and only brings them to the book's resolution
+const PLATE_STEPS = TEXT_GEOMETRY;
 const PAGES = 3;
 const PLATE_POSITION = 1;
 const TEXT_POSITION = 2;

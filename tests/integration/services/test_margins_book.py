@@ -19,12 +19,15 @@ from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.spans import SpanName
 from bookreviver.domain.stages import Stage
+from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData
 from tests.harness.builders.geometry_books import (
     BLOCKS,
+    BY_THE_LINES,
     NORMALIZE,
     SHEET_SIZE_PX,
     SPLIT_NONE,
+    TEXT_SIZE,
     seed_kinds_book,
     seed_sheet_book,
     sheet,
@@ -37,6 +40,7 @@ from tests.harness.images.samples import PAPER, png_bytes
 if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.ids import BookId
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
     from bookreviver.domain.versions import PageVersion
     from tests.harness.builders.domain import BookOpener
@@ -66,6 +70,24 @@ PLATE_PRINT_DPI: int = 300
 PLATE_LINE_PITCH: float = 30.0
 # The share of the pages a minimal frame must cover, in per cent
 HALF_THE_PAGES: float = 50.0
+
+
+def typed_margins(types: MetadataMap | None = None, margins: MetadataMap | None = None) -> RecipeDraft:
+    """Make a Geometry recipe of Text size, measuring by the lines, and Margins, as a book of text has them.
+
+    :param types: Parameters of Text size beside its measure, none unless given.
+    :type types: MetadataMap | None
+    :param margins: Parameters of Margins, none unless given.
+    :type margins: MetadataMap | None
+    :returns: The recipe.
+    :rtype: RecipeDraft
+    """
+    return RecipeDraft(
+        steps=[
+            Step(processor_key=TEXT_SIZE, params={**BY_THE_LINES, **(types or {})}),
+            Step(processor_key=NORMALIZE, params=dict(margins or {})),
+        ]
+    )
 
 
 async def margins_of(kit: ProcessingKit, book_id: BookId, page: Page) -> PageVersion:
@@ -489,19 +511,20 @@ class TestPlatesBesideText:
         for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
             await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
 
-        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
-            for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
-                params: dict[str, object] = {}
-                if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
-                    params.update(
-                        page_width=SHEET_SIZE_PX[0],
-                        page_height=SHEET_SIZE_PX[1],
-                        line_height=PLATE_LINE_PITCH,
-                        book_dpi=PLATE_PRINT_DPI,
-                    )
-                draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
-                await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
-            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+        for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
+            split = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
+            await fx_cv_kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, split, kind=recipe_kind)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+
+        plate_type: MetadataMap = {TypeParam.LINE_HEIGHT: PLATE_LINE_PITCH, TypeParam.BOOK_DPI: PLATE_PRINT_DPI}
+        plate_sheet: MetadataMap = {
+            NormalizeParam.PAGE_WIDTH: SHEET_SIZE_PX[0],
+            NormalizeParam.PAGE_HEIGHT: SHEET_SIZE_PX[1],
+        }
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, typed_margins(), kind=RecipeKind.TEXT)
+        plate = typed_margins(plate_type, plate_sheet)
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, plate, kind=RecipeKind.COLOR_PICTURE)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
 
         pages = await book_of(book_id, databases=fx_cv_kit.databases)
         for page in pages:
@@ -529,12 +552,12 @@ class TestPlatesBesideText:
             await fx_cv_kit.edit_recipe(actor, book_id, Stage.PAGE_SPLIT, draft, kind=recipe_kind)
 
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
-        await use_recipe(fx_cv_kit, actor, book_id, Stage.GEOMETRY, NORMALIZE)
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, typed_margins(), kind=RecipeKind.TEXT)
 
         pages = await book_of(book_id, databases=fx_cv_kit.databases)
         sizes = []
         for pitch in (PLATE_LINE_PITCH, 0.0):
-            draft = RecipeDraft(steps=[Step(processor_key=NORMALIZE, params={'keep_type': True, 'line_height': pitch})])
+            draft = typed_margins({TypeParam.KEEP_TYPE: True, TypeParam.LINE_HEIGHT: pitch})
             await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft, kind=RecipeKind.COLOR_PICTURE)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
             text, plate = [await margins_of(fx_cv_kit, book_id, page) for page in pages]
@@ -561,16 +584,16 @@ class TestPlatesBesideText:
         for index, kind in enumerate((PageKind.TEXT, PageKind.PLATE)):
             await fx_cv_kit.seed_scan_page(book_id, order_key=f'a{index}', kind=kind, image=png_bytes(sheet(index)))
 
-        for stage, key in ((Stage.PAGE_SPLIT, SPLIT_NONE), (Stage.GEOMETRY, NORMALIZE)):
+        choice: dict[str, object] = (
+            {NormalizeParam.MINIMUM_AREA: True, NormalizeParam.HEIGHT_COVERAGE: HALF_THE_PAGES}
+            if joint
+            else {NormalizeParam.REFERENCE_PAGE: CHANGED + 1}
+        )
+        for stage in (Stage.PAGE_SPLIT, Stage.GEOMETRY):
             for recipe_kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE):
-                params: dict[str, object] = {}
-                if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
-                    if joint:
-                        params[NormalizeParam.MINIMUM_AREA] = True
-                        params[NormalizeParam.HEIGHT_COVERAGE] = HALF_THE_PAGES
-                    else:
-                        params[NormalizeParam.REFERENCE_PAGE] = CHANGED + 1
-                draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
+                draft = RecipeDraft(steps=[Step(processor_key=SPLIT_NONE)])
+                if stage is Stage.GEOMETRY:
+                    draft = typed_margins(margins=choice if recipe_kind is RecipeKind.COLOR_PICTURE else None)
                 await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
 
             job = await fx_cv_kit.service().start_run(fx_open_book(actor, book_id), stage, StageRun(stage=stage))

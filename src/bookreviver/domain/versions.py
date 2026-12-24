@@ -93,6 +93,9 @@ class VersionData(LabeledStrEnum):
     MATCH_TYPE = 'match_type', 'Use the reference character even for an inconsistent scan resolution'
     GLYPH_HEIGHT = 'glyph_height', 'Median body glyph height in input pixels'
     BLOCK_SCALE = 'block_scale', 'Factor the step scaled the content box by when it placed it on the page'
+    TYPE_SCALE = 'type_scale', 'Factor Text size chose for the type of the page, which Margins applies'
+    TYPE_DPI = 'type_dpi', 'Resolution of the page once its type is scaled by the factor of Text size, zero if unknown'
+    BODY_TYPE = 'body_type', 'Whether Text size brought the type of the page to the body type of the book'
     MARGIN_BOX = 'margin_box', 'Content box grown by the margins of the page, in the pixels of the full image read'
     MARGIN_PARAMS = (
         'margin_params',
