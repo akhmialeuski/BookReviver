@@ -3,17 +3,21 @@
 The levels are the directories right under ``tests``, so ``-m unit`` selects the unit tests and nothing
 else. A test anywhere else has no level, so its collection stops the run instead of leaving it unmarked. A test that
 takes a fixture its level refuses, such as a unit test taking ``tmp_path``, fails at setup before any fixture runs.
-The plugin sees only fixtures, so a test that opens a file or starts a process by itself is left to review. A test
+The plugin sees only fixtures, so a test that opens a file or starts a process by itself is left to review. A unit test
+runs with no opener of the parts of a book, so a real ``Book`` built there fails instead of opening the database an
+earlier integration test of the same worker registered. A test
 marked ``timing`` asserts a time limit, so a worker of a parallel run skips it and a run in one process runs it. It also
 loads the fixtures that tests of several levels share, and pytester for its own tests.
 """
 
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 import pytest
 import xdist
 
 from bookreviver.domain.labels import LabeledStrEnum
+from bookreviver.ports import book_parts
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -119,3 +123,25 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     level = item.stash[LEVEL_KEY]
     if refused := sorted(REFUSED_FIXTURES.get(level, frozenset()) & set(item.fixturenames)):
         pytest.fail(f'tests/{level} {level.label}, but the test takes {NAME_SEPARATOR.join(refused)}', pytrace=False)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
+    """Run a unit test with no opener of the parts of a book, from its setup to its teardown.
+
+    The integration tests register the openers of the SQLAlchemy and file adapters for the whole worker, so a unit test
+    that builds a real ``Book`` would open a database without saying so. With the openers empty it raises at once.
+
+    :param item: The test about to run.
+    :type item: pytest.Item
+    :param nextitem: The test that runs next, which the protocol of pytest passes on.
+    :type nextitem: pytest.Item | None
+    :returns: The generator pytest drives around the run of the test.
+    :rtype: Iterator[None]
+    """
+    del nextitem
+    if item.stash.get(LEVEL_KEY, None) is not Level.UNIT:
+        return (yield)
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(book_parts, '_OPENERS', {})
+        return (yield)
