@@ -8,7 +8,8 @@ its native resolution, in the format the caller chose from the scan's colour and
 paths handed out by the storage ports.
 
 The ``PageLabelWriter`` is the port of the other direction: it puts the numbering of a book, which the pagination
-sections give, into a file of an output format, as the page labels of a PDF or the page list of an EPUB.
+sections give, into a file of an output format, as the page labels of a PDF or the page list of an EPUB. The
+``LayoutWriter`` writes the blocks of a page in one of the formats the readers of layouts share.
 """
 
 from abc import ABC, abstractmethod
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.images import ColorMode, Rendition, RenditionInfo
     from bookreviver.domain.page_label_rules import BookLabeling
+    from bookreviver.domain.page_layout import PageLayout
     from bookreviver.domain.sources import SourceAnalysis, SourceKind, UploadedSource
 
 
@@ -165,4 +167,18 @@ class PageLabelWriter(ABC):
         :param labeling: The numbering of the pages of the book that are in the output.
         :type labeling: BookLabeling
         :raises ValueError: If the numbering names a page the file does not have.
+        """
+
+
+class LayoutWriter(ABC):
+    """Writes the layout of one page in one export format."""
+
+    @abstractmethod
+    async def write(self, layout: PageLayout) -> bytes:
+        """Write the blocks of the page with their kinds and their reading order.
+
+        :param layout: The blocks of the page on the image they were found on.
+        :type layout: PageLayout
+        :returns: The document of the format.
+        :rtype: bytes
         """

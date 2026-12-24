@@ -1238,6 +1238,13 @@ export type LabelRange = {
 export type LabelStyle = 'arabic' | 'roman-lower' | 'roman-upper' | 'alpha-lower' | 'alpha-upper' | 'none';
 
 /**
+ * LayoutFormat
+ *
+ * A format the layout of a page is exported in.
+ */
+export type LayoutFormat = 'page-xml';
+
+/**
  * ManifestPage[PageSchema]
  */
 export type ManifestPagePageSchema = {
@@ -4739,6 +4746,55 @@ export type UpdatePageApiV1BooksBookIdPagesPageIdPatchResponses = {
 };
 
 export type UpdatePageApiV1BooksBookIdPagesPageIdPatchResponse = UpdatePageApiV1BooksBookIdPagesPageIdPatchResponses[keyof UpdatePageApiV1BooksBookIdPagesPageIdPatchResponses];
+
+export type ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetData = {
+    body?: never;
+    path: {
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+        /**
+         * Page Id
+         *
+         * Identifier of the page
+         */
+        page_id: string;
+    };
+    query?: {
+        /**
+         * Format of the exported layout
+         */
+        format?: LayoutFormat;
+    };
+    url: '/api/v1/books/{book_id}/pages/{page_id}/layout';
+};
+
+export type ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetError = ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetErrors[keyof ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetErrors];
+
+export type ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetResponses = {
+    /**
+     * The layout of the page in the format asked for
+     */
+    200: unknown;
+};
 
 export type MovePageApiV1BooksBookIdPagesPageIdMovePostData = {
     body: PageMove;

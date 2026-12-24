@@ -1690,6 +1690,103 @@
         }
       }
     },
+    "/api/v1/books/{book_id}/pages/{page_id}/layout": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Export Layout",
+        "description": "Export the blocks of a page in reading order, as the current version of its Layout stage holds them.",
+        "operationId": "export_layout_api_v1_books__book_id__pages__page_id__layout_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LayoutFormat",
+              "description": "Format of the exported layout",
+              "default": "page-xml"
+            },
+            "description": "Format of the exported layout"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The layout of the page in the format asked for",
+            "content": {
+              "application/vnd.prima.page+xml": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/books/{book_id}/pages/{page_id}/move": {
       "post": {
         "tags": [
@@ -10451,6 +10548,14 @@
         ],
         "title": "LabelStyle",
         "description": "How the number of a page is written, which the numbering of a range of pages applies to its numbers.\n\nThe domain imports only the standard library, so the Roman numerals are written here and not taken from the\n``roman`` package, whose one function would be about a dozen lines of ours."
+      },
+      "LayoutFormat": {
+        "type": "string",
+        "enum": [
+          "page-xml"
+        ],
+        "title": "LayoutFormat",
+        "description": "A format the layout of a page is exported in."
       },
       "ManifestPage_PageSchema_": {
         "properties": {
