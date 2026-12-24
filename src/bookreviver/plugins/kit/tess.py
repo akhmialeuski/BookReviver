@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
 LINE_LEVEL = cast('RIL', RIL.TEXTLINE)
+BLOCK_LEVEL = cast('RIL', RIL.BLOCK)
 
 # Tesseract reports symbol confidence on the closed percentage scale.
 ANY_CONFIDENCE = 0.0

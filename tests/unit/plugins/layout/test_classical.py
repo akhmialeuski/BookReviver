@@ -1,0 +1,247 @@
+"""Tests for the rules the classical method of ``layout.blocks`` applies to the blocks Tesseract finds on a page."""
+
+import pytest
+from attrs import evolve
+
+from bookreviver.domain.geometry import Rect
+from bookreviver.domain.layout import BlockKind, LayoutMethod
+from bookreviver.plugins.kit.heron import Block
+from bookreviver.plugins.layout.blocks import LayoutParams
+from bookreviver.plugins.layout.classical import ANALYSIS_SCORE, ClassicalParams, FoundBlock, FoundLayout, Line
+from bookreviver.plugins.layout.layout_params import HeronParams
+
+# A page of one column of running text, set at the pitch of the body, with its footnotes set closer
+PAGE_HEIGHT: int = 1000
+COLUMN_LEFT: float = 60.0
+COLUMN_WIDTH: float = 500.0
+BODY_PITCH: float = 21.5
+LINE_HEIGHT: float = 17.0
+NOTE_PITCH: float = 17.5
+NOTE_HEIGHT: float = 14.0
+BODY_TOP: float = 80.0
+BODY_LINES: int = 30
+NOTE_LINES: int = 3
+# Where the merged footnote begins, below the gap after the last line of the body
+NOTE_TOP: float = BODY_TOP + BODY_LINES * BODY_PITCH + 12.0
+# A picture of the size of a speck, a stroke the analysis took for a picture, and a rule under a heading
+SPECK: Rect = Rect(left=300, top=200, width=20, height=20)
+STROKE: Rect = Rect(left=100, top=300, width=400, height=3)
+RULE: Rect = Rect(left=100, top=700, width=200, height=2)
+PLATE: Rect = Rect(left=100, top=100, width=400, height=300)
+CLASSICAL = ClassicalParams()
+
+
+def lines(top: float, count: int, pitch: float, height: float) -> list[Line]:
+    """Set lines of text one under another, each standing on its baseline.
+
+    :param top: The top of the first line.
+    :type top: float
+    :param count: How many lines there are.
+    :type count: int
+    :param pitch: The distance from one baseline to the next.
+    :type pitch: float
+    :param height: The height of each line.
+    :type height: float
+    :returns: The lines from the top down.
+    :rtype: list[Line]
+    """
+    rects = [Rect(left=COLUMN_LEFT, top=top + i * pitch, width=COLUMN_WIDTH, height=height) for i in range(count)]
+    return [Line(rect, rect.top + rect.height) for rect in rects]
+
+
+def text(found: list[Line], kind: BlockKind = BlockKind.TEXT) -> FoundBlock:
+    """Make the block the analysis finds around lines of running text.
+
+    :param found: The lines of the block from the top down.
+    :type found: list[Line]
+    :param kind: What the analysis took the block for.
+    :type kind: BlockKind
+    :returns: The block, as wide as the column and as tall as its lines.
+    :rtype: FoundBlock
+    """
+    top, last = found[0].rect.top, found[-1].rect
+    rect = Rect(left=COLUMN_LEFT, top=top, width=COLUMN_WIDTH, height=last.top + last.height - top)
+    return FoundBlock(kind, rect, tuple(found), body=True)
+
+
+def drawn(kind: BlockKind, rect: Rect) -> FoundBlock:
+    """Make a picture or a rule the analysis found, whose one line is the whole block.
+
+    :param kind: The picture or the rule.
+    :type kind: BlockKind
+    :param rect: Where it lies.
+    :type rect: Rect
+    :returns: The block.
+    :rtype: FoundBlock
+    """
+    return FoundBlock(kind, rect, (Line(rect, rect.top + rect.height),), body=False)
+
+
+def body() -> FoundBlock:
+    """Make the column of running text at the top of the page.
+
+    :returns: The block of the body.
+    :rtype: FoundBlock
+    """
+    return text(lines(BODY_TOP, BODY_LINES, BODY_PITCH, LINE_HEIGHT))
+
+
+def kinds(found: list[FoundBlock]) -> list[BlockKind]:
+    """Name what the step makes of the blocks of a page.
+
+    :param found: The blocks the analysis found.
+    :type found: list[FoundBlock]
+    :returns: The kind of every block the step records, in order.
+    :rtype: list[BlockKind]
+    """
+    return [block.kind for block in FoundLayout(tuple(found), PAGE_HEIGHT, CLASSICAL).blocks()]
+
+
+class TestFoundLayout:
+    """Tests for FoundLayout.blocks."""
+
+    def test_a_footnote_merged_into_the_column_is_split_off(self) -> None:
+        """Split the closer set lines at the foot of the column off as a footnote, at the top of its first line."""
+        merged = text(
+            lines(BODY_TOP, BODY_LINES, BODY_PITCH, LINE_HEIGHT) + lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT)
+        )
+
+        above, below = FoundLayout((merged,), PAGE_HEIGHT, CLASSICAL).blocks()
+
+        last = merged.lines[BODY_LINES - 1].rect
+        assert above == Block(
+            BlockKind.TEXT,
+            Rect(left=COLUMN_LEFT, top=BODY_TOP, width=COLUMN_WIDTH, height=last.top + last.height - BODY_TOP),
+            ANALYSIS_SCORE,
+        )
+        assert below.kind is BlockKind.FOOTNOTE
+        assert below.rect.top == NOTE_TOP
+        assert below.rect.top + below.rect.height == merged.rect.top + merged.rect.height
+
+    @pytest.mark.parametrize(('line', 'shift'), [(0, -1), (NOTE_LINES, 1)], ids=['first', 'last'])
+    def test_one_badly_fitted_baseline_keeps_the_footnote(self, line: int, shift: int) -> None:
+        """Name a footnote whose first or last baseline the analysis fitted as far from its neighbour as the body.
+
+        :param line: The line of the footnote whose baseline is off.
+        :type line: int
+        :param shift: Whether the baseline lies above its place or below it.
+        :type shift: int
+        """
+        found = lines(NOTE_TOP, NOTE_LINES + 1, NOTE_PITCH, NOTE_HEIGHT)
+        found[line] = evolve(found[line], baseline=found[line].baseline + shift * (BODY_PITCH - NOTE_PITCH))
+
+        made = FoundLayout((body(), text(found)), PAGE_HEIGHT, CLASSICAL).blocks()
+
+        assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
+        assert made[-1].rect.top == NOTE_TOP
+
+    def test_a_badly_fitted_line_of_the_body_stays_out_of_the_footnote(self) -> None:
+        """Begin a merged footnote at its own first line though a baseline of the body above it is fitted low."""
+        found = lines(BODY_TOP, BODY_LINES, BODY_PITCH, LINE_HEIGHT) + lines(
+            NOTE_TOP, NOTE_LINES + 2, NOTE_PITCH, NOTE_HEIGHT
+        )
+        misfit = BODY_LINES - 3
+        found[misfit] = evolve(found[misfit], baseline=found[misfit].baseline + BODY_PITCH - NOTE_PITCH + 1)
+
+        made = FoundLayout((text(found),), PAGE_HEIGHT, CLASSICAL).blocks()
+
+        assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
+        assert made[-1].rect.top == NOTE_TOP
+
+    def test_vertical_text_is_never_a_footnote(self) -> None:
+        """Leave a block of vertical text as text, whose baselines stand side by side rather than one under another."""
+        side = [
+            Line(
+                Rect(left=COLUMN_LEFT + i * NOTE_HEIGHT, top=NOTE_TOP, width=NOTE_HEIGHT, height=COLUMN_WIDTH / 2),
+                NOTE_TOP + COLUMN_WIDTH / 2,
+            )
+            for i in range(NOTE_LINES)
+        ]
+        vertical = FoundBlock(BlockKind.TEXT, text(side).rect, tuple(side), body=False)
+
+        assert kinds([body(), vertical]) == [BlockKind.TEXT, BlockKind.TEXT]
+
+    def test_a_block_of_footnotes_is_named_a_footnote(self) -> None:
+        """Name a block of closer set lines in the lower half of the page a footnote."""
+        assert kinds([body(), text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))]) == [
+            BlockKind.TEXT,
+            BlockKind.FOOTNOTE,
+        ]
+
+    def test_close_lines_in_the_upper_half_stay_text(self) -> None:
+        """Keep closer set lines above the middle of the page as text, since a footnote stands at its foot."""
+        epigraph = text(lines(BODY_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+        column = text(lines(PAGE_HEIGHT / 2, BODY_LINES // 2, BODY_PITCH, LINE_HEIGHT))
+
+        assert kinds([epigraph, column]) == [BlockKind.TEXT, BlockKind.TEXT]
+
+    def test_a_line_the_analysis_set_apart_joins_the_footnote(self) -> None:
+        """Name a lone line of small type right above a footnote a footnote, and leave a lone line of the body."""
+        first = text(lines(NOTE_TOP, 1, NOTE_PITCH, NOTE_HEIGHT))
+        rest = text(lines(NOTE_TOP + NOTE_PITCH, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+        tall = text(lines(NOTE_TOP - BODY_PITCH, 1, BODY_PITCH, LINE_HEIGHT))
+
+        assert kinds([body(), first, rest]) == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.FOOTNOTE]
+        assert kinds([body(), tall, rest]) == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
+
+    def test_a_page_number_apart_from_the_footnote_stays_text(self) -> None:
+        """Leave a page number more than a line of the body below the footnote as text."""
+        notes = text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+        bottom = notes.rect.top + notes.rect.height
+        number = text(lines(bottom + LINE_HEIGHT + 1, 1, NOTE_PITCH, NOTE_HEIGHT))
+
+        assert kinds([body(), notes, number]) == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.TEXT]
+
+    def test_the_heading_and_the_caption_keep_their_kinds(self) -> None:
+        """Leave a block the analysis named other than running text as it is, even closer set at the foot."""
+        caption = text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT), BlockKind.CAPTION)
+
+        assert kinds([body(), caption]) == [BlockKind.TEXT, BlockKind.CAPTION]
+
+    @pytest.mark.parametrize(
+        ('kind', 'rect', 'kept'),
+        [
+            (BlockKind.PICTURE, SPECK, False),
+            (BlockKind.PICTURE, STROKE, False),
+            (BlockKind.PICTURE, PLATE, True),
+            (BlockKind.RULE, RULE, True),
+            (BlockKind.RULE, SPECK, False),
+        ],
+        ids=['speck', 'stroke', 'plate', 'rule', 'short-rule'],
+    )
+    def test_fragments_of_ink_are_left_out(self, kind: BlockKind, rect: Rect, *, kept: bool) -> None:
+        """Leave out a picture or a rule smaller than a few lines of the body, and a picture thinner than one.
+
+        :param kind: What the analysis took the block for.
+        :type kind: BlockKind
+        :param rect: Where it lies.
+        :type rect: Rect
+        :param kept: Whether the step records it.
+        :type kept: bool
+        """
+        assert kinds([body(), drawn(kind, rect)]) == [BlockKind.TEXT, *([kind] if kept else [])]
+
+    def test_a_page_without_running_text_keeps_every_block(self) -> None:
+        """Keep every block of a page whose text gives no pitch to measure a fragment or a footnote by."""
+        assert kinds([drawn(BlockKind.PICTURE, SPECK), drawn(BlockKind.PICTURE, PLATE)]) == [
+            BlockKind.PICTURE,
+            BlockKind.PICTURE,
+        ]
+
+
+class TestLayoutParams:
+    """Tests for LayoutParams."""
+
+    def test_parameters_without_a_method_are_those_of_heron(self) -> None:
+        """Read the parameters a recipe saved before the classical method as those of Docling Heron."""
+        params = LayoutParams.model_validate({'confidence': 0.7}).root
+
+        assert isinstance(params, HeronParams)
+        assert params.confidence == pytest.approx(0.7)
+
+    def test_the_classical_method_is_chosen_by_name(self) -> None:
+        """Read the parameters of the classical method, which need no model of Heron."""
+        params = LayoutParams.model_validate({'method': LayoutMethod.CLASSICAL, 'overlap': 0.3}).root
+
+        assert isinstance(params, ClassicalParams)
+        assert params.overlap == pytest.approx(0.3)

@@ -1,20 +1,24 @@
-"""Docling Heron segmentation in reading order, with editable picture boundaries."""
+"""The blocks of a page in reading order, found by Docling Heron or by the layout analysis of Tesseract."""
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Annotated, override
 
 import numpy as np
 from PIL import Image
-from pydantic import Field
+from pydantic import RootModel, Tag
 
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Rect, Regions
+from bookreviver.domain.layout import LayoutMethod
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.kit.base import ModelProcessor, Params
+from bookreviver.plugins.kit.base import ModelProcessor, method_discriminator
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, source_size_data
-from bookreviver.plugins.kit.heron import CONFIDENCE, Block, detect, install_layout_model, picture_zones, reading_order
+from bookreviver.plugins.kit.heron import Block, install_layout_model, picture_zones, reading_order
+from bookreviver.plugins.kit.tess import install_languages
+from bookreviver.plugins.layout.classical import ClassicalParams
+from bookreviver.plugins.layout.layout_params import HeronParams
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -22,43 +26,14 @@ if TYPE_CHECKING:
     from bookreviver.ports.processing import StepInput
 
 
-class LayoutParams(Params):
-    """Docling model thresholds and protection.
+LayoutChoice = Annotated[
+    Annotated[HeronParams, Tag(LayoutMethod.HERON)] | Annotated[ClassicalParams, Tag(LayoutMethod.CLASSICAL)],
+    method_discriminator(LayoutMethod.HERON),
+]
 
-    :ivar confidence: Confidence below which a block the model finds is dropped.
-    :ivar overlap: Share of the union two detections may have in common before the weaker is dropped, and share of a
-                   detection's own area a pinned block may hold before the detection yields to it.
-    :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
-    :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
-    """
 
-    confidence: float = Field(
-        default=CONFIDENCE,
-        gt=0,
-        le=1,
-        title='Minimum model confidence',
-        description='Docling Heron downloads once and runs locally.',
-    )
-    overlap: float = Field(
-        default=0.5,
-        ge=0,
-        le=1,
-        title='Maximum shared area',
-        description=(
-            'Suppress weaker duplicates when most of the union overlaps. '
-            'Drop a detection when a pinned block holds more than this share of it.'
-        ),
-    )
-    protect_blocks: bool = Field(
-        default=True,
-        title='Protect detected pictures',
-        description='Keep original pixels inside model detections during paper correction.',
-    )
-    trace_pictures: bool = Field(
-        default=False,
-        title='Trace continuous tones inside pictures',
-        description='Trace artwork contours and leave enclosed paper available for text processing.',
-    )
+class LayoutParams(RootModel[LayoutChoice]):
+    """The method that finds the blocks and its parameters, Docling Heron when none is named."""
 
 
 def _manual(region: LayoutRegion, page: Image.Image, scale: float) -> Block:
@@ -188,7 +163,7 @@ class Layout(ModelProcessor, ModelUser):
         key='layout.blocks',
         version='7',
         title='Page regions',
-        summary='Find text, tables, rulings and pictures in reading order',
+        summary='Find text, tables, rulings and pictures in reading order, with a neural model or without one',
         stage=Stage.LAYOUT,
         scope=ProcessorScope.PAGE,
         parameters=LayoutParams.model_json_schema(),
@@ -198,11 +173,12 @@ class Layout(ModelProcessor, ModelUser):
 
     @override
     def install_models(self) -> None:
-        """Download the Heron model of the blocks.
+        """Download the Heron model and the trained data of every language the layout analysis of Tesseract reads.
 
         :raises ConflictError: If the processor was given no settings, or the model cannot be downloaded or verified.
         """
         install_layout_model(self.settings)
+        install_languages(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:
@@ -212,12 +188,13 @@ class Layout(ModelProcessor, ModelUser):
         :type step_input: StepInput
         :returns: Reading order and editable protection polygons.
         :rtype: StepResult
-        :raises ConflictError: If there is no page image.
+        :raises ConflictError: If there is no page image, or the model or the trained data of the method cannot be
+                               loaded.
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
 
-        params = LayoutParams.model_validate(step_input.params)
+        params = LayoutParams.model_validate(step_input.params).root
         data = dict(step_input.input_data)
         scale = 1 / step_input.scale
         edit = step_input.edit
@@ -230,7 +207,7 @@ class Layout(ModelProcessor, ModelUser):
             detections = [_manual(b, page, step_input.scale) for b in manual.blocks or ()]
 
             if manual.blocks is None or manual.refresh_blocks:
-                automatic = detect(page, self.settings, params.confidence, params.overlap)
+                automatic = params.detect(page, self.settings)
                 detections, data[VersionData.BLOCKS] = _combine(
                     automatic, detections, manual=manual, scale=step_input.scale, overlap=params.overlap
                 )
