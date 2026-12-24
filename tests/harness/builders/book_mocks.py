@@ -2,8 +2,8 @@
 
 ``MockedBook`` gives a use case a ``Book`` whose ``read`` and ``change`` run the work of the use case on a real
 ``BookRepositories`` object whose every repository is an autospec mock of its port. A test reaches the same mocks
-through ``MockedBook.mocks``, sets what the reads return and checks what the use case wrote and returned, so a call with
-other arguments than a port declares fails the test.
+through ``MockedBook.mocks``, sets what the reads return, with ``hold_pages`` for the pages, and checks what the use case
+returned and what ``writes`` lists, so a call with other arguments than a port declares fails the test.
 
 Three rules keep these tests from acting out the database:
 
@@ -14,10 +14,12 @@ Three rules keep these tests from acting out the database:
   and stays in ``tests/integration``.
 """
 
+from functools import partial
 from typing import TYPE_CHECKING, get_type_hints
 from unittest.mock import Mock, create_autospec
 
 from bookreviver.core.book import Book
+from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.ids import BookDirectoryName
 from bookreviver.ports.persistence import BookRepositories
 from bookreviver.ports.runtime import BookEvents, BookJobs
@@ -25,11 +27,31 @@ from bookreviver.ports.storage import AssetStore, SourceStore
 from tests.harness.builders.domain import make_record
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from bookreviver.domain.books import BookRecord
+    from bookreviver.domain.ids import PageId
+    from bookreviver.domain.pages import Page
 
 DIR_NAME: BookDirectoryName = BookDirectoryName('mocked-book')
+# The words a method of a repository port that writes begins with, as the ports name them
+WRITE_VERBS: tuple[str, ...] = ('add', 'update', 'save', 'delete', 'replace')
+
+
+def found[IdT, EntityT](stored: Mapping[IdT, EntityT], entity_id: IdT) -> EntityT:
+    """Answer a read of one entity by its identifier as a repository port promises.
+
+    :param stored: The entities of the book by identifier.
+    :type stored: Mapping[IdT, EntityT]
+    :param entity_id: Identifier asked for.
+    :type entity_id: IdT
+    :returns: The entity.
+    :rtype: EntityT
+    :raises NotFoundError: If the book has no entity of the identifier.
+    """
+    if entity_id not in stored:
+        raise NotFoundError(entity_id)
+    return stored[entity_id]
 
 
 class MockedBook:
@@ -74,6 +96,40 @@ class MockedBook:
         book.read.side_effect = self._read
         book.change.side_effect = self._change
         self.book: Book = book
+
+    def hold_pages(self, pages: Sequence[Page]) -> None:
+        """Make the reads of the pages answer with the given pages, as the page port promises.
+
+        :param pages: The pages of the book in book order.
+        :type pages: Sequence[Page]
+        """
+        by_id = {page.id: page for page in pages}
+
+        def by_ids(page_ids: Collection[PageId]) -> list[Page]:
+            """Answer a read of some pages in book order.
+
+            :param page_ids: Identifiers asked for.
+            :type page_ids: Collection[PageId]
+            :returns: The pages, in book order.
+            :rtype: list[Page]
+            :raises NotFoundError: If an identifier names no page.
+            """
+            for page_id in page_ids:
+                found(by_id, page_id)
+            return [page for page in pages if page.id in page_ids]
+
+        self.mocks.pages.list_all.return_value = list(pages)
+        self.mocks.pages.list_by_ids.side_effect = by_ids
+        self.mocks.pages.get.side_effect = partial(found, by_id)
+
+    def writes(self) -> list[str]:
+        """Name the methods of the repositories that wrote, in the order of their calls.
+
+        :returns: Each write as the repository and the method, such as ``pages.update_many``.
+        :rtype: list[str]
+        """
+        names = (call[0] for call in self.mocks.method_calls)
+        return [name for name in names if name.rpartition('.')[2].startswith(WRITE_VERBS)]
 
     def _read[T](self, work: Callable[[BookRepositories], T]) -> T:
         """Run the work of a read on the repositories.

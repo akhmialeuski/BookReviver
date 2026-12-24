@@ -6,6 +6,7 @@ import pytest
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.core.book import Book
+from bookreviver.domain.errors import NotFoundError
 from tests.harness.builders.book_mocks import DIR_NAME, MockedBook
 from tests.harness.builders.domain import make_page, make_record
 
@@ -18,6 +19,9 @@ pytestmark = pytest.mark.anyio
 RECORD_TITLE: str = 'Mocked'
 # A name that no repository of a book has
 UNKNOWN_REPOSITORY: str = 'page_titles'
+# Two writes of two repositories, as MockedBook.writes() names them
+ADD_SECTIONS: str = 'pagination_sections.add_many'
+UPDATE_PAGES: str = 'pages.update_many'
 
 
 class TestTransactions:
@@ -88,3 +92,32 @@ class TestRealBook:
         """Verify building a ``Book`` finds no opener, whatever an earlier test of the worker registered."""
         with pytest.raises(RuntimeError):
             Book(DIR_NAME)
+
+
+class TestStubs:
+    """Tests for MockedBook.hold_pages() and writes()."""
+
+    def test_held_pages_are_read_as_the_page_port_promises(self) -> None:
+        """Verify the pages come in book order, and an unknown page is not found by one read or by many."""
+        pages = [make_page(order_key='a0'), make_page(order_key='a1')]
+        mocked = MockedBook()
+        mocked.hold_pages(pages)
+
+        expect(mocked.repos.pages.list_by_ids({pages[1].id, pages[0].id}) == pages)
+        expect(mocked.repos.pages.get(pages[1].id) == pages[1])
+        with pytest.raises(NotFoundError):
+            mocked.repos.pages.get(make_page().id)
+        with pytest.raises(NotFoundError):
+            mocked.repos.pages.list_by_ids([pages[0].id, make_page().id])
+        assert_expectations()
+
+    def test_writes_lists_the_writes_of_every_repository_in_their_order_and_no_read(self) -> None:
+        """Verify a read is left out, and writes of two repositories come in the order they were called."""
+        mocked = MockedBook()
+        mocked.hold_pages([])
+
+        mocked.repos.pagination_sections.add_many([])
+        mocked.repos.pages.list_all()
+        mocked.repos.pages.update_many([])
+
+        assert mocked.writes() == [ADD_SECTIONS, UPDATE_PAGES]

@@ -1,4 +1,4 @@
-"""Tests for the pagination sections, the labels computed from them, and their recompute in the use cases of the pages."""
+"""Tests for the pagination of a stored book where a read sees an earlier write: labels, recompute, events, a race."""
 
 from typing import TYPE_CHECKING, Any
 
@@ -10,13 +10,14 @@ from delayed_assert import assert_expectations, expect
 from bookreviver.domain.books import BookResource
 from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.errors import ConflictError, NotFoundError, ReversedRangeError
-from bookreviver.domain.page_label_rules import LabelStyle
+from bookreviver.domain.page_label_rules import ROMAN_MAX, LabelStyle
 from bookreviver.domain.pages import NewPage, NewPageOrigin, PageAnchor, PageKind
 from bookreviver.domain.pagination import NumberDisplay, NumberedPage, PageNumbering, PaginationSectionDraft
 from bookreviver.domain.sides import Side
 from bookreviver.services.page_labels import PageLabels
 from tests.harness.adapters.imports import stored_sections
 from tests.harness.builders.domain import new_account_id
+from tests.harness.builders.pagination import FIRST_NUMBER, HAND_WRITTEN, LAYOUT, PLATES
 from tests.harness.builders.seeding import BookLayout, ensure_account, seed_book
 from tests.harness.concurrency.book_hold import hold_book_in_thread
 
@@ -44,24 +45,10 @@ ROMAN_3: str = 'iii'
 ROMAN_4: str = 'iv'
 SECTION_NAME: str = 'Text'
 STALE_LABEL: str = 'old'
-HAND_WRITTEN: str = '12a'
 NOTES: str = 'Library stamp'
-ROMAN_LIMIT: int = 3999
-FIRST_NUMBER: int = 10
 PLATE_PREFIX: str = 'Plate '
 FIRST_PLATE: str = 'Plate 1'
-PLATES: frozenset[PageKind] = frozenset({PageKind.PLATE, PageKind.FRONTISPIECE})
 TEXT: PageKind = PageKind.TEXT
-# Kind and inclusion of the seven pages of the book the numbering tests start from
-LAYOUT: list[tuple[PageKind, bool]] = [
-    (PageKind.COVER, True),
-    (PageKind.TITLE, True),
-    (PageKind.TEXT, True),
-    (PageKind.PLATE, True),
-    (PageKind.TEXT, True),
-    (PageKind.TEXT, False),
-    (PageKind.TEXT, True),
-]
 
 
 async def _labels_on_read(book_id: BookId, pages: list[Page], *, databases: LocatedBookDatabases) -> list[str]:
@@ -306,10 +293,10 @@ class TestSections:
         )
         book_id, pages = seeded.book_id, seeded.pages
 
-        with pytest.raises(ConflictError, match=str(ROMAN_LIMIT + 1)):
+        with pytest.raises(ConflictError, match=str(ROMAN_MAX + 1)):
             await fx_pagination().add(
                 fx_open_book(fx_actor, book_id),
-                _draft(pages[0], style=LabelStyle.ROMAN_UPPER, start=ROMAN_LIMIT - 1),
+                _draft(pages[0], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX - 1),
             )
 
         expect(await stored_sections(book_id, databases=fx_open_book.databases) == [])
