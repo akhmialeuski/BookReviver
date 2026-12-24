@@ -3,11 +3,12 @@
 from math import nextafter
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 from tesserocr import PyResultIterator
 
-from bookreviver.plugins.cleanup.despeckle import DespeckleParams, protects_symbol
+from bookreviver.plugins.cleanup.despeckle import DespeckleParams, SpeckFinder, is_mark, protects_symbol
 from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE
 
 PRINTED_SYMBOLS = ('=', '+', '÷', '±', '\N{MULTIPLICATION SIGN}', '€', '°', '½', '²', '₈')
@@ -93,3 +94,32 @@ class TestDespeckleParams:
         """
         with pytest.raises(ValidationError):
             DespeckleParams(minimum_confidence=value)
+
+
+@pytest.mark.parametrize('symbol', ['i', 'j', 'ё', 'й', 'ї', '…', ',', ';', ':', '!', '?'])
+def test_dotted_letters_and_punctuation_have_protected_marks(symbol: str) -> None:
+    """Include decomposed accents and Unicode punctuation.
+
+    :param symbol: A letter with a dot or an accent, or a punctuation mark.
+    :type symbol: str
+    """
+    assert is_mark(symbol)
+
+
+def test_whole_component_survives_even_if_ocr_box_intersects_one_pixel() -> None:
+    """Keep a connected comma but remove an equal-sized isolated stain."""
+    ink = np.zeros((1000, 300), dtype=np.bool_)
+    ink[60:85, 40:46] = True
+    ink[80:82, 60] = True
+    ink[80:82, 120] = True
+
+    protected = np.zeros_like(ink)
+    protected[80, 60] = True
+
+    expected = np.zeros_like(ink)
+    expected[80:82, 120] = True
+
+    removed, count = SpeckFinder(ink, DespeckleParams(strength=3, protect_diacritics=False)).find(lambda: protected)
+
+    assert count == 1
+    np.testing.assert_array_equal(removed, expected)

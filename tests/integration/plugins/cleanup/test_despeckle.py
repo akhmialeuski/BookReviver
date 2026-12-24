@@ -21,9 +21,6 @@ from bookreviver.plugins.cleanup.despeckle import (
     MAX_STRENGTH,
     NARROW_SIDE_REACH,
     Despeckle,
-    DespeckleParams,
-    SpeckFinder,
-    is_mark,
 )
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.models import NOT_CONFIGURED
@@ -302,35 +299,6 @@ def test_recognized_symbols_on_a_page_without_text(specks: int, tmp_path: Path) 
 
     assert output.image is not None
     assert output.mask is not None
-
-
-@pytest.mark.parametrize('symbol', ['i', 'j', 'ё', 'й', 'ї', '…', ',', ';', ':', '!', '?'])
-def test_dotted_letters_and_punctuation_have_protected_marks(symbol: str) -> None:
-    """Include decomposed accents and Unicode punctuation.
-
-    :param symbol: A letter with a dot or an accent, or a punctuation mark.
-    :type symbol: str
-    """
-    assert is_mark(symbol)
-
-
-def test_whole_component_survives_even_if_ocr_box_intersects_one_pixel() -> None:
-    """Keep a connected comma but remove an equal-sized isolated stain."""
-    ink = np.zeros((1000, 300), dtype=np.bool_)
-    ink[60:85, 40:46] = True
-    ink[80:82, 60] = True
-    ink[80:82, 120] = True
-
-    protected = np.zeros_like(ink)
-    protected[80, 60] = True
-
-    expected = np.zeros_like(ink)
-    expected[80:82, 120] = True
-
-    removed, count = SpeckFinder(ink, DespeckleParams(strength=3, protect_diacritics=False)).find(lambda: protected)
-
-    assert count == 1
-    np.testing.assert_array_equal(removed, expected)
 
 
 class TestPhysicalArea:

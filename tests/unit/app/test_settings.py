@@ -1,6 +1,6 @@
 """Tests for the settings groups that switch the measurements of the backend on and size the pool of the steps."""
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -15,10 +15,7 @@ from bookreviver.app.settings import (
     TracingSettings,
 )
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-SPAN_FILE_NAME: str = 'spans.jsonl'
+SPAN_FILE: Path = Path('traces') / 'spans.jsonl'
 SECRET: str = 'test-secret-that-is-long-enough-for-signing'
 ENABLED_VARIABLE: str = 'BOOKREVIVER_TRACING__ENABLED'
 EXPORT_PATH_VARIABLE: str = 'BOOKREVIVER_TRACING__EXPORT_PATH'
@@ -53,40 +50,28 @@ class TestTracingSettings:
         with pytest.raises(ValidationError, match=TRACING_NEEDS_PATH):
             TracingSettings(enabled=True)
 
-    def test_a_path_with_the_measurements_off_is_refused(self, tmp_path: Path) -> None:
-        """Verify a path left in the environment cannot suggest that the measurements are on.
-
-        :param tmp_path: Temporary directory of the test.
-        :type tmp_path: Path
-        """
+    def test_a_path_with_the_measurements_off_is_refused(self) -> None:
+        """Verify a path left in the environment cannot suggest that the measurements are on."""
         with pytest.raises(ValidationError, match=TRACING_PATH_WITHOUT_TRACING):
-            TracingSettings(enabled=False, export_path=tmp_path / SPAN_FILE_NAME)
+            TracingSettings(enabled=False, export_path=SPAN_FILE)
 
-    def test_enabled_with_a_path_gives_the_file_as_its_sink(self, tmp_path: Path) -> None:
-        """Verify the file the spans are written to is the path of the settings once the measurements are on.
-
-        :param tmp_path: Temporary directory of the test.
-        :type tmp_path: Path
-        """
-        path = tmp_path / SPAN_FILE_NAME
-        assert TracingSettings(enabled=True, export_path=path).sink == path
+    def test_enabled_with_a_path_gives_the_file_as_its_sink(self) -> None:
+        """Verify the file the spans are written to is the path of the settings once the measurements are on."""
+        assert TracingSettings(enabled=True, export_path=SPAN_FILE).sink == SPAN_FILE
 
     def test_environment_variables_switch_it_on_through_the_nested_delimiter(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Verify the variables named for the end-to-end run reach the group, and are checked like its arguments.
 
-        :param tmp_path: Temporary directory of the test.
-        :type tmp_path: Path
         :param monkeypatch: Fixture that restores the environment after the test.
         :type monkeypatch: pytest.MonkeyPatch
         """
-        path = tmp_path / SPAN_FILE_NAME
         monkeypatch.setenv(SECRET_VARIABLE, SECRET)
         monkeypatch.setenv(ENABLED_VARIABLE, TRUE_VALUE)
-        monkeypatch.setenv(EXPORT_PATH_VARIABLE, str(path))
+        monkeypatch.setenv(EXPORT_PATH_VARIABLE, str(SPAN_FILE))
         settings = Settings(_env_file=None)
-        assert settings.tracing.sink == path
+        assert settings.tracing.sink == SPAN_FILE
 
     def test_environment_without_the_path_is_refused_as_a_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Verify the settings of an application started with the switch and no file do not load.
