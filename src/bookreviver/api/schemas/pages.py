@@ -22,6 +22,7 @@ from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.ids import PageId, PaginationSectionId, ScanId, SourceId
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_label_rules import LabelStyle
+from bookreviver.domain.page_layout import LayoutFormat
 from bookreviver.domain.pages import (
     BlankFill,
     ContentSource,
@@ -150,6 +151,17 @@ class ContentDetectionRequest(RequestModel):
     """
 
     page_ids: PageIdList | None = None
+
+
+class LayoutQuery(RequestModel):
+    """The format the layout of a page is exported in.
+
+    :ivar layout_format: The format, given as ``format`` in the query.
+    """
+
+    layout_format: LayoutFormat = Field(
+        default=LayoutFormat.PAGE_XML, alias='format', description='Format of the exported layout'
+    )
 
 
 class PageCreate(OptionalAnchor):
