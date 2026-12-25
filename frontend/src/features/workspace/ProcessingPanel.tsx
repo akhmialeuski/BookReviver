@@ -1,6 +1,7 @@
 import { PageTimeline, type TimelineStep } from '@/features/editors/PageTimeline';
 import type { EditorSession } from '@/features/editors/session';
 import { type BarStep, hasStepBar } from '@/features/processing/barSteps';
+import { EditionControls } from '@/features/processing/EditionControls';
 import { RecipeSection } from '@/features/processing/RecipeSection';
 import { RunControls } from '@/features/processing/RunControls';
 import { SplitSection } from '@/features/processing/SplitSection';
@@ -29,7 +30,7 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  *   the page editor, the carry-over of a shape set by hand and last the facts the steps found;
  * - `history`: the changes and the results of the open step on the open page, or the results of the stage when no step is
  *   open;
- * - `footer`: the run.
+ * - `footer`: the run, and on Typesetting, the last stage, the binding of the editions of the book under it.
  *
  * Everything inside is read from the catalogue and the recipe, so a stage with a new processor needs no change here, and
  * nothing here lays out a section: the layout does.
@@ -167,7 +168,12 @@ export function ProcessingPanel({
             }
       }
       history={history}
-      footer={<RunControls processing={processing} items={items} run={run} openStep={step?.step} />}
+      footer={
+        <>
+          <RunControls processing={processing} items={items} run={run} openStep={step?.step} />
+          {stage === 'typesetting' ? <EditionControls bookId={processing.bookId} /> : null}
+        </>
+      }
     />
   );
 }

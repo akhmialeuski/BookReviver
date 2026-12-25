@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from attrs import Attribute
 
+    from bookreviver.domain.editions import Edition
     from bookreviver.domain.versions import ProcessorRef
 
 
@@ -398,6 +399,7 @@ class BookRecord:
     :ivar checked_processors: The processors, by key and version, that were installed when the results of the book were
                               last checked against them. Empty for a book never checked.
     :ivar stage_order: The order the book puts its image stages in, which says what each of them reads.
+    :ivar editions: The last edition of each format the book was bound in, none for a book never bound.
     """
 
     DEFAULT_IMAGE_POLICY: ClassVar[ImagePolicy] = ImagePolicy.COMPACT
@@ -408,3 +410,4 @@ class BookRecord:
     updated_at: datetime
     checked_processors: frozenset[ProcessorRef] = frozenset()
     stage_order: StageOrder = field(factory=StageOrder)
+    editions: tuple[Edition, ...] = ()

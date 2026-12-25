@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 from attrs import frozen
 
 from bookreviver.core.content import BookContent
+from bookreviver.domain.errors import NotFoundError
+from bookreviver.domain.processors import VersionOutput
 from bookreviver.services.book_steps import BookSteps
 
 if TYPE_CHECKING:
@@ -107,6 +109,19 @@ class StageEngine:
         self.preview_long_side_px = config.preview_long_side_px
         self.parallel_pages = config.parallel_pages
         self.book_steps = BookSteps(processors)
+
+    def keeps_text(self, version: PageVersion) -> bool:
+        """Tell whether a version keeps the text its step read, which a step of a later stage reads with its image.
+
+        :param version: The version.
+        :type version: PageVersion
+        :returns: Whether the processor that made it writes text, False for a processor no longer installed.
+        :rtype: bool
+        """
+        try:
+            return VersionOutput.TEXT in self.processors.get(version.processor.key).spec.outputs
+        except NotFoundError:
+            return False
 
     def task_count(self, steps: Sequence[Step]) -> int:
         """Count the tasks of the steps a run or a preview goes over on one page.

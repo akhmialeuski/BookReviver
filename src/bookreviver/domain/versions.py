@@ -115,6 +115,13 @@ class VersionData(LabeledStrEnum):
     LIKELY_WRONG_WORDS = 'likely_wrong_words', 'Number of words of the page the step of Recognition likely misread'
     LEFT_OUT_WORDS = 'left_out_words', 'Number of words Tesseract found on the page that the model of the step left out'
     MODEL_TOKENS = 'model_tokens', 'Tokens the model of the step read and wrote for the page, which its provider bills'
+    BODY_SIZE = 'body_size', 'Size of the body type the page is set in, in points'
+    MEASURED_BODY_SIZE = (
+        'measured_body_size',
+        'Size of the body type the lines of the page fit, in points, zero for a page without a line of a few words',
+    )
+    SET_LINES = 'set_lines', 'Number of lines a step of Typesetting set in type, whose setting the version keeps'
+    KEPT_REGIONS = 'kept_regions', 'Number of regions the set page shows as they are printed, such as pictures'
 
 
 class VersionState(LabeledStrEnum):

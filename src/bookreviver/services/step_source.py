@@ -29,6 +29,7 @@ class StepSource:
 
     :ivar version_id: Version the step reads, or None when it reads a scan.
     :ivar image: Key of the image, the ``full`` or the ``preview`` of the version or the scan.
+    :ivar text: Key of the text the version keeps, or None for a version that keeps none and for a scan.
     :ivar data: ``data`` of the version, or the facts of the scan.
     :ivar scale: Whether the image is the full one or the preview, which is what the step reading it runs on.
     :ivar ratio: Size of the image over the size of the full image, 1 for a full run.
@@ -43,6 +44,7 @@ class StepSource:
     scale: VersionScale = VersionScale.FULL
     ratio: float = 1.0
     book: Mapping[StepId, MetadataMap] | None = None
+    text: StorageKey | None = None
 
     @staticmethod
     def preview_ratio(width_px: int, height_px: int, preview_long_side_px: int) -> float:
@@ -89,7 +91,9 @@ class StepSource:
         )
 
     @classmethod
-    def of_version(cls, version: PageVersion, scale: VersionScale, preview_long_side_px: int) -> Self:
+    def of_version(
+        cls, version: PageVersion, scale: VersionScale, preview_long_side_px: int, *, keeps_text: bool
+    ) -> Self:
         """Read a version of a page, which the first step of a stage reads.
 
         :param version: The version, whose images are ready.
@@ -98,19 +102,29 @@ class StepSource:
         :type scale: VersionScale
         :param preview_long_side_px: Longer side of a preview in pixels.
         :type preview_long_side_px: int
+        :param keeps_text: Whether the step that made the version writes the text it read, which the version keeps.
+        :type keeps_text: bool
         :returns: The source, with the data of the version.
         :rtype: Self
         :raises ValueError: If the version has no image.
         """
+        text = cls._text_of(version, keeps_text=keeps_text)
         if scale is VersionScale.FULL:
-            return cls(version_id=version.id, image=cls._image_of(version, scale), data=version.data, scale=scale)
+            return cls(
+                version_id=version.id, image=cls._image_of(version, scale), data=version.data, scale=scale, text=text
+            )
         size = PageSize.from_data(version.data)
         ratio = 1.0 if size is None else cls.preview_ratio(size.width_px, size.height_px, preview_long_side_px)
         return cls(
-            version_id=version.id, image=cls._image_of(version, scale), data=version.data, scale=scale, ratio=ratio
+            version_id=version.id,
+            image=cls._image_of(version, scale),
+            data=version.data,
+            scale=scale,
+            ratio=ratio,
+            text=text,
         )
 
-    def after(self, version: PageVersion) -> Self:
+    def after(self, version: PageVersion, *, keeps_text: bool) -> Self:
         """Give what the next step of a chain reads once this source was made into a version.
 
         A preview made of a preview is as large of the full image as the preview it read, so the ratio goes on, and so
@@ -118,11 +132,32 @@ class StepSource:
 
         :param version: The version a step made of this source.
         :type version: PageVersion
+        :param keeps_text: Whether the step that made the version writes the text it read, which the version keeps.
+        :type keeps_text: bool
         :returns: The source the next step reads, on the same scale.
         :rtype: Self
         :raises ValueError: If the version has no image.
         """
-        return evolve(self, version_id=version.id, image=self._image_of(version, self.scale), data=version.data)
+        return evolve(
+            self,
+            version_id=version.id,
+            image=self._image_of(version, self.scale),
+            data=version.data,
+            text=self._text_of(version, keeps_text=keeps_text),
+        )
+
+    @staticmethod
+    def _text_of(version: PageVersion, *, keeps_text: bool) -> StorageKey | None:
+        """Give the key of the text a version keeps.
+
+        :param version: The version.
+        :type version: PageVersion
+        :param keeps_text: Whether the step that made the version writes the text it read.
+        :type keeps_text: bool
+        :returns: The key of its text, or None for a version that keeps none.
+        :rtype: StorageKey | None
+        """
+        return BookKeys.version_rendition(version, Rendition.TEXT) if keeps_text else None
 
     @staticmethod
     def _image_of(version: PageVersion, scale: VersionScale) -> StorageKey:

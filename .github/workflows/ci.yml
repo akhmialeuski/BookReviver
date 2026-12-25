@@ -60,7 +60,7 @@ jobs:
         with:
           # The changed-line coverage compares the branch with its base, so the history of both is needed
           fetch-depth: 0
-      - name: System packages (DjVuLibre)
+      - name: System packages (DjVuLibre and pdf2djvu)
         run: sudo scripts/install-system-deps.sh
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
@@ -141,7 +141,7 @@ jobs:
         shard: [ 1, 2, 3 ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: System packages (DjVuLibre)
+      - name: System packages (DjVuLibre and pdf2djvu)
         run: sudo scripts/install-system-deps.sh
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:

@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { MESSAGES } from '../src/shared/messages';
 import {
   createBook,
@@ -13,7 +13,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { test } from './support/fixtures';
-import { changeHeaders, readStageRows, runPages } from './support/page-work';
+import { readStageRows, runPages, useClassicalLayout } from './support/page-work';
 
 /**
  * The order of the image stages of a book: the button beside the Image phase opens a window that moves Layout,
@@ -36,48 +36,8 @@ const PAPER_READS_LAYOUT = 'Paper and illumination keeps the ink of the blocks L
 const SAVED_ORDER = ['stage-geometry', 'stage-layout', 'stage-cleanup', 'stage-background'];
 const PAGES = 2;
 const RUN_TIMEOUT_MS = 180_000;
-const LAYOUT_BLOCKS = 'layout.blocks';
-// The method of the blocks that needs no neural model, so the scenario runs where the Heron graph is missing
-const CLASSICAL_LAYOUT = { method: 'classical' };
 // The stages the scenario runs, in the default order of the book
 const RUN_STAGES = ['geometry', 'layout', 'background'] as const;
-
-interface StepOfRecipe {
-  processor_key: string;
-  params: Record<string, unknown>;
-  enabled: boolean;
-  step_id: string;
-}
-
-interface RecipeOfStage {
-  id: string;
-  kind: string;
-  steps: StepOfRecipe[];
-}
-
-/**
- * Make the Layout recipe of text pages find the blocks by the analysis of Tesseract, keeping its steps. The settings of
- * the step are the method alone, since those of Heron are no fields of the other method, and the server fills in the
- * defaults of the classical one.
- */
-async function useClassicalLayout(page: Page): Promise<void> {
-  const base = `/api/v1/books/${openBookId(page)}/stages/layout/recipes`;
-  const listed = (await (await page.request.get(base)).json()) as { items: RecipeOfStage[] };
-  const recipe = listed.items.find((item) => item.kind === 'text');
-  if (recipe === undefined) {
-    throw new Error('The Layout stage has no recipe for text pages.');
-  }
-
-  const steps = recipe.steps.map((step) =>
-    step.processor_key === LAYOUT_BLOCKS ? { ...step, params: CLASSICAL_LAYOUT } : step,
-  );
-
-  const response = await page.request.put(`${base}/${recipe.id}`, {
-    headers: await changeHeaders(page),
-    data: { steps },
-  });
-  expect(response.ok()).toBe(true);
-}
 
 test('a reader puts Cleanup between Layout and Background', async ({ page }) => {
   const bar = page.getByTestId('stage-bar');
