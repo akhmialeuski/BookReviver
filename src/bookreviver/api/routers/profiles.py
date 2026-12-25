@@ -17,7 +17,6 @@ from fastapi_pagination import Page
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import Pager
-from bookreviver.api.routers.processing import RecipePath
 from bookreviver.api.schemas.processing import RecipeSchema
 from bookreviver.api.schemas.profiles import (
     AppliedProfileSchema,
@@ -25,14 +24,13 @@ from bookreviver.api.schemas.profiles import (
     ProfileBody,
     ProfileFile,
     ProfileFileSchema,
-    ProfileLinkBody,
     ProfileQuery,
     RecipeProfileBody,
     RecipeProfileName,
     RecipeProfileSchema,
 )
 from bookreviver.domain.ids import BookId, RecipeProfileId
-from bookreviver.domain.recipes import RecipeKey, RecipeProfile
+from bookreviver.domain.recipes import RecipeProfile
 from bookreviver.services.recipe_order import RecipeOrder
 from bookreviver.services.recipe_profiles import RecipeProfiles
 
@@ -43,7 +41,6 @@ DUPLICATE_PATH: str = PROFILE_PATH + '/duplicate'
 EXPORT_PATH: str = PROFILE_PATH + '/export'
 IMPORT_PATH: str = PROFILES_PATH + '/import'
 APPLY_PATH: str = PROFILE_PATH + '/apply'
-LINK_PATH: str = '/{book_id}/stages/{stage}/recipes/{recipe_id}/profile'
 
 router = APIRouter(prefix='/books', tags=['profiles'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
 
@@ -297,35 +294,3 @@ async def apply_profile(
         recipe=RecipeSchema.of(applied.recipe, order),
         missing_processors=list(applied.missing_processors),
     )
-
-
-@router.put(LINK_PATH)
-async def put_recipe_profile(
-    access: AccessDep,
-    address: Annotated[RecipePath, Depends()],
-    body: ProfileLinkBody,
-    profiles: FromDishka[RecipeProfiles],
-    order: FromDishka[RecipeOrder],
-) -> RecipeSchema:
-    """Record which profile a recipe of a book was made from, so the book can tell how its steps differ from it.
-
-    The steps do not change and no page goes stale. A profile the book does not have answers 404, and so does a recipe
-    the book does not have, and a profile of another stage answers 422.
-
-    \N{FORM FEED}
-    :param access: Access of the signed-in account, which opens the book the path names.
-    :type access: Access
-    :param address: Identifiers of the book, the stage and the recipe.
-    :type address: RecipePath
-    :param body: The profile of the book, or null to unlink the recipe.
-    :type body: ProfileLinkBody
-    :param profiles: Profiles service of the request.
-    :type profiles: RecipeProfiles
-    :param order: Finder of the steps that stand off the place their processors ask for.
-    :type order: RecipeOrder
-    :returns: The recipe, with the steps that are out of their place.
-    :rtype: RecipeSchema
-    """
-    book = await access.book(address.book_id)
-    linked = await profiles.link(book, RecipeKey(address.stage, address.recipe_id), body.profile_id)
-    return RecipeSchema.of(linked, order)

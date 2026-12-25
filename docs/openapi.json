@@ -668,7 +668,7 @@
       },
       "post": {
         "tags": [
-          "imports"
+          "sources"
         ],
         "summary": "Upload Sources",
         "description": "Receive the files of an upload and import them in the background, each one as a source of the book.\n\nThe response is the queued job. Every file of the upload becomes a source of the book, and the ones the import\nrejected, with the reason, or skipped when it was cancelled, are listed by the sources of the book until the\nreader closes the report. A book imports one upload at a time.",
@@ -3057,7 +3057,389 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ManifestPage_StagePageSchema_"
+                  "$ref": "#/components/schemas/ManifestPage_StageRowSchema_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/stages/{stage}/run": {
+      "post": {
+        "tags": [
+          "stages"
+        ],
+        "summary": "Run Stage",
+        "description": "Run a stage over some pages, each by the recipe of its kind, in the background, and answer with the queued job.\n\nThe job makes a version for every step on every page and reports one step of progress for each page. A book runs\none job at a time in the order they were asked for, so a run asked for while another is queued or running waits\nbehind it and reads what it made. A preview of the book is cancelled. A run keeps the settings the pages\nchanged for its steps and the manual edits they read. A mode that takes the edits or the settings away answers 409\nuntil the body confirms it, when it would take them from any page.",
+        "operationId": "run_stage_api_v1_books__book_id__stages__stage__run_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRunBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/stages/{stage}/run-impact": {
+      "post": {
+        "tags": [
+          "stages"
+        ],
+        "summary": "Run Impact",
+        "description": "Count the pages a run would take work from, so the user can confirm the run before it is sent.\n\nThe body is the one of the run. A run that keeps the settings and edits of the pages takes work from none. A run\nthat drops the work of the pages takes the manual edits of the steps it goes over and the fields the pages changed\nfor them. Nothing is written and nothing is queued.",
+        "operationId": "run_impact_api_v1_books__book_id__stages__stage__run_impact_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRunBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunImpactSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/stages/{stage}/preview": {
+      "post": {
+        "tags": [
+          "stages"
+        ],
+        "summary": "Preview Step",
+        "description": "Preview the steps of a form on one page, in the background, and answer with the queued job.\n\nThe result is a version of the preview scale, announced as ``page-version-ready``, which never becomes the current\nversion of the stage.",
+        "operationId": "preview_step_api_v1_books__book_id__stages__stage__preview_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepPreviewBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/stages/{stage}/measure": {
+      "post": {
+        "tags": [
+          "stages"
+        ],
+        "summary": "Measure Book",
+        "description": "Measure the book for a stage in the background, and answer with the queued job.\n\nThe job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and\nwrites the answer into the parameters of that step in every recipe of the stage, which marks the pages of those\nrecipes stale. On Geometry that is the median line height and a page size of the median block with its margins,\nwritten into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job\nof the book that is queued or running.",
+        "operationId": "measure_book_api_v1_books__book_id__stages__stage__measure_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSchema"
                 }
               }
             }
@@ -3110,7 +3492,7 @@
     "/api/v1/books/{book_id}/stage-order": {
       "get": {
         "tags": [
-          "stages"
+          "stage-order"
         ],
         "summary": "Get Stage Order",
         "description": "Return the order of the stages of a book, with the steps of its recipes that read a stage it puts later.",
@@ -3186,7 +3568,7 @@
       },
       "put": {
         "tags": [
-          "stages"
+          "stage-order"
         ],
         "summary": "Put Stage Order",
         "description": "Put the image stages of a book in another order, which takes the results of the stages it moves out of date.\n\nThe answer is 422 when a step of a recipe cannot work in the order, with the reason its processor gives, or when the\norder does not name Layout, Background and Cleanup each once. An order a step only usually avoids is kept and\nanswered with its issues.",
@@ -3441,7 +3823,7 @@
     "/api/v1/books/{book_id}/stages/{stage}/recipes": {
       "get": {
         "tags": [
-          "processing"
+          "recipes"
         ],
         "summary": "List Recipes",
         "description": "List the recipes of a stage, one for each kind of page, which a book creates the first time it is asked.",
@@ -3552,7 +3934,7 @@
     "/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}": {
       "put": {
         "tags": [
-          "processing"
+          "recipes"
         ],
         "summary": "Put Recipe",
         "description": "Replace the steps of a recipe of a stage, which marks the pages it processed stale.\n\nNo page is processed again by this request; the stage is run by ``POST .../run``. A step whose processor is unknown\nor of another stage, or whose parameters do not fit, answers 422, and so do a step that stands where it cannot work\nand a recipe without a switched-on step every recipe of the stage keeps, unless the body asks for the free order.\nA step that stands off its usual place is saved and named in the answer. A step the recipe keeps under another\nprocessor answers 409: its type is replaced by ``PUT /books/{book_id}/steps/{step_id}/type``.",
@@ -3659,10 +4041,220 @@
         }
       }
     },
+    "/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/reset": {
+      "post": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Reset Recipe",
+        "description": "Put the steps a stage starts with back into a recipe, which marks the pages it processed stale.\n\nThe steps are those of the built-in template of the kind. The recipe keeps its identifier and its kind, and every\nstep in it is new. The answer is 404 for a stage that has no steps by default.",
+        "operationId": "reset_recipe_api_v1_books__book_id__stages__stage__recipes__recipe_id__reset_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
+          },
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the recipe",
+              "title": "Recipe Id"
+            },
+            "description": "Identifier of the recipe"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/profile": {
+      "put": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Put Recipe Profile",
+        "description": "Record which profile a recipe of a book was made from, so the book can tell how its steps differ from it.\n\nThe steps do not change and no page goes stale. A profile the book does not have answers 404, and so does a recipe\nthe book does not have, and a profile of another stage answers 422.",
+        "operationId": "put_recipe_profile_api_v1_books__book_id__stages__stage__recipes__recipe_id__profile_put",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the pipeline"
+            },
+            "description": "Stage of the pipeline"
+          },
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the recipe",
+              "title": "Recipe Id"
+            },
+            "description": "Identifier of the recipe"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileLinkBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/books/{book_id}/steps/{step_id}/type": {
       "put": {
         "tags": [
-          "processing"
+          "steps"
         ],
         "summary": "Replace Step Type",
         "description": "Give a step another type, in every recipe of its stage that holds the step.\n\nThe step keeps its identifier and its place. Each recipe runs it with the parameters it kept for the new type, or\nthe defaults of the processor, and keeps those of the earlier type, which come back with it, as do the settings,\nthe edits and the values the pages keep for that type. The history of every page that keeps a setting or an edit of\nthe step under either type gains the replacement, as one batch whose undo brings the earlier type back. The pages\nthat run the step are marked stale and none is processed. A processor that is unknown or of another stage answers\n422, and so does one that would stand where it cannot work or take the place of the step every recipe of the stage\nkeeps, unless the body asks for the free order. A step the book does not have, or that no recipe holds, answers\n404. A recipe saved with another processor for a step it keeps answers 409, so this is the one way to change a\ntype.",
@@ -3763,14 +4355,14 @@
         }
       }
     },
-    "/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/reset": {
-      "post": {
+    "/api/v1/books/{book_id}/steps/{step_id}/values/{name}": {
+      "put": {
         "tags": [
-          "processing"
+          "steps"
         ],
-        "summary": "Reset Recipe",
-        "description": "Put the steps a stage starts with back into a recipe, which marks the pages it processed stale.\n\nThe steps are those of the built-in template of the kind. The recipe keeps its identifier and its kind, and every\nstep in it is new. The answer is 404 for a stage that has no steps by default.",
-        "operationId": "reset_recipe_api_v1_books__book_id__stages__stage__recipes__recipe_id__reset_post",
+        "summary": "Put Value",
+        "description": "Set the value pages use for one field of a step, and mark the stage of each page whose parameters change stale.\n\nThe pages are the open page or the pages the user selected, the odd pages, the even pages, or the pages of a group.\nThe other pages keep what they had, and so do these pages for every other field. A page that takes the field from\na stronger part, which is its own value or its group, is left as it is. The answer is 422 for a field the processor\nof the step does not have and for a value out of its range, and 404 for a step no recipe of its stage holds, and\nnothing is processed by this request.",
+        "operationId": "put_value_api_v1_books__book_id__steps__step_id__values__name__put",
         "parameters": [
           {
             "name": "book_id",
@@ -3785,114 +4377,28 @@
             "description": "Identifier of the book"
           },
           {
-            "name": "stage",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the pipeline"
-            },
-            "description": "Stage of the pipeline"
-          },
-          {
-            "name": "recipe_id",
+            "name": "step_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "Identifier of the recipe",
-              "title": "Recipe Id"
+              "description": "Identifier of the step of a recipe",
+              "title": "Step Id"
             },
-            "description": "Identifier of the recipe"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecipeSchema"
-                }
-              }
-            }
+            "description": "Identifier of the step of a recipe"
           },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/stages/{stage}/run": {
-      "post": {
-        "tags": [
-          "processing"
-        ],
-        "summary": "Run Stage",
-        "description": "Run a stage over some pages, each by the recipe of its kind, in the background, and answer with the queued job.\n\nThe job makes a version for every step on every page and reports one step of progress for each page. A book runs\none job at a time in the order they were asked for, so a run asked for while another is queued or running waits\nbehind it and reads what it made. A preview of the book is cancelled. A run keeps the settings the pages\nchanged for its steps and the manual edits they read. A mode that takes the edits or the settings away answers 409\nuntil the body confirms it, when it would take them from any page.",
-        "operationId": "run_stage_api_v1_books__book_id__stages__stage__run_post",
-        "parameters": [
           {
-            "name": "book_id",
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
+              "minLength": 1,
+              "description": "Name of the field in the parameters of the step",
+              "title": "Name"
             },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "stage",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the pipeline"
-            },
-            "description": "Stage of the pipeline"
+            "description": "Name of the field in the parameters of the step"
           }
         ],
         "requestBody": {
@@ -3900,105 +4406,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StageRunBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/stages/{stage}/run-impact": {
-      "post": {
-        "tags": [
-          "processing"
-        ],
-        "summary": "Run Impact",
-        "description": "Count the pages a run would take work from, so the user can confirm the run before it is sent.\n\nThe body is the one of the run. A run that keeps the settings and edits of the pages takes work from none. A run\nthat drops the work of the pages takes the manual edits of the steps it goes over and the fields the pages changed\nfor them. Nothing is written and nothing is queued.",
-        "operationId": "run_impact_api_v1_books__book_id__stages__stage__run_impact_post",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "stage",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the pipeline"
-            },
-            "description": "Stage of the pipeline"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StageRunBody"
+                "$ref": "#/components/schemas/ValueForm"
               }
             }
           }
@@ -4009,7 +4417,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunImpactSchema"
+                  "$ref": "#/components/schemas/ValueChangesSchema"
                 }
               }
             }
@@ -4057,16 +4465,14 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/books/{book_id}/stages/{stage}/preview": {
-      "post": {
+      },
+      "delete": {
         "tags": [
-          "processing"
+          "steps"
         ],
-        "summary": "Preview Step",
-        "description": "Preview the steps of a form on one page, in the background, and answer with the queued job.\n\nThe result is a version of the preview scale, announced as ``page-version-ready``, which never becomes the current\nversion of the stage.",
-        "operationId": "preview_step_api_v1_books__book_id__stages__stage__preview_post",
+        "summary": "Delete Value",
+        "description": "Take a field back from the pages, so they take it from the next part, and mark their stages stale.\n\nThe answer is 404 when none of the pages has a value of its own for the field, or the book has no such step, or\nno recipe of its stage holds it.",
+        "operationId": "delete_value_api_v1_books__book_id__steps__step_id__values__name__delete",
         "parameters": [
           {
             "name": "book_id",
@@ -4081,121 +4487,78 @@
             "description": "Identifier of the book"
           },
           {
-            "name": "stage",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the pipeline"
-            },
-            "description": "Stage of the pipeline"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StepPreviewBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/stages/{stage}/measure": {
-      "post": {
-        "tags": [
-          "processing"
-        ],
-        "summary": "Measure Book",
-        "description": "Measure the book for a stage in the background, and answer with the queued job.\n\nThe job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and\nwrites the answer into the parameters of that step in every recipe of the stage, which marks the pages of those\nrecipes stale. On Geometry that is the median line height and a page size of the median block with its margins,\nwritten into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job\nof the book that is queued or running.",
-        "operationId": "measure_book_api_v1_books__book_id__stages__stage__measure_post",
-        "parameters": [
-          {
-            "name": "book_id",
+            "name": "step_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
+              "description": "Identifier of the step of a recipe",
+              "title": "Step Id"
             },
-            "description": "Identifier of the book"
+            "description": "Identifier of the step of a recipe"
           },
           {
-            "name": "stage",
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the pipeline"
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of the field in the parameters of the step",
+              "title": "Name"
             },
-            "description": "Stage of the pipeline"
+            "description": "Name of the field in the parameters of the step"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ValueScope"
+            }
+          },
+          {
+            "name": "page_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "minItems": 1,
+                  "maxItems": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page Ids"
+            }
+          },
+          {
+            "name": "group_label",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 50,
+              "default": "",
+              "title": "Group Label"
+            }
           }
         ],
         "responses": {
-          "202": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobSchema"
+                  "$ref": "#/components/schemas/ValueChangesSchema"
                 }
               }
             }
@@ -4248,7 +4611,7 @@
     "/api/v1/books/{book_id}/pages/{page_id}/stages": {
       "get": {
         "tags": [
-          "processing"
+          "page-stages"
         ],
         "summary": "List Page Stages",
         "description": "List the stages a page has been through, with the current version and the state of each, in pipeline order.",
@@ -4361,7 +4724,7 @@
     "/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}": {
       "put": {
         "tags": [
-          "processing"
+          "page-stages"
         ],
         "summary": "Choose Version",
         "description": "Make a version the current one of a stage of a page in the background, and answer with the queued job.\n\nThe job marks the later stages of the page stale. The version must be ready and made by a full run of this page in\nthis stage: the answer is 409 for one that is not, and nothing is queued then. A book runs one job at a time in the\norder they were asked for, so a choice asked for while a run, a measure of the book, a tile cutting or a collection\nis queued or running waits behind it, and the job fails with nothing written when the version stopped being one\nthat can be chosen by its turn. A preview of the book is cancelled.",
@@ -4468,10 +4831,910 @@
         }
       }
     },
+    "/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/edits": {
+      "get": {
+        "tags": [
+          "page-stages"
+        ],
+        "summary": "List Edits",
+        "description": "List the manual edits of one stage of a page, by processor.",
+        "operationId": "list_edits_api_v1_books__book_id__pages__page_id__stages__stage__edits_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the steps that read the edits"
+            },
+            "description": "Stage of the steps that read the edits"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PageEditSchema_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/settings": {
+      "get": {
+        "tags": [
+          "page-stages"
+        ],
+        "summary": "List Settings",
+        "description": "List the steps of one stage of a page that have values of the page or of a part of the pages.\n\nEach step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and\nthe groups for the step, and with the parameters the step runs with on the page.",
+        "operationId": "list_settings_api_v1_books__book_id__pages__page_id__stages__stage__settings_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "stage",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Stage",
+              "description": "Stage of the steps the settings are for"
+            },
+            "description": "Stage of the steps the settings are for"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PageStepSettingsSchema_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit": {
+      "put": {
+        "tags": [
+          "page-steps"
+        ],
+        "summary": "Put Edit",
+        "description": "Save the edit a step of a recipe reads, replacing the one it had, and mark the stage of the page stale.\n\nThe form carries the editor that drew the edit, its shape as JSON text, and the mask as a file for a brush edit. The\nanswer is 422 for an edit the processor of the step does not read, and nothing is processed by this request.",
+        "operationId": "put_edit_api_v1_books__book_id__pages__page_id__steps__step_id__edit_put",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step of a recipe that reads the edit",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step of a recipe that reads the edit"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/EditForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageEditSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "page-steps"
+        ],
+        "summary": "Delete Edit",
+        "description": "Delete the edit a step of a recipe reads, and mark the stage of the page stale.",
+        "operationId": "delete_edit_api_v1_books__book_id__pages__page_id__steps__step_id__edit_delete",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step of a recipe that reads the edit",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step of a recipe that reads the edit"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over": {
+      "post": {
+        "tags": [
+          "page-steps"
+        ],
+        "summary": "Carry Over Edit",
+        "description": "Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.\n\nThe pages are the following ones, the selected ones, or every page of the kind of the step. The whole shape is\ncarried and not a part of it, and the settings of each page stay as they are. A page that has a shape of its own set\nby hand is left as it is and listed as skipped, unless the form asks to write over it, and a page that has the same\nshape is neither written nor listed. The changes share a batch, so one undo takes the shape back from every page.\nThe answer is 404 when this page has no shape set by hand for the step, and 422 for an edit that is a mask, which\nbelongs to one page, and for a carry-over to the selected pages that names none.",
+        "operationId": "carry_over_edit_api_v1_books__book_id__pages__page_id__steps__step_id__edit_carry_over_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step of a recipe that reads the edit",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step of a recipe that reads the edit"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CarryForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarryOverSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history": {
+      "get": {
+        "tags": [
+          "page-steps"
+        ],
+        "summary": "List History",
+        "description": "List the changes of a step on a page, the newest first, with which of them were taken back.",
+        "operationId": "list_history_api_v1_books__book_id__pages__page_id__steps__step_id__history_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step of a recipe",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step of a recipe"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PageHistoryEntrySchema_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "page-steps"
+        ],
+        "summary": "Clear History",
+        "description": "Return a step to its initial state on a page in the background, and answer with the queued job.\n\nThe job deletes the history of the step on the page, its settings, its edit and its results: the versions the step\nmade on the page and the versions that read them, with their files and their marks. The stage of the page stands\non the version the step read, marked stale, and has no current version when the step is the first of its recipe.\nThe clear writes nothing to the history, so nothing of it can be undone. The changes of a batch on other pages\nstay. A book runs one job at a time in the order they were asked for, so a clear asked for while a run, a measure\nof the book, a tile cutting or a collection is queued or running waits behind it. A preview of the book is\ncancelled. The answer is 404 when no recipe of the stage of the step holds it, and nothing is queued then.",
+        "operationId": "clear_history_api_v1_books__book_id__pages__page_id__steps__step_id__history_delete",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step of a recipe",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step of a recipe"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history/undo": {
+      "post": {
+        "tags": [
+          "page-steps"
+        ],
+        "summary": "Undo Change",
+        "description": "Take back the newest change of a step on a page, or every change back to a chosen one, and mark the stage stale.\n\nA change of a batch is taken back with the rest of its batch, on every page the batch reached. The answer is 409\nwhen a layer changed after the change that is taken back, and 200 with no changes when there is nothing to take\nback.",
+        "operationId": "undo_change_api_v1_books__book_id__pages__page_id__steps__step_id__history_undo_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step of a recipe",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step of a recipe"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoneSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/books/{book_id}/pages/{page_id}/versions": {
       "get": {
         "tags": [
-          "processing"
+          "versions"
         ],
         "summary": "List Versions",
         "description": "List the versions of a page, the earliest first, of one stage, step, scale and mark or of all.\n\nWith ``step`` the list holds the results of that step of the stage on the page, which needs ``stage``; a step no\nrecipe of the stage has is a 404. With ``mark`` it holds the versions carrying that mark only.",
@@ -4649,7 +5912,7 @@
     "/api/v1/books/{book_id}/pages/{page_id}/versions/{version_id}": {
       "get": {
         "tags": [
-          "processing"
+          "versions"
         ],
         "summary": "Get Version",
         "description": "Return one version of a page, with its provenance, its transform and the paths of its images.",
@@ -4751,7 +6014,7 @@
     "/api/v1/books/{book_id}/pages/{page_id}/versions/{version_id}/tiles": {
       "post": {
         "tags": [
-          "processing"
+          "versions"
         ],
         "summary": "Cut Version Tiles",
         "description": "Cut the tile pyramid of a version in the background, which a viewer asks for when a version has none.",
@@ -4850,10 +6113,122 @@
         }
       }
     },
+    "/api/v1/books/{book_id}/pages/{page_id}/versions/{version_id}/mark": {
+      "put": {
+        "tags": [
+          "versions"
+        ],
+        "summary": "Put Mark",
+        "description": "Replace the mark and the comment of a result.\n\nBoth are replaced together, so a body without a mark takes the mark off and an empty comment takes the comment off.\nA body equal to what is stored writes nothing. The answer is 409 for a preview.",
+        "operationId": "put_mark_api_v1_books__book_id__pages__page_id__versions__version_id__mark_put",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the page",
+              "title": "Page Id"
+            },
+            "description": "Identifier of the page"
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "description": "Identifier of the page version",
+              "title": "Version Id"
+            },
+            "description": "Identifier of the page version"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultMarkForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageVersionSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/books/{book_id}/versions/collectable": {
       "get": {
         "tags": [
-          "processing"
+          "versions"
         ],
         "summary": "Collectable Versions",
         "description": "Count the versions a collection would delete now and the space their files take, and change nothing.\n\nThe versions are the ones ``POST /books/{book_id}/versions/collect`` deletes, chosen by the same rule.",
@@ -4931,7 +6306,7 @@
     "/api/v1/books/{book_id}/versions/collect": {
       "post": {
         "tags": [
-          "processing"
+          "versions"
         ],
         "summary": "Collect Versions",
         "description": "Delete the versions nothing needs, in the background, and answer with the queued job.\n\nA version goes when it is not current, not in the chain of inputs of a current version, not a base version, not\nmarked Good and without a comment, and, for a preview, older than its retention period. It goes with its files and\nits row. A collection that is queued already is the answer. A run queues one by itself when it ends.",
@@ -5871,1385 +7246,10 @@
         }
       }
     },
-    "/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/profile": {
-      "put": {
-        "tags": [
-          "profiles"
-        ],
-        "summary": "Put Recipe Profile",
-        "description": "Record which profile a recipe of a book was made from, so the book can tell how its steps differ from it.\n\nThe steps do not change and no page goes stale. A profile the book does not have answers 404, and so does a recipe\nthe book does not have, and a profile of another stage answers 422.",
-        "operationId": "put_recipe_profile_api_v1_books__book_id__stages__stage__recipes__recipe_id__profile_put",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "stage",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the pipeline"
-            },
-            "description": "Stage of the pipeline"
-          },
-          {
-            "name": "recipe_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the recipe",
-              "title": "Recipe Id"
-            },
-            "description": "Identifier of the recipe"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProfileLinkBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecipeSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/edits": {
-      "get": {
-        "tags": [
-          "edits"
-        ],
-        "summary": "List Edits",
-        "description": "List the manual edits of one stage of a page, by processor.",
-        "operationId": "list_edits_api_v1_books__book_id__pages__page_id__stages__stage__edits_get",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "stage",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the steps that read the edits"
-            },
-            "description": "Stage of the steps that read the edits"
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 1,
-              "title": "Page"
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 50,
-              "title": "Size"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page_PageEditSchema_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit": {
-      "put": {
-        "tags": [
-          "edits"
-        ],
-        "summary": "Put Edit",
-        "description": "Save the edit a step of a recipe reads, replacing the one it had, and mark the stage of the page stale.\n\nThe form carries the editor that drew the edit, its shape as JSON text, and the mask as a file for a brush edit. The\nanswer is 422 for an edit the processor of the step does not read, and nothing is processed by this request.",
-        "operationId": "put_edit_api_v1_books__book_id__pages__page_id__steps__step_id__edit_put",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe that reads the edit",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe that reads the edit"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/EditForm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PageEditSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "edits"
-        ],
-        "summary": "Delete Edit",
-        "description": "Delete the edit a step of a recipe reads, and mark the stage of the page stale.",
-        "operationId": "delete_edit_api_v1_books__book_id__pages__page_id__steps__step_id__edit_delete",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe that reads the edit",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe that reads the edit"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over": {
-      "post": {
-        "tags": [
-          "edits"
-        ],
-        "summary": "Carry Over Edit",
-        "description": "Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.\n\nThe pages are the following ones, the selected ones, or every page of the kind of the step. The whole shape is\ncarried and not a part of it, and the settings of each page stay as they are. A page that has a shape of its own set\nby hand is left as it is and listed as skipped, unless the form asks to write over it, and a page that has the same\nshape is neither written nor listed. The changes share a batch, so one undo takes the shape back from every page.\nThe answer is 404 when this page has no shape set by hand for the step, and 422 for an edit that is a mask, which\nbelongs to one page, and for a carry-over to the selected pages that names none.",
-        "operationId": "carry_over_edit_api_v1_books__book_id__pages__page_id__steps__step_id__edit_carry_over_post",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe that reads the edit",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe that reads the edit"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CarryForm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CarryOverSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/settings": {
-      "get": {
-        "tags": [
-          "page-settings"
-        ],
-        "summary": "List Settings",
-        "description": "List the steps of one stage of a page that have values of the page or of a part of the pages.\n\nEach step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and\nthe groups for the step, and with the parameters the step runs with on the page.",
-        "operationId": "list_settings_api_v1_books__book_id__pages__page_id__stages__stage__settings_get",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "stage",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the steps the settings are for"
-            },
-            "description": "Stage of the steps the settings are for"
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 1,
-              "title": "Page"
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 50,
-              "title": "Size"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page_PageStepSettingsSchema_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/steps/{step_id}/values/{name}": {
-      "put": {
-        "tags": [
-          "page-settings"
-        ],
-        "summary": "Put Value",
-        "description": "Set the value pages use for one field of a step, and mark the stage of each page whose parameters change stale.\n\nThe pages are the open page or the pages the user selected, the odd pages, the even pages, or the pages of a group.\nThe other pages keep what they had, and so do these pages for every other field. A page that takes the field from\na stronger part, which is its own value or its group, is left as it is. The answer is 422 for a field the processor\nof the step does not have and for a value out of its range, and 404 for a step no recipe of its stage holds, and\nnothing is processed by this request.",
-        "operationId": "put_value_api_v1_books__book_id__steps__step_id__values__name__put",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Name of the field in the parameters of the step",
-              "title": "Name"
-            },
-            "description": "Name of the field in the parameters of the step"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ValueForm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValueChangesSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "page-settings"
-        ],
-        "summary": "Delete Value",
-        "description": "Take a field back from the pages, so they take it from the next part, and mark their stages stale.\n\nThe answer is 404 when none of the pages has a value of its own for the field, or the book has no such step, or\nno recipe of its stage holds it.",
-        "operationId": "delete_value_api_v1_books__book_id__steps__step_id__values__name__delete",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Name of the field in the parameters of the step",
-              "title": "Name"
-            },
-            "description": "Name of the field in the parameters of the step"
-          },
-          {
-            "name": "scope",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ValueScope"
-            }
-          },
-          {
-            "name": "page_ids",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "minItems": 1,
-                  "maxItems": 2000
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Page Ids"
-            }
-          },
-          {
-            "name": "group_label",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 50,
-              "default": "",
-              "title": "Group Label"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValueChangesSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history": {
-      "get": {
-        "tags": [
-          "page-history"
-        ],
-        "summary": "List History",
-        "description": "List the changes of a step on a page, the newest first, with which of them were taken back.",
-        "operationId": "list_history_api_v1_books__book_id__pages__page_id__steps__step_id__history_get",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 1,
-              "title": "Page"
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 50,
-              "title": "Size"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page_PageHistoryEntrySchema_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "page-history"
-        ],
-        "summary": "Clear History",
-        "description": "Return a step to its initial state on a page in the background, and answer with the queued job.\n\nThe job deletes the history of the step on the page, its settings, its edit and its results: the versions the step\nmade on the page and the versions that read them, with their files and their marks. The stage of the page stands\non the version the step read, marked stale, and has no current version when the step is the first of its recipe.\nThe clear writes nothing to the history, so nothing of it can be undone. The changes of a batch on other pages\nstay. A book runs one job at a time in the order they were asked for, so a clear asked for while a run, a measure\nof the book, a tile cutting or a collection is queued or running waits behind it. A preview of the book is\ncancelled. The answer is 404 when no recipe of the stage of the step holds it, and nothing is queued then.",
-        "operationId": "clear_history_api_v1_books__book_id__pages__page_id__steps__step_id__history_delete",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history/undo": {
-      "post": {
-        "tags": [
-          "page-history"
-        ],
-        "summary": "Undo Change",
-        "description": "Take back the newest change of a step on a page, or every change back to a chosen one, and mark the stage stale.\n\nA change of a batch is taken back with the rest of its batch, on every page the batch reached. The answer is 409\nwhen a layer changed after the change that is taken back, and 200 with no changes when there is nothing to take\nback.",
-        "operationId": "undo_change_api_v1_books__book_id__pages__page_id__steps__step_id__history_undo_post",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UndoForm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UndoneSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/books/{book_id}/pages/{page_id}/versions/{version_id}/mark": {
-      "put": {
-        "tags": [
-          "result-marks"
-        ],
-        "summary": "Put Mark",
-        "description": "Replace the mark and the comment of a result.\n\nBoth are replaced together, so a body without a mark takes the mark off and an empty comment takes the comment off.\nA body equal to what is stored writes nothing. The answer is 409 for a preview.",
-        "operationId": "put_mark_api_v1_books__book_id__pages__page_id__versions__version_id__mark_put",
-        "parameters": [
-          {
-            "name": "book_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the book",
-              "title": "Book Id"
-            },
-            "description": "Identifier of the book"
-          },
-          {
-            "name": "page_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the page",
-              "title": "Page Id"
-            },
-            "description": "Identifier of the page"
-          },
-          {
-            "name": "version_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{16}$",
-              "description": "Identifier of the page version",
-              "title": "Version Id"
-            },
-            "description": "Identifier of the page version"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResultMarkForm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PageVersionSchema"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Client Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "client-error-type",
-                  "title": "User facing error message.",
-                  "status": 400,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "server-error-type",
-                  "title": "User facing error message.",
-                  "status": 500,
-                  "detail": "Additional error context."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/processors": {
       "get": {
         "tags": [
-          "processing"
+          "processors"
         ],
         "summary": "List Processors",
         "description": "List the processors a recipe can use, by key, each with the JSON Schema of its parameters.",
@@ -10663,11 +10663,11 @@
         ],
         "title": "ManifestPage[PageSchema]"
       },
-      "ManifestPage_StagePageSchema_": {
+      "ManifestPage_StageRowSchema_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/StagePageSchema"
+              "$ref": "#/components/schemas/StageRowSchema"
             },
             "type": "array",
             "title": "Items"
@@ -10701,7 +10701,7 @@
           "size",
           "pages"
         ],
-        "title": "ManifestPage[StagePageSchema]"
+        "title": "ManifestPage[StageRowSchema]"
       },
       "MetadataSuggestionSchema": {
         "properties": {
@@ -13617,7 +13617,24 @@
         "title": "StageOrderSchema",
         "description": "The order of the stages of a book, with the steps of its recipes that it puts off their place.\n\n:ivar image: Layout, Background and Cleanup in the order the book puts them in after Geometry.\n:ivar stages: Every stage in the order of the book.\n:ivar issues: The rules of the steps that the order breaks."
       },
-      "StagePageSchema": {
+      "StageProgressSchema": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StageStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "status"
+        ],
+        "title": "StageProgressSchema",
+        "description": "The status of one stage of a book in the book list.\n\n:ivar stage: The stage.\n:ivar status: Where the stage stands: done, needs a look, running, waiting, or not available yet."
+      },
+      "StageRowSchema": {
         "properties": {
           "page_id": {
             "type": "string",
@@ -13735,25 +13752,8 @@
           "marked_bad",
           "picture"
         ],
-        "title": "StagePageSchema",
+        "title": "StageRowSchema",
         "description": "One page of a book in one stage: where it stands there and the version that is its result.\n\n:ivar page_id: The page.\n:ivar stale_reason: What took the result out of date, when known.\n:ivar status: The state of the stage on the page, or ``not-run`` when the stage has not run on it.\n:ivar review: Why the result asks for a second look, or None.\n:ivar recipe_id: Recipe the page was processed by, or None.\n:ivar kind: The kind of the page, by which the recipe that processes it in the stage is chosen.\n:ivar version: The current version of the stage on the page with its data and images, or None.\n:ivar through_step_id: The last step of the recipe the page was run through when that is before the last step that\n                       is on, so the page is not ready for the next stage, or None.\n:ivar review_processor: Key of the processor of the first step of this stage that marked the page, or None.\n:ivar step: The page at the step the list was asked for, or None for a list of the stage alone.\n:ivar marked_bad: Whether the user marked bad the result the row stands on: the version of the step the list was\n                  asked for, else the current version of the stage.\n:ivar picture: The version that stands for the page at the place the list was asked for, so the strip and the canvas\n               draw the same picture. With ``step`` it is the version the step reads on the page; a page that has\n               not come as far as the step has the last version of the stage before it, and one the stage has not\n               run on, or whose recipe has no such step switched on, has the version the stage reads. Without\n               ``step`` it is the current version of the stage, else the version the stage reads. It is never the\n               result of the step or of a later one, nor a version of a later stage. None when the page has no image\n               to draw, such as a placeholder."
-      },
-      "StageProgressSchema": {
-        "properties": {
-          "stage": {
-            "$ref": "#/components/schemas/Stage"
-          },
-          "status": {
-            "$ref": "#/components/schemas/StageStatus"
-          }
-        },
-        "type": "object",
-        "required": [
-          "stage",
-          "status"
-        ],
-        "title": "StageProgressSchema",
-        "description": "The status of one stage of a book in the book list.\n\n:ivar stage: The stage.\n:ivar status: Where the stage stands: done, needs a look, running, waiting, or not available yet."
       },
       "StageRunBody": {
         "properties": {

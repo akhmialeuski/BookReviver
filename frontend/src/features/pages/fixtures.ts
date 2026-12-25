@@ -3,7 +3,7 @@ import type {
   ImagePathsSchema,
   PageSchema,
   PaginationSectionSchema,
-  StagePageSchema,
+  StageRowSchema,
   StepPageSchema,
 } from '@/api';
 
@@ -71,7 +71,7 @@ export function section(
 }
 
 /** The row of a page in a stage, up to date unless told otherwise. */
-export function row(id: string, overrides: Partial<StagePageSchema> = {}): StagePageSchema {
+export function row(id: string, overrides: Partial<StageRowSchema> = {}): StageRowSchema {
   return {
     page_id: id,
     status: 'fresh',

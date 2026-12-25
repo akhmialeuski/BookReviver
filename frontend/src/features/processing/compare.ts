@@ -1,4 +1,4 @@
-import type { PageVersionSchema, StagePageSchema } from '@/api';
+import type { PageVersionSchema, StageRowSchema } from '@/api';
 import type { WorldRect } from '@/features/viewer/layout';
 
 /**
@@ -67,7 +67,7 @@ export function sameImage(a: ImageSource | null, b: ImageSource | null): boolean
  */
 export function comparePairOf(
   picture: PageVersionSchema | null,
-  row: StagePageSchema | undefined,
+  row: StageRowSchema | undefined,
 ): ComparePair {
   const made = row?.step === null || row?.step === undefined ? row?.version : row.step.version;
   return {

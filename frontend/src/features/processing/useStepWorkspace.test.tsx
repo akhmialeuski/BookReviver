@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CarryOverSchema, FigureState, StagePageSchema, StepFlag } from '@/api';
+import type { CarryOverSchema, FigureState, StageRowSchema, StepFlag } from '@/api';
 import { page, row, stepPage } from '@/features/pages/fixtures';
 import { deskew, processing, processor, recipe, step } from '@/features/processing/fixtures';
 import type { StripItem } from '@/features/processing/strip';
@@ -49,7 +49,7 @@ interface RowsRequest {
 /** The size of the window that reads the whole book for the open step. */
 const WHOLE_BOOK = 1000;
 
-function stepRow(stepId: string, pageId: string, state: FigureState): StagePageSchema {
+function stepRow(stepId: string, pageId: string, state: FigureState): StageRowSchema {
   const flags: StepFlag[] =
     state === 'by-hand' ? ['by-hand'] : state === 'skipped' ? ['skipped'] : [];
   return row(pageId, { step: stepPage(stepId, state, { flags }) });

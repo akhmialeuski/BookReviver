@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { StagePageSchema } from '@/api';
+import type { StageRowSchema } from '@/api';
 import { RecipePicker } from '@/features/processing/RecipePicker';
 import { RecipeSaveBar } from '@/features/processing/RecipeSaveBar';
 import type { Processing } from '@/features/processing/useProcessing';
@@ -26,7 +26,7 @@ export function RecipeBar({
 }: {
   processing: Processing;
   /** The rows of the stage, which the number of pages a save makes out of date is counted from. */
-  rows: readonly StagePageSchema[];
+  rows: readonly StageRowSchema[];
   /**
    * Whether the bar draws the choice of the recipe. The bar of the steps above the canvas draws the same choice while a
    * step is open, so the panel leaves it out then and the recipe is chosen in one place.

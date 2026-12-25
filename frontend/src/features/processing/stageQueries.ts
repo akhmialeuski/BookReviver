@@ -6,7 +6,7 @@ import {
   listBookJobsApiV1BooksBookIdJobsGet,
   listStagePagesApiV1BooksBookIdStagesStagePagesGet,
   type Stage,
-  type StagePageSchema,
+  type StageRowSchema,
   type StageSummarySchema,
 } from '@/api';
 import {
@@ -45,7 +45,7 @@ export function stageRowsOptions(bookId: string, stage: Stage, step?: string) {
       path: { book_id: bookId, stage },
       query: { size: ROWS_PAGE_SIZE, ...extra },
     }),
-    queryFn: ({ signal }): Promise<StagePageSchema[]> =>
+    queryFn: ({ signal }): Promise<StageRowSchema[]> =>
       readAllPages((page) =>
         listStagePagesApiV1BooksBookIdStagesStagePagesGet({
           path: { book_id: bookId, stage },
@@ -58,7 +58,7 @@ export function stageRowsOptions(bookId: string, stage: Stage, step?: string) {
 }
 
 /** Read where every page of the book stands in one stage. */
-export function useStageRows(bookId: string, stage: Stage): UseQueryResult<StagePageSchema[]> {
+export function useStageRows(bookId: string, stage: Stage): UseQueryResult<StageRowSchema[]> {
   return useQuery(stageRowsOptions(bookId, stage));
 }
 
@@ -74,7 +74,7 @@ export function useStepRows(
   bookId: string,
   stage: Stage,
   step: string | undefined,
-): UseQueryResult<StagePageSchema[]> {
+): UseQueryResult<StageRowSchema[]> {
   return useQuery({
     ...stageRowsOptions(bookId, stage, step),
     enabled: step !== undefined,
@@ -156,7 +156,7 @@ export function stepRowOptions(bookId: string, stage: Stage, step: string, posit
       path: { book_id: bookId, stage },
       query,
     }),
-    queryFn: async ({ signal }): Promise<StagePageSchema | null> => {
+    queryFn: async ({ signal }): Promise<StageRowSchema | null> => {
       const { data } = await listStagePagesApiV1BooksBookIdStagesStagePagesGet({
         path: { book_id: bookId, stage },
         query,

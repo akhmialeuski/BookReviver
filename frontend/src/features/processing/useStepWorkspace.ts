@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
-import type { CarryOverSchema, FigureState, StagePageSchema, StepPageSchema } from '@/api';
+import type { CarryOverSchema, FigureState, StageRowSchema, StepPageSchema } from '@/api';
 import {
   type BarStep,
   barStepsOf,
@@ -36,7 +36,7 @@ export interface StepWorkspace {
   /** What the open step read and made on the open page, or null while it is read or when there is no open step. */
   page: StepPageSchema | null;
   /** The rows of every page of the book at the open step, with the flags the server put on them, or null while read. */
-  rows: readonly StagePageSchema[] | null;
+  rows: readonly StageRowSchema[] | null;
   /**
    * Whether the rows of the step the address names are still on their way: the recipe that holds the step is not read
    * yet, or the rows of the open step are being read. It is false once they are read or the read has failed, when the
@@ -103,7 +103,7 @@ export function useStepWorkspace(
     })),
   });
 
-  const rowOfPage: StagePageSchema | undefined = rows.data?.find((row) => row.page_id === pageId);
+  const rowOfPage: StageRowSchema | undefined = rows.data?.find((row) => row.page_id === pageId);
   const states = useMemo(() => {
     const byStep = new Map<string, FigureState | null>();
     steps.forEach((step, index) => {

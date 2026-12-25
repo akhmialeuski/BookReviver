@@ -1,13 +1,21 @@
 """Tests for the OpenAPI schema the application publishes, across every router."""
 
+import inspect
 import json
+import re
+from importlib import import_module
 from pathlib import Path
+from pkgutil import walk_packages
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 import anyio
 import pytest
 from delayed_assert import assert_expectations, expect
+from fastapi import APIRouter
 
+from bookreviver import core, domain
+from bookreviver.api import routers
 from bookreviver.app.openapi import SCHEMA_PATH, main
 
 if TYPE_CHECKING:
@@ -25,6 +33,64 @@ STAGE_SEGMENT: str = '{stage}'
 STEP_SEGMENT: str = '{step_id}'
 # The committed schema, found from the repository root as the command writes it
 SCHEMA_FILE: Path = Path(__file__).parents[2] / SCHEMA_PATH
+# The suffix of the name of every schema of the API, after the name of what it answers with
+SCHEMA_SUFFIX: str = 'Schema'
+# A collection of the API answers with one page of its items, whose schema the name of the items is wrapped in
+PAGED_SCHEMA = re.compile(r'^(?:Manifest)?Page_(?P<item>\w+)_$')
+# A reference of a schema to another, by which an answer names the schema it is
+REFERENCE: re.Pattern[str] = re.compile(r'#/components/schemas/(?P<name>\w+)')
+# The answers of routes of the book that are the outcome of an action and no object of the book: the recipe a profile
+# was applied to with the processors it lacked, the file a profile is exported as, and the undos a step was given
+ANSWERS: frozenset[str] = frozenset({'AppliedProfileSchema', 'ProfileFileSchema', 'UndoneSchema'})
+# The packages of the objects of the book, whose names the schemas take
+OBJECT_PACKAGES: tuple[ModuleType, ...] = (domain, core)
+SUCCESS_PREFIX: str = '2'
+# The separators of a path, of the name of a module, and of the words of a module name and of a tag
+PATH_SEPARATOR: str = '/'
+MODULE_SEPARATOR: str = '.'
+MODULE_WORDS: str = '_'
+TAG_WORDS: str = '-'
+# The name every module of the routers gives the router of its object
+ROUTER_ATTRIBUTE: str = 'router'
+# The address of the books and of one book, below which lie the objects of its tree
+BOOKS_PATH: str = '/api/v1/books'
+BOOK_PATH: str = BOOKS_PATH + '/{book_id}'
+# The tree of the book: each object by the tag of its router, with the addresses its routes lie below. A path belongs
+# to the object of the longest address it lies below
+BOOK_TREE: dict[str, tuple[str, ...]] = {
+    'books': (BOOKS_PATH,),
+    'sources': (BOOK_PATH + '/sources', BOOK_PATH + '/scans'),
+    'pages': (BOOK_PATH + '/pages',),
+    'pagination': (BOOK_PATH + '/pagination-sections',),
+    'stages': (BOOK_PATH + '/stages',),
+    'stage-order': (BOOK_PATH + '/stage-order',),
+    'places': (BOOK_PATH + '/place',),
+    'recipes': (BOOK_PATH + '/stages/{stage}/recipes',),
+    'steps': (BOOK_PATH + '/steps',),
+    'page-stages': (BOOK_PATH + '/pages/{page_id}/stages',),
+    'page-steps': (BOOK_PATH + '/pages/{page_id}/steps',),
+    'versions': (BOOK_PATH + '/pages/{page_id}/versions', BOOK_PATH + '/versions'),
+    'profiles': (BOOK_PATH + '/recipe-profiles',),
+    'jobs': (BOOK_PATH + '/jobs', BOOK_PATH + '/events'),
+}
+
+
+def object_of(path: str) -> str:
+    """Name the object of the tree of the book whose routes a path belongs to.
+
+    :param path: A path of the API below the books.
+    :type path: str
+    :returns: The tag of the object with the longest address the path lies below.
+    :rtype: str
+    """
+    below = [
+        (len(address), tag)
+        for tag, addresses in BOOK_TREE.items()
+        for address in addresses
+        if path == address or path.startswith(address + PATH_SEPARATOR)
+    ]
+    _, owner = max(below)
+    return owner
 
 
 class TestOperationDescriptions:
@@ -64,6 +130,89 @@ class TestPathsOfTheBook:
 
         expect(any(STEP_SEGMENT in path for path in paths))
         expect(repeating == [])
+        assert_expectations()
+
+    async def test_every_route_of_a_book_is_one_action_of_the_object_its_path_addresses(self, fx_app: FastAPI) -> None:
+        """Verify each route below the books has one tag, that of the object of the tree its path lies below.
+
+        The tag is the name of the router, so a route that lies in the router of another object fails here.
+
+        :param fx_app: The running application with every router included.
+        :type fx_app: FastAPI
+        """
+        operations = [
+            (f'{method.upper()} {path}', operation['tags'], object_of(path))
+            for path, item in fx_app.openapi()['paths'].items()
+            if path.startswith(BOOKS_PATH)
+            for method, operation in item.items()
+        ]
+        misplaced = [(operation, tags, [owner]) for operation, tags, owner in operations if tags != [owner]]
+
+        expect({owner for _, _, owner in operations} == set(BOOK_TREE))
+        expect(misplaced == [])
+        assert_expectations()
+
+    def test_every_router_is_named_by_its_object(self) -> None:
+        """Verify the router of each module of the routers is tagged with the name of its module, its object."""
+        modules = [
+            import_module(module.name)
+            for module in walk_packages(routers.__path__, routers.__name__ + MODULE_SEPARATOR)
+        ]
+        tagged = [module for module in modules if isinstance(getattr(module, ROUTER_ATTRIBUTE, None), APIRouter)]
+        misnamed = [
+            (module.__name__, module.router.tags)
+            for module in tagged
+            if module.router.tags != [module.__name__.rpartition(MODULE_SEPARATOR)[2].replace(MODULE_WORDS, TAG_WORDS)]
+        ]
+
+        expect(len(tagged) > len(BOOK_TREE))
+        expect(misnamed == [])
+        assert_expectations()
+
+
+def object_names() -> set[str]:
+    """Name every class of the domain and of the book as an object, from which the schemas of the API are mapped.
+
+    :returns: The names of the classes.
+    :rtype: set[str]
+    """
+    modules = [
+        import_module(module.name)
+        for package in OBJECT_PACKAGES
+        for module in walk_packages(package.__path__, package.__name__ + MODULE_SEPARATOR)
+    ]
+    return {
+        name
+        for module in modules
+        for name, found in inspect.getmembers(module, inspect.isclass)
+        if found.__module__ == module.__name__
+    }
+
+
+class TestSchemasOfTheBook:
+    """Tests for the names of the schemas the routes of a book answer with."""
+
+    async def test_every_answer_of_a_book_is_named_by_its_object(self, fx_app: FastAPI) -> None:
+        """Verify each schema a route below the books answers with is named by the object of the book it is mapped from.
+
+        :param fx_app: The running application with every router included.
+        :type fx_app: FastAPI
+        """
+        answers = {
+            match['name']
+            for path, item in fx_app.openapi()['paths'].items()
+            if path.startswith(BOOKS_PATH)
+            for operation in item.values()
+            for code, response in operation['responses'].items()
+            if code.startswith(SUCCESS_PREFIX)
+            for match in REFERENCE.finditer(json.dumps(response))
+        }
+        items = {paged['item'] if (paged := PAGED_SCHEMA.match(name)) else name for name in answers}
+        objects = object_names()
+        unnamed = sorted(name for name in items - ANSWERS if name.removesuffix(SCHEMA_SUFFIX) not in objects)
+
+        expect(items >= ANSWERS)
+        expect(unnamed == [])
         assert_expectations()
 
 

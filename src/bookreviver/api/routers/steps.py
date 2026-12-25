@@ -1,11 +1,12 @@
-"""The values a setting of a step has for a part of the pages, set and taken back one field at a time.
+"""The steps of the recipes of a book, each named by its identifier, which is unique in the book.
 
-The part is the open page, the pages the user selected, the odd pages, the even pages, or a group. Setting or taking
-back a value marks the stage of each page whose parameters change stale, and processes nothing, and the value is checked
-against the parameters of the processor of the step on each page it reaches before the route answers, so a field the
-processor does not have, or a value out of its range, is a 422. A page takes each field from its own value, else from
-the value of its group, else from the value of the odd or the even pages, else from the step of the recipe. The changes
-are one batch of the history, so one undo takes the value back from every page it reached.
+A step can take another type, and a field of its parameters can take a value for a part of the pages: the open page, the
+pages the user selected, the odd pages, the even pages, or a group. Setting or taking back a value marks the stage of
+each page whose parameters change stale, and processes nothing, and the value is checked against the parameters of the
+processor of the step on each page it reaches before the route answers, so a field the processor does not have, or a
+value out of its range, is a 422. A page takes each field from its own value, else from the value of its group, else
+from the value of the odd or the even pages, else from the step of the recipe. The changes are one batch of the
+history, so one undo takes the value back from every page it reached.
 """
 
 from dataclasses import dataclass
@@ -13,40 +14,44 @@ from typing import TYPE_CHECKING, Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from fastapi import APIRouter, Depends, Path, Query
-from fastapi_pagination import Page, Params
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
-from bookreviver.api.pagination import Pager
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema
 from bookreviver.api.schemas.page_settings import (
-    PageStepSettingsSchema,
     ValueChangesSchema,
     ValueForm,
     ValueTargetModel,
 )
-from bookreviver.domain.ids import BookId, PageId, StepId
-from bookreviver.domain.slices import Slice
-from bookreviver.domain.stages import Stage
-from bookreviver.domain.step_values import PageStepSettings, ValueField
+from bookreviver.api.schemas.processing import (
+    RecipeSchema,
+    StepTypeBody,
+)
+from bookreviver.domain.ids import BookId, StepId
+from bookreviver.domain.step_values import ValueField
 from bookreviver.services.page_settings import PageSettingsService
+from bookreviver.services.processing import ProcessingService
+from bookreviver.services.recipe_order import RecipeOrder
 
 if TYPE_CHECKING:
     from bookreviver.domain.step_values import ValueTarget
 
-router = APIRouter(prefix='/books', tags=['page-settings'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
+STEP_ID_DESCRIPTION: str = 'Identifier of the step'
+
+
+router = APIRouter(prefix='/books', tags=['steps'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
 
 
 @dataclass(frozen=True)
-class SettingsPath:
-    """The identifiers in the address of the settings of one stage of one page.
+class StepPath:
+    """The identifiers in the address of one step of a book, which the recipes of its stage hold.
 
-    :ivar page_id: Identifier of the page.
-    :ivar stage: The stage.
+    :ivar book_id: Identifier of the book.
+    :ivar step_id: Identifier of the step, which is unique in the book and so names its stage.
     """
 
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    stage: Annotated[Stage, Path(description='Stage of the steps the settings are for')]
+    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
+    step_id: Annotated[StepId, Path(description=STEP_ID_DESCRIPTION)]
 
 
 @dataclass(frozen=True)
@@ -73,49 +78,43 @@ class FieldPath:
         return ValueField(step_id=self.step_id, name=self.name, target=target)
 
 
-@router.get('/{book_id}/pages/{page_id}/stages/{stage}/settings')
-async def list_settings(
+@router.put('/{book_id}/steps/{step_id}/type')
+async def replace_step_type(
     access: AccessDep,
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
-    address: Annotated[SettingsPath, Depends()],
-    params: Annotated[Params, Depends()],
-    settings: FromDishka[PageSettingsService],
-) -> Page[PageStepSettingsSchema]:
-    """List the steps of one stage of a page that have values of the page or of a part of the pages.
+    address: Annotated[StepPath, Depends()],
+    body: StepTypeBody,
+    processing: FromDishka[ProcessingService],
+    order: FromDishka[RecipeOrder],
+) -> list[RecipeSchema]:
+    """Give a step another type, in every recipe of its stage that holds the step.
 
-    Each step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and
-    the groups for the step, and with the parameters the step runs with on the page.
+    The step keeps its identifier and its place. Each recipe runs it with the parameters it kept for the new type, or
+    the defaults of the processor, and keeps those of the earlier type, which come back with it, as do the settings,
+    the edits and the values the pages keep for that type. The history of every page that keeps a setting or an edit of
+    the step under either type gains the replacement, as one batch whose undo brings the earlier type back. The pages
+    that run the step are marked stale and none is processed. A processor that is unknown or of another stage answers
+    422, and so does one that would stand where it cannot work or take the place of the step every recipe of the stage
+    keeps, unless the body asks for the free order. A step the book does not have, or that no recipe holds, answers
+    404. A recipe saved with another processor for a step it keeps answers 409, so this is the one way to change a
+    type.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param book_id: Identifier of the book, from the path.
-    :type book_id: BookId
-    :param address: Identifiers of the book, the page and the stage.
-    :type address: SettingsPath
-    :param params: Page number and size from the query.
-    :type params: Params
-    :param settings: Page settings service of the request.
-    :type settings: PageSettingsService
-    :returns: One page of the settings, by step.
-    :rtype: Page[PageStepSettingsSchema]
+    :param address: Identifiers of the book and the step.
+    :type address: StepPath
+    :param body: The new type and the order to keep.
+    :type body: StepTypeBody
+    :param processing: Processing service of the request.
+    :type processing: ProcessingService
+    :param order: Finder of the steps that stand off the place their processors ask for.
+    :type order: RecipeOrder
+    :returns: The recipes that hold the step as stored, each with the steps that are out of their place.
+    :rtype: list[RecipeSchema]
     """
-    book = await access.book(book_id)
-
-    def to_schema(entry: PageStepSettings) -> PageStepSettingsSchema:
-        """Build the schema of the settings of one step.
-
-        :param entry: What the page runs the step with.
-        :type entry: PageStepSettings
-        :returns: The schema.
-        :rtype: PageStepSettingsSchema
-        """
-        return PageStepSettingsSchema.model_validate(entry)
-
-    pager = Pager[PageStepSettings, PageStepSettingsSchema](params, to_schema)
-    found = await settings.list(book, address.page_id, address.stage)
-    window = found[pager.request.offset : pager.request.offset + pager.request.limit]
-    return pager.page(Slice(items=window, total=len(found)))
+    book = await access.book(address.book_id)
+    replaced = await processing.replace_step_type(book, address.step_id, body.processor_key, body.order)
+    return [RecipeSchema.of(recipe, order) for recipe in replaced]
 
 
 @router.put('/{book_id}/steps/{step_id}/values/{name}')

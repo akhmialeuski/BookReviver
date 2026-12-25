@@ -1,6 +1,6 @@
 import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
-import type { ProcessorSchema, StagePageSchema } from '@/api';
+import type { ProcessorSchema, StageRowSchema } from '@/api';
 import { refusalOfAdd, usualPlace } from '@/features/processing/order';
 import { useSaveRecipe } from '@/features/processing/queries';
 import { addStep, bodyOf, draftOf, pagesToGoStale } from '@/features/processing/recipe';
@@ -35,7 +35,7 @@ export function StepCatalogue({
 }: {
   processing: Processing;
   /** The rows of the stage, which the number of pages the new step makes out of date is counted from. */
-  rows: readonly StagePageSchema[];
+  rows: readonly StageRowSchema[];
   /** Called with the identifier the server gave the new step and its place from zero, so the step can be opened. */
   onAdded: (stepId: string, index: number) => void;
 }): React.JSX.Element | null {

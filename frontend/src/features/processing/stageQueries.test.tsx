@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StagePageSchema } from '@/api';
+import type { StageRowSchema } from '@/api';
 import { invalidateStageRows } from '@/features/books/queries';
 import { row, stepPage } from '@/features/pages/fixtures';
 import { useStepRows } from '@/features/processing/stageQueries';
@@ -23,7 +23,7 @@ const MARGINS = 'margins';
 const CROP = 'crop';
 
 /** One page of the rows of a step, as the server answers it. */
-function answer(item: StagePageSchema): { data: { items: StagePageSchema[]; pages: number } } {
+function answer(item: StageRowSchema): { data: { items: StageRowSchema[]; pages: number } } {
   return { data: { items: [item], pages: 1 } };
 }
 
@@ -31,7 +31,7 @@ describe('useStepRows', () => {
   let container: HTMLDivElement;
   let root: Root;
   let client: QueryClient;
-  let seen: UseQueryResult<StagePageSchema[]> | undefined;
+  let seen: UseQueryResult<StageRowSchema[]> | undefined;
 
   function Probe({ step }: { step: string }): null {
     seen = useStepRows('book', 'geometry', step);

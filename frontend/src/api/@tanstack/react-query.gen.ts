@@ -1052,6 +1052,101 @@ export const listStagePagesApiV1BooksBookIdStagesStagePagesGetInfiniteOptions = 
     return opts as Omit<typeof opts, 'initialData'>;
 };
 
+/**
+ * Run Stage
+ *
+ * Run a stage over some pages, each by the recipe of its kind, in the background, and answer with the queued job.
+ *
+ * The job makes a version for every step on every page and reports one step of progress for each page. A book runs
+ * one job at a time in the order they were asked for, so a run asked for while another is queued or running waits
+ * behind it and reads what it made. A preview of the book is cancelled. A run keeps the settings the pages
+ * changed for its steps and the manual edits they read. A mode that takes the edits or the settings away answers 409
+ * until the body confirms it, when it would take them from any page.
+ */
+export const runStageApiV1BooksBookIdStagesStageRunPostMutation = (options?: Partial<Options<RunStageApiV1BooksBookIdStagesStageRunPostData>>): UseMutationOptions<RunStageApiV1BooksBookIdStagesStageRunPostResponse, RunStageApiV1BooksBookIdStagesStageRunPostError, Options<RunStageApiV1BooksBookIdStagesStageRunPostData>> => {
+    const mutationOptions: UseMutationOptions<RunStageApiV1BooksBookIdStagesStageRunPostResponse, RunStageApiV1BooksBookIdStagesStageRunPostError, Options<RunStageApiV1BooksBookIdStagesStageRunPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await runStageApiV1BooksBookIdStagesStageRunPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Run Impact
+ *
+ * Count the pages a run would take work from, so the user can confirm the run before it is sent.
+ *
+ * The body is the one of the run. A run that keeps the settings and edits of the pages takes work from none. A run
+ * that drops the work of the pages takes the manual edits of the steps it goes over and the fields the pages changed
+ * for them. Nothing is written and nothing is queued.
+ */
+export const runImpactApiV1BooksBookIdStagesStageRunImpactPostMutation = (options?: Partial<Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData>>): UseMutationOptions<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponse, RunImpactApiV1BooksBookIdStagesStageRunImpactPostError, Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData>> => {
+    const mutationOptions: UseMutationOptions<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponse, RunImpactApiV1BooksBookIdStagesStageRunImpactPostError, Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await runImpactApiV1BooksBookIdStagesStageRunImpactPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Preview Step
+ *
+ * Preview the steps of a form on one page, in the background, and answer with the queued job.
+ *
+ * The result is a version of the preview scale, announced as ``page-version-ready``, which never becomes the current
+ * version of the stage.
+ */
+export const previewStepApiV1BooksBookIdStagesStagePreviewPostMutation = (options?: Partial<Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData>>): UseMutationOptions<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponse, PreviewStepApiV1BooksBookIdStagesStagePreviewPostError, Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData>> => {
+    const mutationOptions: UseMutationOptions<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponse, PreviewStepApiV1BooksBookIdStagesStagePreviewPostError, Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await previewStepApiV1BooksBookIdStagesStagePreviewPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Measure Book
+ *
+ * Measure the book for a stage in the background, and answer with the queued job.
+ *
+ * The job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and
+ * writes the answer into the parameters of that step in every recipe of the stage, which marks the pages of those
+ * recipes stale. On Geometry that is the median line height and a page size of the median block with its margins,
+ * written into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job
+ * of the book that is queued or running.
+ */
+export const measureBookApiV1BooksBookIdStagesStageMeasurePostMutation = (options?: Partial<Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData>>): UseMutationOptions<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponse, MeasureBookApiV1BooksBookIdStagesStageMeasurePostError, Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData>> => {
+    const mutationOptions: UseMutationOptions<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponse, MeasureBookApiV1BooksBookIdStagesStageMeasurePostError, Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await measureBookApiV1BooksBookIdStagesStageMeasurePost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const getStageOrderApiV1BooksBookIdStageOrderGetQueryKey = (options: Options<GetStageOrderApiV1BooksBookIdStageOrderGetData>) => createQueryKey('getStageOrderApiV1BooksBookIdStageOrderGet', options);
 
 /**
@@ -1212,6 +1307,50 @@ export const putRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutMutation = (o
 };
 
 /**
+ * Reset Recipe
+ *
+ * Put the steps a stage starts with back into a recipe, which marks the pages it processed stale.
+ *
+ * The steps are those of the built-in template of the kind. The recipe keeps its identifier and its kind, and every
+ * step in it is new. The answer is 404 for a stage that has no steps by default.
+ */
+export const resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostMutation = (options?: Partial<Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData>>): UseMutationOptions<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponse, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostError, Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData>> => {
+    const mutationOptions: UseMutationOptions<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponse, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostError, Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Put Recipe Profile
+ *
+ * Record which profile a recipe of a book was made from, so the book can tell how its steps differ from it.
+ *
+ * The steps do not change and no page goes stale. A profile the book does not have answers 404, and so does a recipe
+ * the book does not have, and a profile of another stage answers 422.
+ */
+export const putRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutMutation = (options?: Partial<Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData>>): UseMutationOptions<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponse, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutError, Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData>> => {
+    const mutationOptions: UseMutationOptions<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponse, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutError, Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await putRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePut({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
  * Replace Step Type
  *
  * Give a step another type, in every recipe of its stage that holds the step.
@@ -1241,17 +1380,17 @@ export const replaceStepTypeApiV1BooksBookIdStepsStepIdTypePutMutation = (option
 };
 
 /**
- * Reset Recipe
+ * Delete Value
  *
- * Put the steps a stage starts with back into a recipe, which marks the pages it processed stale.
+ * Take a field back from the pages, so they take it from the next part, and mark their stages stale.
  *
- * The steps are those of the built-in template of the kind. The recipe keeps its identifier and its kind, and every
- * step in it is new. The answer is 404 for a stage that has no steps by default.
+ * The answer is 404 when none of the pages has a value of its own for the field, or the book has no such step, or
+ * no recipe of its stage holds it.
  */
-export const resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostMutation = (options?: Partial<Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData>>): UseMutationOptions<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponse, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostError, Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData>> => {
-    const mutationOptions: UseMutationOptions<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponse, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostError, Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData>> = {
+export const deleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteMutation = (options?: Partial<Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData>>): UseMutationOptions<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponse, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteError, Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData>> => {
+    const mutationOptions: UseMutationOptions<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponse, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteError, Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPost({
+            const { data } = await deleteValueApiV1BooksBookIdStepsStepIdValuesNameDelete({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1263,90 +1402,20 @@ export const resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostMutat
 };
 
 /**
- * Run Stage
+ * Put Value
  *
- * Run a stage over some pages, each by the recipe of its kind, in the background, and answer with the queued job.
+ * Set the value pages use for one field of a step, and mark the stage of each page whose parameters change stale.
  *
- * The job makes a version for every step on every page and reports one step of progress for each page. A book runs
- * one job at a time in the order they were asked for, so a run asked for while another is queued or running waits
- * behind it and reads what it made. A preview of the book is cancelled. A run keeps the settings the pages
- * changed for its steps and the manual edits they read. A mode that takes the edits or the settings away answers 409
- * until the body confirms it, when it would take them from any page.
+ * The pages are the open page or the pages the user selected, the odd pages, the even pages, or the pages of a group.
+ * The other pages keep what they had, and so do these pages for every other field. A page that takes the field from
+ * a stronger part, which is its own value or its group, is left as it is. The answer is 422 for a field the processor
+ * of the step does not have and for a value out of its range, and 404 for a step no recipe of its stage holds, and
+ * nothing is processed by this request.
  */
-export const runStageApiV1BooksBookIdStagesStageRunPostMutation = (options?: Partial<Options<RunStageApiV1BooksBookIdStagesStageRunPostData>>): UseMutationOptions<RunStageApiV1BooksBookIdStagesStageRunPostResponse, RunStageApiV1BooksBookIdStagesStageRunPostError, Options<RunStageApiV1BooksBookIdStagesStageRunPostData>> => {
-    const mutationOptions: UseMutationOptions<RunStageApiV1BooksBookIdStagesStageRunPostResponse, RunStageApiV1BooksBookIdStagesStageRunPostError, Options<RunStageApiV1BooksBookIdStagesStageRunPostData>> = {
+export const putValueApiV1BooksBookIdStepsStepIdValuesNamePutMutation = (options?: Partial<Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData>>): UseMutationOptions<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponse, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutError, Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData>> => {
+    const mutationOptions: UseMutationOptions<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponse, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutError, Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await runStageApiV1BooksBookIdStagesStageRunPost({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Run Impact
- *
- * Count the pages a run would take work from, so the user can confirm the run before it is sent.
- *
- * The body is the one of the run. A run that keeps the settings and edits of the pages takes work from none. A run
- * that drops the work of the pages takes the manual edits of the steps it goes over and the fields the pages changed
- * for them. Nothing is written and nothing is queued.
- */
-export const runImpactApiV1BooksBookIdStagesStageRunImpactPostMutation = (options?: Partial<Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData>>): UseMutationOptions<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponse, RunImpactApiV1BooksBookIdStagesStageRunImpactPostError, Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData>> => {
-    const mutationOptions: UseMutationOptions<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponse, RunImpactApiV1BooksBookIdStagesStageRunImpactPostError, Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await runImpactApiV1BooksBookIdStagesStageRunImpactPost({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Preview Step
- *
- * Preview the steps of a form on one page, in the background, and answer with the queued job.
- *
- * The result is a version of the preview scale, announced as ``page-version-ready``, which never becomes the current
- * version of the stage.
- */
-export const previewStepApiV1BooksBookIdStagesStagePreviewPostMutation = (options?: Partial<Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData>>): UseMutationOptions<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponse, PreviewStepApiV1BooksBookIdStagesStagePreviewPostError, Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData>> => {
-    const mutationOptions: UseMutationOptions<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponse, PreviewStepApiV1BooksBookIdStagesStagePreviewPostError, Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await previewStepApiV1BooksBookIdStagesStagePreviewPost({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Measure Book
- *
- * Measure the book for a stage in the background, and answer with the queued job.
- *
- * The job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and
- * writes the answer into the parameters of that step in every recipe of the stage, which marks the pages of those
- * recipes stale. On Geometry that is the median line height and a page size of the median block with its margins,
- * written into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job
- * of the book that is queued or running.
- */
-export const measureBookApiV1BooksBookIdStagesStageMeasurePostMutation = (options?: Partial<Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData>>): UseMutationOptions<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponse, MeasureBookApiV1BooksBookIdStagesStageMeasurePostError, Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData>> => {
-    const mutationOptions: UseMutationOptions<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponse, MeasureBookApiV1BooksBookIdStagesStageMeasurePostError, Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await measureBookApiV1BooksBookIdStagesStageMeasurePost({
+            const { data } = await putValueApiV1BooksBookIdStepsStepIdValuesNamePut({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1424,6 +1493,285 @@ export const chooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutMutation = (o
     const mutationOptions: UseMutationOptions<ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutResponse, ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutError, Options<ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await chooseVersionApiV1BooksBookIdPagesPageIdStagesStagePut({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>) => createQueryKey('listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet', options);
+
+/**
+ * List Edits
+ *
+ * List the manual edits of one stage of a page, by processor.
+ */
+export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetOptions = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>) => queryOptions<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetError, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse, ReturnType<typeof listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey(options)
+});
+
+export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetInfiniteQueryKey = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>): QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>> => createQueryKey('listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet', options, true);
+
+/**
+ * List Edits
+ *
+ * List the manual edits of one stage of a page, by processor.
+ */
+export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetInfiniteOptions = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>) => {
+    const opts = infiniteQueryOptions<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetError, InfiniteData<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse>, QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>>, number | Pick<QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    page: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetQueryKey = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>) => createQueryKey('listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet', options);
+
+/**
+ * List Settings
+ *
+ * List the steps of one stage of a page that have values of the page or of a part of the pages.
+ *
+ * Each step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and
+ * the groups for the step, and with the parameters the step runs with on the page.
+ */
+export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetOptions = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>) => queryOptions<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetError, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse, ReturnType<typeof listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetQueryKey(options)
+});
+
+export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetInfiniteQueryKey = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>): QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>> => createQueryKey('listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet', options, true);
+
+/**
+ * List Settings
+ *
+ * List the steps of one stage of a page that have values of the page or of a part of the pages.
+ *
+ * Each step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and
+ * the groups for the step, and with the parameters the step runs with on the page.
+ */
+export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetInfiniteOptions = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>) => {
+    const opts = infiniteQueryOptions<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetError, InfiniteData<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse>, QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>>, number | Pick<QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    page: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+/**
+ * Delete Edit
+ *
+ * Delete the edit a step of a recipe reads, and mark the stage of the page stale.
+ */
+export const deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteMutation = (options?: Partial<Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData>>): UseMutationOptions<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponse, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteError, Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData>> => {
+    const mutationOptions: UseMutationOptions<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponse, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteError, Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDelete({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Put Edit
+ *
+ * Save the edit a step of a recipe reads, replacing the one it had, and mark the stage of the page stale.
+ *
+ * The form carries the editor that drew the edit, its shape as JSON text, and the mask as a file for a brush edit. The
+ * answer is 422 for an edit the processor of the step does not read, and nothing is processed by this request.
+ */
+export const putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutMutation = (options?: Partial<Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData>>): UseMutationOptions<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponse, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutError, Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData>> => {
+    const mutationOptions: UseMutationOptions<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponse, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutError, Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPut({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Carry Over Edit
+ *
+ * Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.
+ *
+ * The pages are the following ones, the selected ones, or every page of the kind of the step. The whole shape is
+ * carried and not a part of it, and the settings of each page stay as they are. A page that has a shape of its own set
+ * by hand is left as it is and listed as skipped, unless the form asks to write over it, and a page that has the same
+ * shape is neither written nor listed. The changes share a batch, so one undo takes the shape back from every page.
+ * The answer is 404 when this page has no shape set by hand for the step, and 422 for an edit that is a mask, which
+ * belongs to one page, and for a carry-over to the selected pages that names none.
+ */
+export const carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostMutation = (options?: Partial<Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData>>): UseMutationOptions<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponse, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostError, Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData>> => {
+    const mutationOptions: UseMutationOptions<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponse, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostError, Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Clear History
+ *
+ * Return a step to its initial state on a page in the background, and answer with the queued job.
+ *
+ * The job deletes the history of the step on the page, its settings, its edit and its results: the versions the step
+ * made on the page and the versions that read them, with their files and their marks. The stage of the page stands
+ * on the version the step read, marked stale, and has no current version when the step is the first of its recipe.
+ * The clear writes nothing to the history, so nothing of it can be undone. The changes of a batch on other pages
+ * stay. A book runs one job at a time in the order they were asked for, so a clear asked for while a run, a measure
+ * of the book, a tile cutting or a collection is queued or running waits behind it. A preview of the book is
+ * cancelled. The answer is 404 when no recipe of the stage of the step holds it, and nothing is queued then.
+ */
+export const clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteMutation = (options?: Partial<Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData>>): UseMutationOptions<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponse, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteError, Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData>> => {
+    const mutationOptions: UseMutationOptions<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponse, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteError, Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDelete({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>) => createQueryKey('listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet', options);
+
+/**
+ * List History
+ *
+ * List the changes of a step on a page, the newest first, with which of them were taken back.
+ */
+export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetOptions = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>) => queryOptions<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetError, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse, ReturnType<typeof listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey(options)
+});
+
+export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteQueryKey = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>): QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>> => createQueryKey('listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet', options, true);
+
+/**
+ * List History
+ *
+ * List the changes of a step on a page, the newest first, with which of them were taken back.
+ */
+export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteOptions = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>) => {
+    const opts = infiniteQueryOptions<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetError, InfiniteData<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse>, QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>>, number | Pick<QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    page: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+/**
+ * Undo Change
+ *
+ * Take back the newest change of a step on a page, or every change back to a chosen one, and mark the stage stale.
+ *
+ * A change of a batch is taken back with the rest of its batch, on every page the batch reached. The answer is 409
+ * when a layer changed after the change that is taken back, and 200 with no changes when there is nothing to take
+ * back.
+ */
+export const undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostMutation = (options?: Partial<Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData>>): UseMutationOptions<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponse, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostError, Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData>> => {
+    const mutationOptions: UseMutationOptions<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponse, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostError, Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPost({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1521,6 +1869,28 @@ export const cutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPos
     const mutationOptions: UseMutationOptions<CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostResponse, CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostError, Options<CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await cutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Put Mark
+ *
+ * Replace the mark and the comment of a result.
+ *
+ * Both are replaced together, so a body without a mark takes the mark off and an empty comment takes the comment off.
+ * A body equal to what is stored writes nothing. The answer is 409 for a preview.
+ */
+export const putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutMutation = (options?: Partial<Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData>>): UseMutationOptions<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponse, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutError, Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData>> => {
+    const mutationOptions: UseMutationOptions<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponse, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutError, Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPut({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1790,376 +2160,6 @@ export const applyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostMutatio
     const mutationOptions: UseMutationOptions<ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostResponse, ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostError, Options<ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await applyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPost({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Put Recipe Profile
- *
- * Record which profile a recipe of a book was made from, so the book can tell how its steps differ from it.
- *
- * The steps do not change and no page goes stale. A profile the book does not have answers 404, and so does a recipe
- * the book does not have, and a profile of another stage answers 422.
- */
-export const putRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutMutation = (options?: Partial<Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData>>): UseMutationOptions<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponse, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutError, Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData>> => {
-    const mutationOptions: UseMutationOptions<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponse, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutError, Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await putRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePut({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>) => createQueryKey('listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet', options);
-
-/**
- * List Edits
- *
- * List the manual edits of one stage of a page, by processor.
- */
-export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetOptions = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>) => queryOptions<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetError, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse, ReturnType<typeof listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey(options)
-});
-
-export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetInfiniteQueryKey = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>): QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>> => createQueryKey('listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet', options, true);
-
-/**
- * List Edits
- *
- * List the manual edits of one stage of a page, by processor.
- */
-export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetInfiniteOptions = (options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>) => {
-    const opts = infiniteQueryOptions<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetError, InfiniteData<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse>, QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>>, number | Pick<QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
-    // @ts-ignore
-    {
-        queryFn: async ({ pageParam, queryKey, signal }) => {
-            // @ts-ignore
-            const page: Pick<QueryKey<Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
-                query: {
-                    page: pageParam
-                }
-            };
-            const params = createInfiniteParams(queryKey, page);
-            const { data } = await listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet({
-                ...options,
-                ...params,
-                signal,
-                throwOnError: true
-            });
-            return data;
-        },
-        queryKey: listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetInfiniteQueryKey(options)
-    });
-    return opts as Omit<typeof opts, 'initialData'>;
-};
-
-/**
- * Delete Edit
- *
- * Delete the edit a step of a recipe reads, and mark the stage of the page stale.
- */
-export const deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteMutation = (options?: Partial<Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData>>): UseMutationOptions<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponse, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteError, Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData>> => {
-    const mutationOptions: UseMutationOptions<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponse, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteError, Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDelete({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Put Edit
- *
- * Save the edit a step of a recipe reads, replacing the one it had, and mark the stage of the page stale.
- *
- * The form carries the editor that drew the edit, its shape as JSON text, and the mask as a file for a brush edit. The
- * answer is 422 for an edit the processor of the step does not read, and nothing is processed by this request.
- */
-export const putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutMutation = (options?: Partial<Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData>>): UseMutationOptions<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponse, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutError, Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData>> => {
-    const mutationOptions: UseMutationOptions<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponse, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutError, Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPut({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Carry Over Edit
- *
- * Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.
- *
- * The pages are the following ones, the selected ones, or every page of the kind of the step. The whole shape is
- * carried and not a part of it, and the settings of each page stay as they are. A page that has a shape of its own set
- * by hand is left as it is and listed as skipped, unless the form asks to write over it, and a page that has the same
- * shape is neither written nor listed. The changes share a batch, so one undo takes the shape back from every page.
- * The answer is 404 when this page has no shape set by hand for the step, and 422 for an edit that is a mask, which
- * belongs to one page, and for a carry-over to the selected pages that names none.
- */
-export const carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostMutation = (options?: Partial<Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData>>): UseMutationOptions<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponse, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostError, Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData>> => {
-    const mutationOptions: UseMutationOptions<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponse, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostError, Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPost({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetQueryKey = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>) => createQueryKey('listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet', options);
-
-/**
- * List Settings
- *
- * List the steps of one stage of a page that have values of the page or of a part of the pages.
- *
- * Each step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and
- * the groups for the step, and with the parameters the step runs with on the page.
- */
-export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetOptions = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>) => queryOptions<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetError, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse, ReturnType<typeof listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetQueryKey(options)
-});
-
-export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetInfiniteQueryKey = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>): QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>> => createQueryKey('listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet', options, true);
-
-/**
- * List Settings
- *
- * List the steps of one stage of a page that have values of the page or of a part of the pages.
- *
- * Each step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and
- * the groups for the step, and with the parameters the step runs with on the page.
- */
-export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetInfiniteOptions = (options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>) => {
-    const opts = infiniteQueryOptions<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetError, InfiniteData<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse>, QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>>, number | Pick<QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
-    // @ts-ignore
-    {
-        queryFn: async ({ pageParam, queryKey, signal }) => {
-            // @ts-ignore
-            const page: Pick<QueryKey<Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
-                query: {
-                    page: pageParam
-                }
-            };
-            const params = createInfiniteParams(queryKey, page);
-            const { data } = await listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet({
-                ...options,
-                ...params,
-                signal,
-                throwOnError: true
-            });
-            return data;
-        },
-        queryKey: listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetInfiniteQueryKey(options)
-    });
-    return opts as Omit<typeof opts, 'initialData'>;
-};
-
-/**
- * Delete Value
- *
- * Take a field back from the pages, so they take it from the next part, and mark their stages stale.
- *
- * The answer is 404 when none of the pages has a value of its own for the field, or the book has no such step, or
- * no recipe of its stage holds it.
- */
-export const deleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteMutation = (options?: Partial<Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData>>): UseMutationOptions<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponse, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteError, Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData>> => {
-    const mutationOptions: UseMutationOptions<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponse, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteError, Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteValueApiV1BooksBookIdStepsStepIdValuesNameDelete({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Put Value
- *
- * Set the value pages use for one field of a step, and mark the stage of each page whose parameters change stale.
- *
- * The pages are the open page or the pages the user selected, the odd pages, the even pages, or the pages of a group.
- * The other pages keep what they had, and so do these pages for every other field. A page that takes the field from
- * a stronger part, which is its own value or its group, is left as it is. The answer is 422 for a field the processor
- * of the step does not have and for a value out of its range, and 404 for a step no recipe of its stage holds, and
- * nothing is processed by this request.
- */
-export const putValueApiV1BooksBookIdStepsStepIdValuesNamePutMutation = (options?: Partial<Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData>>): UseMutationOptions<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponse, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutError, Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData>> => {
-    const mutationOptions: UseMutationOptions<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponse, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutError, Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await putValueApiV1BooksBookIdStepsStepIdValuesNamePut({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Clear History
- *
- * Return a step to its initial state on a page in the background, and answer with the queued job.
- *
- * The job deletes the history of the step on the page, its settings, its edit and its results: the versions the step
- * made on the page and the versions that read them, with their files and their marks. The stage of the page stands
- * on the version the step read, marked stale, and has no current version when the step is the first of its recipe.
- * The clear writes nothing to the history, so nothing of it can be undone. The changes of a batch on other pages
- * stay. A book runs one job at a time in the order they were asked for, so a clear asked for while a run, a measure
- * of the book, a tile cutting or a collection is queued or running waits behind it. A preview of the book is
- * cancelled. The answer is 404 when no recipe of the stage of the step holds it, and nothing is queued then.
- */
-export const clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteMutation = (options?: Partial<Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData>>): UseMutationOptions<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponse, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteError, Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData>> => {
-    const mutationOptions: UseMutationOptions<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponse, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteError, Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDelete({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>) => createQueryKey('listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet', options);
-
-/**
- * List History
- *
- * List the changes of a step on a page, the newest first, with which of them were taken back.
- */
-export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetOptions = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>) => queryOptions<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetError, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse, ReturnType<typeof listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey(options)
-});
-
-export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteQueryKey = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>): QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>> => createQueryKey('listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet', options, true);
-
-/**
- * List History
- *
- * List the changes of a step on a page, the newest first, with which of them were taken back.
- */
-export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteOptions = (options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>) => {
-    const opts = infiniteQueryOptions<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetError, InfiniteData<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse>, QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>>, number | Pick<QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
-    // @ts-ignore
-    {
-        queryFn: async ({ pageParam, queryKey, signal }) => {
-            // @ts-ignore
-            const page: Pick<QueryKey<Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
-                query: {
-                    page: pageParam
-                }
-            };
-            const params = createInfiniteParams(queryKey, page);
-            const { data } = await listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet({
-                ...options,
-                ...params,
-                signal,
-                throwOnError: true
-            });
-            return data;
-        },
-        queryKey: listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteQueryKey(options)
-    });
-    return opts as Omit<typeof opts, 'initialData'>;
-};
-
-/**
- * Undo Change
- *
- * Take back the newest change of a step on a page, or every change back to a chosen one, and mark the stage stale.
- *
- * A change of a batch is taken back with the rest of its batch, on every page the batch reached. The answer is 409
- * when a layer changed after the change that is taken back, and 200 with no changes when there is nothing to take
- * back.
- */
-export const undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostMutation = (options?: Partial<Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData>>): UseMutationOptions<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponse, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostError, Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData>> => {
-    const mutationOptions: UseMutationOptions<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponse, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostError, Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPost({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Put Mark
- *
- * Replace the mark and the comment of a result.
- *
- * Both are replaced together, so a body without a mark takes the mark off and an empty comment takes the comment off.
- * A body equal to what is stored writes nothing. The answer is 409 for a preview.
- */
-export const putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutMutation = (options?: Partial<Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData>>): UseMutationOptions<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponse, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutError, Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData>> => {
-    const mutationOptions: UseMutationOptions<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponse, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutError, Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPut({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

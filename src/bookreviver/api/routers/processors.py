@@ -17,7 +17,7 @@ from bookreviver.domain.processors import ProcessorSpec
 from bookreviver.domain.slices import Slice
 from bookreviver.services.processing import ProcessingService
 
-router = APIRouter(prefix='/processors', tags=['processing'], route_class=DishkaRoute)
+router = APIRouter(prefix='/processors', tags=['processors'], route_class=DishkaRoute)
 
 
 @router.get('')
