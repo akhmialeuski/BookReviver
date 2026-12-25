@@ -14,6 +14,7 @@ import re
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING
 
+import attrs
 from attrs import frozen
 
 from bookreviver.domain.text import FULL_CONFIDENCE, LINE_SEPARATOR, NO_CONFIDENCE, WORD_SEPARATOR
@@ -21,8 +22,9 @@ from bookreviver.domain.text import FULL_CONFIDENCE, LINE_SEPARATOR, NO_CONFIDEN
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# The tag of SequenceMatcher for a run of characters both texts hold
+# The tags of SequenceMatcher for a run of characters both texts hold, and for one only Tesseract read
 EQUAL: str = 'equal'
+DELETE: str = 'delete'
 # A word of a line: a run of characters that are not white space
 WORD: re.Pattern[str] = re.compile(r'\S+')
 # A run of white space inside a line, which the text of a model may hold more of than one space
@@ -34,7 +36,8 @@ class AgreedWord:
     """A word of the text of a model with how much of it Tesseract read the same.
 
     :ivar text: The word.
-    :ivar confidence: Share of its characters Tesseract read the same, from 0 to 1.
+    :ivar confidence: Share of its characters Tesseract read the same, from 0 to 1, a letter of Tesseract the model
+                      left out in the word counting as one it did not.
     """
 
     text: str
@@ -53,11 +56,86 @@ def normalised(text: str) -> str:
     return LINE_SEPARATOR.join(line for line in lines if line)
 
 
+@frozen(kw_only=True)
+class _Gap:
+    """A run of the text of Tesseract the model left out, and where it may slide to.
+
+    :ivar joined: The lines of Tesseract joined by line breaks.
+    :ivar start: First index of the run in ``joined``.
+    :ivar end: Index past its end.
+    :ivar place: Index in the text of the model the run was left out at.
+    :ivar room: The shifts the run may take over the same letters, negative to the left.
+    :ivar shift: The shift the run has taken.
+    """
+
+    joined: str
+    start: int
+    end: int
+    place: int
+    room: range
+    shift: int = 0
+
+    def slid(self, shift: int) -> _Gap:
+        """Give the run slid by a number of characters, which the room of the run allows when the letters match.
+
+        :param shift: Characters to slide by, negative to the left.
+        :type shift: int
+        :returns: The run slid, or the run where it is when the letters it would pass over differ.
+        :rtype: _Gap
+        """
+        if not self._keeps_text(shift):
+            return self
+        start, end = self.start + shift, self.end + shift
+        return attrs.evolve(self, start=start, end=end, place=self.place + shift, shift=shift)
+
+    def _keeps_text(self, shift: int) -> bool:
+        """Tell whether the text of Tesseract without the run stays the same when the run slides by a shift.
+
+        :param shift: Characters to slide by, negative to the left.
+        :type shift: int
+        :returns: Whether the letters the run leaves behind match the letters it takes on.
+        :rtype: bool
+        """
+        if shift > 0:
+            return self.joined[self.start : self.start + shift] == self.joined[self.end : self.end + shift]
+        return self.joined[self.start + shift : self.start] == self.joined[self.end + shift : self.end]
+
+    def _pieces(self) -> list[tuple[str, bool]]:
+        """Give the words of the run, each with whether it goes on into a word of Tesseract beyond the run.
+
+        :returns: Each word of the run, cut at the ends of the run, with whether it is a part of a longer word.
+        :rtype: list[tuple[str, bool]]
+        """
+        pieces: list[tuple[str, bool]] = []
+        for match in WORD.finditer(self.joined, self.start, self.end):
+            goes_on_before = match.start() == self.start > 0 and not self.joined[self.start - 1].isspace()
+            goes_on_after = match.end() == self.end < len(self.joined) and not self.joined[self.end].isspace()
+            pieces.append((match.group(), goes_on_before or goes_on_after))
+        return pieces
+
+    def cut_letters(self) -> int:
+        """Count the letters of the run that belong to a word of Tesseract the model wrote.
+
+        :returns: The letters of the pieces of the run that go on beyond it.
+        :rtype: int
+        """
+        return sum(len(text) for text, cut in self._pieces() if cut)
+
+    def whole_words(self) -> int:
+        """Count the words of Tesseract the run holds whole.
+
+        :returns: The words of the run that do not go on beyond it.
+        :rtype: int
+        """
+        return sum(not cut for _text, cut in self._pieces())
+
+
 class Agreement:
     """The alignment of the text of a model with the lines Tesseract read in the same block.
 
     :ivar reference: The lines of Tesseract, in reading order.
     :ivar text: The text of the model, normalised.
+    :ivar left_out: Number of whole words of Tesseract the model left out, which no word of the model stands for.
     """
 
     def __init__(self, reference: Sequence[str], text: str) -> None:
@@ -73,9 +151,44 @@ class Agreement:
         joined = LINE_SEPARATOR.join(self.reference)
         self._opcodes = SequenceMatcher(None, joined, self.text, autojunk=False).get_opcodes()
         self._agreed = bytearray(len(self.text))
-        for tag, _i1, _i2, j1, j2 in self._opcodes:
+        # The letters of Tesseract the model left out of a word it wrote, at the place of the text of the model they
+        # were left out at
+        self._missed = [0] * (len(self.text) + 1)
+        self.left_out = 0
+        for index, (tag, i1, i2, j1, j2) in enumerate(self._opcodes):
             if tag == EQUAL:
                 self._agreed[j1:j2] = b'\x01' * (j2 - j1)
+            elif tag == DELETE:
+                self._left_out(_Gap(joined=joined, start=i1, end=i2, place=j1, room=self._room(index)))
+
+    def _room(self, index: int) -> range:
+        """Give how far a run the model left out may slide inside the runs both texts hold on either side of it.
+
+        :param index: Index of the opcode of the run.
+        :type index: int
+        :returns: The shifts the run may take, negative to the left.
+        :rtype: range
+        """
+        before = self._opcodes[index - 1] if index > 0 else None
+        after = self._opcodes[index + 1] if index + 1 < len(self._opcodes) else None
+        left = before[2] - before[1] if before is not None and before[0] == EQUAL else 0
+        right = after[2] - after[1] if after is not None and after[0] == EQUAL else 0
+        return range(-left, right + 1)
+
+    def _left_out(self, gap: _Gap) -> None:
+        """Count a run of the text of Tesseract the model left out against the word it was left out of, or as words.
+
+        Where the run may slide over the same letters, it is placed where it holds the most of whole words, since
+        ``SequenceMatcher`` places it anywhere among those places. A piece of the run that goes on into a word of
+        Tesseract beyond the run is a part of a word the model wrote, such as a final hard sign, and counts against
+        that word. A word the run holds whole is a word the model left out, which no word of the model stands for.
+
+        :param gap: The run.
+        :type gap: _Gap
+        """
+        placed = min((gap.slid(shift) for shift in gap.room), key=lambda slid: (slid.cut_letters(), abs(slid.shift)))
+        self._missed[placed.place] += placed.cut_letters()
+        self.left_out += placed.whole_words()
 
     def lines(self) -> list[list[AgreedWord]]:
         """Cut the text of the model into the lines of Tesseract and judge each word.
@@ -112,13 +225,12 @@ class Agreement:
 
         :param position: Index in the text of the model.
         :type position: int
-        :returns: The index of the nearest white space, or the index itself in a text without any.
+        :returns: The index of the nearest white space or end of the text, the end taken for a line the model left out
+                  at the start or the end of the block.
         :rtype: int
         """
-        breaks = [index for index, character in enumerate(self.text) if character.isspace()]
-        if not breaks:
-            return position
-        return min(breaks, key=lambda index: (abs(index - position), self.text[index] != LINE_SEPARATOR))
+        breaks = [0, *(index for index, character in enumerate(self.text) if character.isspace()), len(self.text)]
+        return min(breaks, key=lambda index: (abs(index - position), self.text[index : index + 1] != LINE_SEPARATOR))
 
     def _words(self, start: int, end: int) -> list[AgreedWord]:
         """Judge the words of one stretch of the text of the model.
@@ -127,11 +239,14 @@ class Agreement:
         :type start: int
         :param end: Index past its end.
         :type end: int
-        :returns: Its words with the share of their characters Tesseract read the same.
+        :returns: Its words, each with the characters Tesseract read the same over its characters and the letters of
+                  Tesseract the model left out in it or at its ends.
         :rtype: list[AgreedWord]
         """
         words: list[AgreedWord] = []
         for match in WORD.finditer(self.text, start, end):
-            share = sum(self._agreed[match.start() : match.end()]) / len(match.group())
+            # A letter left out at either end of the word or inside it counts against it, such as a final hard sign
+            missed = sum(self._missed[match.start() : match.end() + 1])
+            share = sum(self._agreed[match.start() : match.end()]) / (len(match.group()) + missed)
             words.append(AgreedWord(text=match.group(), confidence=min(max(share, NO_CONFIDENCE), FULL_CONFIDENCE)))
         return words

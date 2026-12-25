@@ -296,6 +296,7 @@ const HISTORY_QUERY: keyof typeof sdk =
 const SETTINGS_QUERY: keyof typeof sdk =
   'listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet';
 const EDITS_QUERY: keyof typeof sdk = 'listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet';
+const MODELS_QUERY: keyof typeof sdk = 'listModelsApiV1ProcessorsKeyModelsGet';
 
 // What an undo and a carry-over change: the histories, the settings and the edits of the pages
 const UNDONE_QUERIES: ReadonlySet<unknown> = new Set([HISTORY_QUERY, SETTINGS_QUERY, EDITS_QUERY]);
@@ -303,6 +304,16 @@ const UNDONE_QUERIES: ReadonlySet<unknown> = new Set([HISTORY_QUERY, SETTINGS_QU
 function queryIdOf(key: readonly unknown[]): unknown {
   const head = key[0];
   return typeof head === 'object' && head !== null && '_id' in head ? head._id : undefined;
+}
+
+/**
+ * Mark the models the steps can read with out of date, for every processor, so a list on screen shows a model that was
+ * just installed as ready. The models belong to the machine, so the key names no book.
+ */
+export function invalidateModels(queryClient: QueryClient): Promise<void> {
+  return refreshQueries(queryClient, {
+    predicate: (query) => queryIdOf(query.queryKey) === MODELS_QUERY,
+  });
 }
 
 /** Mark the histories of the steps out of date, so the ones on screen are read again. */

@@ -26,6 +26,7 @@ from bookreviver.plugins.geometry.dewarp import Dewarp
 from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.plugins.kit import heron, tess
 from bookreviver.plugins.layout.blocks import Layout
+from bookreviver.plugins.recognition import trained as recognition
 from bookreviver.ports.processing import ProcessorSettings
 
 if TYPE_CHECKING:
@@ -83,13 +84,16 @@ def refuse(*_args: object, **_kwargs: object) -> None:
 
 @pytest.fixture
 def fx_pinned_test_models(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin one Tesseract language, Heron, SBB and the two files of UVDoc to the digest of the bytes the fake servers give.
+    """Pin one Tesseract language, the files of Recognition, Heron, SBB and UVDoc to the digest of the fake downloads.
 
     :param monkeypatch: Fixture that replaces the pins.
     :type monkeypatch: pytest.MonkeyPatch
     """
     digest = hashlib.sha256(MODEL_BYTES).hexdigest()
     monkeypatch.setattr(tess, 'DIGESTS', {LANGUAGE: digest})
+    monkeypatch.setattr(
+        recognition, 'TRAINED', {code: attrs.evolve(file, digest=digest) for code, file in recognition.TRAINED.items()}
+    )
     monkeypatch.setattr(heron, 'DIGEST', digest)
     monkeypatch.setattr(sbb, 'DIGEST', digest)
     monkeypatch.setattr(uvdoc, 'MODEL_FILES', tuple(attrs.evolve(file, sha256=digest) for file in uvdoc.MODEL_FILES))
@@ -99,7 +103,7 @@ def fx_pinned_test_models(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_every_processor_downloads_its_models_into_the_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify the command puts the trained data of Tesseract and both files of UVDoc into the directory it is given.
+    """Verify the command puts the trained data of Tesseract, of Recognition and the other models into the directory.
 
     :param tmp_path: Temporary directory of the test, which is the models directory.
     :type tmp_path: Path
@@ -111,6 +115,8 @@ def test_every_processor_downloads_its_models_into_the_directory(
     expect((tmp_path / tess.TESSDATA / TRAINED_DATA).read_bytes() == MODEL_BYTES)
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         expect((tmp_path / name).read_bytes() == MODEL_BYTES)
+    for file in recognition.TRAINED.values():
+        expect(file.target(tmp_path).read_bytes() == MODEL_BYTES)
     assert_expectations()
 
 
@@ -144,6 +150,9 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
 
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         (tmp_path / name).write_bytes(MODEL_BYTES)
+    for file in recognition.TRAINED.values():
+        file.target(tmp_path).parent.mkdir(exist_ok=True)
+        file.target(tmp_path).write_bytes(MODEL_BYTES)
 
     monkeypatch.setattr(httpx, 'stream', refuse)
     models.main([str(tmp_path)])

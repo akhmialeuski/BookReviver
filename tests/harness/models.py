@@ -10,6 +10,7 @@ from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.cleanup import sbb
 from bookreviver.plugins.geometry import uvdoc
 from bookreviver.plugins.kit import heron, tess
+from bookreviver.plugins.recognition.trained import PRE_REFORM, TRAINED
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,3 +24,5 @@ HERON_MISSING: str = 'The Docling Heron model is not downloaded.'
 SBB_MISSING: str = 'The SBB model is not downloaded.'
 UVDOC_MISSING: str = 'The UVDoc model is not downloaded.'
 RUSSIAN_MISSING: str = 'The Russian model of Tesseract is not downloaded.'
+PRE_REFORM_MODEL: Path = TRAINED[PRE_REFORM].target(MODELS_DIR)
+PRE_REFORM_MISSING: str = 'The model of the Russian spelling before 1918 is not downloaded.'

@@ -15,6 +15,7 @@ import anyio.to_thread
 from bookreviver.core.plugins import ModelChooser
 from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
 from bookreviver.domain.jobs import JobEnd, JobKind, JobState, ModelInstall
+from bookreviver.services.recipes import step_of_stage
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -163,9 +164,4 @@ def _step(step_id: StepId, repos: BookRepositories) -> Step:
     :rtype: Step
     :raises NotFoundError: If the book has no such step, or no recipe of its stage holds it.
     """
-    stage = repos.recipes.stage_of(step_id)
-    for recipe in repos.recipes.list_for_stage(stage):
-        for step in recipe.steps:
-            if step.step_id == step_id:
-                return step
-    raise NotFoundError(step_id)
+    return step_of_stage(repos.recipes, repos.recipes.stage_of(step_id), step_id)

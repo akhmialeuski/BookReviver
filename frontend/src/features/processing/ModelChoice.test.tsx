@@ -1,0 +1,171 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { JobSchema, ModelChoiceSchema } from '@/api';
+import { processing, processor } from '@/features/processing/fixtures';
+import { ModelChoice } from '@/features/processing/ModelChoice';
+import type { StepDraft } from '@/features/processing/recipe';
+
+/**
+ * The models of a step whose processor lets it choose one: each with its state, the chosen one marked, and the button
+ * that installs the chosen one when the server can, which waits for the recipe to be saved and shows how far the job
+ * has come.
+ *
+ * The generated client is replaced by functions the test reads, so what the panel sends is seen as the server gets it.
+ */
+
+const sdk = vi.hoisted(() => ({ models: vi.fn(), install: vi.fn(), job: vi.fn() }));
+
+vi.mock('@/api/sdk.gen', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
+  listModelsApiV1ProcessorsKeyModelsGet: sdk.models,
+  installStepModelApiV1BooksBookIdStepsStepIdModelInstallationPost: sdk.install,
+  readJobApiV1BooksBookIdJobsJobIdGet: sdk.job,
+}));
+
+const BUTTON = '[data-testid="model-install"]';
+const READER = processor('reader.key', {
+  stage: 'recognition',
+  outputs: ['text'],
+  model_parameter: 'language',
+});
+
+const MODELS: ModelChoiceSchema[] = [
+  { name: 'old', title: 'Russian before 1918', state: 'missing', installable: true },
+  { name: 'new', title: 'Russian', state: 'ready', installable: false },
+  { name: 'far', title: 'Cloud reader', state: 'needs-key', installable: false },
+  { name: 'near', title: 'Local reader', state: 'no-server', installable: false },
+];
+
+function job(state: JobSchema['state'], fraction: number, error = ''): JobSchema {
+  return {
+    id: 'job-1',
+    kind: 'install-model',
+    stage: null,
+    state,
+    progress: { done: Math.round(fraction * 100), total: 100, fraction },
+    error,
+    created_at: '2026-12-01T00:00:00Z',
+    started_at: null,
+    finished_at: null,
+  };
+}
+
+describe('ModelChoice', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let client: QueryClient;
+
+  function render(params: Record<string, unknown>, dirty = false): void {
+    const step: StepDraft = {
+      id: 'step-0',
+      stepId: 'id-reader',
+      processorKey: READER.key,
+      params,
+      enabled: true,
+    };
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ModelChoice processing={processing({ dirty })} step={step} processor={READER} />
+        </QueryClientProvider>,
+      ),
+    );
+  }
+
+  const rows = (): HTMLElement[] => [
+    ...container.querySelectorAll<HTMLElement>('[data-testid="model-row"]'),
+  ];
+  const button = (): HTMLButtonElement | null => container.querySelector(BUTTON);
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    sdk.models.mockReset();
+    sdk.install.mockReset();
+    sdk.job.mockReset();
+    sdk.models.mockResolvedValue({ data: MODELS });
+    sdk.install.mockResolvedValue({ data: job('queued', 0) });
+    sdk.job.mockResolvedValue({ data: job('running', 0.4) });
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    client.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it('lists the models of the processor with the state of each, and marks the one the settings choose', async () => {
+    render({ language: 'old' });
+
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    expect(sdk.models.mock.calls[0]?.[0]).toMatchObject({ path: { key: 'reader.key' } });
+    expect(rows().map((row) => row.dataset.chosen)).toEqual(['true', 'false', 'false', 'false']);
+    expect(container.textContent).toContain('Not installed');
+    expect(container.textContent).toContain('Ready');
+    expect(container.textContent).toContain('BOOKREVIVER_PROCESSING__PROVIDER_KEYS__');
+    expect(container.textContent).toContain('The local model server does not answer');
+  });
+
+  it('offers no install for a chosen model that is ready or that the server cannot install', async () => {
+    render({ language: 'new' });
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    expect(button()).toBeNull();
+
+    render({ language: 'far' });
+    expect(button()).toBeNull();
+  });
+
+  it('installs the chosen model for the saved step and shows how far the job has come', async () => {
+    render({ language: 'old' });
+    await vi.waitFor(() => expect(button()?.textContent).toContain('Install Russian before 1918'));
+
+    await act(async () => button()?.click());
+
+    expect(sdk.install.mock.calls[0]?.[0]).toMatchObject({
+      path: { book_id: 'book', step_id: 'id-reader' },
+    });
+    await vi.waitFor(() => expect(button()?.textContent).toContain('Installing… 40%'));
+    expect(button()?.disabled).toBe(true);
+    expect(container.querySelector('[data-testid="model-install-progress"]')).not.toBeNull();
+  });
+
+  it('says the install waits while the jobs of the book before it run', async () => {
+    sdk.job.mockResolvedValue({ data: job('queued', 0, '') });
+    render({ language: 'old' });
+    await vi.waitFor(() => expect(button()).not.toBeNull());
+
+    await act(async () => button()?.click());
+
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="model-install-waiting"]')).not.toBeNull(),
+    );
+  });
+
+  it('says why the install failed once its job ends', async () => {
+    sdk.job.mockResolvedValue({ data: job('failed', 0.4, 'The download was refused.') });
+    render({ language: 'old' });
+    await vi.waitFor(() => expect(button()).not.toBeNull());
+
+    await act(async () => button()?.click());
+
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(
+        'The model was not installed. The download was refused.',
+      ),
+    );
+    expect(button()?.disabled).toBe(false);
+  });
+
+  it('waits for the recipe to be saved, since the job reads the saved settings', async () => {
+    render({ language: 'old' }, true);
+
+    await vi.waitFor(() => expect(button()?.disabled).toBe(true));
+    expect(container.textContent).toContain('Save the recipe before installing the model.');
+  });
+});
