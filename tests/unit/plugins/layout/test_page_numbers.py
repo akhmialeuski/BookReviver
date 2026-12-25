@@ -46,27 +46,53 @@ def test_two_rectangles_overlap_only_when_they_share_area(*, second: Rect, share
     ('number', 'kept'),
     [
         pytest.param(
-            Rect(left=280, top=780, width=40, height=15), Rect(left=50, top=795, width=500, height=35), id='at-the-top'
+            Rect(left=280, top=780, width=40, height=15),
+            [
+                Rect(left=50, top=795, width=500, height=35),
+                Rect(left=50, top=780, width=230, height=15),
+                Rect(left=320, top=780, width=230, height=15),
+            ],
+            id='at-the-top',
         ),
         pytest.param(
-            Rect(left=280, top=815, width=40, height=15), Rect(left=50, top=780, width=500, height=35), id='at-the-foot'
+            Rect(left=280, top=795, width=40, height=15),
+            [
+                Rect(left=50, top=780, width=500, height=15),
+                Rect(left=50, top=810, width=500, height=20),
+                Rect(left=50, top=795, width=230, height=15),
+                Rect(left=320, top=795, width=230, height=15),
+            ],
+            id='in-the-middle',
         ),
         pytest.param(
-            Rect(left=520, top=790, width=30, height=30), Rect(left=50, top=780, width=470, height=50), id='at-the-side'
+            Rect(left=520, top=790, width=30, height=30),
+            [
+                Rect(left=50, top=780, width=500, height=10),
+                Rect(left=50, top=820, width=500, height=10),
+                Rect(left=50, top=790, width=470, height=30),
+            ],
+            id='at-the-side',
         ),
     ],
 )
-def test_a_number_is_cut_out_of_the_side_of_a_block_that_keeps_most_of_it(number: Rect, kept: Rect) -> None:
-    """Keep the largest part of a band beside the number joined to it, with the kind and the score of the band.
+def test_a_number_is_cut_out_of_a_block_that_keeps_everything_round_it(number: Rect, kept: list[Rect]) -> None:
+    """Keep every part of a band round the number joined to it, with the kind and the score of the band.
+
+    The parts share no pixel, and with the number they cover the band whole.
 
     :param number: The number, joined to the band.
     :type number: Rect
     :param kept: What is left of the band.
-    :type kept: Rect
+    :type kept: list[Rect]
     """
-    assert trimmed(BAND, number) == Block(BlockKind.ORNAMENT, kept, BAND.score)
+    parts = trimmed(BAND, number)
+
+    assert parts == [Block(BlockKind.ORNAMENT, rect, BAND.score) for rect in kept]
+    assert sum(rect.width * rect.height for rect in kept) + number.width * number.height == (
+        BAND.rect.width * BAND.rect.height
+    )
 
 
 def test_a_block_that_is_only_the_number_is_dropped() -> None:
     """Leave nothing of a block the number covers whole."""
-    assert trimmed(BAND, Rect(left=40, top=770, width=520, height=70)) is None
+    assert trimmed(BAND, Rect(left=40, top=770, width=520, height=70)) == []

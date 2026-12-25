@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field
 from bookreviver.domain.layout import LayoutMethod
 from bookreviver.plugins.kit.base import METHOD_TITLE, Params
 from bookreviver.plugins.kit.heron import CONFIDENCE, OVERLAP, detect
-from bookreviver.plugins.layout.page_numbers import NumberPlace
+from bookreviver.plugins.layout.page_numbers import DEFAULT_BOOK_PAGE_NUMBERS, NumberPlace
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -50,7 +50,7 @@ class BlocksParams(Params):
         description='Trace artwork contours and leave enclosed paper available for text processing.',
     )
     book_page_numbers: bool = Field(
-        default=True,
+        default=DEFAULT_BOOK_PAGE_NUMBERS,
         title='Page numbers by the book',
         description=(
             'Read the numbers at the head and the foot of the page, find where the book prints its numbers from the '

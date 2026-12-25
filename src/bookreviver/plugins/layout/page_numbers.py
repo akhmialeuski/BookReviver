@@ -9,8 +9,7 @@ detector drew one frame round both; ink of the number that touches the ink of th
 """
 
 import re
-from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar, Self, cast
+from typing import TYPE_CHECKING, ClassVar, Final, Self, cast
 
 import cv2
 import numpy as np
@@ -34,6 +33,8 @@ if TYPE_CHECKING:
 
     from bookreviver.ports.processing import ProcessorSettings
 
+# Whether the step names page numbers by the book when its parameters do not say, which is the default of the step
+DEFAULT_BOOK_PAGE_NUMBERS: Final[bool] = True
 # Digits and Roman numerals are read alike in every language, and English knows the letters of the Roman ones
 NUMBER_LANGUAGE: OcrLanguage = OcrLanguage.ENG
 NUMBER_SYMBOLS: str = '0123456789IVXLCivxlc'
@@ -165,32 +166,33 @@ def _beside(glyph: Rect, number: Rect, gap: float) -> bool:
     return on_line and apart <= gap
 
 
-def trimmed(block: Block, number: Rect) -> Block | None:
-    """Cut a number out of a block, keeping the largest part of the block on one side of it.
+def trimmed(block: Block, number: Rect) -> list[Block]:
+    """Cut a number out of a block, keeping every part of the block round it.
 
     :param block: The block the number is joined to.
     :type block: Block
     :param number: The number, in the pixels of the block.
     :type number: Rect
-    :returns: The block without the number, or None when nothing of it is left.
-    :rtype: Block | None
+    :returns: The parts of the block above the number, below it, and left and right of it on its rows, without the
+              ones nothing is left of.
+    :rtype: list[Block]
     """
     rect = block.rect
     right, bottom = rect.left + rect.width, rect.top + rect.height
     number_right, number_bottom = number.left + number.width, number.top + number.height
-    # Each part as its left, top, right and bottom: above the number, below it, left of it and right of it
+    rows_top, rows_bottom = max(number.top, rect.top), min(number_bottom, bottom)
+    # Each part as its left, top, right and bottom, so that the parts share no pixel
     parts = [
         (rect.left, rect.top, right, min(number.top, bottom)),
         (rect.left, max(number_bottom, rect.top), right, bottom),
-        (rect.left, rect.top, min(number.left, right), bottom),
-        (max(number_right, rect.left), rect.top, right, bottom),
+        (rect.left, rows_top, min(number.left, right), rows_bottom),
+        (max(number_right, rect.left), rows_top, right, rows_bottom),
     ]
-    left, top, last_x, last_y = max(parts, key=lambda part: max(part[2] - part[0], 0) * max(part[3] - part[1], 0))
-
-    if last_x <= left or last_y <= top:
-        return None
-
-    return Block(block.kind, Rect(left=left, top=top, width=last_x - left, height=last_y - top), block.score)
+    return [
+        Block(block.kind, Rect(left=left, top=top, width=last_x - left, height=last_y - top), block.score)
+        for left, top, last_x, last_y in parts
+        if last_x > left and last_y > top
+    ]
 
 
 class PageNumbers:
@@ -225,18 +227,33 @@ class PageNumbers:
         self._places = [place.on(*page.size) for place in places if place.side is side]
         self._settings = settings
         self._read: dict[tuple[int, int, int, int], str | None] = {}
+        self._opened: PyTessBaseAPI | None = None
 
-    @cached_property
+    def __enter__(self) -> Self:
+        """Begin the work on the page.
+
+        :returns: The page numbers.
+        :rtype: Self
+        """
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """End Tesseract when the page read a number with it."""
+        if self._opened is not None:
+            self._opened.End()
+
+    @property
     def _engine(self) -> PyTessBaseAPI:
-        """Open Tesseract once for the page, to read every number of it.
+        """Open Tesseract the first time the page reads a number, to read every number of it.
 
         :returns: The engine, set to read one line of digits and Roman letters.
         :rtype: PyTessBaseAPI
         """
-        engine = tesseract(self._settings, NUMBER_LANGUAGE)
-        engine.SetPageSegMode(ONE_LINE)
-        engine.SetVariable(WHITELIST_VARIABLE, NUMBER_SYMBOLS)
-        return engine
+        if self._opened is None:
+            self._opened = tesseract(self._settings, NUMBER_LANGUAGE)
+            self._opened.SetPageSegMode(ONE_LINE)
+            self._opened.SetVariable(WHITELIST_VARIABLE, NUMBER_SYMBOLS)
+        return self._opened
 
     def named(self, found: list[Block], pinned: Sequence[Block]) -> list[Block]:
         """Name the block in each place of the book a page number, cutting the number out of a block it is joined to.
@@ -353,8 +370,8 @@ class PageNumbers:
         if number is None or self.read(number) is None:
             return blocks
 
-        kept = [b for b in blocks if b not in inside]
-        kept.extend(part for b in inside if (part := trimmed(b, number)) is not None)
+        kept = [b for b in blocks if not b.rect.intersects(number)]
+        kept.extend(part for b in blocks if b.rect.intersects(number) for part in trimmed(b, number))
         return [*kept, Block(BlockKind.PAGE_NUMBER, number, BOOK_SCORE)]
 
     def _ink(self, place: Rect) -> Rect | None:

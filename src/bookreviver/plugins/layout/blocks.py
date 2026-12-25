@@ -1,5 +1,6 @@
 """The blocks of a page in reading order, found by Docling Heron or by the layout analysis of Tesseract."""
 
+from contextlib import ExitStack
 from typing import TYPE_CHECKING, Annotated, Final, override
 
 import numpy as np
@@ -210,12 +211,16 @@ class Layout(ModelProcessor, ModelUser):
         manual = edit.geometry if edit and isinstance(edit.geometry, Regions) else Regions()
         places = params.page_number_places
 
-        with Image.open(step_input.image) as page:
+        with Image.open(step_input.image) as page, ExitStack() as stack:
             samples = np.asarray(page)
             mode = color_mode_of(samples, data)
             data.update(source_size_data(samples, step_input.scale))
             detections = [_manual(b, page, step_input.scale) for b in manual.blocks or ()]
-            numbers = PageNumbers(page, places, step_input.side, self.settings) if params.book_page_numbers else None
+            numbers = (
+                stack.enter_context(PageNumbers(page, places, step_input.side, self.settings))
+                if params.book_page_numbers
+                else None
+            )
 
             if manual.blocks is None or manual.refresh_blocks:
                 automatic = params.detect(page, self.settings)

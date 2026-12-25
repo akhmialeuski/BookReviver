@@ -47,7 +47,7 @@ EARLIER: NumberPlace = NumberPlace.of(PageSide.RIGHT, Rect(left=308, top=780, wi
 
 
 async def seed_layouts(
-    kit: ProcessingKit, reads: Callable[[int], str], params: MetadataMap | None = None
+    kit: ProcessingKit, reads: Callable[[int], str], params: MetadataMap | None = None, book: MetadataMap | None = None
 ) -> tuple[BookId, list[Page]]:
     """Store a book of six pages whose Layout read one number each at the foot, numbered from 61 by a section.
 
@@ -57,6 +57,8 @@ async def seed_layouts(
     :type reads: Callable[[int], str]
     :param params: The parameters the versions ran with, none unless given.
     :type params: MetadataMap | None
+    :param book: The fields of the parameters the book gave the versions, none unless given.
+    :type book: MetadataMap | None
     :returns: The book and its pages.
     :rtype: tuple[BookId, list[Page]]
     """
@@ -91,6 +93,7 @@ async def seed_layouts(
                 state=VersionState.READY,
                 data=data,
                 params=params or {},
+                book=book,
             )
             repos.page_versions.add(version)
             repos.page_stages.save(
@@ -144,21 +147,37 @@ class TestLayoutBook:
         assert given == {}
         off = {**LEFT_TO_THE_BOOK, LayoutParam.BOOK_PAGE_NUMBERS: False}
         assert await asked(fx_kit, book_id, lambda book: BOOK.from_book(book, Stage.LAYOUT, off, {})) == {}
+        assert await asked(fx_kit, book_id, lambda book: BOOK.measured(book, Stage.LAYOUT, [off])[0]) == {}
         with pytest.raises(ConflictError):
             await asked(fx_kit, book_id, lambda book: BOOK.measured(book, Stage.LAYOUT, [LEFT_TO_THE_BOOK])[0])
 
-    async def test_the_places_the_pages_ran_with_are_kept(self, fx_kit: ProcessingKit) -> None:
-        """Give the places the current versions ran with, so a run over a few pages keeps the places of the book.
+    async def test_the_places_the_book_gave_the_pages_are_kept(self, fx_kit: ProcessingKit) -> None:
+        """Give the places the book gave the current versions, so a run over a few pages keeps the places of the book.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         """
-        ran_with = {**LEFT_TO_THE_BOOK, LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}
-        book_id, _ = await seed_layouts(fx_kit, lambda position: str(FIRST_NUMBER + position), ran_with)
+        earlier: dict[str, object] = {LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}
+        book_id, _ = await seed_layouts(
+            fx_kit, lambda position: str(FIRST_NUMBER + position), {**LEFT_TO_THE_BOOK, **earlier}, earlier
+        )
 
         given = await asked(fx_kit, book_id, lambda book: BOOK.from_book(book, Stage.LAYOUT, LEFT_TO_THE_BOOK, {}))
 
-        assert given == {LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}
+        assert given == earlier
+
+    async def test_places_a_recipe_gave_are_not_the_books(self, fx_kit: ProcessingKit) -> None:
+        """Find the places from the pages when the versions ran with places a recipe gave, not the book.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        typed = {**LEFT_TO_THE_BOOK, LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}
+        book_id, _ = await seed_layouts(fx_kit, lambda position: str(FIRST_NUMBER + position), typed)
+
+        given = await asked(fx_kit, book_id, lambda book: BOOK.from_book(book, Stage.LAYOUT, LEFT_TO_THE_BOOK, {}))
+
+        assert given == {LayoutParam.PAGE_NUMBER_PLACES: FOUND}
 
     async def test_a_measure_writes_the_places_into_the_steps_that_name_numbers_by_the_book(
         self, fx_kit: ProcessingKit
@@ -183,8 +202,10 @@ class TestLayoutBook:
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         """
-        ran_with = {**LEFT_TO_THE_BOOK, LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}
-        book_id, pages = await seed_layouts(fx_kit, lambda position: str(FIRST_NUMBER + position), ran_with)
+        earlier: dict[str, object] = {LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}
+        book_id, pages = await seed_layouts(
+            fx_kit, lambda position: str(FIRST_NUMBER + position), {**LEFT_TO_THE_BOOK, **earlier}, earlier
+        )
         every = [page.id for page in pages]
 
         whole = await fx_kit.databases.open(book_id).read(
@@ -195,4 +216,40 @@ class TestLayoutBook:
         )
 
         assert list(whole) == [{LayoutParam.PAGE_NUMBER_PLACES: FOUND}]
-        assert list(one) == [{LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}]
+        assert list(one) == [earlier]
+
+    async def test_the_fresh_versions_of_a_run_stand_in_for_the_current_ones(self, fx_kit: ProcessingKit) -> None:
+        """Find the places from what the first pass of a run read, where the current versions read no printed number.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        book_id, pages = await seed_layouts(fx_kit, lambda position: str(position + 1))
+        positions = {page.id: position for position, page in enumerate(pages)}
+
+        def run(content: BookContent) -> MetadataMap:
+            """Run the step over every page with versions that read the printed numbers.
+
+            :param content: The book of the transaction.
+            :type content: BookContent
+            :returns: What the book gives the step.
+            :rtype: MetadataMap
+            """
+            fresh = {
+                version.page_id: evolve(
+                    version,
+                    data={
+                        **version.data,
+                        VersionData.NUMBER_READS: [
+                            {
+                                PageNumbers.RECT_KEY: FOOT.to_data(),
+                                PageNumbers.READ_KEY: str(FIRST_NUMBER + positions[version.page_id]),
+                            }
+                        ],
+                    },
+                )
+                for version in content.pages.made_by(Stage.LAYOUT, LAYOUT_KEY)
+            }
+            return BOOK.for_run(content, Stage.LAYOUT, [LEFT_TO_THE_BOOK], fresh, list(positions))[0]
+
+        assert await asked(fx_kit, book_id, run) == {LayoutParam.PAGE_NUMBER_PLACES: FOUND}

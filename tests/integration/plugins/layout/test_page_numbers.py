@@ -27,13 +27,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 PAGE_SIZE: tuple[int, int] = (640, 900)
-PAPER, INK = 245, 20
+PAPER, INK, WHITE = 245, 20, 255
 BODY_FRAME: tuple[int, int, int, int] = (40, 60, 600, 500)
 BODY_AT: tuple[int, int] = (40, 80)
 FONT_SIZE: int = 22
 # Where a number set at the outer edge of a right page ends
 OUTER_EDGE: int = 580
 NUMBER_TOP: int = 780
+# How far the frame of the ink may lie inside the ink the font says it draws, by the antialiased pixels at its ends
+GLYPH_SLACK: int = 1
 # The ornament under the number: a row of diamonds above a rule, from left to right across the page
 BAND_TOP: int = 812
 DIAMOND: int = 10
@@ -46,6 +48,39 @@ SIDE: PageSide = PageSide.RIGHT
 PREVIEW: float = 0.5
 
 pytestmark = pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+
+
+def number_start(number: str, *, outer: bool) -> float:
+    """Give where a number is drawn from across the page.
+
+    :param number: The number the page prints.
+    :type number: str
+    :param outer: Whether the number ends at the outer edge of the body of a right page instead of the middle.
+    :type outer: bool
+    :returns: The left end of the advance of the number.
+    :rtype: float
+    """
+    length = ImageFont.load_default(size=FONT_SIZE).getlength(number)
+    return OUTER_EDGE - length if outer else (PAGE_SIZE[0] - length) / 2
+
+
+def number_ink(number: str, *, outer: bool) -> tuple[int, int]:
+    """Give where the ink of a number lies across the page, drawing it alone to find it.
+
+    :param number: The number the page prints.
+    :type number: str
+    :param outer: Whether the number ends at the outer edge of the body of a right page instead of the middle.
+    :type outer: bool
+    :returns: The left and the right end of its ink.
+    :rtype: tuple[int, int]
+    """
+    alone = Image.new('L', PAGE_SIZE, 0)
+    ImageDraw.Draw(alone).text(
+        (number_start(number, outer=outer), NUMBER_TOP), number, fill=WHITE, font=ImageFont.load_default(size=FONT_SIZE)
+    )
+    ink = alone.getbbox()
+    assert ink is not None
+    return ink[0], ink[2]
 
 
 def numbered_page(number: str, *, ornament: bool, outer: bool = False) -> Image.Image:
@@ -65,10 +100,9 @@ def numbered_page(number: str, *, ornament: bool, outer: bool = False) -> Image.
     page = Image.new('L', PAGE_SIZE, PAPER)
     page.paste(body, BODY_AT)
     draw = ImageDraw.Draw(page)
-    font = ImageFont.load_default(size=FONT_SIZE)
-    length = draw.textlength(number, font=font)
-    left = OUTER_EDGE - length if outer else (PAGE_SIZE[0] - length) / 2
-    draw.text((left, NUMBER_TOP), number, fill=INK, font=font)
+    draw.text(
+        (number_start(number, outer=outer), NUMBER_TOP), number, fill=INK, font=ImageFont.load_default(size=FONT_SIZE)
+    )
 
     if ornament:
         for x in DIAMONDS:
@@ -219,6 +253,12 @@ class TestPageNumbers:
         after = run_layout(numbered_page('100', ornament=True, outer=outer), tmp_path, [place])
 
         assert [read[PageNumbers.READ_KEY] for read in reads_of(after)] == ['100']
+        number = page_number(after).rect
+        left, right = number_ink('100', outer=outer)
+        assert number.left <= left + GLYPH_SLACK
+        assert number.left + number.width >= right - GLYPH_SLACK
+        others = [block for block in blocks_of(after) if block.kind is not BlockKind.PAGE_NUMBER]
+        assert not [block for block in others if block.rect.intersects(number)]
 
     def test_the_place_of_the_other_side_is_not_looked_at(self, tmp_path: Path) -> None:
         """Leave a right page as it was found when the book gives a place for left pages only.

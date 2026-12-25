@@ -123,13 +123,28 @@ class TestBookNumbers:
 
         assert _numbers(versions, [str(n) for n in range(len(versions))]).places(versions) == []
 
-    def test_a_page_without_a_printed_number_or_a_size_gives_no_evidence(self) -> None:
-        """Leave out a page that prints no number and a version that does not say the size of its image."""
-        versions = [_read((RIGHT_FOOT, str(n))) for n in range(2 * MIN_READINGS - 1)]
-        labels = ['', *(str(n) for n in range(1, len(versions)))]
-        versions[2] = evolve(versions[2], data={VersionData.NUMBER_READS: versions[2].data[VersionData.NUMBER_READS]})
+    @pytest.mark.parametrize('lacking', ['label', 'size'])
+    def test_a_page_without_a_printed_number_or_a_size_gives_no_evidence(self, lacking: str) -> None:
+        """Leave out a page that prints no number, or whose version does not say the size of its image.
 
-        assert _numbers(versions, labels).places(versions) == []
+        Each side has just enough pages, so leaving one right page out takes the place of the right side alone.
+
+        :param lacking: What the first page, a right one, lacks.
+        :type lacking: str
+        """
+        versions = [_read((RIGHT_FOOT, str(n))) for n in range(1, 2 * MIN_READINGS + 1)]
+        labels = [str(n) for n in range(1, len(versions) + 1)]
+        both = [_place(PageSide.LEFT, RIGHT_FOOT), _place(PageSide.RIGHT, RIGHT_FOOT)]
+        assert _found(_numbers(versions, labels), versions) == both
+
+        if lacking == 'label':
+            labels[0] = ''
+        else:
+            versions[0] = evolve(
+                versions[0], data={VersionData.NUMBER_READS: versions[0].data[VersionData.NUMBER_READS]}
+            )
+
+        assert _found(_numbers(versions, labels), versions) == [_place(PageSide.LEFT, RIGHT_FOOT)]
 
 
 @pytest.mark.parametrize(
@@ -145,6 +160,7 @@ class TestBookNumbers:
             id='given',
         ),
         pytest.param({LayoutParam.BOOK_PAGE_NUMBERS: False, LayoutParam.PAGE_NUMBER_PLACES: []}, False, id='off'),
+        pytest.param({}, True, id='stored-before-the-field'),
     ],
 )
 def test_the_places_are_left_to_the_book_while_none_is_given(*, params: dict[str, object], left: bool) -> None:

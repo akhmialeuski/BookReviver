@@ -22,16 +22,18 @@ MODELS: str = '$defs'
 
 
 def _settings(schema: MetadataMap) -> set[str]:
-    """Give the settings the form of a step draws: those of the schema and, for a step of several methods, of each.
+    """Give the settings the form of a step draws whatever its method: those of the schema and those of every method.
 
     :param schema: The JSON Schema of the parameters of the step.
     :type schema: MetadataMap
-    :returns: The name of every setting.
+    :returns: The name of every setting the form draws for each method of the step, or for the step of no method.
     :rtype: set[str]
     """
     models = schema.get(MODELS, {})
     methods = [models[method[REFERENCE].rsplit('/', 1)[-1]] for method in schema.get(METHODS, ())]
-    return {name for part in (schema, *methods) for name in part.get(PROPERTIES, {})}
+    shared: set[str] = set(schema.get(PROPERTIES, {}))
+    forms: list[set[str]] = [shared | set(method.get(PROPERTIES, {})) for method in methods] or [shared]
+    return shared.union(*forms).intersection(*forms)
 
 
 class TestPluginContract:

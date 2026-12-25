@@ -5,10 +5,11 @@ as the sections of the book and the labels written by hand give it, so a date or
 The reads of the pages are grouped by the side of the book the page lies on and by where they stand, the head or the
 foot and the left, the middle or the right of the page, and every group of enough pages gives one place, the median of
 its frames rounded so that a rerun of one page leaves it where it was. A run over some of the pages keeps the places
-the other pages ran with, so the pages of one book keep one set of places, and a run over every page the step went
+the book gave the other pages, so the pages of one book keep one set of places, and a run over every page the step went
 over finds them again.
 """
 
+from functools import cached_property
 from statistics import median
 from typing import TYPE_CHECKING, Final, override
 
@@ -21,7 +22,7 @@ from bookreviver.domain.sides import PageSide
 from bookreviver.domain.step_measures import MIN_READINGS
 from bookreviver.domain.step_settings import LayoutParam
 from bookreviver.domain.versions import VersionData, VersionState
-from bookreviver.plugins.layout.page_numbers import NumberPlace, PageNumbers
+from bookreviver.plugins.layout.page_numbers import DEFAULT_BOOK_PAGE_NUMBERS, NumberPlace, PageNumbers
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -132,6 +133,79 @@ class BookNumbers:
         ]
 
 
+class BookPlaces:
+    """The places of the page numbers of one run of the Layout step, read once from the versions of the book.
+
+    It reads through the content of the transaction its caller runs in, so it is made inside the work of
+    ``Book.read`` or ``Book.change``.
+    """
+
+    def __init__(self, content: BookContent, key: str, stage: Stage, fresh: Mapping[PageId, PageVersion]) -> None:
+        """Read the versions of the Layout step through the content of a book.
+
+        :param content: The book as the transaction of the caller sees it.
+        :type content: BookContent
+        :param key: Key of the processor of the step, which names the versions it made.
+        :type key: str
+        :param stage: The stage the step belongs to.
+        :type stage: Stage
+        :param fresh: The versions the run has just made, by page, which stand in for the current ones of their pages.
+        :type fresh: Mapping[PageId, PageVersion]
+        """
+        self._content = content
+        self._key = key
+        self._stage = stage
+        self._fresh = fresh
+
+    @cached_property
+    def _current(self) -> list[PageVersion]:
+        """Give the ready versions of the step on the pages the run has made none on.
+
+        :returns: The versions.
+        :rtype: list[PageVersion]
+        """
+        versions = self._content.pages.made_by(self._stage, self._key, leaving_out=self._fresh)
+        return [v for v in versions if v.state is VersionState.READY]
+
+    def went_over(self) -> set[PageId]:
+        """Give the pages the step went over on the way to the current version of the stage.
+
+        :returns: The pages.
+        :rtype: set[PageId]
+        """
+        return {version.page_id for version in self._content.pages.made_by(self._stage, self._key)}
+
+    def kept(self) -> MetadataMap:
+        """Give the places the book gave the other pages when they ran.
+
+        :returns: The places, or nothing when the book gave none.
+        :rtype: MetadataMap
+        """
+        given = next((v.book[PLACES] for v in self._current if v.book and v.book.get(PLACES)), None)
+        return {PLACES: given} if given else {}
+
+    @cached_property
+    def found(self) -> MetadataMap:
+        """Find the places from the numbers the current and the fresh versions read, once for the run.
+
+        :returns: The places, or nothing when too few pages print a number where they read one.
+        :rtype: MetadataMap
+        """
+        places = BookNumbers.of(self._content).places([*self._current, *self._fresh.values()])
+        return {PLACES: places} if places else {}
+
+
+def _by_the_book(params: MetadataMap) -> bool:
+    """Tell whether a step names page numbers by the book.
+
+    :param params: Parameters of the step, as a recipe or a version stores them.
+    :type params: MetadataMap
+    :returns: Whether it does, the default of the step when the parameters do not say.
+    :rtype: bool
+    """
+    return bool(params.get(LayoutParam.BOOK_PAGE_NUMBERS, DEFAULT_BOOK_PAGE_NUMBERS))
+
+
 @frozen
 class LayoutBook(BookStep):
     """Gives the Layout step the places the book prints its page numbers in.
@@ -150,13 +224,13 @@ class LayoutBook(BookStep):
         :returns: Whether the places are left to the book.
         :rtype: bool
         """
-        return bool(params.get(LayoutParam.BOOK_PAGE_NUMBERS)) and not params.get(PLACES)
+        return _by_the_book(params) and not params.get(PLACES)
 
     @override
     def from_book(
         self, content: BookContent, stage: Stage, params: MetadataMap, fresh: Mapping[PageId, PageVersion]
     ) -> MetadataMap:
-        """Give the places the other pages ran with, or find them from what the pages read.
+        """Give the places the book gave the other pages, or find them from what the pages read.
 
         :param content: The book of the transaction.
         :type content: BookContent
@@ -170,7 +244,11 @@ class LayoutBook(BookStep):
                   number where they read one.
         :rtype: MetadataMap
         """
-        return self._places(content, stage, params, fresh, keep=True)
+        if not self.leaves_to_book(params):
+            return {}
+
+        places = BookPlaces(content, self.key, stage, fresh)
+        return places.kept() or places.found
 
     @override
     def for_run(
@@ -179,7 +257,7 @@ class LayoutBook(BookStep):
         stage: Stage,
         steps: Sequence[MetadataMap],
         fresh: Mapping[PageId, PageVersion],
-        _participating: Collection[PageId],
+        participating: Collection[PageId],
         /,
     ) -> Sequence[MetadataMap]:
         """Find the places again when the run goes over every page the step went over, and keep them otherwise.
@@ -192,51 +270,14 @@ class LayoutBook(BookStep):
         :type steps: Sequence[MetadataMap]
         :param fresh: The versions this run has just made, by page.
         :type fresh: Mapping[PageId, PageVersion]
-        :param _participating: The pages of the recipes of the run that have the step.
-        :type _participating: Collection[PageId]
+        :param participating: The pages of the recipes of the run that have the step.
+        :type participating: Collection[PageId]
         :returns: What the book gives each step, in the order of the steps.
         :rtype: Sequence[MetadataMap]
         """
-        went_over = {version.page_id for version in content.pages.made_by(stage, self.key)}
-        keep = not went_over <= set(_participating)
-        return [self._places(content, stage, params, fresh, keep=keep) for params in steps]
-
-    def _places(
-        self,
-        content: BookContent,
-        stage: Stage,
-        params: MetadataMap,
-        fresh: Mapping[PageId, PageVersion],
-        *,
-        keep: bool,
-    ) -> MetadataMap:
-        """Give the places of a step, keeping the ones the other pages ran with when asked to.
-
-        :param content: The book of the transaction.
-        :type content: BookContent
-        :param stage: The stage the step belongs to.
-        :type stage: Stage
-        :param params: Parameters of the step.
-        :type params: MetadataMap
-        :param fresh: The versions this run has just made, by page.
-        :type fresh: Mapping[PageId, PageVersion]
-        :param keep: Whether the places the current versions of the other pages ran with are kept.
-        :type keep: bool
-        :returns: The places, or nothing when the step does not leave them to the book or none is found.
-        :rtype: MetadataMap
-        """
-        if not self.leaves_to_book(params):
-            return {}
-
-        current = [
-            v for v in content.pages.made_by(stage, self.key, leaving_out=fresh) if v.state is VersionState.READY
-        ]
-        given = next((v.params[PLACES] for v in current if v.params.get(PLACES)), None) if keep else None
-        if given:
-            return {PLACES: given}
-
-        places = BookNumbers.of(content).places([*current, *fresh.values()])
-        return {PLACES: places} if places else {}
+        places = BookPlaces(content, self.key, stage, fresh)
+        keep = not places.went_over() <= set(participating)
+        return [((keep and places.kept()) or places.found) if self.leaves_to_book(params) else {} for params in steps]
 
     @override
     def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
@@ -250,14 +291,17 @@ class LayoutBook(BookStep):
         :type steps: Sequence[MetadataMap]
         :returns: The places for each step that names page numbers by the book, and nothing for the others.
         :rtype: Sequence[MetadataMap]
-        :raises ConflictError: If too few pages print a number where they read one.
+        :raises ConflictError: If a step names page numbers by the book and too few pages print a number where they
+                               read one.
         """
-        versions = [v for v in content.pages.made_by(stage, self.key, leaving_out=()) if v.state is VersionState.READY]
-        places = BookNumbers.of(content).places(versions)
+        if not any(_by_the_book(step) for step in steps):
+            return [{} for _ in steps]
+
+        places = BookPlaces(content, self.key, stage, {}).found
         if not places:
             raise ConflictError(NO_NUMBERS_SEEN)
 
-        return [{PLACES: places} if step.get(LayoutParam.BOOK_PAGE_NUMBERS) else {} for step in steps]
+        return [places if _by_the_book(step) else {} for step in steps]
 
     @override
     def page_size(self, params: MetadataMap) -> None:
