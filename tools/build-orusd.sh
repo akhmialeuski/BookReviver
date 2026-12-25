@@ -8,7 +8,8 @@
 #
 # Needs the training tools of Tesseract (combine_tessdata, wordlist2dawg, dawg2wordlist), which the package
 # tesseract-ocr holds on Debian and Ubuntu. Writes orusd.traineddata into the directory given, or the current one, and
-# prints its digest, which src/bookreviver/plugins/recognition/trained.py pins.
+# prints its digest, which src/bookreviver/plugins/recognition/trained.py pins. The digest pinned there was built with
+# Tesseract 5.3.4, and another release of the tools may compile the same dictionary into other bytes.
 #
 #     bash tools/build-orusd.sh [directory]
 set -euo pipefail
@@ -38,8 +39,8 @@ fetch "${WORDS_URL}" "${WORDS_DIGEST}" "${work}/ru_petr1708.dic"
 
 combine_tessdata -u "${work}/orus.traineddata" "${work}/orusd." >/dev/null
 combine_tessdata -u "${work}/rus.traineddata" "${work}/rus." >/dev/null
-dawg2wordlist "${work}/rus.lstm-unicharset" "${work}/rus.lstm-punc-dawg" "${work}/punc.txt" >/dev/null 2>&1
-dawg2wordlist "${work}/rus.lstm-unicharset" "${work}/rus.lstm-number-dawg" "${work}/number.txt" >/dev/null 2>&1
+dawg2wordlist "${work}/rus.lstm-unicharset" "${work}/rus.lstm-punc-dawg" "${work}/punc.txt" >/dev/null
+dawg2wordlist "${work}/rus.lstm-unicharset" "${work}/rus.lstm-number-dawg" "${work}/number.txt" >/dev/null
 
 # The first line of the dictionary counts its forms. A form is kept once, and only when orus has every letter of it.
 python3 - "${work}/orusd.lstm-unicharset" "${work}/ru_petr1708.dic" "${work}/words.txt" "${SHORTEST_WORD}" <<'PYTHON'
@@ -56,10 +57,10 @@ with open(words, 'w', encoding='utf-8') as output:
 PYTHON
 echo "forms kept: $(wc -l <"${work}/words.txt")"
 
-wordlist2dawg "${work}/words.txt" "${work}/orusd.lstm-word-dawg" "${work}/orusd.lstm-unicharset" >/dev/null 2>&1
-wordlist2dawg "${work}/punc.txt" "${work}/orusd.lstm-punc-dawg" "${work}/orusd.lstm-unicharset" >/dev/null 2>&1
-wordlist2dawg "${work}/number.txt" "${work}/orusd.lstm-number-dawg" "${work}/orusd.lstm-unicharset" >/dev/null 2>&1
-rm "${work}"/rus.*
+wordlist2dawg "${work}/words.txt" "${work}/orusd.lstm-word-dawg" "${work}/orusd.lstm-unicharset" >/dev/null
+wordlist2dawg "${work}/punc.txt" "${work}/orusd.lstm-punc-dawg" "${work}/orusd.lstm-unicharset" >/dev/null
+wordlist2dawg "${work}/number.txt" "${work}/orusd.lstm-number-dawg" "${work}/orusd.lstm-unicharset" >/dev/null
 combine_tessdata "${work}/orusd." >/dev/null
+tesseract --version 2>&1 | sed -n 1p
 cp "${work}/orusd.traineddata" "${target}/orusd.traineddata"
 sha256sum "${target}/orusd.traineddata"

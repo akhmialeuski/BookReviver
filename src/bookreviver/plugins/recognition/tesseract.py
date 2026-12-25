@@ -25,9 +25,10 @@ if TYPE_CHECKING:
     from bookreviver.plugins.recognition.blocks import SeenPage
 
 TESSERACT_KEY: str = 'recognition.tesseract'
-# On the validation words of iskra_ocr, `orusd` gives less than 0.75 to 72 percent of the words it misreads and to 11
-# percent of those it reads right, and less than 0.5 to 58 and 2 percent
-TESSERACT_DOUBTFUL: float = 0.75
+# On the validation words of iskra_ocr, `orusd` gives less than 0.85 to 83 percent of the words it misreads and to 23
+# percent of those it reads right, and less than 0.5 to 58 and 2 percent. With its dictionary it is more often sure of
+# a word it misreads, so the doubtful limit is where it leaves as few misread words unmarked as `orus` did at 0.75.
+TESSERACT_DOUBTFUL: float = 0.85
 TESSERACT_WRONG: float = 0.5
 
 
