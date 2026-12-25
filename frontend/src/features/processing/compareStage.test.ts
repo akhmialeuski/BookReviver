@@ -305,4 +305,92 @@ describe('CompareStage', () => {
     const [, aside] = fake.viewers as { items: { getBounds: () => unknown }[] }[];
     expect(aside?.items[0]?.getBounds()).toEqual(picture(0).getBounds());
   });
+
+  describe('the pictures of the pages around the open one', () => {
+    const NEXT = { kind: SourceKind.Image, url: '/next.png' } as const;
+    const OTHER = { kind: SourceKind.Image, url: '/other.png' } as const;
+
+    const first = () =>
+      fake.viewers[0] as {
+        items: { opacity: number; setClip: { mock: { calls: unknown[][] } } }[];
+        world: { removeItem: { mock: { calls: unknown[][] } } };
+      };
+
+    it('are read hidden once the open page is on the stage, and a turn to one draws it without reading it again', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT], [AFTER]);
+      await vi.waitFor(() => expect(first().items).toHaveLength(2));
+      const kept = first().items[1];
+      expect(kept?.opacity).toBe(0);
+
+      await stage.show(null, NEXT, 'p2');
+
+      expect(first().items).toHaveLength(2);
+      expect(kept?.opacity).toBe(1);
+      expect(first().items[0]?.opacity).toBe(0);
+    });
+
+    it('leave the world once no page asks for them, and the picture of the open page stays', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT], [AFTER]);
+      await vi.waitFor(() => expect(first().items).toHaveLength(2));
+      const kept = first().items[1];
+
+      stage.keep([OTHER], [AFTER]);
+
+      await vi.waitFor(() => expect(first().world.removeItem.mock.calls).toEqual([[kept]]));
+      await vi.waitFor(() => expect(first().items).toHaveLength(3));
+    });
+
+    it('keep the pictures the screen asks for while it waits to show them', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT], [AFTER]);
+      await vi.waitFor(() => expect(first().items).toHaveLength(2));
+
+      // The open page has turned to the next one, whose pictures are asked for before the place of the pair is read
+      stage.keep([AFTER], [NEXT]);
+      await stage.show(null, NEXT, 'p2');
+
+      expect(first().world.removeItem.mock.calls).toEqual([]);
+      expect(first().items).toHaveLength(2);
+    });
+
+    it('stop being read when the screen asks for other pages around before they are all read', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT, OTHER], [AFTER]);
+      // The first neighbour is read at once, and the screen asks for others before the second is
+      stage.keep([BEFORE], [AFTER]);
+
+      await vi.waitFor(() => expect(first().items).toHaveLength(3));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // The open page, the first neighbour that was read and let go, and the neighbour asked for now
+      expect(first().items).toHaveLength(3);
+    });
+
+    it('take back their clip when a picture that was swiped stays only for a page around', async () => {
+      await stage.show(BEFORE, AFTER, 'p1');
+      stage.setMode(CompareMode.Swipe);
+      await vi.waitFor(() =>
+        expect(first().items[1]?.setClip.mock.calls.length).toBeGreaterThan(0),
+      );
+      stage.keep([BEFORE], [NEXT]);
+
+      await stage.show(null, NEXT, 'p2');
+
+      expect(first().items[1]?.setClip.mock.calls.at(-1)).toEqual([null]);
+      expect(first().items[1]?.opacity).toBe(0);
+    });
+  });
+
+  it('draws one picture for both sides when they are the same, whatever key is held', async () => {
+    await stage.show(BEFORE, BEFORE, 'p1');
+    const items = (fake.viewers[0] as { items: { opacity: number }[] }).items;
+    stage.setHolding(true);
+    const held = items[0]?.opacity;
+    stage.setHolding(false);
+
+    expect(items).toHaveLength(1);
+    expect(held).toBe(1);
+    expect(items[0]?.opacity).toBe(1);
+  });
 });

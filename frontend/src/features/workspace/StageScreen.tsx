@@ -9,7 +9,13 @@ import { useManifest } from '@/features/pages/manifest';
 import { pruneSelection } from '@/features/pages/selection';
 import { barStepsOf, defaultStepOf, hasStepBar } from '@/features/processing/barSteps';
 import { ContentTypeMenu } from '@/features/processing/ContentTypeMenu';
-import { comparePairOf, placementOf, sameImage } from '@/features/processing/compare';
+import {
+  canvasPairOf,
+  comparePairOf,
+  picturesOf,
+  placementOf,
+  sameImage,
+} from '@/features/processing/compare';
 import { useAllScans } from '@/features/processing/queries';
 import { RecipePicker } from '@/features/processing/RecipePicker';
 import { reasonWithStep } from '@/features/processing/reasons';
@@ -347,6 +353,16 @@ export function StageScreen({
         ? MESSAGES.processing.compare.none
         : null;
   const compareMode = compareBlocked === null ? compareChoice : CompareMode.Off;
+  const compared = compareMode !== CompareMode.Off;
+  const canvasPair = canvasPairOf(pair, openStep !== null, compared);
+  // The pages around the open one are drawn the way it is, so the canvas reads their pictures before a turn to them
+  const aroundPictures = navigation.around
+    .flat()
+    .flatMap((item) =>
+      picturesOf(
+        canvasPairOf(comparePairOf(pictureOf(item), item.row), openStep !== null, compared),
+      ),
+    );
   const editing =
     editor?.active && (!editor.focused || compareMode === CompareMode.Off) ? editor : null;
 
@@ -368,12 +384,9 @@ export function StageScreen({
   const stageName = MESSAGES.stages.names[stage];
   const stageBeforeThis = stageBefore(stage);
 
-  // With the compare off the canvas draws one picture: the picture of the strip, which is the picture before, while a
-  // step is open, and the result of the stage when none is, or the picture before until it has one
-  const singlePicture = openStep === null ? (pair.after ?? pair.before) : pair.before;
   // Match the version to the image on the canvas, including editors that show step output.
   const row = currentItem?.row;
-  const shownPicture = editing !== null ? editing.picture : singlePicture;
+  const shownPicture = editing !== null ? editing.picture : canvasPair.after;
   const guideVersion = guideVersionOf(
     downstream && levelGridOn && compareMode === CompareMode.Off,
     shownPicture,
@@ -387,14 +400,7 @@ export function StageScreen({
       <div className="relative size-full">
         {processed && !spread ? (
           <CompareCanvas
-            pairs={
-              editing !== null
-                ? { before: null, after: editing.picture }
-                : {
-                    before: pair.before,
-                    after: compareMode !== CompareMode.Off ? pair.after : singlePicture,
-                  }
-            }
+            pairs={editing !== null ? { before: null, after: editing.picture } : canvasPair}
             mode={compareMode}
             beforeLabel={
               openStep === null
@@ -422,6 +428,7 @@ export function StageScreen({
             reach={editing?.reach ?? null}
             placement={placement}
             placementPending={placementPending}
+            around={aroundPictures}
           />
         ) : (
           <PageCanvas view={view} around={around} fitMode={FitMode.Page} handle={canvas} />
