@@ -1,4 +1,4 @@
-import { contentBoxOf } from '@/features/editors/contentBox';
+import { contentBoxOf, spanOf } from '@/features/editors/contentBox';
 import { INPUT_EDITOR } from '@/features/editors/inputEditor';
 import { MarginsCanvas } from '@/features/editors/MarginsCanvas';
 import { MarginsPanel } from '@/features/editors/MarginsPanel';
@@ -15,14 +15,15 @@ import {
  * from it by the margins, whose sides set the margins of the page.
  *
  * It lies on the picture the step reads, in its pixels, and starts from the box the step found, which the server works out
- * for a page that has not been run too. The alignment of the box on the page is chosen in the panel. The border may lie
- * beyond the picture, so the canvas is fitted to hold the picture and the border both.
+ * for a page that has not been run too. The alignment of the box on the page is chosen in the panel. Round both stands the
+ * page of the book as the step made it, which is larger than the border on a short page of a book of one page size. The
+ * border and the page may lie beyond the picture, so the canvas is fitted to hold the picture and both of them.
  */
 
 export const marginsEditor: EditorDefinition<ContentBoxShape> = {
   ...INPUT_EDITOR,
-  // The border of the page is wider than the picture when the margins are, so the canvas is fitted to hold it
-  reach: ({ result }) => result?.marginBox ?? null,
+  // The border and the page are wider than the picture when the margins are, so the canvas is fitted to hold them
+  reach: ({ result }) => spanOf(result?.marginBox ?? null, result?.sheetBox ?? null),
   fallback: ({ size, result }) => contentBoxOf(result, size),
   read: readContentBox,
   write: writeContentBox,

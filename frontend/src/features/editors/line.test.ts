@@ -41,6 +41,7 @@ describe('cutLine', () => {
     specks: null,
     contentBox: null,
     marginBox: null,
+    sheetBox: null,
     marginPixelsPerMm: null,
     marginSettings: null,
   };

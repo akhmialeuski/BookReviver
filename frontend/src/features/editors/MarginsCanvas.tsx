@@ -7,6 +7,7 @@ import {
   marginsOf,
   outerOf,
   settingOf,
+  sheetOf,
   sidePoint,
   withMargin,
 } from '@/features/editors/contentBox';
@@ -29,10 +30,15 @@ import { MESSAGES } from '@/shared/messages';
  * The inner rectangle is the box of the content, with a handle on each corner and the middle of each side; it is the edit of
  * the page and is saved when a handle is let go, or after a pause in the arrow keys. The outer rectangle is the box grown by
  * the margins of the page, with a handle on the middle of each side; a side let go sets the margin of that side as a setting
- * of this page alone. While the box moves, the border moves with it and keeps its margins.
+ * of this page alone. While the box moves, the border moves with it and keeps its margins. The page of the book the step
+ * made is drawn round them in a long dash, so the editor shows the page of the result, which a short page fills with
+ * paper below the border.
  */
 
 const labels = MESSAGES.editors.margins;
+
+/** The dash of the page of the book, which tells it from the border where the two part. */
+const SHEET_DASH = [12, 6];
 
 /** The margins a drag has set, which stand until the step has found the page again with the new setting. */
 interface MovedMargins {
@@ -74,6 +80,8 @@ export function MarginsCanvas({
   const layout = layoutOf(mapping, shape);
   const outerRect = margins === null ? null : outerOf(shape, margins);
   const outer = outerRect === null ? null : screenBox(mapping, outerRect);
+  const sheetRect = sheetOf(result, shape);
+  const sheet = sheetRect === null ? null : screenBox(mapping, sheetRect);
   const sides =
     outerRect === null || !sidesEditable
       ? []
@@ -103,6 +111,9 @@ export function MarginsCanvas({
   if (outerRect !== null) {
     data.outer = rectList(outerRect);
   }
+  if (sheetRect !== null) {
+    data.sheet = rectList(sheetRect);
+  }
   for (const { side, at } of sides) {
     data[`side-${side}`] = pairOf(at);
   }
@@ -118,6 +129,15 @@ export function MarginsCanvas({
         nudgeRect(current, step.x, step.y, frame.size),
       )}
     >
+      {sheet === null ? null : (
+        <Rect
+          {...sheet}
+          stroke={stroke}
+          strokeWidth={FIGURE_STYLE[figure].lineWidth}
+          dash={SHEET_DASH}
+          listening={false}
+        />
+      )}
       <RectFrame
         frame={frame}
         layout={layout}
