@@ -1,11 +1,14 @@
 """The editions of a book: the pages the Typesetting stage set, bound into one file of a format a reader opens.
 
-An edition is bound from the current version of Typesetting of every page kept in the book, in book order, and only
-while each of them is up to date, so the file shows the book as it is set now. A leaf the program drew was never set,
-and it is bound as an empty page of the paper of the set page before it, or after it for the leaves that open the book.
-Binding is a job, which writes the file under a key of its own, writes the numbering of the book into it, keeps the
-edition in the record of the book in place of the last one of its format and then removes the file of that one. The
-book tells an edition that still shows its pages from one bound before they were set again by the versions it keeps.
+An edition is bound from the pages kept in the book, in book order, so the file shows the book as it is set now, and
+it can be bound as soon as one page is set, to look at part of the book. A page is bound from its current version of
+Typesetting while that version is up to date. A page not set yet, set before it changed, or whose setting failed is
+bound as an empty page, as is a leaf the program drew, which is never set: the paper of the set page before it, or
+after it for the pages that open the book. So the file has a page for every page of the book and the numbering of the
+book names them all. Binding is a job, which writes the file under a key of its own, writes the numbering of the book
+into it, keeps the edition in the record of the book in place of the last one of its format and then removes the file
+of that one. The book tells an edition that still shows its pages from one bound before they were set again by the
+versions it keeps.
 """
 
 import contextlib
@@ -47,13 +50,9 @@ if TYPE_CHECKING:
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.job_starter import JobStarter
 
-NO_PAGES: str = 'The book keeps no page to bind.'
-NOT_SET: str = 'The page {position} is not set in type yet. Run the Typesetting stage on it first.'
-# Why the setting a page holds is not bound, by the state of its stage
-NOT_BOUND: dict[StageState, str] = {
-    StageState.STALE: 'The setting of the page {position} no longer matches the page. Run the Typesetting stage again.',
-    StageState.FAILED: 'The last run of the Typesetting stage on the page {position} failed. Run it on the page again.',
-}
+# The states of the Typesetting stage of a page whose setting does not show the page as it is now
+UNBOUND_STATES: frozenset[StageState] = frozenset({StageState.STALE, StageState.FAILED})
+NO_SET: str = 'No page kept in the book is set in type yet. Run the Typesetting stage first.'
 NO_EDITION: str = 'The book has no {format} edition yet.'
 FILE_NAME: str = '{title}.{format}'
 # The name every edition of a book carries, from the name of the directory of the book
@@ -74,14 +73,12 @@ class EditionFile:
 
 @frozen(kw_only=True)
 class SetPages:
-    """The current versions of Typesetting of the pages kept in a book, in book order, which an edition is bound from.
+    """The pages kept in a book, in book order, with the current version of Typesetting each is bound from.
 
-    :ivar versions: The version of every page.
-    :ivar leaves: The positions among the versions of the leaves the program drew, which carry no setting of their own.
+    :ivar versions: The version every page is bound from, or None for a page bound as an empty page.
     """
 
-    versions: tuple[PageVersion, ...]
-    leaves: frozenset[int]
+    versions: tuple[PageVersion | None, ...]
 
     @classmethod
     def read(cls, content: BookContent) -> SetPages:
@@ -91,41 +88,37 @@ class SetPages:
         :type content: BookContent
         :returns: The versions.
         :rtype: SetPages
-        :raises ConflictError: If the book keeps no page, or a page it keeps is not set, or its setting is out of date
-                               or failed.
+        :raises ConflictError: If no page the book keeps is set as it is now.
         """
         records = content.pages.stages(Stage.TYPESETTING)
         heads = {head.page_id: head for head in content.pages.heads(Stage.TYPESETTING)}
-        versions: list[PageVersion] = []
-        leaves: set[int] = set()
-        for position, page in enumerate(content.pages.all(), 1):
-            if not page.page.included:
-                continue
-            if page.page.is_leaf:
-                leaves.add(len(versions))
-            versions.append(cls._version(page.page, records.get(page.id), heads.get(page.id), position))
-        if len(leaves) == len(versions):
-            raise ConflictError(NO_PAGES)
-        return cls(versions=tuple(versions), leaves=frozenset(leaves))
+        versions = tuple(
+            cls._version(page.page, records.get(page.id), heads.get(page.id))
+            for page in content.pages.all()
+            if page.page.included
+        )
+        if not any(versions):
+            raise ConflictError(NO_SET)
+        return cls(versions=versions)
 
     @property
-    def ids(self) -> tuple[PageVersionId, ...]:
-        """The identifiers of the versions, in book order."""
-        return tuple(version.id for version in self.versions)
+    def ids(self) -> tuple[PageVersionId | None, ...]:
+        """The identifiers of the versions in book order, None for an empty page."""
+        return tuple(None if version is None else version.id for version in self.versions)
 
     def bound(self, opened: Mapping[PageVersionId, Path]) -> list[BoundPage]:
         """Name the files each page is bound from.
 
-        :param opened: The local path of the directory of every version that is not a leaf.
+        :param opened: The local path of the directory of every version a page is bound from.
         :type opened: Mapping[PageVersionId, Path]
         :returns: The pages in book order.
         :rtype: list[BoundPage]
         """
-        settings = [None if index in self.leaves else opened[version.id] for index, version in enumerate(self.versions)]
+        settings = [None if version is None else opened[version.id] for version in self.versions]
         pages: list[BoundPage] = []
-        for index, directory in enumerate(settings):
-            if directory is not None:
-                image = directory / (self.versions[index].renditions or Renditions()).full
+        for index, (version, directory) in enumerate(zip(self.versions, settings, strict=True)):
+            if version is not None and directory is not None:
+                image = directory / (version.renditions or Renditions()).full
                 pages.append(
                     BoundPage(
                         setting=directory / Rendition.SETTING, image=image, document=directory / Rendition.DOCUMENT
@@ -137,8 +130,8 @@ class SetPages:
         return pages
 
     @staticmethod
-    def _version(page: Page, record: PageStage | None, head: PageVersion | None, position: int) -> PageVersion:
-        """Take the current version of Typesetting of a page, which an edition binds while it is up to date.
+    def _version(page: Page, record: PageStage | None, head: PageVersion | None) -> PageVersion | None:
+        """Take the current version of Typesetting of a page while it is up to date, which the page is bound from.
 
         :param page: The page.
         :type page: Page
@@ -146,19 +139,15 @@ class SetPages:
         :type record: PageStage | None
         :param head: The current version of Typesetting of the page, or None for a page the stage has no result of.
         :type head: PageVersion | None
-        :param position: The position of the page in the book, from 1, which the reason of a refusal names.
-        :type position: int
-        :returns: The version.
-        :rtype: PageVersion
-        :raises ConflictError: If the page is not set, or its setting is out of date or failed.
+        :returns: The version, or None for a leaf and a page that is not set, or whose setting is out of date or
+                  failed, which are bound as empty pages.
+        :rtype: PageVersion | None
         """
-        if record is not None and record.state in NOT_BOUND:
-            raise ConflictError(NOT_BOUND[record.state].format(position=position))
-        if head is None or head.state is not VersionState.READY or head.scale is not VersionScale.FULL:
-            raise ConflictError(NOT_SET.format(position=position))
-        if not page.is_leaf and VersionData.SET_LINES not in head.data:
-            raise ConflictError(NOT_SET.format(position=position))
-        return head
+        if page.is_leaf or head is None or (record is not None and record.state in UNBOUND_STATES):
+            return None
+        if head.state is not VersionState.READY or head.scale is not VersionScale.FULL:
+            return None
+        return head if VersionData.SET_LINES in head.data else None
 
 
 @frozen(kw_only=True)
@@ -182,8 +171,7 @@ class Binding:
         :type repos: BookRepositories
         :returns: The set pages, the description and the numbering.
         :rtype: Binding
-        :raises ConflictError: If the book keeps no page, or a page it keeps is not set, or its setting is out of date
-                               or failed.
+        :raises ConflictError: If no page the book keeps is set as it is now.
         """
         content = BookContent(repos)
         return cls(pages=SetPages.read(content), details=content.record.details, labeling=content.pages.labeling())
@@ -240,8 +228,7 @@ class Editions:
         :type edition_format: EditionFormat
         :returns: The queued job, which waits behind the jobs of the book that are queued or running.
         :rtype: Job
-        :raises ConflictError: If the book keeps no page, or a page it keeps is not set, or its setting is out of date
-                               or failed.
+        :raises ConflictError: If no page the book keeps is set as it is now.
         """
         await book.read(lambda repos: SetPages.read(BookContent(repos)))
         return await self._starter.enqueue(book, JobKind.BIND_EDITION, EditionBinding(format=edition_format))
@@ -284,7 +271,7 @@ class Editions:
         :type job: Job
         :param control: What the job reports through.
         :type control: JobControl
-        :returns: How the job ended: failed with the reason when a page is not set, else succeeded.
+        :returns: How the job ended: failed with the reason when no page is set, else succeeded.
         :rtype: JobEnd
         :raises JobCancelledError: If the job was cancelled.
         """
@@ -335,8 +322,8 @@ class Editions:
         async with contextlib.AsyncExitStack() as stack:
             opened = {
                 version.id: await stack.enter_async_context(book.assets.readable(BookKeys.version_directory(version)))
-                for index, version in enumerate(pages.versions)
-                if index not in pages.leaves
+                for version in pages.versions
+                if version is not None
             }
             async with book.assets.writable(key) as target:
                 identifier = IDENTIFIER.format(name=book.dir_name)

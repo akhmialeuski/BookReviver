@@ -10716,6 +10716,10 @@
             "type": "integer",
             "title": "Pages"
           },
+          "set_pages": {
+            "type": "integer",
+            "title": "Set Pages"
+          },
           "current": {
             "type": "boolean",
             "title": "Current"
@@ -10727,10 +10731,11 @@
           "built_at",
           "size_bytes",
           "pages",
+          "set_pages",
           "current"
         ],
         "title": "EditionSchema",
-        "description": "The last edition of a format the book was bound in.\n\n:ivar format: The format of the file.\n:ivar built_at: When the edition was bound.\n:ivar size_bytes: Size of the file in bytes.\n:ivar pages: The number of pages of the file.\n:ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out."
+        "description": "The last edition of a format the book was bound in.\n\n:ivar format: The format of the file.\n:ivar built_at: When the edition was bound.\n:ivar size_bytes: Size of the file in bytes.\n:ivar pages: The number of pages of the file.\n:ivar set_pages: The number of pages of the file bound from their setting, the others being empty, not set yet.\n:ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out."
       },
       "EditorKind": {
         "type": "string",

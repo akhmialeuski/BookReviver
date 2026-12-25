@@ -6,8 +6,9 @@ centred, as ``PageSetter`` works out. The page keeps the size of its paper, so a
 its lines, its line breaks and its page numbers, and the numbering of the paper book still names its pages.
 
 The body type is one size for the book. A page measures the size its lines fit, and the book takes the median of
-what its pages measured for the step whose ``type_size`` is 0, as ``TypesetBook`` works out. A page whose type differs
-from it by more than ``OWN_TYPE_SHARE``, such as a preface in larger type or notes in smaller, keeps its own size.
+what its pages measured for the step whose ``type_size`` is 0, as ``TypesetBook`` works out. Every page is set in it,
+and a block of lines in a type far from it, such as notes in smaller type or a preface in larger, keeps its own size,
+as ``PageSetter`` sets it.
 
 What the page prints apart from its lines is cut from the page and shown where it was, as ``leftover_regions`` finds
 it: pictures, ornaments and rules, and any word the text lacks, which so stays on the set page as printed.
@@ -61,8 +62,6 @@ NO_TEXT: str = 'The page has no text to set. Run the Recognition stage on it fir
 # The size the book leaves to the median of its pages, and the largest size of the body type a step may be given
 BOOK_TYPE_SIZE: float = 0.0
 MAX_TYPE_SIZE: float = 72.0
-# A page keeps its own body type when it differs from the body type of the book by more than this share of it
-OWN_TYPE_SHARE: float = 0.08
 # The body type of a page without a line of a few words in a book that has not measured one either, in points
 FALLBACK_BODY_SIZE: float = 10.0
 # The resolution of a page that records none, which only sets the size of its paper
@@ -92,7 +91,7 @@ class TypesetParams(Params):
         le=MAX_TYPE_SIZE,
         allow_inf_nan=False,
         title='Body type, pt',
-        description='Zero takes the size the lines of the book fit. Pages in a type of their own keep it.',
+        description='Zero takes the size the lines of the book fit. Notes and headings far from it keep their own.',
     )
     pictures: bool = Field(
         default=True,
@@ -149,8 +148,6 @@ class TypesetPage(ModelProcessor):
         """
         if given <= BOOK_TYPE_SIZE:
             return measured or FALLBACK_BODY_SIZE
-        if measured is not None and abs(measured - given) > OWN_TYPE_SHARE * given:
-            return measured
         return given
 
 

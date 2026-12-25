@@ -10,14 +10,17 @@ face a little narrower than the one printed leaves it where it was.
 The size of the body type is the size at which the lines of the page fill their frames. Each line of a few words is
 measured: its frame over its width at one point is the largest size it fits at. A justified line had its spaces
 stretched, so it fits a size a little larger than it was printed in, while a line set flush left fits the size it was
-printed in. The low quantile of these sizes is the body type of the page, which the lines of most of the book agree
-on. A block of lines, such as a paragraph or a note, is measured the same way, and is set in the body type when it fits
-within a share of it and in its own size otherwise, which keeps a heading large and a note small. No line is set larger
+printed in. The sizes are grouped by the share of one another a block snaps within, and the low quantile of the
+group most lines fall into is the body type of the page, so notes in smaller type below the text, or caught in the
+same block as it, leave the body type as it is. A block of lines, such as a paragraph or a note, is measured the same
+way, and is set in the body type when it fits within that share of it and in its own size otherwise, which keeps a
+heading large and a note small. No line is set larger
 than it fits, so no line runs out of its frame. A justified line that fits a size much larger than its block lacks
 some of the words printed in its frame, since the spaces between its words would have to be wider than a printer sets
 them, so it is set flush left and counted, and the page is marked for a look.
 """
 
+from bisect import bisect_right
 from statistics import median, quantiles
 from typing import TYPE_CHECKING
 
@@ -37,7 +40,8 @@ MIN_BODY_WORDS: int = 3
 # The share of the sizes of the measured lines below which the body type lies, and the number of shares it is one of
 BODY_QUANTILE: int = 1
 BODY_QUANTILES: int = 4
-# A block is set in the body type when the size its lines fit is within this share of it
+# A block is set in the body type when the size its lines fit is within this share of it, and the lines whose sizes lie
+# within this share of the smallest of them are one group of the same type
 BODY_SNAP: float = 0.12
 # A justified line that fits a size larger than its block by more than this share has gaps too wide for spaces between
 # its words, so its text lacks some of the words printed in its frame, and it is set flush left and marked
@@ -123,19 +127,25 @@ class PageSetter:
         return SetLines(lines=tuple(set_lines), loose=loose)
 
     def _low_size(self, members: Iterable[int]) -> float | None:
-        """Take the low quantile of the sizes some lines of a few words fit, which is the size they are printed in.
+        """Take the size most of some lines of a few words are printed in.
+
+        The sizes are taken in groups that each start at one of them and reach a ``BODY_SNAP`` share above it, and the
+        group with the most lines, the lowest one of a tie, is the type most lines are printed in. Its low quantile is
+        the size, since a justified line fits a little more than it was printed in.
 
         :param members: Positions of the lines among the lines of the page.
         :type members: Iterable[int]
         :returns: The size in points, or None when none of the lines has a few words.
         :rtype: float | None
         """
-        sizes = [self.fits[index] for index in members if len(self.lines[index].words) >= MIN_BODY_WORDS]
+        sizes = sorted(self.fits[index] for index in members if len(self.lines[index].words) >= MIN_BODY_WORDS)
         if not sizes:
             return None
-        if len(sizes) == 1:
-            return sizes[0]
-        return quantiles(sizes, n=BODY_QUANTILES, method='inclusive')[BODY_QUANTILE - 1]
+        groups = [sizes[start : bisect_right(sizes, size * (1 + BODY_SNAP))] for start, size in enumerate(sizes)]
+        group = max(groups, key=len)
+        if len(group) == 1:
+            return group[0]
+        return quantiles(group, n=BODY_QUANTILES, method='inclusive')[BODY_QUANTILE - 1]
 
     @staticmethod
     def _snapped(size: float | None, body_size: float) -> float:

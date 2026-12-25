@@ -1009,6 +1009,7 @@ export type EditionFormat = 'pdf' | 'epub';
  * :ivar built_at: When the edition was bound.
  * :ivar size_bytes: Size of the file in bytes.
  * :ivar pages: The number of pages of the file.
+ * :ivar set_pages: The number of pages of the file bound from their setting, the others being empty, not set yet.
  * :ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out.
  */
 export type EditionSchema = {
@@ -1025,6 +1026,10 @@ export type EditionSchema = {
      * Pages
      */
     pages: number;
+    /**
+     * Set Pages
+     */
+    set_pages: number;
     /**
      * Current
      */

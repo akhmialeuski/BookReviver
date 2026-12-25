@@ -28,6 +28,7 @@ class EditionSchema(ResponseModel):
     :ivar built_at: When the edition was bound.
     :ivar size_bytes: Size of the file in bytes.
     :ivar pages: The number of pages of the file.
+    :ivar set_pages: The number of pages of the file bound from their setting, the others being empty, not set yet.
     :ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out.
     """
 
@@ -35,6 +36,7 @@ class EditionSchema(ResponseModel):
     built_at: datetime
     size_bytes: int
     pages: int
+    set_pages: int
     current: bool
 
     @classmethod
@@ -52,5 +54,6 @@ class EditionSchema(ResponseModel):
             built_at=edition.built_at,
             size_bytes=edition.size_bytes,
             pages=len(edition.versions),
+            set_pages=edition.set_pages,
             current=status.current,
         )

@@ -18,7 +18,8 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  * The edition of the book under the run of the Typesetting stage: a button for each format that binds the pages kept in
  * the book, as they are set now, into one file, and the link that downloads the last edition of that format.
  *
- * The server refuses to bind while a page kept in the book is not set or its setting is out of date, and the reason is
+ * A page not set yet, or whose setting is out of date, is bound as an empty page, so part of the book can be looked at,
+ * and the details say how many pages were set. The server refuses to bind until one page is set, and the reason is
  * shown under the buttons. An edition bound before a page was set again or left out stays downloadable and says it is
  * behind. The buttons wait while a binding is queued or running, and the list follows the end of the job through the
  * change of the book it makes.
@@ -81,6 +82,7 @@ export function EditionControls({ bookId }: { bookId: string }): React.JSX.Eleme
                 >
                   {labels.details(
                     edition.pages,
+                    edition.set_pages,
                     formatBytes(edition.size_bytes),
                     formatDateTime(edition.built_at),
                   )}

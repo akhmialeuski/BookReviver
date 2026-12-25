@@ -1,8 +1,9 @@
 """The editions of a book: the book set anew in type and bound into one file of a format a reader opens.
 
 An edition is bound from the versions the Typesetting stage made of the pages kept in the book, in book order, one
-page of the file for each of them. The book keeps the last edition of each format, with the versions it was bound
-from, so it tells when the pages were set again after it and the edition no longer shows them.
+page of the file for each page, which is empty for a page not set. The book keeps the last edition of each format,
+with the versions it was bound from, so it tells when the pages were set again after it and the edition no longer
+shows them.
 """
 
 from typing import TYPE_CHECKING
@@ -36,7 +37,8 @@ class Edition:
     :ivar format: The format of the file.
     :ivar built_at: When the edition was bound.
     :ivar size_bytes: Size of the file in bytes.
-    :ivar versions: The versions of the Typesetting stage the pages of the file were bound from, in book order.
+    :ivar versions: The versions of the Typesetting stage the pages of the file were bound from, in book order, with
+                    None for an empty page.
     :ivar digest: Digest of the description and the numbering of the book the file was bound with, which tells a change
                   of either since.
     """
@@ -45,8 +47,13 @@ class Edition:
     format: EditionFormat
     built_at: datetime
     size_bytes: int = field(validator=validators.gt(0))
-    versions: tuple[PageVersionId, ...] = field(validator=validators.min_len(1))
+    versions: tuple[PageVersionId | None, ...] = field(validator=validators.min_len(1))
     digest: str = field(validator=validators.min_len(1))
+
+    @property
+    def set_pages(self) -> int:
+        """The number of pages of the file bound from a setting, the rest being empty."""
+        return sum(version is not None for version in self.versions)
 
 
 @frozen(kw_only=True)

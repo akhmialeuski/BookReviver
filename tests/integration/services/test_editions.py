@@ -229,16 +229,48 @@ class TestEditions:
         expect(all(status.current and status.edition.size_bytes > 0 for status in statuses))
         assert_expectations()
 
-    async def test_a_book_with_a_page_not_set_is_not_bound(self, fx_set_kit: ProcessingKit) -> None:
-        """Refuse to bind a book whose Typesetting stage has not run on a page kept in it.
+    async def test_a_book_with_no_page_set_is_not_bound(self, fx_set_kit: ProcessingKit) -> None:
+        """Refuse to bind a book whose Typesetting stage has run on no page kept in it.
 
         :param fx_set_kit: What the processing services of the test share.
         :type fx_set_kit: ProcessingKit
         """
         actor, book_id, _ = await seeded(fx_set_kit)
 
-        with pytest.raises(ConflictError, match='page 1 is not set'):
+        with pytest.raises(ConflictError, match='No page kept in the book is set'):
             await fx_set_kit.editions.start(open_for(actor, book_id), EditionFormat.PDF)
+
+    async def test_part_of_the_book_is_bound_with_the_pages_not_set_left_empty(self, fx_set_kit: ProcessingKit) -> None:
+        """Bind a book set on one of its pages, with an empty page for the other, and count the pages set.
+
+        :param fx_set_kit: What the processing services of the test share.
+        :type fx_set_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seeded(fx_set_kit)
+        await run_stage(fx_set_kit, actor, book_id, StageRun(stage=Stage.TYPESETTING, page_ids=(pages[1].id,)))
+
+        written = await bound(fx_set_kit, actor, book_id, EditionFormat.PDF)
+
+        [status] = await fx_set_kit.editions.editions(open_for(actor, book_id))
+        expect(written[PAGES_KEY] == [[], [SECOND_IMAGE.decode()]])
+        expect((len(status.edition.versions), status.edition.set_pages) == (2, 1))
+        expect(status.current)
+        assert_expectations()
+
+    async def test_a_page_set_after_binding_leaves_the_edition_behind(self, fx_set_kit: ProcessingKit) -> None:
+        """Tell an edition of part of the book that no longer shows the book once another page is set.
+
+        :param fx_set_kit: What the processing services of the test share.
+        :type fx_set_kit: ProcessingKit
+        """
+        actor, book_id, pages = await seeded(fx_set_kit)
+        await run_stage(fx_set_kit, actor, book_id, StageRun(stage=Stage.TYPESETTING, page_ids=(pages[1].id,)))
+        await bound(fx_set_kit, actor, book_id, EditionFormat.PDF)
+
+        await run_stage(fx_set_kit, actor, book_id, StageRun(stage=Stage.TYPESETTING, page_ids=(pages[0].id,)))
+
+        statuses = await fx_set_kit.editions.editions(open_for(actor, book_id))
+        assert [status.current for status in statuses] == [False]
 
     async def test_a_page_left_out_after_binding_leaves_the_edition_behind(self, fx_set_kit: ProcessingKit) -> None:
         """Tell an edition that no longer shows the pages of the book once a page is left out of the book.
@@ -298,8 +330,8 @@ class TestEditions:
             async with fx_set_kit.editions.opened(open_for(actor, book_id), EditionFormat.EPUB):
                 pass
 
-    async def test_a_job_whose_page_went_out_of_date_fails(self, fx_set_kit: ProcessingKit) -> None:
-        """Fail the binding job, with the reason, when a page is no longer set by the time it runs.
+    async def test_a_page_added_before_the_job_runs_is_bound_empty(self, fx_set_kit: ProcessingKit) -> None:
+        """Bind the book as it is when the job runs, with an empty page for a page added after it was put.
 
         :param fx_set_kit: What the processing services of the test share.
         :type fx_set_kit: ProcessingKit
@@ -312,10 +344,9 @@ class TestEditions:
 
         await fx_set_kit.work_queue()
 
-        ended = book.jobs.get(job.id)
-        expect(ended.state is JobState.FAILED)
-        expect('page 3 is not set' in (ended.error or ''))
-        expect(await fx_set_kit.editions.editions(book) == [])
+        [status] = await fx_set_kit.editions.editions(book)
+        expect(book.jobs.get(job.id).state is JobState.SUCCEEDED)
+        expect((len(status.edition.versions), status.edition.set_pages) == (3, 2))
         assert_expectations()
 
     async def test_a_new_title_leaves_the_edition_behind(self, fx_set_kit: ProcessingKit) -> None:
