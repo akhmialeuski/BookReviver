@@ -244,6 +244,7 @@ describe('RecipeBar', () => {
       render(
         processing({
           dirty: true,
+          savable: false,
           refused: [
             {
               stepId: 'step-0',
@@ -265,6 +266,7 @@ describe('RecipeBar', () => {
       render(
         processing({
           dirty: true,
+          savable: false,
           missing: [{ processor_key: 'geometry.normalize', reason }],
         }),
       );
@@ -274,7 +276,7 @@ describe('RecipeBar', () => {
     });
 
     it('does not let a value outside its limits be saved', () => {
-      render(processing({ dirty: true, valid: false }));
+      render(processing({ dirty: true, valid: false, savable: false }));
 
       expect(byId('recipe-save')?.disabled).toBe(true);
       expect(container.textContent).toContain('A value is outside its limits');

@@ -12,7 +12,8 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  * differs from the saved recipe.
  *
  * It says first how many pages the save makes out of date, and refuses to save a draft whose values do not fit or whose
- * order the usual order refuses. Nothing else writes the recipe.
+ * order the usual order refuses, or which goes without a step every recipe of the stage keeps while the order is the
+ * usual one. Nothing else writes the recipe.
  */
 
 const labels = MESSAGES.processing;
@@ -53,12 +54,7 @@ export function RecipeSaveBar({
           <Button
             size="sm"
             title={labels.save.saveHint}
-            disabled={
-              !processing.valid ||
-              processing.refused.length > 0 ||
-              processing.missing.length > 0 ||
-              save.isPending
-            }
+            disabled={!processing.savable || save.isPending}
             data-testid="recipe-save"
             onClick={() =>
               save.mutate({
@@ -88,7 +84,7 @@ export function RecipeSaveBar({
           {labels.steps.order.blocked}
         </p>
       )}
-      {processing.missing.map((step) => (
+      {(processing.orderMode === 'free' ? [] : processing.missing).map((step) => (
         <p
           key={step.processor_key}
           className="text-sm text-destructive"

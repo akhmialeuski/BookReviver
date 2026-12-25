@@ -8,8 +8,9 @@ recipe of text pages, and a stage with no template of text pages has no recipe a
 Every step is checked before it is saved: its processor must exist, belong to the stage of the recipe, and accept its
 parameters, which are stored in the form ``validate_params`` returns, defaults filled in, so two recipes that differ in
 spelling alone are equal and give the same page versions. The order of the steps is checked too, by ``RecipeOrder``: a
-step that stands where its processor cannot work is refused unless the draft asks for the free order, and one that
-stands off its usual place is saved, and the routes report it through ``RecipeOrder.issues``.
+step that stands where its processor cannot work, and a draft without a switched-on step every recipe of the stage
+keeps, are refused unless the draft asks for the free order, and a step that stands off its usual place is saved, and
+the routes report it through ``RecipeOrder.issues`` and ``RecipeOrder.missing``.
 
 The work of a transaction is synchronous and cannot await, so what a work needs from the book of recipes is synchronous
 and takes the ``BookRepositories`` of its transaction: ``get``, ``rewrite`` and ``find_step``, with ``template_draft``,
@@ -324,8 +325,9 @@ class RecipeBook:
         :type stage: Stage
         :param steps: The steps as a user gave them.
         :type steps: Sequence[Step]
-        :param order: Whether a step that stands where it cannot work is refused or only warned of. Steps that were
-                      stored before, or that are only previewed, are checked in the free order.
+        :param order: Whether a step that stands where it cannot work, and a step every recipe of the stage keeps that
+                      the steps go without, are refused or only warned of. Steps that were stored before, or that are
+                      only previewed, are checked in the free order.
         :type order: OrderMode
         :returns: The steps with the defaults of each processor filled in.
         :rtype: tuple[Step, ...]
@@ -376,7 +378,8 @@ class RecipeBook:
         :param step: The step with its new type and the parameters it starts the type with, which the defaults of the
                      processor fill out.
         :type step: Step
-        :param order: Whether a step that would stand where it cannot work is refused or only warned of.
+        :param order: Whether a type that would stand where it cannot work, or take the place of the step every recipe
+                      of the stage keeps, is refused or only warned of.
         :type order: OrderMode
         :returns: The step with its checked parameters.
         :rtype: Step

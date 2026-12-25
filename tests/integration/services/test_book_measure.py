@@ -667,8 +667,10 @@ class TestMeasureBook:
             for kind in RecipeKind
         ]
         page = await placed_page(fx_cv_kit, book_id, recipes[0], FIRST_KEY, block_data(300, 600, 30))
+
         job = await measure(fx_cv_kit, actor, book_id)
         record = await geometry_record(book_id, page, databases=fx_cv_kit.databases)
+
         expect(job.state is JobState.FAILED)
         expect(job.error == NO_MEASURING_STEP)
         expect(record.state is StageState.FRESH)

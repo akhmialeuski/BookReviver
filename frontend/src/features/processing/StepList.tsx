@@ -258,6 +258,15 @@ export function StepList({
           )}
         </StepSorter>
       )}
+      {(processing.orderMode === 'free' ? processing.missing : []).map((step) => (
+        <p
+          key={step.processor_key}
+          className="text-sm text-status-attention"
+          data-testid="recipe-step-missing-free"
+        >
+          {labels.order.missingFree(step.reason)}
+        </p>
+      ))}
       {processing.orderIssues.size === 0 ? null : (
         <Button
           variant="outline"

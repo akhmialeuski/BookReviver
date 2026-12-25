@@ -499,10 +499,10 @@ export const listRecipesApiV1BooksBookIdStagesStageRecipesGet = <ThrowOnError ex
  * Replace the steps of a recipe of a stage, which marks the pages it processed stale.
  *
  * No page is processed again by this request; the stage is run by ``POST .../run``. A step whose processor is unknown
- * or of another stage, or whose parameters do not fit, answers 422, and so does a step that stands where it cannot
- * work, unless the body asks for the free order. A step that stands off its usual place is saved and named in the
- * answer. A step the recipe keeps under another processor answers 409: its type is replaced by
- * ``PUT .../steps/{step_id}/type``.
+ * or of another stage, or whose parameters do not fit, answers 422, and so do a step that stands where it cannot work
+ * and a recipe without a switched-on step every recipe of the stage keeps, unless the body asks for the free order.
+ * A step that stands off its usual place is saved and named in the answer. A step the recipe keeps under another
+ * processor answers 409: its type is replaced by ``PUT .../steps/{step_id}/type``.
  */
 export const putRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPut = <ThrowOnError extends boolean = false>(options: Options<PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutData, ThrowOnError>): RequestResult<PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutResponses, PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutErrors, ThrowOnError> => (options.client ?? client).put<PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutResponses, PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}',
@@ -523,9 +523,9 @@ export const putRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPut = <ThrowOnEr
  * the edits and the values the pages keep for that type. The history of every page that keeps a setting or an edit of
  * the step under either type gains the replacement, as one batch whose undo brings the earlier type back. The pages
  * that run the step are marked stale and none is processed. A processor that is unknown or of another stage answers
- * 422, and so does one that would stand where it cannot work, unless the body asks for the free order. A step the
- * recipe does not hold answers 404. A recipe saved with another processor for a step it keeps answers 409, so this is
- * the one way to change a type.
+ * 422, and so does one that would stand where it cannot work or take the place of the step every recipe of the stage
+ * keeps, unless the body asks for the free order. A step the recipe does not hold answers 404. A recipe saved with
+ * another processor for a step it keeps answers 409, so this is the one way to change a type.
  */
 export const replaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePut = <ThrowOnError extends boolean = false>(options: Options<ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutData, ThrowOnError>): RequestResult<ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutResponses, ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutErrors, ThrowOnError> => (options.client ?? client).put<ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutResponses, ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/steps/{step_id}/type',
@@ -697,8 +697,9 @@ export const listProfilesApiV1BooksBookIdRecipeProfilesGet = <ThrowOnError exten
  *
  * Save the steps of a recipe as a profile of the book.
  *
- * A step whose processor is unknown or of another stage, or whose parameters do not fit, answers 422, and so does a
- * step that stands where it cannot work, unless the body asks for the free order.
+ * A step whose processor is unknown or of another stage, or whose parameters do not fit, answers 422, and so do a
+ * step that stands where it cannot work and steps without a switched-on step every recipe of the stage keeps, unless
+ * the body asks for the free order.
  */
 export const createProfileApiV1BooksBookIdRecipeProfilesPost = <ThrowOnError extends boolean = false>(options: Options<CreateProfileApiV1BooksBookIdRecipeProfilesPostData, ThrowOnError>): RequestResult<CreateProfileApiV1BooksBookIdRecipeProfilesPostResponses, CreateProfileApiV1BooksBookIdRecipeProfilesPostErrors, ThrowOnError> => (options.client ?? client).post<CreateProfileApiV1BooksBookIdRecipeProfilesPostResponses, CreateProfileApiV1BooksBookIdRecipeProfilesPostErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/recipe-profiles',
@@ -716,8 +717,9 @@ export const createProfileApiV1BooksBookIdRecipeProfilesPost = <ThrowOnError ext
  *
  * The file is checked as a saved profile is. A file of the first version is read as well, and the condition its
  * steps name is dropped. A file of another version of the format, a step whose parameters do not
- * fit, and a step that stands where it cannot work, unless the file asks for the free order, answer 422, and so does
- * a file that needs a processor that is not installed, which the answer names.
+ * fit, a step that stands where it cannot work and steps without a switched-on step every recipe of the stage keeps,
+ * unless the file asks for the free order, answer 422, and so does a file that needs a processor that is not
+ * installed, which the answer names.
  */
 export const importProfileApiV1BooksBookIdRecipeProfilesImportPost = <ThrowOnError extends boolean = false>(options: Options<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostData, ThrowOnError>): RequestResult<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostResponses, ImportProfileApiV1BooksBookIdRecipeProfilesImportPostErrors, ThrowOnError> => (options.client ?? client).post<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostResponses, ImportProfileApiV1BooksBookIdRecipeProfilesImportPostErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/recipe-profiles/import',
@@ -769,8 +771,9 @@ export const renameProfileApiV1BooksBookIdRecipeProfilesProfileIdPatch = <ThrowO
  * Replace the name, the steps and the order of a profile, which is how a book saves its changes to its profile.
  *
  * The stage stays. The recipes made from the profile are not changed. A step whose processor is
- * unknown or of another stage, or whose parameters do not fit, answers 422, and so does a step that stands where it
- * cannot work, unless the body asks for the free order.
+ * unknown or of another stage, or whose parameters do not fit, answers 422, and so do a step that stands where it
+ * cannot work and steps without a switched-on step every recipe of the stage keeps, unless the body asks for the
+ * free order.
  */
 export const putProfileApiV1BooksBookIdRecipeProfilesProfileIdPut = <ThrowOnError extends boolean = false>(options: Options<PutProfileApiV1BooksBookIdRecipeProfilesProfileIdPutData, ThrowOnError>): RequestResult<PutProfileApiV1BooksBookIdRecipeProfilesProfileIdPutResponses, PutProfileApiV1BooksBookIdRecipeProfilesProfileIdPutErrors, ThrowOnError> => (options.client ?? client).put<PutProfileApiV1BooksBookIdRecipeProfilesProfileIdPutResponses, PutProfileApiV1BooksBookIdRecipeProfilesProfileIdPutErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/recipe-profiles/{profile_id}',

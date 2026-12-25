@@ -29,7 +29,11 @@ if TYPE_CHECKING:
 
 
 class RecipeOrder:
-    """Finds the steps of a recipe that stand off their processors' places, and refuses the impossible ones."""
+    """Finds the steps of a recipe that stand off their processors' places or that it goes without, and refuses them.
+
+    A step where it cannot work and a step every recipe of the stage keeps that the recipe goes without are refused in
+    the usual order, and a step off its usual place only reported.
+    """
 
     def __init__(self, processors: ProcessorCatalog) -> None:
         """Read the rules from the specs of a catalogue.
@@ -112,7 +116,7 @@ class RecipeOrder:
         self._refuse(self.issues(steps), self.missing(stage, steps))
 
     def enforce_change(self, stage: Stage, before: Sequence[Step], after: Sequence[Step], order: OrderMode) -> None:
-        """Refuse a change of the steps of a recipe that puts a step where it cannot work, unless the order is free.
+        """Refuse a change that puts a step where it cannot work or drops a step every recipe keeps, unless free.
 
         A required place the steps already break before the change is not counted, nor a required step they already go
         without, so a recipe saved in the free order can still be changed in the usual one, and only a change that makes

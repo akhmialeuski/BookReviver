@@ -360,8 +360,10 @@ class TestKeptSteps:
         """
         url = await recipe_url(fx_client, fx_book)
         kept = await fx_client.put(url, json=body_of(FAKE_KEY, KEPT_KEY))
+
         refused = await fx_client.put(url, json={'steps': steps})
         read = await recipe_of(fx_client, fx_book)
+
         expect(RecipeSchema.model_validate_json(kept.content).missing_steps == [])
         expect(refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT)
         expect(refused.json()[DETAIL] == KEPT_REASON)

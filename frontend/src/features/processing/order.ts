@@ -190,9 +190,25 @@ export function refusalOfType(
 }
 
 /**
+ * Tell whether giving a step another processor would leave the draft without a step every recipe of the stage keeps,
+ * which it had. A kept step the draft already goes without is not counted, as the server does not count it.
+ */
+function losesKeptStep(
+  steps: readonly StepDraft[],
+  catalogue: readonly ProcessorSchema[],
+  id: string,
+  processor: ProcessorSchema,
+): boolean {
+  const before = new Set(missingSteps(steps, catalogue).map((entry) => entry.processor_key));
+  return missingSteps(retypeStep(steps, id, processor), catalogue).some(
+    (entry) => !before.has(entry.processor_key),
+  );
+}
+
+/**
  * List the processors a step may take as its type where it stands, which are those the server accepts there: every
- * processor of the stage in the free order, and in the usual order those that break no required place the draft keeps.
- * The type the step has is listed whatever its place.
+ * processor of the stage in the free order, and in the usual order those that break no required place the draft keeps
+ * and leave it a step of every processor each recipe keeps. The type the step has is listed whatever its place.
  *
  * @param steps The draft.
  * @param catalogue The processors of the stage.
@@ -210,7 +226,8 @@ export function typesAt(
     (processor) =>
       mode === 'free' ||
       processor.key === current ||
-      refusalOfType(steps, catalogue, id, processor) === undefined,
+      (refusalOfType(steps, catalogue, id, processor) === undefined &&
+        !losesKeptStep(steps, catalogue, id, processor)),
   );
 }
 

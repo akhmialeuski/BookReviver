@@ -3391,7 +3391,7 @@
           "processing"
         ],
         "summary": "Put Recipe",
-        "description": "Replace the steps of a recipe of a stage, which marks the pages it processed stale.\n\nNo page is processed again by this request; the stage is run by ``POST .../run``. A step whose processor is unknown\nor of another stage, or whose parameters do not fit, answers 422, and so does a step that stands where it cannot\nwork, unless the body asks for the free order. A step that stands off its usual place is saved and named in the\nanswer. A step the recipe keeps under another processor answers 409: its type is replaced by\n``PUT .../steps/{step_id}/type``.",
+        "description": "Replace the steps of a recipe of a stage, which marks the pages it processed stale.\n\nNo page is processed again by this request; the stage is run by ``POST .../run``. A step whose processor is unknown\nor of another stage, or whose parameters do not fit, answers 422, and so do a step that stands where it cannot work\nand a recipe without a switched-on step every recipe of the stage keeps, unless the body asks for the free order.\nA step that stands off its usual place is saved and named in the answer. A step the recipe keeps under another\nprocessor answers 409: its type is replaced by ``PUT .../steps/{step_id}/type``.",
         "operationId": "put_recipe_api_v1_books__book_id__stages__stage__recipes__recipe_id__put",
         "parameters": [
           {
@@ -3501,7 +3501,7 @@
           "processing"
         ],
         "summary": "Replace Step Type",
-        "description": "Give a step of a recipe another type, in every recipe of the stage that holds the step.\n\nThe step keeps its identifier and its place. Each recipe runs it with the parameters it kept for the new type, or\nthe defaults of the processor, and keeps those of the earlier type, which come back with it, as do the settings,\nthe edits and the values the pages keep for that type. The history of every page that keeps a setting or an edit of\nthe step under either type gains the replacement, as one batch whose undo brings the earlier type back. The pages\nthat run the step are marked stale and none is processed. A processor that is unknown or of another stage answers\n422, and so does one that would stand where it cannot work, unless the body asks for the free order. A step the\nrecipe does not hold answers 404. A recipe saved with another processor for a step it keeps answers 409, so this is\nthe one way to change a type.",
+        "description": "Give a step of a recipe another type, in every recipe of the stage that holds the step.\n\nThe step keeps its identifier and its place. Each recipe runs it with the parameters it kept for the new type, or\nthe defaults of the processor, and keeps those of the earlier type, which come back with it, as do the settings,\nthe edits and the values the pages keep for that type. The history of every page that keeps a setting or an edit of\nthe step under either type gains the replacement, as one batch whose undo brings the earlier type back. The pages\nthat run the step are marked stale and none is processed. A processor that is unknown or of another stage answers\n422, and so does one that would stand where it cannot work or take the place of the step every recipe of the stage\nkeeps, unless the body asks for the free order. A step the recipe does not hold answers 404. A recipe saved with\nanother processor for a step it keeps answers 409, so this is the one way to change a type.",
         "operationId": "replace_step_type_api_v1_books__book_id__stages__stage__recipes__recipe_id__steps__step_id__type_put",
         "parameters": [
           {
@@ -4981,7 +4981,7 @@
           "profiles"
         ],
         "summary": "Create Profile",
-        "description": "Save the steps of a recipe as a profile of the book.\n\nA step whose processor is unknown or of another stage, or whose parameters do not fit, answers 422, and so does a\nstep that stands where it cannot work, unless the body asks for the free order.",
+        "description": "Save the steps of a recipe as a profile of the book.\n\nA step whose processor is unknown or of another stage, or whose parameters do not fit, answers 422, and so do a\nstep that stands where it cannot work and steps without a switched-on step every recipe of the stage keeps, unless\nthe body asks for the free order.",
         "operationId": "create_profile_api_v1_books__book_id__recipe_profiles_post",
         "parameters": [
           {
@@ -5069,7 +5069,7 @@
           "profiles"
         ],
         "summary": "Import Profile",
-        "description": "Save the profile a file holds as a profile of the book.\n\nThe file is checked as a saved profile is. A file of the first version is read as well, and the condition its\nsteps name is dropped. A file of another version of the format, a step whose parameters do not\nfit, and a step that stands where it cannot work, unless the file asks for the free order, answer 422, and so does\na file that needs a processor that is not installed, which the answer names.",
+        "description": "Save the profile a file holds as a profile of the book.\n\nThe file is checked as a saved profile is. A file of the first version is read as well, and the condition its\nsteps name is dropped. A file of another version of the format, a step whose parameters do not\nfit, a step that stands where it cannot work and steps without a switched-on step every recipe of the stage keeps,\nunless the file asks for the free order, answer 422, and so does a file that needs a processor that is not\ninstalled, which the answer names.",
         "operationId": "import_profile_api_v1_books__book_id__recipe_profiles_import_post",
         "parameters": [
           {
@@ -5352,7 +5352,7 @@
           "profiles"
         ],
         "summary": "Put Profile",
-        "description": "Replace the name, the steps and the order of a profile, which is how a book saves its changes to its profile.\n\nThe stage stays. The recipes made from the profile are not changed. A step whose processor is\nunknown or of another stage, or whose parameters do not fit, answers 422, and so does a step that stands where it\ncannot work, unless the body asks for the free order.",
+        "description": "Replace the name, the steps and the order of a profile, which is how a book saves its changes to its profile.\n\nThe stage stays. The recipes made from the profile are not changed. A step whose processor is\nunknown or of another stage, or whose parameters do not fit, answers 422, and so do a step that stands where it\ncannot work and steps without a switched-on step every recipe of the stage keeps, unless the body asks for the\nfree order.",
         "operationId": "put_profile_api_v1_books__book_id__recipe_profiles__profile_id__put",
         "parameters": [
           {
@@ -12817,7 +12817,7 @@
           "steps"
         ],
         "title": "RecipeBody",
-        "description": "The steps of a recipe, for a recipe of a book and for a profile alike.\n\n:ivar steps: Its steps in the order they run, each checked against its processor.\n:ivar order: ``usual`` refuses a step that stands where it cannot work, with the reason as the detail of a 422, and\n             ``free`` saves it and reports it in the answer. A step off its usual place is saved either way."
+        "description": "The steps of a recipe, for a recipe of a book and for a profile alike.\n\n:ivar steps: Its steps in the order they run, each checked against its processor.\n:ivar order: ``usual`` refuses a step that stands where it cannot work, and steps without a switched-on step every\n             recipe of the stage keeps, with the reason as the detail of a 422, and ``free`` saves them and reports\n             them in the answer. A step off its usual place is saved either way."
       },
       "RecipeKind": {
         "type": "string",
@@ -12998,7 +12998,7 @@
           "updated_at"
         ],
         "title": "RecipeSchema",
-        "description": "A recipe: the ordered steps of one stage for one kind of page.\n\n:ivar id: Identifier of the recipe.\n:ivar stage: Stage the recipe processes.\n:ivar kind: Kind of the pages the recipe processes, which is also its name.\n:ivar steps: The steps in the order they run.\n:ivar profile_id: The profile of the book the recipe was made from, or null for a recipe that was not.\n:ivar created_at: When the recipe was created.\n:ivar updated_at: When the recipe was last changed.\n:ivar order_issues: The steps that stand off the place their processors ask for, none for a recipe in its usual\n                    order. A required place appears here only for a recipe saved in the free order.\n:ivar missing_steps: The processors every recipe of the stage keeps a step of, which this one goes without, none\n                     but for a recipe saved in the free order."
+        "description": "A recipe: the ordered steps of one stage for one kind of page.\n\n:ivar id: Identifier of the recipe.\n:ivar stage: Stage the recipe processes.\n:ivar kind: Kind of the pages the recipe processes, which is also its name.\n:ivar steps: The steps in the order they run.\n:ivar profile_id: The profile of the book the recipe was made from, or null for a recipe that was not.\n:ivar created_at: When the recipe was created.\n:ivar updated_at: When the recipe was last changed.\n:ivar order_issues: The steps that stand off the place their processors ask for, none for a recipe in its usual\n                    order. A required place appears here only for a recipe saved in the free order.\n:ivar missing_steps: The processors every recipe of the stage keeps a step of, which this one goes without, none\n                     for a recipe saved in the usual order since the stage asked for them."
       },
       "RejectionReason": {
         "type": "string",
@@ -14009,7 +14009,7 @@
           "processor_key"
         ],
         "title": "StepTypeBody",
-        "description": "The type a step of a recipe is given in place of the one it has.\n\n:ivar processor_key: Key of the processor that becomes the type of the step, which must belong to the stage of the\n                     recipe.\n:ivar order: ``usual`` refuses a type that would stand where it cannot work at the place of the step in a recipe\n             that holds it, with the reason as the detail of a 422, and ``free`` gives it and reports it in the\n             answer."
+        "description": "The type a step of a recipe is given in place of the one it has.\n\n:ivar processor_key: Key of the processor that becomes the type of the step, which must belong to the stage of the\n                     recipe.\n:ivar order: ``usual`` refuses a type that would stand where it cannot work at the place of the step in a recipe\n             that holds it, or that would take the place of the step every recipe of the stage keeps, with the\n             reason as the detail of a 422, and ``free`` gives it and reports it in the answer."
       },
       "StepValuesSchema": {
         "properties": {

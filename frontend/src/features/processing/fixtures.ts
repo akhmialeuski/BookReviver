@@ -709,6 +709,7 @@ export function processing(overrides: Partial<Processing> = {}): Processing {
     orderIssues: new Map(),
     refused: [],
     missing: [],
+    savable: true,
     refusalOf: () => undefined,
     restoreOrder: () => undefined,
     loadSteps: () => undefined,

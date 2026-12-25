@@ -2817,8 +2817,9 @@ export type QuadSchema = {
  * The steps of a recipe, for a recipe of a book and for a profile alike.
  *
  * :ivar steps: Its steps in the order they run, each checked against its processor.
- * :ivar order: ``usual`` refuses a step that stands where it cannot work, with the reason as the detail of a 422, and
- * ``free`` saves it and reports it in the answer. A step off its usual place is saved either way.
+ * :ivar order: ``usual`` refuses a step that stands where it cannot work, and steps without a switched-on step every
+ * recipe of the stage keeps, with the reason as the detail of a 422, and ``free`` saves them and reports
+ * them in the answer. A step off its usual place is saved either way.
  */
 export type RecipeBody = {
     /**
@@ -2925,7 +2926,7 @@ export type RecipeProfileSchema = {
  * :ivar order_issues: The steps that stand off the place their processors ask for, none for a recipe in its usual
  * order. A required place appears here only for a recipe saved in the free order.
  * :ivar missing_steps: The processors every recipe of the stage keeps a step of, which this one goes without, none
- * but for a recipe saved in the free order.
+ * for a recipe saved in the usual order since the stage asked for them.
  */
 export type RecipeSchema = {
     /**
@@ -3673,8 +3674,8 @@ export type StepSchema = {
  * :ivar processor_key: Key of the processor that becomes the type of the step, which must belong to the stage of the
  * recipe.
  * :ivar order: ``usual`` refuses a type that would stand where it cannot work at the place of the step in a recipe
- * that holds it, with the reason as the detail of a 422, and ``free`` gives it and reports it in the
- * answer.
+ * that holds it, or that would take the place of the step every recipe of the stage keeps, with the
+ * reason as the detail of a 422, and ``free`` gives it and reports it in the answer.
  */
 export type StepTypeBody = {
     /**
