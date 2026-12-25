@@ -280,5 +280,35 @@
       },
       "off": []
     }
+  },
+  "recognition": {
+    "text": {
+      "processor_keys": [
+        "recognition.tesseract"
+      ],
+      "params": {},
+      "off": []
+    },
+    "color-picture": {
+      "processor_keys": [
+        "recognition.tesseract"
+      ],
+      "params": {},
+      "off": []
+    },
+    "bw-picture": {
+      "processor_keys": [
+        "recognition.tesseract"
+      ],
+      "params": {},
+      "off": []
+    },
+    "blank": {
+      "processor_keys": [
+        "recognition.tesseract"
+      ],
+      "params": {},
+      "off": []
+    }
   }
 }

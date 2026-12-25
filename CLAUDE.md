@@ -75,7 +75,7 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   also a `ModelUser`, whose `install_models` downloads every file it can need, which `bookreviver-models` asks of all
   of them so the steps then run without the network.
 - The built-in plugins lie in `plugins/` by group, which is the stage their steps belong to: `split`, `pages`,
-  `geometry`, `layout`, `background`, `cleanup`. A group imports `plugins/kit`, which holds what plugins share, and never another group. Where
+  `geometry`, `layout`, `background`, `cleanup`, `recognition`. A group imports `plugins/kit`, which holds what plugins share, and never another group. Where
   the application needs a plugin for work of its own, such as the image of a page no stage has processed yet, the
   plugin declares a `ProcessorRole` in its spec and the catalogue finds it with `of_role`, so `services` holds no key
   and no version of a plugin. The roles of `ProcessorRole.base()` belong to the base plugins, which are always

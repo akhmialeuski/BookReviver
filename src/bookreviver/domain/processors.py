@@ -65,6 +65,42 @@ class VersionOutput(LabeledStrEnum):
     TEXT = 'text', 'Text'
 
 
+class ModelProvider(LabeledStrEnum):
+    """A service that runs models in the cloud, whose key the settings of the application give the steps that use it."""
+
+    GOOGLE = 'google', 'Google Gemini'
+    ANTHROPIC = 'anthropic', 'Anthropic Claude'
+    OPENAI = 'openai', 'OpenAI'
+
+
+class ModelState(LabeledStrEnum):
+    """Whether a model a step can choose is ready to read with on this machine, and what it lacks when it is not."""
+
+    READY = 'ready', 'Ready'
+    MISSING = 'missing', 'Not installed'
+    NEEDS_KEY = 'needs-key', 'Needs the key of its provider in the settings'
+    NO_SERVER = 'no-server', 'The server that runs local models does not answer'
+
+
+@frozen(kw_only=True)
+class ModelChoice:
+    """One model a step can read with, as the processor of the step lists it.
+
+    :ivar name: Value of the parameter of the step that chooses the model.
+    :ivar title: Name the interface shows.
+    :ivar state: Whether the model is ready on this machine.
+    """
+
+    name: str = field(validator=validators.min_len(1))
+    title: str = field(validator=validators.min_len(1))
+    state: ModelState
+
+    @property
+    def installable(self) -> bool:
+        """Whether the application can install the model, which it does for a model that is missing only."""
+        return self.state is ModelState.MISSING
+
+
 class WorkerPool(LabeledStrEnum):
     """Class of worker a job needs, which routes it to the right queue."""
 
@@ -215,6 +251,8 @@ class ProcessorSpec:
     :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
     :ivar reading_order: Whether the step finds the blocks of a page in the order they are read, so the editor of its
                          regions draws them and lets the user change them.
+    :ivar model_choice: Whether the step reads with a model the user chooses among several, which the panel of the step
+                        lists with whether each is ready and installs on request.
     """
 
     key: str = field(validator=validators.min_len(1))
@@ -240,6 +278,7 @@ class ProcessorSpec:
     measure: StepMeasure | None = None
     paper_tools: bool = False
     reading_order: bool = False
+    model_choice: bool = False
 
     @property
     def ref(self) -> ProcessorRef:

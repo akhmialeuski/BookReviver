@@ -1,0 +1,172 @@
+"""Read the text of a page with a vision model of a cloud provider, through pydantic-ai.
+
+pydantic-ai asks Google, Anthropic and OpenAI through one interface, retries a request the provider throttles as the
+provider asks, and reports the tokens of a run, so the step holds no client of its own. The key of the provider comes
+from the settings of the application, and a step whose provider has none refuses with the setting to fill in.
+"""
+
+from typing import TYPE_CHECKING, Annotated, override
+
+from pydantic import Field
+from pydantic_ai import Agent, BinaryContent
+from pydantic_ai.exceptions import AgentRunError, UserError
+from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.models.openai import OpenAIResponsesModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.providers.google import GoogleProvider
+from pydantic_ai.providers.openai import OpenAIProvider
+
+from bookreviver.domain.errors import ConflictError, NotFoundError
+from bookreviver.domain.processors import (
+    ModelChoice,
+    ModelProvider,
+    ModelState,
+    ProcessorSpec,
+    VersionOutput,
+    WorkerPool,
+)
+from bookreviver.domain.recognition import CloudModel
+from bookreviver.domain.stages import Stage
+from bookreviver.plugins.kit.base import labelled
+from bookreviver.plugins.kit.models import configured
+from bookreviver.plugins.recognition.reading import UNKNOWN_MODEL
+from bookreviver.plugins.recognition.vision import (
+    BLOCK_MEDIA_TYPE,
+    TRANSCRIPTION_PROMPT,
+    Transcript,
+    VisionParams,
+    VisionReader,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from pydantic_ai.models import Model
+
+    from bookreviver.plugins.recognition.reading import ReadingParams
+
+CLOUD_KEY: str = 'recognition.cloud'
+NO_KEY: str = (
+    'Reading with {model} needs a key of {provider}. Set BOOKREVIVER_PROCESSING__PROVIDER_KEYS__{setting} in the .env '
+    'file of the server and start it again.'
+)
+NOT_INSTALLABLE: str = 'A model of a cloud provider runs at the provider and is not installed. Set its key instead.'
+REFUSED: str = 'The model {model} could not read the block: {error}'
+
+
+class CloudParams(VisionParams):
+    """The parameters of a reading by a model of a cloud provider.
+
+    :ivar model: The model that reads the blocks.
+    """
+
+    model: Annotated[CloudModel, labelled(CloudModel)] = Field(
+        default=CloudModel.GEMINI_FLASH,
+        title='Model',
+        description='The page is sent to the provider block by block. Needs the key of the provider in the settings.',
+    )
+
+
+class CloudReading(VisionReader):
+    """Ask a vision model of a cloud provider for the text of every block of the page."""
+
+    params_model = CloudParams
+    spec = ProcessorSpec(
+        key=CLOUD_KEY,
+        version='1',
+        title='Cloud vision model',
+        summary='Read the text with Gemini, Claude or GPT, which the page is sent to block by block',
+        stage=Stage.RECOGNITION,
+        outputs=frozenset({VersionOutput.TEXT}),
+        parameters=CloudParams.model_json_schema(),
+        pool=WorkerPool.LLM,
+        model_choice=True,
+    )
+
+    @override
+    def chosen(self, params: ReadingParams) -> str:
+        """Name the model the parameters choose.
+
+        :param params: Parameters of the step.
+        :type params: ReadingParams
+        :returns: The name pydantic-ai gives the model.
+        :rtype: str
+        """
+        return CloudParams.model_validate(params.model_dump()).model.value
+
+    @override
+    def transcribe(self, block: bytes, params: ReadingParams) -> Transcript:
+        """Ask the model of the step for the text of a block.
+
+        :param block: The block as a PNG image.
+        :type block: bytes
+        :param params: Parameters of the step.
+        :type params: ReadingParams
+        :returns: The text and the tokens of the run.
+        :rtype: Transcript
+        :raises ConflictError: If the provider has no key in the settings, or refuses or fails the request.
+        """
+        choice = CloudParams.model_validate(params.model_dump()).model
+        agent = Agent(self._model(choice), instructions=TRANSCRIPTION_PROMPT)
+        try:
+            result = agent.run_sync([BinaryContent(data=block, media_type=BLOCK_MEDIA_TYPE)])
+        except (AgentRunError, UserError) as error:
+            raise ConflictError(REFUSED.format(model=choice.label, error=error)) from error
+        return Transcript(text=result.output, tokens=result.usage().total_tokens)
+
+    @override
+    def models(self) -> Sequence[ModelChoice]:
+        """List the models a step can choose, ready when the settings hold the key of their provider.
+
+        :returns: One model for each choice of the parameters.
+        :rtype: Sequence[ModelChoice]
+        """
+        keys = configured(self.settings).provider_keys
+        return [
+            ModelChoice(
+                name=model.value,
+                title=model.label,
+                state=ModelState.READY if keys.get(model.provider) else ModelState.NEEDS_KEY,
+            )
+            for model in CloudModel
+        ]
+
+    @override
+    def install_model(self, name: str, progress: Callable[[int, int], None]) -> None:
+        """Refuse to install a model that runs at its provider.
+
+        :param name: Name of the model.
+        :type name: str
+        :param progress: Not called.
+        :type progress: Callable[[int, int], None]
+        :raises NotFoundError: If no model has that name.
+        :raises ConflictError: Always for a model that exists, since it needs a key and no installation.
+        """
+        if name not in set(CloudModel):
+            raise NotFoundError(UNKNOWN_MODEL.format(key=self.spec.key, name=name))
+        raise ConflictError(NOT_INSTALLABLE)
+
+    def _model(self, choice: CloudModel) -> Model:
+        """Build the model of pydantic-ai with the key of its provider.
+
+        :param choice: The model.
+        :type choice: CloudModel
+        :returns: The model, ready to be asked.
+        :rtype: Model
+        :raises ConflictError: If the settings hold no key of the provider.
+        """
+        key = configured(self.settings).provider_keys.get(choice.provider)
+        if not key:
+            message = NO_KEY.format(model=choice.label, provider=choice.provider.label, setting=choice.provider.name)
+            raise ConflictError(message)
+        builders: dict[ModelProvider, Callable[[str, str], Model]] = {
+            ModelProvider.GOOGLE: lambda name, api_key: GoogleModel(name, provider=GoogleProvider(api_key=api_key)),
+            ModelProvider.ANTHROPIC: lambda name, api_key: AnthropicModel(
+                name, provider=AnthropicProvider(api_key=api_key)
+            ),
+            ModelProvider.OPENAI: lambda name, api_key: OpenAIResponsesModel(
+                name, provider=OpenAIProvider(api_key=api_key)
+            ),
+        }
+        return builders[choice.provider](choice.model_name, key)

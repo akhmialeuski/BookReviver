@@ -203,10 +203,8 @@ class StepRunner:
                 full = policy.full_format(output.color_mode)
                 info = await self._renditions.write(output.image, target, full=full, color_mode=output.color_mode)
                 renditions = Renditions(ready=True, full=info.full)
-            if output.mask is not None:
-                await anyio.to_thread.run_sync(shutil.copyfile, output.mask, target / Rendition.MASK)
-            if output.mesh is not None:
-                await anyio.to_thread.run_sync(shutil.copyfile, output.mesh, target / Rendition.MESH)
+            for made, rendition in output.files():
+                await anyio.to_thread.run_sync(shutil.copyfile, made, target / rendition)
         transform = output.transform
         if output.mesh is not None:
             # The step cannot know where its mesh is stored, so the transform that names the file is made here

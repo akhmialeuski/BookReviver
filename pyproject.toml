@@ -39,7 +39,7 @@ dependencies = [
     "opentelemetry-api==1.45.1",
     "opentelemetry-sdk==1.45.1",
     "pillow==12.3.0",
-    "pydantic==2.13.5",
+    "pydantic==2.14.4",
     "pydantic-settings==2.15.0",
     # The errors of the tokens fastapi-users signs, which the sign-in catches
     "pyjwt==2.15.0",
@@ -49,6 +49,10 @@ dependencies = [
     "sqlalchemy==2.1.4",
     "starlette==1.7.0",
     "tesserocr==2.13.0",
+    # Sends the blocks of a page to a vision model of Google, Anthropic or OpenAI for the step recognition.cloud
+    "pydantic-ai-slim[anthropic,google,openai]==2.84.0",
+    # Talks to the Ollama server that runs and downloads the local vision models of the step recognition.local
+    "ollama==0.6.5",
 ]
 
 [project.scripts]
@@ -81,6 +85,9 @@ bookreviver-models = "bookreviver.app.models:main"
 "layout.blocks" = "bookreviver.plugins.layout.blocks:Layout"
 "background.paper" = "bookreviver.plugins.background.paper:Paper"
 "cleanup.thickness" = "bookreviver.plugins.cleanup.thickness:Thickness"
+"recognition.tesseract" = "bookreviver.plugins.recognition.tesseract:TesseractReading"
+"recognition.cloud" = "bookreviver.plugins.recognition.cloud:CloudReading"
+"recognition.local" = "bookreviver.plugins.recognition.local:LocalReading"
 
 # What develops and checks the project, which uv installs with the project and leaves out of the package. The build
 # backend uv_build is no dependency at all: [build-system] names it, and the build installs it on its own
@@ -190,6 +197,7 @@ ancestors = [
     "bookreviver.plugins.kit",
     "bookreviver.plugins.layout",
     "bookreviver.plugins.pages",
+    "bookreviver.plugins.recognition",
     "bookreviver.plugins.split",
 ]
 

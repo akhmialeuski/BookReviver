@@ -35,6 +35,7 @@ from bookreviver.services.book_measure import BookMeasure
 from bookreviver.services.content_detection import ContentDetector
 from bookreviver.services.edits import EditService
 from bookreviver.services.job_starter import JobStarter, ProcessingConfig
+from bookreviver.services.model_installs import ModelInstalls
 from bookreviver.services.page_history import PageHistoryService
 from bookreviver.services.page_settings import PageSettingsService
 from bookreviver.services.processing import ProcessingService
@@ -210,7 +211,11 @@ class ProcessingKit:
         :rtype: ProcessingService
         """
         return ProcessingService(
-            processors=self.processors, recipes=self.recipes, records=self.records, starter=self.starter
+            processors=self.processors,
+            recipes=self.recipes,
+            records=self.records,
+            starter=self.starter,
+            models=ModelInstalls(processors=self.processors, starter=self.starter),
         )
 
     def profiles(self) -> RecipeProfiles:

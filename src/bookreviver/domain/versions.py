@@ -110,6 +110,10 @@ class VersionData(LabeledStrEnum):
         'margin_pixels_per_mm',
         'Pixels of the full image the step read in a millimetre of the margins of the page',
     )
+    READ_LINES = 'read_lines', 'Number of lines of text a step of Recognition read, whose text the version keeps'
+    DOUBTFUL_WORDS = 'doubtful_words', 'Number of words of the page the step of Recognition read with doubt'
+    LIKELY_WRONG_WORDS = 'likely_wrong_words', 'Number of words of the page the step of Recognition likely misread'
+    MODEL_TOKENS = 'model_tokens', 'Tokens the model of the step read and wrote for the page, which its provider bills'
 
 
 class VersionState(LabeledStrEnum):

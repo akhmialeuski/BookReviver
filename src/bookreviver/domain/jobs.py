@@ -32,6 +32,7 @@ class JobKind(LabeledStrEnum):
     DETECT_CONTENT = 'detect-content', 'Detect the content of pages'
     CLEAR_STEP = 'clear-step', 'Clear a step on a page'
     CHOOSE_VERSION = 'choose-version', 'Choose the current version of a page'
+    INSTALL_MODEL = 'install-model', 'Install the model of a step'
 
     @classmethod
     def processing(cls) -> frozenset[JobKind]:
@@ -269,6 +270,21 @@ class VersionChoice:
     version_id: PageVersionId
 
 
+@frozen(kw_only=True)
+class ModelInstall:
+    """What an ``install-model`` job installs: the model a step of a recipe chose, which its processor downloads.
+
+    The model belongs to the machine and not to the book, and the job is put on the queue of the book the user chose it
+    in, so the run of the stage that needs it waits behind it.
+
+    :ivar processor_key: Key of the processor of the step.
+    :ivar model: Name of the model, as the parameters of the step name it.
+    """
+
+    processor_key: str = field(validator=validators.min_len(1))
+    model: str = field(validator=validators.min_len(1))
+
+
 # What a job was asked to do: the value of its kind, which says the step or the stage, the pages and the parameters
 type JobWork = (
     ImportRequest
@@ -280,6 +296,7 @@ type JobWork = (
     | VersionCollection
     | StepClearing
     | VersionChoice
+    | ModelInstall
 )
 
 

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from attrs import field, frozen
 
 from bookreviver.domain.geometry import Transform
+from bookreviver.domain.images import Rendition
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.images import ColorMode
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageEdit
+    from bookreviver.domain.processors import ModelProvider
     from bookreviver.domain.sides import PageSide
     from bookreviver.domain.stages import ReviewReason
     from bookreviver.domain.versions import VersionScale
@@ -34,6 +36,8 @@ if TYPE_CHECKING:
 FULL_SCALE: float = 1.0
 # How many patches of a page a neural model reads in one call unless the machine is given more memory to use
 ONE_PATCH_PER_CALL: int = 1
+# The address an Ollama server listens on when it is installed on the machine with its defaults
+LOCAL_MODELS_URL: str = 'http://127.0.0.1:11434'
 
 
 @frozen(kw_only=True)
@@ -77,6 +81,9 @@ class StepOutput:
     :ivar mask: Mask of the areas the step removed, in ``workdir``, or None.
     :ivar mesh: File in ``workdir`` holding the mesh the step followed, or None. The runner stores it with the version
                 and gives the transform the key it is stored under, so the step leaves the transform of a mesh to it.
+    :ivar text: File in ``workdir`` holding the text the step read, as ``PageText.to_data`` writes it, or None for a
+                step that reads no text. The runner stores it with the version, and the data of the version keeps only
+                counts.
     """
 
     image: Path | None = None
@@ -86,6 +93,16 @@ class StepOutput:
     review: ReviewReason | None = None
     mask: Path | None = None
     mesh: Path | None = None
+    text: Path | None = None
+
+    def files(self) -> list[tuple[Path, Rendition]]:
+        """List the files besides the image that the step made, each with the rendition the version keeps it as.
+
+        :returns: The mask, the mesh and the text the step made, those it made only.
+        :rtype: list[tuple[Path, Rendition]]
+        """
+        made = ((self.mask, Rendition.MASK), (self.mesh, Rendition.MESH), (self.text, Rendition.TEXT))
+        return [(path, rendition) for path, rendition in made if path is not None]
 
 
 @frozen(kw_only=True)
@@ -106,10 +123,17 @@ class ProcessorSettings:
                       first time it needs it.
     :ivar model_batch: How many patches of a page a neural model reads in one call, which uses more memory and gives the
                        same pixels.
+    :ivar provider_keys: The key of each cloud provider of models the settings give, by provider. A step that reads
+                         with a model of a provider without a key refuses to run. The keys are kept out of the
+                         representation, so no log or traceback shows them, and the mapping is a plain dictionary, which
+                         the settings are pickled with into every process of the steps.
+    :ivar local_models_url: Address of the server that runs local models, an Ollama server on the machine by default.
     """
 
     models_dir: Path
     model_batch: int = ONE_PATCH_PER_CALL
+    provider_keys: dict[ModelProvider, str] = field(factory=dict, repr=False, hash=False)
+    local_models_url: str = LOCAL_MODELS_URL
 
 
 class StepExecutor(ABC):
