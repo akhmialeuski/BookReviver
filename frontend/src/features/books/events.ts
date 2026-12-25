@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { JobSchema, JobState } from '@/api';
+import type { JobKind, JobSchema, JobState } from '@/api';
 import { readJobApiV1BooksBookIdJobsJobIdGetQueryKey } from '@/api/@tanstack/react-query.gen';
 import {
   invalidateAllRecipes,
@@ -10,6 +10,7 @@ import {
   invalidateCollectable,
   invalidateHistory,
   invalidateJobs,
+  invalidateModels,
   invalidatePageLayers,
   invalidatePages,
   invalidateProfiles,
@@ -160,6 +161,7 @@ const BookRead = {
   Recipes: 'recipes',
   Profiles: 'profiles',
   Jobs: 'jobs',
+  Models: 'models',
 } as const;
 
 type BookRead = (typeof BookRead)[keyof typeof BookRead];
@@ -228,6 +230,19 @@ const JOB_READS: readonly BookRead[] = [
   BookRead.BookList,
 ];
 
+/** The reads that the end of a job of some kinds makes stale beside {@link JOB_READS}, by the kind of the job. */
+const READS_OF_ENDED_JOB: Partial<Record<JobKind, readonly BookRead[]>> = {
+  // An installed model is ready for every step that chooses it
+  'install-model': [BookRead.Models],
+};
+
+/** Give the reads that an event of a job makes stale: the jobs while it goes, and what its end changed once it ends. */
+function readsOfJob(job: JobSchema): readonly BookRead[] {
+  return isActiveJob(job)
+    ? [BookRead.Jobs]
+    : [...JOB_READS, ...(READS_OF_ENDED_JOB[job.kind] ?? [])];
+}
+
 function readAgain(queryClient: QueryClient, bookId: string, read: BookRead): Promise<void> {
   switch (read) {
     case BookRead.Book:
@@ -264,6 +279,8 @@ function readAgain(queryClient: QueryClient, bookId: string, read: BookRead): Pr
       return invalidateProfiles(queryClient, bookId);
     case BookRead.Jobs:
       return invalidateJobs(queryClient, bookId);
+    case BookRead.Models:
+      return invalidateModels(queryClient);
   }
 }
 
@@ -359,7 +376,7 @@ export function applyBookEvent(
           }),
           event.data,
         );
-        burstsOf(queryClient).add(bookId, isActiveJob(event.data) ? [BookRead.Jobs] : JOB_READS);
+        burstsOf(queryClient).add(bookId, readsOfJob(event.data));
       }
       break;
     case EventName.PageVersionReady:

@@ -10,6 +10,7 @@ import type {
   JobKind,
   JobState,
   LabelStyle,
+  ModelState,
   NumberDisplay,
   OrderRuleKind,
   Orthography,
@@ -988,6 +989,7 @@ export const MESSAGES = {
       'detect-content': 'Detecting what pages show',
       'clear-step': 'Clearing a step on a page',
       'choose-version': 'Choosing a result',
+      'install-model': 'Installing a model',
     } satisfies Record<JobKind, string>,
     stageRun: (stage: string) => `${stage} run`,
     chip: (kind: string, progress: { done: number; total: number }) =>
@@ -1369,6 +1371,25 @@ export const MESSAGES = {
       empty: 'This recipe has no steps. Add one with the plus button.',
       unknownProcessor: 'This step is not installed on this machine.',
       outOfLimits: 'A value is outside its limits, so the recipe cannot be saved.',
+      models: {
+        title: 'Model',
+        hint: 'The model this step reads with, which its settings choose. A model is installed once for every book.',
+        loading: 'Reading the models…',
+        chosen: 'Chosen',
+        states: {
+          ready: 'Ready',
+          missing: 'Not installed',
+          'needs-key':
+            'Needs an API key: set BOOKREVIVER_PROCESSING__PROVIDER_KEYS__ with the name of the provider in the .env file of the server',
+          'no-server': 'The local model server does not answer: install Ollama and start it',
+        } satisfies Record<ModelState, string>,
+        install: (title: string) => `Install ${title}`,
+        installHint: 'Download the chosen model to this machine.',
+        installing: (percent: number) => `Installing… ${percent}%`,
+        waiting: 'Waiting for the jobs of this book that were started before it.',
+        saveFirst: 'Save the recipe before installing the model.',
+        failed: (reason: string) => `The model was not installed. ${reason}`,
+      },
       measure: {
         button: 'Measure the book',
         hint: 'Read what this step recorded on every page and fill in the settings it leaves to the book. The pages of this recipe go out of date.',
@@ -1909,5 +1930,17 @@ export const MESSAGES = {
       auto: 'auto',
       manual: 'by hand',
     },
+  },
+  recognition: {
+    title: 'Text',
+    region: 'The text read on this page',
+    loading: 'Reading the text…',
+    failed: 'The text of this page could not be read.',
+    empty: 'No text was read on this page.',
+    counts: (lines: number, doubtful: number, likelyWrong: number) =>
+      `${lines} ${pluralize(lines, 'line', 'lines')} · ${doubtful} doubtful · ${likelyWrong} likely wrong`,
+    line: (number: number) => `Line ${number}`,
+    confidence: (percent: number) => `Confidence ${percent}%`,
+    hint: 'Click a line to light it up on the page, or click a line on the page.',
   },
 } as const;
