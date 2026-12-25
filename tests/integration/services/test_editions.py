@@ -1,6 +1,7 @@
 """Tests for the editions of a book: the set pages bound into one file, the edition kept, and the state it is in."""
 
 import json
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, cast, override
 
 import anyio
@@ -11,6 +12,7 @@ from delayed_assert import assert_expectations, expect
 from bookreviver.domain.editions import EditionFormat
 from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.ids import StorageKey
 from bookreviver.domain.jobs import JobState, StageRun
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.pages import RecipeKind
@@ -19,19 +21,30 @@ from bookreviver.domain.stages import Stage
 from bookreviver.domain.typesetting import LineAlign, PageSetting, SetLine
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.split.split_none import SplitNone
+from bookreviver.ports.imaging import PageLabelWriter
 from bookreviver.ports.processing import StepResult
+from bookreviver.services.editions import Editions
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.builders.domain import make_record, open_for
 from tests.harness.builders.processing import DEFAULTS, ProcessingKit
 from tests.harness.builders.spreads import run_stage
-from tests.harness.fakes.binding import IDENTIFIER_KEY, PAGES_KEY, PRINTED_KEY, TITLE_KEY
+from tests.harness.fakes.binding import (
+    IDENTIFIER_KEY,
+    PAGES_KEY,
+    PRINTED_KEY,
+    TITLE_KEY,
+    FakeBookBinder,
+)
 from tests.harness.fakes.processors import CleanupProcessor, FakeProcessor
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.ids import BookId
+    from bookreviver.domain.ids import BookId, EditionId
+    from bookreviver.domain.page_label_rules import BookLabeling
     from bookreviver.domain.pages import Page
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.processing import StepInput
@@ -45,6 +58,8 @@ DOCUMENT_FILE: str = 'page.pdf'
 # The images of the two pages of the book, whose text the fake setter sets as the one line of each page
 FIRST_IMAGE: bytes = b'first page'
 SECOND_IMAGE: bytes = b'second page'
+NEW_TITLE: str = 'A title given after binding'
+BROKEN: str = 'The numbering could not be written.'
 # The recipes of the usual fakes, and one step of setting in Typesetting
 SET_DEFAULTS: DefaultRecipes = DefaultRecipes(
     {
@@ -110,6 +125,22 @@ class FakeSetter(FakeProcessor):
         )
 
 
+class BrokenLabelWriter(PageLabelWriter):
+    """A writer of the numbering that fails once the binder has written the file."""
+
+    @override
+    async def write(self, target: Path, labeling: BookLabeling) -> None:
+        """Fail.
+
+        :param target: The file the binder wrote.
+        :type target: Path
+        :param labeling: The numbering of the book.
+        :type labeling: BookLabeling
+        :raises OSError: Always.
+        """
+        raise OSError(BROKEN)
+
+
 @pytest.fixture
 def fx_set_kit(fx_database: SqlDatabase, fx_open_book: BookOpener) -> ProcessingKit:
     """Build the processing kit with the fake setter beside the usual fakes.
@@ -162,6 +193,17 @@ async def bound(kit: ProcessingKit, actor: Actor, book_id: BookId, edition_forma
     async with kit.editions.opened(book, edition_format) as file:
         assert file.name == f'{make_record().details.title}.{edition_format}'
         return cast('dict[str, object]', json.loads(await anyio.Path(file.path).read_text(encoding='utf-8')))
+
+
+def editions_root(edition_id: EditionId) -> StorageKey:
+    """Give the key of the directory that holds the directory of every edition of a book.
+
+    :param edition_id: An edition of the book.
+    :type edition_id: EditionId
+    :returns: The key.
+    :rtype: StorageKey
+    """
+    return StorageKey(str(PurePosixPath(BookKeys.edition_directory(edition_id)).parent))
 
 
 class TestEditions:
@@ -274,4 +316,54 @@ class TestEditions:
         expect(ended.state is JobState.FAILED)
         expect('page 3 is not set' in (ended.error or ''))
         expect(await fx_set_kit.editions.editions(book) == [])
+        assert_expectations()
+
+    async def test_a_new_title_leaves_the_edition_behind(self, fx_set_kit: ProcessingKit) -> None:
+        """Tell an edition that no longer shows the book once its description changes, which the file names.
+
+        :param fx_set_kit: What the processing services of the test share.
+        :type fx_set_kit: ProcessingKit
+        """
+        actor, book_id, _ = await seeded(fx_set_kit)
+        await run_stage(fx_set_kit, actor, book_id, StageRun(stage=Stage.TYPESETTING))
+        await bound(fx_set_kit, actor, book_id, EditionFormat.PDF)
+
+        def retitle(repos: BookRepositories, book_record: BookRecord) -> None:
+            """Give the book a new title.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param book_record: Record of the book.
+            :type book_record: BookRecord
+            """
+            repos.book_record.update(evolve(book_record, details=evolve(book_record.details, title=NEW_TITLE)))
+
+        await fx_set_kit.databases.open(book_id).change(retitle)
+
+        statuses = await fx_set_kit.editions.editions(open_for(actor, book_id))
+        assert [status.current for status in statuses] == [False]
+
+    async def test_a_failed_binding_keeps_the_last_edition_and_leaves_no_file(self, fx_set_kit: ProcessingKit) -> None:
+        """Keep the edition bound before, and remove the file of the new one, when the binding fails midway.
+
+        :param fx_set_kit: What the processing services of the test share.
+        :type fx_set_kit: ProcessingKit
+        """
+        actor, book_id, _ = await seeded(fx_set_kit)
+        book = open_for(actor, book_id)
+        await run_stage(fx_set_kit, actor, book_id, StageRun(stage=Stage.TYPESETTING))
+        await bound(fx_set_kit, actor, book_id, EditionFormat.PDF)
+        kept = await fx_set_kit.editions.editions(book)
+        fx_set_kit.editions = Editions(
+            binders=dict.fromkeys(EditionFormat, FakeBookBinder()),
+            label_writers=dict.fromkeys(EditionFormat, BrokenLabelWriter()),
+            starter=fx_set_kit.starter,
+        )
+
+        job = await fx_set_kit.editions.start(book, EditionFormat.PDF)
+        await fx_set_kit.work_queue()
+
+        expect(book.jobs.get(job.id).state is JobState.FAILED)
+        expect(await fx_set_kit.editions.editions(book) == kept)
+        expect(await book.assets.size_of(editions_root(kept[0].edition.id)) == kept[0].edition.size_bytes)
         assert_expectations()

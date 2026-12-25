@@ -16,7 +16,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.typesetting import POINTS_PER_INCH, LineAlign, PageSetting, SetLine
 from bookreviver.plugins.typesetting.faces import FONTS_DIR
 from bookreviver.ports.imaging import BoundPage
-from tests.harness.fakes.binding import IDENTIFIER_KEY, PAGES_KEY, TITLE_KEY, FakeBookBinder
+from tests.harness.fakes.binding import IDENTIFIER_KEY, LANGUAGE_KEY, PAGES_KEY, TITLE_KEY, FakeBookBinder
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,6 +42,8 @@ FONT_FILE: str = 'OldStandard-Regular.ttf'
 XHTML: str = 'http://www.w3.org/1999/xhtml'
 OPF: str = 'http://www.idpf.org/2007/opf'
 DUBLIN_CORE: str = 'http://purl.org/dc/elements/1.1/'
+# The tag of language of English, which the ISO 639-3 code ``eng`` of the description is written as
+LANGUAGE_TAG: str = 'en'
 
 
 def _pages(directory: Path) -> list[BoundPage]:
@@ -121,21 +123,59 @@ def _fake_read(target: Path) -> tuple[str, list[str]]:
     return str(book[TITLE_KEY]), [' '.join(str(line) for line in lines) for lines in book[PAGES_KEY]]
 
 
+def _pdf_language(target: Path) -> str:
+    """Read the language a PDF names in its catalogue.
+
+    :param target: The PDF.
+    :type target: Path
+    :returns: The tag of the language.
+    :rtype: str
+    """
+    with pymupdf.open(target) as document:
+        return str(document.language)
+
+
+def _epub_language(target: Path) -> str:
+    """Read the language the package document of an EPUB names.
+
+    :param target: The EPUB.
+    :type target: Path
+    :returns: The tag of the language.
+    :rtype: str
+    """
+    with zipfile.ZipFile(target) as book:
+        language = fromstring(book.read('EPUB/content.opf')).find(f'.//{{{DUBLIN_CORE}}}language')
+        return '' if language is None else str(language.text)
+
+
+def _fake_language(target: Path) -> str:
+    """Read the language the fake wrote.
+
+    :param target: The JSON of the fake.
+    :type target: Path
+    :returns: The tag of the language.
+    :rtype: str
+    """
+    return str(json.loads(target.read_text(encoding='utf-8'))[LANGUAGE_KEY])
+
+
 class FormatAdapter(NamedTuple):
     """An adapter of the port and the means to read its file back.
 
     :ivar make: Builds the adapter.
     :ivar read: Reads the title and the text of every page of the file.
+    :ivar language: Reads the language the file names.
     """
 
     make: Callable[[], BookBinder]
     read: Callable[[Path], tuple[str, list[str]]]
+    language: Callable[[Path], str]
 
 
 FORMAT_ADAPTERS: dict[str, FormatAdapter] = {
-    EditionFormat.PDF: FormatAdapter(PdfBinder, _pdf_read),
-    EditionFormat.EPUB: FormatAdapter(lambda: EpubBinder(fonts=FONTS_DIR), _epub_read),
-    'fake': FormatAdapter(FakeBookBinder, _fake_read),
+    EditionFormat.PDF: FormatAdapter(PdfBinder, _pdf_read, _pdf_language),
+    EditionFormat.EPUB: FormatAdapter(lambda: EpubBinder(fonts=FONTS_DIR), _epub_read, _epub_language),
+    'fake': FormatAdapter(FakeBookBinder, _fake_read, _fake_language),
 }
 
 
@@ -169,6 +209,20 @@ class TestBind:
         await fx_format.make().bind(_pages(tmp_path), DETAILS, IDENTIFIER, target)
 
         assert fx_format.read(target) == (DETAILS.title, list(TEXTS))
+
+    async def test_the_language_is_named_by_its_shortest_code(self, fx_format: FormatAdapter, tmp_path: Path) -> None:
+        """Verify the file names the first language of the book by its two letters, as tags of language write it.
+
+        :param fx_format: The adapter under test.
+        :type fx_format: FormatAdapter
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        target = tmp_path / 'book'
+
+        await fx_format.make().bind(_pages(tmp_path), DETAILS, IDENTIFIER, target)
+
+        assert fx_format.language(target) == LANGUAGE_TAG
 
     async def test_a_blank_leaf_is_an_empty_page(self, fx_format: FormatAdapter, tmp_path: Path) -> None:
         """Verify a page given without its own files is bound as a page without text, in its place.

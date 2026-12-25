@@ -37,6 +37,8 @@ class Edition:
     :ivar built_at: When the edition was bound.
     :ivar size_bytes: Size of the file in bytes.
     :ivar versions: The versions of the Typesetting stage the pages of the file were bound from, in book order.
+    :ivar digest: Digest of the description and the numbering of the book the file was bound with, which tells a change
+                  of either since.
     """
 
     id: EditionId
@@ -44,6 +46,7 @@ class Edition:
     built_at: datetime
     size_bytes: int = field(validator=validators.gt(0))
     versions: tuple[PageVersionId, ...] = field(validator=validators.min_len(1))
+    digest: str = field(validator=validators.min_len(1))
 
 
 @frozen(kw_only=True)

@@ -3,7 +3,8 @@
 The record of the book gains the editions, none for every existing book. The renditions a version or a scan may name
 gain the setting of a page and its document of one page, the longest name of a rendition so far, so the columns that
 name one grow to hold it and their checks take the two values. A version may mark its page for review for lines set
-loose. No row names any of these yet, so the way down refuses nothing.
+loose, which the way down takes from the versions that mark it, since the earlier revision has no such reason. No row
+names a file of a set page as its full rendition, which is the image of the page.
 
 Revision ID: 22a75f55034e
 Revises: 8e1e051b348d
@@ -58,7 +59,8 @@ REVIEW_CHECK: Final = ValueCheck(
         'unsure-gutter',
     ),
 )
-LOOSE_CHECK: Final = evolve(REVIEW_CHECK, values=(*REVIEW_CHECK.values, 'loose-lines'))
+LOOSE_LINES: Final = 'loose-lines'
+LOOSE_CHECK: Final = evolve(REVIEW_CHECK, values=(*REVIEW_CHECK.values, LOOSE_LINES))
 NO_EDITIONS: Final = '[]'
 
 
@@ -101,7 +103,10 @@ def data_upgrades() -> None:
 
 
 def data_downgrades() -> None:
-    """Leave the rows as they are, since no row names the files of a set page."""
+    """Take the review for loose lines from the versions that mark it, which the earlier checks refuse."""
+    review: sa.ColumnClause[str | None] = sa.column(REVIEW_CHECK.column)
+    versions = sa.table(REVIEW_CHECK.table, review)
+    op.execute(sa.update(versions).where(review == LOOSE_LINES).values({review: None}))
 
 
 def _resize(length: int, new_length: int) -> None:

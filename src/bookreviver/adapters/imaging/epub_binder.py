@@ -22,6 +22,7 @@ from PIL import Image
 
 from bookreviver.domain.books import ContributorRole
 from bookreviver.domain.editions import PAGE_NAME
+from bookreviver.domain.languages import language_tag
 from bookreviver.domain.typesetting import PageSetting
 from bookreviver.ports.imaging import BookBinder
 
@@ -123,7 +124,7 @@ class EpubBinder(BookBinder):
         book = epub.EpubBook()
         book.set_identifier(identifier)
         book.set_title(details.title)
-        book.set_language(details.languages[0] if details.languages else UNDETERMINED_LANGUAGE)
+        book.set_language(language_tag(details.languages[0]) if details.languages else UNDETERMINED_LANGUAGE)
         for person in details.contributors:
             if person.role is ContributorRole.AUTHOR:
                 book.add_author(person.name)

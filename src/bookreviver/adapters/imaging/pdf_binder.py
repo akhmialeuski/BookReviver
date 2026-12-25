@@ -16,6 +16,7 @@ import pymupdf
 from anyio import to_thread
 
 from bookreviver.domain.books import ContributorRole
+from bookreviver.domain.languages import language_tag
 from bookreviver.domain.typesetting import PageSetting
 from bookreviver.ports.imaging import BookBinder
 
@@ -96,5 +97,5 @@ class PdfBinder(BookBinder):
                 }
             )
             if details.languages:
-                book.set_language(details.languages[0])
+                book.set_language(language_tag(details.languages[0]))
             book.save(target, garbage=GARBAGE_LEVEL, deflate=True)

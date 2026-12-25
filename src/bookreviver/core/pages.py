@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
     from bookreviver.domain.ids import PageId, PageVersionId
+    from bookreviver.domain.page_label_rules import BookLabeling
     from bookreviver.domain.pages import Page
     from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion
@@ -158,6 +159,25 @@ class BookPages:
         """
         return Pagination(self._repos.pagination_sections.list_all(), self._repos.pages.list_all()).printed_labels()
 
+    def labeling(self) -> BookLabeling:
+        """Give the numbering of the pages the book keeps, as the formats of its output write it.
+
+        :returns: The page label rules and the printed numbers of the pages kept in the book.
+        :rtype: BookLabeling
+        :raises ValueError: If a section cannot write a number, such as 4000 in Roman numerals.
+        """
+        return Pagination(self._repos.pagination_sections.list_all(), self._repos.pages.list_all()).labeling()
+
+    def stages(self, stage: Stage) -> dict[PageId, PageStage]:
+        """Read where every page the stage has run on stands in it, in one read.
+
+        :param stage: The stage.
+        :type stage: Stage
+        :returns: The record of the stage of each such page, by identifier.
+        :rtype: dict[PageId, PageStage]
+        """
+        return {record.page_id: record for record in self._repos.page_stages.list_for_stage(stage)}
+
     def heads(self, stage: Stage, *, leaving_out: Collection[PageId] = ()) -> list[PageVersion]:
         """Read the current version of a stage of every page of the book but some, in two reads.
 
@@ -171,8 +191,8 @@ class BookPages:
         left_out = set(leaving_out)
         head_ids = {
             record.head_version_id
-            for record in self._repos.page_stages.list_for_stage(stage)
-            if record.page_id not in left_out and record.head_version_id is not None
+            for page_id, record in self.stages(stage).items()
+            if page_id not in left_out and record.head_version_id is not None
         }
         return list(self._repos.page_versions.list_by_ids(head_ids)) if head_ids else []
 

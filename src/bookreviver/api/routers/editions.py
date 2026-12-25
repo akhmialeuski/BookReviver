@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, Path, status
 from fastapi.responses import FileResponse
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
-from bookreviver.api.freshness import fresh_book
+from bookreviver.api.freshness import CACHE_CONTROL_HEADER, REVALIDATE, fresh_book
 from bookreviver.api.schemas.editions import EditionForm, EditionSchema
 from bookreviver.api.schemas.jobs import JobSchema
 from bookreviver.domain.editions import EditionFormat
@@ -26,6 +26,8 @@ EDITION_MEDIA_TYPES: dict[EditionFormat, str] = {
     EditionFormat.PDF: 'application/pdf',
     EditionFormat.EPUB: 'application/epub+zip',
 }
+# The address of the file of an edition stays when the book is bound again, so the browser asks before it reuses a copy
+EDITION_CACHE: dict[str, str] = {CACHE_CONTROL_HEADER: REVALIDATE}
 
 router = APIRouter(prefix='/books', tags=['editions'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
 
@@ -136,4 +138,6 @@ async def edition_file(
     :returns: The file.
     :rtype: FileResponse
     """
-    return FileResponse(file.path, media_type=EDITION_MEDIA_TYPES[edition_format], filename=file.name)
+    return FileResponse(
+        file.path, media_type=EDITION_MEDIA_TYPES[edition_format], filename=file.name, headers=EDITION_CACHE
+    )

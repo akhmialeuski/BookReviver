@@ -1,17 +1,27 @@
 """Tests for the editions of a book on their endpoints, on the SQLite file of the test."""
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
+import anyio
 import pytest
+from attrs import evolve
 from delayed_assert import assert_expectations, expect
 from fastapi import status
 
-from bookreviver.domain.editions import EditionFormat
+from bookreviver.domain.editions import Edition, EditionFormat
+from bookreviver.domain.ids import EditionId
+from bookreviver.domain.keys import BookKeys
+from tests.harness.builders.domain import open_for
 
 if TYPE_CHECKING:
     import httpx
 
+    from bookreviver.domain.accounts import Actor
+    from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookId
+    from bookreviver.ports.persistence import BookRepositories
     from tests.harness.builders.books import Book
 
 pytestmark = pytest.mark.anyio
@@ -19,6 +29,9 @@ pytestmark = pytest.mark.anyio
 BOOKS_PATH: str = '/api/v1/books'
 FORMAT_FIELD: str = 'format'
 UNKNOWN_FORMAT: str = 'docx'
+# The file of the edition the test keeps, which the route sends as it is
+CONTENT: bytes = b'%PDF-1.7 bound'
+DIGEST: str = 'c0ffee'
 
 
 def editions_path(book_id: BookId) -> str:
@@ -78,3 +91,48 @@ class TestEditions:
         response = await fx_client.post(editions_path(fx_book.book_id), json={FORMAT_FIELD: UNKNOWN_FORMAT})
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    async def test_the_file_is_sent_as_an_attachment_the_browser_checks_again(
+        self, fx_client: httpx.AsyncClient, fx_actor: Actor, fx_book: Book
+    ) -> None:
+        """Verify the file of an edition is sent in its media type, named after the book and never reused unasked.
+
+        :param fx_client: HTTP client of the application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_actor: The signed-in account.
+        :type fx_actor: Actor
+        :param fx_book: A book of the signed-in account.
+        :type fx_book: Book
+        """
+        book = open_for(fx_actor, fx_book.book_id)
+        edition = Edition(
+            id=EditionId(uuid4()),
+            format=EditionFormat.PDF,
+            built_at=datetime.now(UTC),
+            size_bytes=len(CONTENT),
+            versions=(fx_book.version.id,),
+            digest=DIGEST,
+        )
+        async with book.assets.writable(BookKeys.edition(edition.id, edition.format)) as target:
+            await anyio.Path(target).write_bytes(CONTENT)
+
+        def keep(repos: BookRepositories, book_record: BookRecord) -> None:
+            """Keep the edition in the record of the book.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param book_record: Record of the book.
+            :type book_record: BookRecord
+            """
+            repos.book_record.update(evolve(book_record, editions=(edition,)))
+
+        await book.change(keep)
+
+        response = await fx_client.get(f'{editions_path(fx_book.book_id)}/{EditionFormat.PDF}/file')
+
+        expect(response.status_code == status.HTTP_200_OK)
+        expect(response.content == CONTENT)
+        expect(response.headers['content-type'] == 'application/pdf')
+        expect(response.headers['cache-control'] == 'private, no-cache')
+        expect('attachment' in response.headers['content-disposition'])
+        assert_expectations()

@@ -9,6 +9,7 @@ book tells an edition that still shows its pages from one bound before they were
 """
 
 import contextlib
+import hashlib
 from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING
@@ -24,7 +25,6 @@ from bookreviver.domain.ids import EditionId
 from bookreviver.domain.images import Rendition, Renditions
 from bookreviver.domain.jobs import EditionBinding, JobEnd, JobKind, JobState
 from bookreviver.domain.keys import BookKeys
-from bookreviver.domain.pagination import Pagination
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.versions import VersionData, VersionScale, VersionState
 from bookreviver.ports.imaging import BoundPage
@@ -34,12 +34,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from bookreviver.core.book import Book
-    from bookreviver.core.pages import BookPage
     from bookreviver.domain.books import BookDetails, BookRecord
     from bookreviver.domain.editions import EditionFormat
-    from bookreviver.domain.ids import PageVersionId
+    from bookreviver.domain.ids import PageVersionId, StorageKey
     from bookreviver.domain.jobs import Job
     from bookreviver.domain.page_label_rules import BookLabeling
+    from bookreviver.domain.pages import Page
+    from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.imaging import BookBinder, PageLabelWriter
     from bookreviver.ports.persistence import BookRepositories
@@ -93,6 +94,8 @@ class SetPages:
         :raises ConflictError: If the book keeps no page, or a page it keeps is not set, or its setting is out of date
                                or failed.
         """
+        records = content.pages.stages(Stage.TYPESETTING)
+        heads = {head.page_id: head for head in content.pages.heads(Stage.TYPESETTING)}
         versions: list[PageVersion] = []
         leaves: set[int] = set()
         for position, page in enumerate(content.pages.all(), 1):
@@ -100,7 +103,7 @@ class SetPages:
                 continue
             if page.page.is_leaf:
                 leaves.add(len(versions))
-            versions.append(cls._version(page, position))
+            versions.append(cls._version(page.page, records.get(page.id), heads.get(page.id), position))
         if len(leaves) == len(versions):
             raise ConflictError(NO_PAGES)
         return cls(versions=tuple(versions), leaves=frozenset(leaves))
@@ -134,26 +137,75 @@ class SetPages:
         return pages
 
     @staticmethod
-    def _version(page: BookPage, position: int) -> PageVersion:
-        """Read the current version of Typesetting of a page, which an edition binds while it is up to date.
+    def _version(page: Page, record: PageStage | None, head: PageVersion | None, position: int) -> PageVersion:
+        """Take the current version of Typesetting of a page, which an edition binds while it is up to date.
 
         :param page: The page.
-        :type page: BookPage
+        :type page: Page
+        :param record: Where the page stands in the Typesetting stage, or None for a page the stage has not run on.
+        :type record: PageStage | None
+        :param head: The current version of Typesetting of the page, or None for a page the stage has no result of.
+        :type head: PageVersion | None
         :param position: The position of the page in the book, from 1, which the reason of a refusal names.
         :type position: int
         :returns: The version.
         :rtype: PageVersion
         :raises ConflictError: If the page is not set, or its setting is out of date or failed.
         """
-        record = page.stage(Stage.TYPESETTING)
         if record is not None and record.state in NOT_BOUND:
             raise ConflictError(NOT_BOUND[record.state].format(position=position))
-        head = page.head(Stage.TYPESETTING)
         if head is None or head.state is not VersionState.READY or head.scale is not VersionScale.FULL:
             raise ConflictError(NOT_SET.format(position=position))
-        if not page.page.is_leaf and VersionData.SET_LINES not in head.data:
+        if not page.is_leaf and VersionData.SET_LINES not in head.data:
             raise ConflictError(NOT_SET.format(position=position))
         return head
+
+
+@frozen(kw_only=True)
+class Binding:
+    """What an edition is bound from: the set pages, the description of the book and the numbering of its pages.
+
+    :ivar pages: The set pages.
+    :ivar details: The description of the book, which the file names its title, authors and language by.
+    :ivar labeling: The numbering of the pages kept in the book.
+    """
+
+    pages: SetPages
+    details: BookDetails
+    labeling: BookLabeling
+
+    @classmethod
+    def read(cls, repos: BookRepositories) -> Binding:
+        """Read what an edition of the book is bound from.
+
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        :returns: The set pages, the description and the numbering.
+        :rtype: Binding
+        :raises ConflictError: If the book keeps no page, or a page it keeps is not set, or its setting is out of date
+                               or failed.
+        """
+        content = BookContent(repos)
+        return cls(pages=SetPages.read(content), details=content.record.details, labeling=content.pages.labeling())
+
+    @property
+    def digest(self) -> str:
+        """Digest of the description and the numbering, which an edition keeps to tell a change of either since.
+
+        Both are frozen values whose representation lists every field in a fixed order, so equal values give equal
+        digests in any process.
+        """
+        return hashlib.sha256(repr((self.details, self.labeling)).encode()).hexdigest()
+
+    def holds(self, edition: Edition) -> bool:
+        """Tell whether an edition was bound from the pages, the description and the numbering of the book as they are.
+
+        :param edition: The edition.
+        :type edition: Edition
+        :returns: Whether the edition shows the book as it is now.
+        :rtype: bool
+        """
+        return edition.versions == self.pages.ids and edition.digest == self.digest
 
 
 class Editions:
@@ -239,46 +291,58 @@ class Editions:
         edition_format = job.asked(EditionBinding).format
         control.plan(1)
         try:
-            pages, details, labeling = await book.read(_binding)
+            binding = await book.read(Binding.read)
         except DomainError as error:
             return JobEnd(state=JobState.FAILED, error=str(error))
 
         edition_id = EditionId(uuid4())
+        try:
+            size = await self._write(book, binding, BookKeys.edition(edition_id, edition_format), edition_format)
+            edition = Edition(
+                id=edition_id,
+                format=edition_format,
+                built_at=datetime.now(UTC),
+                size_bytes=size,
+                versions=binding.pages.ids,
+                digest=binding.digest,
+            )
+            replaced = await book.change(partial(_keep, edition))
+        except BaseException:
+            # The file of an edition the book does not keep is of no use, whatever stopped the job
+            with anyio.CancelScope(shield=True):
+                await book.assets.delete_prefix(BookKeys.edition_directory(edition_id))
+            raise
+        if replaced is not None:
+            await book.assets.delete_prefix(BookKeys.edition_directory(replaced.id))
+        await control.task_done()
+        return JobEnd(state=JobState.SUCCEEDED)
+
+    async def _write(self, book: Book, binding: Binding, key: StorageKey, edition_format: EditionFormat) -> int:
+        """Bind the set pages into the file of an edition and write the numbering of the book into it.
+
+        :param book: The book.
+        :type book: Book
+        :param binding: What the edition is bound from.
+        :type binding: Binding
+        :param key: Storage key of the file.
+        :type key: StorageKey
+        :param edition_format: The format of the file.
+        :type edition_format: EditionFormat
+        :returns: Size of the file in bytes.
+        :rtype: int
+        """
+        pages = binding.pages
         async with contextlib.AsyncExitStack() as stack:
             opened = {
                 version.id: await stack.enter_async_context(book.assets.readable(BookKeys.version_directory(version)))
                 for index, version in enumerate(pages.versions)
                 if index not in pages.leaves
             }
-            async with book.assets.writable(BookKeys.edition(edition_id, edition_format)) as target:
+            async with book.assets.writable(key) as target:
                 identifier = IDENTIFIER.format(name=book.dir_name)
-                await self._binders[edition_format].bind(pages.bound(opened), details, identifier, target)
-                await self._label_writers[edition_format].write(target, labeling)
-                size = (await anyio.Path(target).stat()).st_size
-
-        edition = Edition(
-            id=edition_id, format=edition_format, built_at=datetime.now(UTC), size_bytes=size, versions=pages.ids
-        )
-        replaced = await book.change(partial(_keep, edition))
-        if replaced is not None:
-            await book.assets.delete_prefix(BookKeys.edition_directory(replaced.id))
-        await control.task_done()
-        return JobEnd(state=JobState.SUCCEEDED)
-
-
-def _binding(repos: BookRepositories) -> tuple[SetPages, BookDetails, BookLabeling]:
-    """Read what an edition is bound from: the set pages, the description of the book and its numbering.
-
-    :param repos: Repositories of the transaction.
-    :type repos: BookRepositories
-    :returns: The set pages, the description and the numbering of the pages kept in the book.
-    :rtype: tuple[SetPages, BookDetails, BookLabeling]
-    :raises ConflictError: If the book keeps no page, or a page it keeps is not set, or its setting is out of date or
-                           failed.
-    """
-    pages = SetPages.read(BookContent(repos))
-    labeling = Pagination(repos.pagination_sections.list_all(), repos.pages.list_all()).labeling()
-    return pages, repos.book_record.get().details, labeling
+                await self._binders[edition_format].bind(pages.bound(opened), binding.details, identifier, target)
+                await self._label_writers[edition_format].write(target, binding.labeling)
+                return (await anyio.Path(target).stat()).st_size
 
 
 def _statuses(repos: BookRepositories) -> list[EditionStatus]:
@@ -293,10 +357,10 @@ def _statuses(repos: BookRepositories) -> list[EditionStatus]:
     if not editions:
         return []
     try:
-        current = SetPages.read(BookContent(repos)).ids
+        binding = Binding.read(repos)
     except ConflictError:
-        current = ()
-    return [EditionStatus(edition=edition, current=edition.versions == current) for edition in editions]
+        return [EditionStatus(edition=edition, current=False) for edition in editions]
+    return [EditionStatus(edition=edition, current=binding.holds(edition)) for edition in editions]
 
 
 def _keep(edition: Edition, repos: BookRepositories, book_record: BookRecord) -> Edition | None:

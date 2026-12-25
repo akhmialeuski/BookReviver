@@ -250,6 +250,7 @@ class TestBookRecordRepository:
                 built_at=EPOCH,
                 size_bytes=1024,
                 versions=(PageVersionId('a1b2c3'), PageVersionId('d4e5f6')),
+                digest='c0ffee',
             ),
         )
         book_id = await store_book(fx_catalogue(), book_record, owner=await fx_new_owner(), databases=fx_databases())
