@@ -435,6 +435,31 @@ class PageService:
         if page_ids := await book.read(read_pages):
             await book.change(partial(work, page_ids))
 
+    async def follow_sheet(self, book: Book) -> None:
+        """Draw again the leaves of the book whose size is not the sheet a run placed the pages on, right after the run.
+
+        The leaves are given their pending versions in one change, and the ``prepare-pages`` job that writes them is
+        queued right behind the running job, since it follows from it.
+
+        :param book: The open book.
+        :type book: Book
+        """
+
+        def work(repos: BookRepositories, book_record: BookRecord) -> bool:
+            """Give every leaf of another size the leaf of the sheet.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param book_record: The record of the book as the change finds it.
+            :type book_record: BookRecord
+            :returns: Whether a leaf waits for the ``prepare-pages`` job.
+            :rtype: bool
+            """
+            return self._leaves(self._pages(repos)).follow_sheet(book_record)
+
+        if await book.change(work):
+            PageJobs(book).prepare(next_up=True)
+
     async def delete(self, book: Book, page_id: PageId) -> None:
         """Delete a page with its versions, and then its files, leaving its scan and the scan's source.
 

@@ -12,7 +12,8 @@ A run of a stage is the work of ``StageRunJob`` of ``services/stage_jobs.py``. A
 failed and the job goes on to the next, and the job succeeds when it processed at least one page. When it ends well it
 queues a collection of the book's versions that are no longer current, behind itself, so their files go as soon as the
 run has replaced them, without the user asking. A run of the page split that made pages is followed by the detection
-of the content of the pages that have none.
+of the content of the pages that have none, and a run of the stage that places the pages on the sheet of the book by
+the drawing of the leaves of another size.
 
 A measure of the book asks the plugins that read the whole book what their steps found on every page, and writes it
 into the parameters of those steps in every recipe that has one, which leaves the pages of those recipes stale.
@@ -38,6 +39,7 @@ from bookreviver.domain.runs import RunOutcome
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.version_chains import readers_first
 from bookreviver.domain.versions import VersionState
+from bookreviver.services.leaves import Leaves
 from bookreviver.services.stage_jobs import StageRunJob
 from bookreviver.services.version_clearing import VersionClearing
 
@@ -120,10 +122,13 @@ class ProcessingJobs:
         done, failed = outcomes.count(RunOutcome.DONE), outcomes.count(RunOutcome.FAILED)
         if failed and not done:
             return JobEnd(state=JobState.FAILED, error=NO_PAGE_PROCESSED)
+
         # The collection is put behind this job, so the book is never free between the two
         self._starter.queue_collection(book)
         if done and job.stage is Stage.PAGE_SPLIT:
             self._pages.detect_new_pages(book)
+        if done and job.stage is Leaves.SHEET_STAGE:
+            await self._pages.follow_sheet(book)
         return JobEnd(state=JobState.SUCCEEDED)
 
     async def preview_step(self, book: Book, job: Job, control: JobControl) -> JobEnd:

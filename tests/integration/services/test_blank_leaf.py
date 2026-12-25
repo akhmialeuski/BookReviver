@@ -874,6 +874,139 @@ class TestRemakeOutdatedLeaves:
         assert_expectations()
 
 
+OTHER_SHEET: tuple[int, int] = (280, 400)
+NORMALIZE_REF: ProcessorRef = ProcessorRef(key=NORMALIZE_KEY, version='1')
+
+
+async def place(desk: LeafDesk, book: LeafBook, positions: Sequence[int], size: tuple[int, int]) -> None:
+    """Record pages as placed by the normalize step on a sheet, as a run that left the sheet to the book records them.
+
+    :param desk: What the tests of the choice of leaves share.
+    :type desk: LeafDesk
+    :param book: The book.
+    :type book: LeafBook
+    :param positions: Positions of the pages placed.
+    :type positions: Sequence[int]
+    :param size: The width and the height of the sheet in pixels.
+    :type size: tuple[int, int]
+    """
+    width, height = size
+    versions = [
+        evolve(
+            make_page_version(page_id=book.pages[position].id),
+            stage=Stage.GEOMETRY,
+            processor=NORMALIZE_REF,
+            params={NormalizeParam.PAGE_WIDTH: width, NormalizeParam.PAGE_HEIGHT: height},
+            state=VersionState.READY,
+        )
+        for position in positions
+    ]
+
+    def work(repos: BookRepositories, _book_record: BookRecord) -> None:
+        """Store the versions and the records that name them as current.
+
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        :param _book_record: The record of the book as the change finds it, which the work does not need.
+        :type _book_record: BookRecord
+        """
+        for version in versions:
+            repos.page_versions.add(version)
+            repos.page_stages.save(make_page_stage(page_id=version.page_id, head_version_id=version.id))
+
+    await desk.databases.open(book.book_id).change(work)
+
+
+async def leave_the_sheet_to_the_book(desk: LeafDesk, book: LeafBook) -> None:
+    """Give the book a recipe of blank pages whose normalize step leaves the sheet to the book.
+
+    :param desk: What the tests of the choice of leaves share.
+    :type desk: LeafDesk
+    :param book: The book.
+    :type book: LeafBook
+    """
+    recipe = evolve(make_recipe(kind=RecipeKind.BLANK), steps=(Step(processor_key=NORMALIZE_KEY),))
+    await desk.databases.open(book.book_id).change(lambda repos, _book_record: repos.recipes.add(recipe))
+
+
+class TestFollowSheet:
+    """Tests for PageService.follow_sheet(), which a run of the Geometry stage calls when it ends."""
+
+    async def test_a_leaf_is_drawn_of_the_sheet_most_pages_were_placed_on(self, fx_desk: LeafDesk) -> None:
+        """Verify a leaf chosen once the book has a sheet takes it, and not the median of the scans.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.TEXT, PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await place(fx_desk, book, [0, 1], NORMALIZED_SIZE)
+        await place(fx_desk, book, [2], OTHER_SHEET)
+
+        await fx_desk.choose(book, [3], BlankFill.WHITE)
+
+        [leaf] = await fx_desk.leaves(book.book_id, book.pages[3])
+        assert leaf.params == leaf_params(*NORMALIZED_SIZE)
+
+    async def test_every_leaf_of_another_size_is_drawn_again_of_the_sheet(self, fx_desk: LeafDesk) -> None:
+        """Verify a chosen leaf and an added one get the sheet, the added one white, behind the running job.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.PAPER)
+        added = (await fx_desk.add_blank_page(book)).page
+        await fx_desk.prepare()
+
+        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+        jobs = len(fx_desk.prepare_jobs())
+
+        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        await fx_desk.prepare()
+
+        chosen = await fx_desk.leaves(book.book_id, book.pages[1])
+        made = await fx_desk.leaves(book.book_id, added)
+        heads = [(await fx_desk.heads(book.book_id, page))[Stage.PAGE_ORDER] for page in (book.pages[1], added)]
+        sizes = [(leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) for leaf in (chosen[-1], made[-1])]
+
+        expect(sizes == [NORMALIZED_SIZE, NORMALIZED_SIZE])
+        expect([head.head_version_id for head in heads] == [chosen[-1].id, made[-1].id])
+        expect(chosen[-1].params[BlankParam.FILL] == PaperFill.PAPER.value)
+        expect(BlankParam.FILL not in made[-1].params)
+        expect(len(fx_desk.prepare_jobs()) == jobs + 1)
+        assert_expectations()
+
+    @pytest.mark.parametrize(
+        'placed',
+        [
+            pytest.param(False, id='no-page-placed'),
+            pytest.param(True, id='leaf-of-the-sheet'),
+        ],
+    )
+    async def test_a_leaf_stays_while_the_book_has_no_other_sheet(self, fx_desk: LeafDesk, *, placed: bool) -> None:
+        """Verify nothing is drawn or queued before any page is placed, nor for a leaf of the sheet already.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        :param placed: Whether the pages were placed on the sheet of the median size the leaf has.
+        :type placed: bool
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.WHITE)
+        await fx_desk.prepare()
+        if placed:
+            await place(fx_desk, book, [0], (SCAN_WIDTH_PX, SCAN_HEIGHT_PX))
+
+        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+
+        expect(len(await fx_desk.leaves(book.book_id, book.pages[1])) == 1)
+        expect(len(fx_desk.prepare_jobs()) == 1)
+        assert_expectations()
+
+
 class TestRefusals:
     """Tests for what PageService.set_blank_fill() refuses, which leaves every page as it was."""
 

@@ -3,17 +3,18 @@
 from typing import TYPE_CHECKING
 
 import pytest
+from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.jobs import JobState, StageRun
 from bookreviver.domain.margins import NormalizeParam
-from bookreviver.domain.pages import ContentType, PageKind, RecipeKind
+from bookreviver.domain.pages import BlankFill, ContentType, PageKind, RecipeKind
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData
-from tests.harness.builders.domain import open_for
+from tests.harness.builders.domain import PAGES_BLANK, open_for
 from tests.harness.builders.geometry_books import SHEET_SIZE_PX, TEXT_SIZE, seed_kinds_book, sheet
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.processing import stored_job
@@ -242,3 +243,36 @@ class TestSettleBook:
             for page in pages:
                 version = await head_of(kit, book_id, page, Stage.GEOMETRY)
                 assert (version.data[VersionData.WIDTH_PX], version.data[VersionData.HEIGHT_PX]) == COMMON_SHEET
+
+
+class TestLeavesFollowTheSheet:
+    """Tests for the leaves of a book after a run of Geometry places its pages on a sheet the book chose."""
+
+    async def test_a_leaf_is_drawn_again_on_the_sheet_the_run_placed_the_pages_on(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a leaf drawn of the median size of the scans takes the sheet of the pages once the run ends.
+
+        :param fx_cv_kit: Real OpenCV services.
+        :type fx_cv_kit: ProcessingKit
+        """
+        kit = fx_cv_kit
+        scans = [(PageKind.TEXT, sheet(FIRST)), (PageKind.BLANK, Image.new('L', SHEET_SIZE_PX, PAPER))]
+        actor, book_id, (text, blank) = await seed_kinds_book(kit, pages=scans, params={})
+
+        await make_page_service((kit.events, kit.board)).set_blank_fill(
+            open_for(actor, book_id), [blank.id], BlankFill.WHITE
+        )
+        await kit.work_queue()
+        drawn = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+
+        await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        placed = await head_of(kit, book_id, text, Stage.GEOMETRY)
+        leaf = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+        sheet_of_book = (placed.data[VersionData.WIDTH_PX], placed.data[VersionData.HEIGHT_PX])
+
+        expect((drawn.data[VersionData.WIDTH_PX], drawn.data[VersionData.HEIGHT_PX]) != sheet_of_book)
+        expect((leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) == sheet_of_book)
+        expect(leaf.processor == PAGES_BLANK)
+        assert_expectations()
