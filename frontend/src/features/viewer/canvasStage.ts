@@ -14,7 +14,8 @@ import {
  * zoom steps, and the rule for the first view of a screen.
  *
  * The subclasses keep what is their own: which pictures stand on the canvas, where they stand, and which rectangle of
- * the world a fit shows. A rule of the view, such as the saved zoom that an empty view must not use up, lives here once.
+ * the world a fit shows. A rule of the view, such as the saved zoom that an empty view must not use up, lives here once,
+ * and so does the keeping of the pictures of the pages around the open one, read hidden so that a turn finds them.
  */
 
 /** What the screen lets a stage ask for and tell, so the place of the reader can be kept and restored. */
@@ -106,6 +107,8 @@ export abstract class CanvasStage {
   private fittedFor: string | null = null;
   /** Whether the latest view is on the stage, so the position of the canvas belongs to it. */
   private settled = false;
+  /** Each picture of the viewer that is loading or loaded and kept for a page that may show it, by its key. */
+  private readonly kept = new Map<string, Promise<OpenSeadragon.TiledImage | null>>();
 
   /**
    * Create the viewer inside an element.
@@ -240,6 +243,66 @@ export abstract class CanvasStage {
   destroy(): void {
     this.generation += 1;
     this.viewer.destroy();
+    this.kept.clear();
+  }
+
+  /**
+   * Read a picture into the viewer once, hidden, and keep it for every page and side that asks for it.
+   *
+   * @param key What tells the picture from the others, the same for every page that asks for it.
+   * @param tileSource The address of an IIIF `info.json`, or a plain image.
+   * @returns The picture, or null when it could not be read or no page asked for it any more by the time it was.
+   */
+  protected loadKept(
+    key: string,
+    tileSource: PictureSource,
+  ): Promise<OpenSeadragon.TiledImage | null> {
+    const known = this.kept.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const request = this.loadPicture(this.viewer, tileSource).then((item) => {
+      const current = this.kept.get(key) === request;
+      if (item === null) {
+        // A picture that could not be read is tried again by the next page that asks for it, and a newer read of it
+        // that a page asked for after this one was let go is left alone
+        if (current) {
+          this.kept.delete(key);
+        }
+        return null;
+      }
+      if (!current) {
+        this.drop(this.viewer, item);
+        return null;
+      }
+      return item;
+    });
+    this.kept.set(key, request);
+    return request;
+  }
+
+  /**
+   * Take every kept picture that no page asks for any more out of the world.
+   *
+   * @param wanted The keys of the pictures to keep.
+   * @param dropped Told of each picture taken out once it is read, so the subclass forgets where it stood.
+   */
+  protected letGoExcept(
+    wanted: ReadonlySet<string>,
+    dropped: (item: OpenSeadragon.TiledImage) => void = () => {},
+  ): void {
+    for (const [key, request] of this.kept) {
+      if (wanted.has(key)) {
+        continue;
+      }
+      this.kept.delete(key);
+      void request.then((item) => {
+        if (item !== null) {
+          dropped(item);
+          this.drop(this.viewer, item);
+        }
+      });
+    }
   }
 
   /**
