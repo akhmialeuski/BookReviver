@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from attrs import Factory, field, frozen
 
 from bookreviver.domain.errors import NotFoundError
+from bookreviver.domain.pagination import Pagination
 from bookreviver.domain.stages import PageStageKey, Stage
 from bookreviver.domain.versions import VersionState
 
@@ -146,6 +147,15 @@ class BookPages:
         :raises NotFoundError: If the book has no such page.
         """
         return BookPage(self._repos.pages.get(page_id), self._repos)
+
+    def printed_labels(self) -> dict[PageId, str]:
+        """Give the number each page of the book prints, by the sections of the book and the labels written by hand.
+
+        :returns: The printed number of every page that prints one, by identifier.
+        :rtype: dict[PageId, str]
+        :raises ValueError: If a section cannot write a number, such as 4000 in Roman numerals.
+        """
+        return Pagination(self._repos.pagination_sections.list_all(), self._repos.pages.list_all()).printed_labels()
 
     def heads(self, stage: Stage, *, leaving_out: Collection[PageId] = ()) -> list[PageVersion]:
         """Read the current version of a stage of every page of the book but some, in two reads.

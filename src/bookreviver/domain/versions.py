@@ -71,6 +71,7 @@ class VersionData(LabeledStrEnum):
     RECOVERED_BLOCKS = 'recovered_blocks', 'Layout indices restored after suppression erased all their ink'
     THRESHOLD = 'threshold', 'Threshold of the page when the method has one for the whole page'
     BLOCKS = 'layout_blocks', 'Typed page blocks in reading order, in full page coordinates'
+    NUMBER_READS = 'page_number_reads', 'Numbers read at the head and the foot of a page, in full page coordinates'
     PAPER_SAMPLE = 'paper_sample', 'Median paper colour of a page in RGB'
     PICTURE_GRID = 'picture_grid', 'Sampling grid for picture masks enlarged after selection'
     PICTURE_REGIONS = 'picture_regions', 'Ordered picture polygons in full output pixels, including manual edits'

@@ -1,6 +1,7 @@
 """The blocks of a page in reading order, found by Docling Heron or by the layout analysis of Tesseract."""
 
-from typing import TYPE_CHECKING, Annotated, override
+from contextlib import ExitStack
+from typing import TYPE_CHECKING, Annotated, Final, override
 
 import numpy as np
 from PIL import Image
@@ -12,13 +13,16 @@ from bookreviver.domain.geometry import EditorKind, Rect, Regions
 from bookreviver.domain.layout import LayoutMethod
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
+from bookreviver.domain.step_settings import LayoutParam
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor, method_discriminator
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, source_size_data
 from bookreviver.plugins.kit.heron import Block, install_layout_model, picture_zones, reading_order
 from bookreviver.plugins.kit.tess import install_languages
 from bookreviver.plugins.layout.classical import ClassicalParams
+from bookreviver.plugins.layout.layout_book import LayoutBook
 from bookreviver.plugins.layout.layout_params import HeronParams
+from bookreviver.plugins.layout.page_numbers import PageNumbers
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -30,6 +34,9 @@ LayoutChoice = Annotated[
     Annotated[HeronParams, Tag(LayoutMethod.HERON)] | Annotated[ClassicalParams, Tag(LayoutMethod.CLASSICAL)],
     method_discriminator(LayoutMethod.HERON),
 ]
+
+
+LAYOUT_KEY: Final[str] = 'layout.blocks'
 
 
 class LayoutParams(RootModel[LayoutChoice]):
@@ -158,9 +165,10 @@ def _combine(
 class Layout(ModelProcessor, ModelUser):
     """Store the reading order separately from the ordered protection polygons."""
 
+    book_step = LayoutBook(LAYOUT_KEY)
     params_model = LayoutParams
     spec = ProcessorSpec(
-        key='layout.blocks',
+        key=LAYOUT_KEY,
         version='7',
         title='Page regions',
         summary='Find text, tables, rulings and pictures in reading order, with a neural model or without one',
@@ -169,6 +177,8 @@ class Layout(ModelProcessor, ModelUser):
         parameters=LayoutParams.model_json_schema(),
         editor=EditorKind.REGIONS,
         reading_order=True,
+        by_page_side=True,
+        book_fields=(LayoutParam.PAGE_NUMBER_PLACES.value,),
     )
 
     @override
@@ -199,21 +209,31 @@ class Layout(ModelProcessor, ModelUser):
         scale = 1 / step_input.scale
         edit = step_input.edit
         manual = edit.geometry if edit and isinstance(edit.geometry, Regions) else Regions()
+        places = params.page_number_places
 
-        with Image.open(step_input.image) as page:
+        with Image.open(step_input.image) as page, ExitStack() as stack:
             samples = np.asarray(page)
             mode = color_mode_of(samples, data)
             data.update(source_size_data(samples, step_input.scale))
             detections = [_manual(b, page, step_input.scale) for b in manual.blocks or ()]
+            numbers = (
+                stack.enter_context(PageNumbers(page, places, step_input.side, self.settings))
+                if params.book_page_numbers
+                else None
+            )
 
             if manual.blocks is None or manual.refresh_blocks:
                 automatic = params.detect(page, self.settings)
+                automatic = automatic if numbers is None else numbers.named(automatic, detections)
                 detections, data[VersionData.BLOCKS] = _combine(
                     automatic, detections, manual=manual, scale=step_input.scale, overlap=params.overlap
                 )
             else:
                 # A user-specified order is authoritative. Preserve fractional coordinates across previews.
                 data[VersionData.BLOCKS] = [b.to_data() for b in manual.blocks]
+
+            if numbers is not None:
+                data[VersionData.NUMBER_READS] = numbers.reads(detections, scale)
 
             found: list[Zone] = []
             if params.protect_blocks:
