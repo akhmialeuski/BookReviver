@@ -1341,6 +1341,25 @@ export type MetadataSuggestionSchema = {
 };
 
 /**
+ * MissingStepSchema
+ *
+ * A processor every recipe of its stage keeps a step of, which a recipe goes without.
+ *
+ * :ivar processor_key: Key of the processor.
+ * :ivar reason: One sentence that says why every recipe keeps its step.
+ */
+export type MissingStepSchema = {
+    /**
+     * Processor Key
+     */
+    processor_key: string;
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
  * NewPageOrigin
  *
  * Where the image of a page the user adds comes from.
@@ -2532,6 +2551,8 @@ export type ProcessorRefSchema = {
  * :ivar after: Processors whose steps its step usually stands after.
  * :ivar before: Processors whose steps its step usually stands before.
  * :ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.
+ * :ivar required_in_recipe: Why every recipe of its stage keeps a step of it switched on, or an empty string for a
+ * step a recipe may go without.
  * :ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure
  * of the book beside them. Empty for a step that needs one page only.
  * :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
@@ -2580,6 +2601,10 @@ export type ProcessorSchema = {
      * Requires After
      */
     requires_after: Array<OrderRuleSchema>;
+    /**
+     * Required In Recipe
+     */
+    required_in_recipe: string;
     /**
      * Book Fields
      */
@@ -2792,8 +2817,9 @@ export type QuadSchema = {
  * The steps of a recipe, for a recipe of a book and for a profile alike.
  *
  * :ivar steps: Its steps in the order they run, each checked against its processor.
- * :ivar order: ``usual`` refuses a step that stands where it cannot work, with the reason as the detail of a 422, and
- * ``free`` saves it and reports it in the answer. A step off its usual place is saved either way.
+ * :ivar order: ``usual`` refuses a step that stands where it cannot work, and steps without a switched-on step every
+ * recipe of the stage keeps, with the reason as the detail of a 422, and ``free`` saves them and reports
+ * them in the answer. A step off its usual place is saved either way.
  */
 export type RecipeBody = {
     /**
@@ -2899,6 +2925,8 @@ export type RecipeProfileSchema = {
  * :ivar updated_at: When the recipe was last changed.
  * :ivar order_issues: The steps that stand off the place their processors ask for, none for a recipe in its usual
  * order. A required place appears here only for a recipe saved in the free order.
+ * :ivar missing_steps: The processors every recipe of the stage keeps a step of, which this one goes without, none
+ * for a recipe saved in the usual order since the stage asked for them.
  */
 export type RecipeSchema = {
     /**
@@ -2927,6 +2955,10 @@ export type RecipeSchema = {
      * Order Issues
      */
     order_issues?: Array<OrderIssueSchema>;
+    /**
+     * Missing Steps
+     */
+    missing_steps?: Array<MissingStepSchema>;
 };
 
 /**
@@ -3642,8 +3674,8 @@ export type StepSchema = {
  * :ivar processor_key: Key of the processor that becomes the type of the step, which must belong to the stage of the
  * recipe.
  * :ivar order: ``usual`` refuses a type that would stand where it cannot work at the place of the step in a recipe
- * that holds it, with the reason as the detail of a 422, and ``free`` gives it and reports it in the
- * answer.
+ * that holds it, or that would take the place of the step every recipe of the stage keeps, with the
+ * reason as the detail of a 422, and ``free`` gives it and reports it in the answer.
  */
 export type StepTypeBody = {
     /**

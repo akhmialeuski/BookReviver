@@ -3,6 +3,7 @@ import type { ProcessorSchema } from '@/api';
 import { processor, recipe, step } from '@/features/processing/fixtures';
 import {
   issuesByStep,
+  missingSteps,
   orderIssues,
   refusalOf,
   refusalOfAdd,
@@ -104,6 +105,39 @@ describe('orderIssues', () => {
   });
 });
 
+const KEPT_REASON = 'K sets the page of the book, so every recipe keeps it switched on.';
+
+/** The catalogue with a processor every recipe of the stage keeps. */
+const KEPT_CATALOGUE = [
+  ...CATALOGUE,
+  processor('geometry.k', { title: 'K', required_in_recipe: KEPT_REASON }),
+];
+
+describe('missingSteps', () => {
+  const kept = KEPT_CATALOGUE;
+
+  it('finds nothing in a draft that keeps a switched-on step of every kept processor', () => {
+    expect(missingSteps(draft('a', 'k'), kept)).toEqual([]);
+  });
+
+  it('names a kept processor the draft goes without, with its reason', () => {
+    expect(missingSteps(draft('a', 'b'), kept)).toEqual([
+      { processor_key: 'geometry.k', reason: KEPT_REASON },
+    ]);
+  });
+
+  it('counts a kept step that is switched off as missing', () => {
+    const steps = draft('a', 'k').map((entry) =>
+      entry.processorKey === 'geometry.k' ? { ...entry, enabled: false } : entry,
+    );
+    expect(missingSteps(steps, kept).map((entry) => entry.processor_key)).toEqual(['geometry.k']);
+  });
+
+  it('finds nothing when no processor of the catalogue is kept', () => {
+    expect(missingSteps(draft('a'), CATALOGUE)).toEqual([]);
+  });
+});
+
 describe('issuesByStep', () => {
   it('groups the issues by the step that is out of place', () => {
     const grouped = issuesByStep(orderIssues(draft('c', 'b', 'a'), CATALOGUE));
@@ -185,6 +219,24 @@ describe('typesAt', () => {
 
   it('lists every type of the stage in the free order', () => {
     expect(typesAt(draft('a', 'b'), CATALOGUE, 'step-0', 'free')).toHaveLength(CATALOGUE.length);
+  });
+
+  it('keeps the only step of a kept processor to its type in the usual order', () => {
+    expect(
+      typesAt(draft('a', 'k'), KEPT_CATALOGUE, 'step-1', 'usual').map((entry) => entry.title),
+    ).toEqual(['K']);
+  });
+
+  it('offers other types to a step of a kept processor that the draft holds twice', () => {
+    expect(
+      typesAt(draft('k', 'k'), KEPT_CATALOGUE, 'step-1', 'usual').map((entry) => entry.title),
+    ).toContain('A');
+  });
+
+  it('does not hold a draft that already goes without the kept step to it', () => {
+    expect(
+      typesAt(draft('a', 'b'), KEPT_CATALOGUE, 'step-0', 'usual').map((entry) => entry.title),
+    ).toEqual(['A', 'B', 'O', 'K']);
   });
 });
 

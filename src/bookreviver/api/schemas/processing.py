@@ -43,15 +43,13 @@ from bookreviver.domain.versions import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from starlette.requests import Request
 
     from bookreviver.domain.ids import BookId
-    from bookreviver.domain.processors import OrderIssue
     from bookreviver.domain.recipes import Recipe
     from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion
+    from bookreviver.services.recipe_order import RecipeOrder
 
 STEP_INDEX_OUT_OF_RANGE: str = 'The step index must name one of the steps.'
 
@@ -83,6 +81,8 @@ class ProcessorSchema(ResponseModel):
     :ivar after: Processors whose steps its step usually stands after.
     :ivar before: Processors whose steps its step usually stands before.
     :ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.
+    :ivar required_in_recipe: Why every recipe of its stage keeps a step of it switched on, or an empty string for a
+                              step a recipe may go without.
     :ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure
                        of the book beside them. Empty for a step that needs one page only.
     :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
@@ -102,6 +102,7 @@ class ProcessorSchema(ResponseModel):
     after: list[OrderRuleSchema]
     before: list[OrderRuleSchema]
     requires_after: list[OrderRuleSchema]
+    required_in_recipe: str
     book_fields: list[str]
     paper_tools: bool
     reading_order: bool
@@ -144,6 +145,17 @@ class OrderIssueSchema(ResponseModel):
     reason: str
 
 
+class MissingStepSchema(ResponseModel):
+    """A processor every recipe of its stage keeps a step of, which a recipe goes without.
+
+    :ivar processor_key: Key of the processor.
+    :ivar reason: One sentence that says why every recipe keeps its step.
+    """
+
+    processor_key: str
+    reason: str
+
+
 class RecipeSchema(ResponseModel):
     """A recipe: the ordered steps of one stage for one kind of page.
 
@@ -156,6 +168,8 @@ class RecipeSchema(ResponseModel):
     :ivar updated_at: When the recipe was last changed.
     :ivar order_issues: The steps that stand off the place their processors ask for, none for a recipe in its usual
                         order. A required place appears here only for a recipe saved in the free order.
+    :ivar missing_steps: The processors every recipe of the stage keeps a step of, which this one goes without, none
+                         for a recipe saved in the usual order since the stage asked for them.
     """
 
     id: RecipeId
@@ -166,20 +180,26 @@ class RecipeSchema(ResponseModel):
     created_at: datetime
     updated_at: datetime
     order_issues: list[OrderIssueSchema] = Field(default_factory=list)
+    missing_steps: list[MissingStepSchema] = Field(default_factory=list)
 
     @classmethod
-    def of(cls, recipe: Recipe, issues: Sequence[OrderIssue]) -> Self:
-        """Build the schema of a recipe with the order issues its steps have.
+    def of(cls, recipe: Recipe, order: RecipeOrder) -> Self:
+        """Build the schema of a recipe with the order issues its steps have and the required steps it goes without.
 
         :param recipe: The recipe.
         :type recipe: Recipe
-        :param issues: The steps of the recipe that stand off the place their processors ask for.
-        :type issues: Sequence[OrderIssue]
+        :param order: The rules the processors give the order and the steps of a recipe.
+        :type order: RecipeOrder
         :returns: The schema.
         :rtype: Self
         """
         return cls.model_validate(recipe).model_copy(
-            update={'order_issues': [OrderIssueSchema.model_validate(issue) for issue in issues]}
+            update={
+                'order_issues': [OrderIssueSchema.model_validate(issue) for issue in order.issues(recipe.steps)],
+                'missing_steps': [
+                    MissingStepSchema.model_validate(step) for step in order.missing(recipe.stage, recipe.steps)
+                ],
+            }
         )
 
 
@@ -220,8 +240,9 @@ class RecipeBody(RequestModel):
     """The steps of a recipe, for a recipe of a book and for a profile alike.
 
     :ivar steps: Its steps in the order they run, each checked against its processor.
-    :ivar order: ``usual`` refuses a step that stands where it cannot work, with the reason as the detail of a 422, and
-                 ``free`` saves it and reports it in the answer. A step off its usual place is saved either way.
+    :ivar order: ``usual`` refuses a step that stands where it cannot work, and steps without a switched-on step every
+                 recipe of the stage keeps, with the reason as the detail of a 422, and ``free`` saves them and reports
+                 them in the answer. A step off its usual place is saved either way.
     """
 
     steps: Annotated[list[StepBody], Field(min_length=1, max_length=RECIPE_STEPS_MAX_LENGTH)]
@@ -242,8 +263,8 @@ class StepTypeBody(RequestModel):
     :ivar processor_key: Key of the processor that becomes the type of the step, which must belong to the stage of the
                          recipe.
     :ivar order: ``usual`` refuses a type that would stand where it cannot work at the place of the step in a recipe
-                 that holds it, with the reason as the detail of a 422, and ``free`` gives it and reports it in the
-                 answer.
+                 that holds it, or that would take the place of the step every recipe of the stage keeps, with the
+                 reason as the detail of a 422, and ``free`` gives it and reports it in the answer.
     """
 
     processor_key: ProcessorKeyText

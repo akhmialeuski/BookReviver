@@ -87,7 +87,7 @@ class TestOrderRules:
         assert set(TopologicalSorter(later).static_order()) == set(later)
 
     def test_every_recipe_a_stage_starts_with_is_in_its_usual_order(self, fx_processors: EntryPointCatalog) -> None:
-        """Verify the templates a new book gets carry no mark of a step out of its place.
+        """Verify the templates a new book gets carry no mark of a step out of its place, and miss no kept step.
 
         :param fx_processors: The catalogue of the built-in processors.
         :type fx_processors: EntryPointCatalog
@@ -98,9 +98,21 @@ class TestOrderRules:
             f'{stage}: {kind}'
             for stage in Stage
             for kind, template in defaults.for_stage(stage).items()
-            if order.issues([Step(processor_key=key) for key in template.processor_keys])
+            for steps in (
+                [Step(processor_key=key, enabled=key not in template.off) for key in template.processor_keys],
+            )
+            if order.issues(steps) or order.missing(stage, steps)
         ]
         assert marked == []
+
+    def test_margins_is_the_one_step_every_recipe_keeps(self, fx_processors: EntryPointCatalog) -> None:
+        """Verify the page size of the book comes from one step every Geometry recipe keeps, and no other is kept.
+
+        :param fx_processors: The catalogue of the built-in processors.
+        :type fx_processors: EntryPointCatalog
+        """
+        kept = {spec.key: spec.stage for spec in fx_processors.specs() if spec.required_in_recipe}
+        assert kept == {MARGINS_KEY: Stage.GEOMETRY}
 
     def test_margins_must_follow_select_content_and_despeckle_and_thickness_must_follow_binarization(
         self, fx_processors: EntryPointCatalog

@@ -21,7 +21,8 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  * its own type marked.
  *
  * The list is the catalogue of the stage, and in the usual order it leaves out a processor that would break a place it
- * must keep, which is what the server refuses, so the menu is the same for every stage and names no plugin. Choosing a
+ * must keep or take the place of the step every recipe of the stage keeps, which is what the server refuses, so the menu
+ * is the same for every stage and names no plugin. Choosing a
  * type replaces it at once in every recipe that holds the step, which keeps its place and its identifier, and the
  * screen follows from the events of the book. The settings the pages kept for the earlier type stay with it and come
  * back with it, and the history of the pages shows the replacement as one batch, which an undo takes back.

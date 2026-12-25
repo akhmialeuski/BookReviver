@@ -338,6 +338,27 @@ describe('StepList', () => {
 
       expect(handlers.setOrderMode).toHaveBeenCalledWith('free');
     });
+
+    it.each([
+      { mode: 'free', shown: 1 },
+      { mode: 'usual', shown: 0 },
+    ] as const)(
+      'warns of a step every recipe keeps that the draft goes without, in the $mode order',
+      ({ mode, shown }) => {
+        const reason =
+          'Margins sets the page of the book, so every Geometry recipe keeps it switched on.';
+        render(STEPS, undefined, {
+          orderMode: mode,
+          missing: [{ processor_key: 'geometry.normalize', reason }],
+        });
+
+        const warnings = container.querySelectorAll('[data-testid="recipe-step-missing-free"]');
+        expect(warnings).toHaveLength(shown);
+        expect([...warnings].map((warning) => warning.textContent)).toEqual(
+          shown === 0 ? [] : [expect.stringContaining(reason)],
+        );
+      },
+    );
   });
 
   describe('the open card', () => {

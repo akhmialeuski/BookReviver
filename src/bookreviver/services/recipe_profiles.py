@@ -187,7 +187,8 @@ class RecipeProfiles:
         :returns: The profile as stored.
         :rtype: RecipeProfile
         :raises InvalidParametersError: If the file needs a processor that is not installed, a step does not fit its
-                                        processor, or stands off a required place in the usual order.
+                                        processor, or in the usual order a step stands off a required place or a step
+                                        every recipe of the stage keeps is missing.
         """
         if missing := self._recipes.installed(draft.steps)[1]:
             raise InvalidParametersError(MISSING_IN_FILE.format(keys=KEY_SEPARATOR.join(missing)))
@@ -204,8 +205,8 @@ class RecipeProfiles:
         :type draft: ProfileDraft
         :returns: The profile as stored.
         :rtype: RecipeProfile
-        :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in the
-                                        usual order.
+        :raises InvalidParametersError: If a step does not fit its processor, or in the usual order a step stands
+                                        off a required place or a step every recipe of the stage keeps is missing.
         """
         steps = self._recipes.check(stage, draft.steps, order=draft.order)
         moment = datetime.now(UTC)
@@ -236,8 +237,8 @@ class RecipeProfiles:
         :returns: The profile as stored, with the same stage.
         :rtype: RecipeProfile
         :raises NotFoundError: If the book has no such profile.
-        :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in the
-                                        usual order.
+        :raises InvalidParametersError: If a step does not fit its processor, or in the usual order a step stands
+                                        off a required place or a step every recipe of the stage keeps is missing.
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> RecipeProfile:
@@ -250,8 +251,9 @@ class RecipeProfiles:
             :returns: The profile as stored.
             :rtype: RecipeProfile
             :raises NotFoundError: If the book has no such profile.
-            :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in
-                                            the usual order.
+            :raises InvalidParametersError: If a step does not fit its processor, or in the usual order a step stands
+                                            off a required place or a step every recipe of the stage keeps is
+                                            missing.
             """
             current = repos.recipe_profiles.get(profile_id)
             return repos.recipe_profiles.update(
@@ -430,8 +432,8 @@ class RecipeProfiles:
         :returns: The recipe as stored.
         :rtype: Recipe
         :raises NotFoundError: If the book has no such recipe of the stage.
-        :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in the
-                                        usual order.
+        :raises InvalidParametersError: If a step does not fit its processor, or in the usual order a step stands
+                                        off a required place or a step every recipe of the stage keeps is missing.
         """
         stored = await self._processing.save_recipe(book, key, draft)
         if stored.profile_id == draft.profile_id:

@@ -74,7 +74,7 @@ export function ProfileMenu({
   const error = saveRecipe.error ?? replace.error ?? apply.error;
   const others = (profiles.data ?? []).filter((profile) => profile.id !== linked?.id);
   const modeDiffers = linked !== undefined && linked.order !== processing.orderMode;
-  const canKeep = processing.valid && processing.refused.length === 0;
+  const canKeep = processing.savable;
 
   return (
     <div className="grid gap-1">

@@ -106,6 +106,18 @@ class OrderIssue:
 
 
 @frozen(kw_only=True)
+class MissingStep:
+    """A processor every recipe of its stage keeps a step of, which the steps of a recipe go without.
+
+    :ivar processor_key: Key of the processor.
+    :ivar reason: Why every recipe keeps its step, which the interface shows.
+    """
+
+    processor_key: str
+    reason: str
+
+
+@frozen(kw_only=True)
 class ProcessorSpec:
     """What a processor says about itself, which the catalogue lists without running it.
 
@@ -132,6 +144,9 @@ class ProcessorSpec:
     :ivar before: Processors whose steps this step usually stands before, marked the same way.
     :ivar requires_after: Processors whose steps this step must stand after, since it works on what they leave. A step
                           that stands before one of them is refused, unless the recipe is saved in the free order.
+    :ivar required_in_recipe: Why every recipe of the stage keeps a step of this processor switched on, or empty for a
+                              step a recipe may go without. A recipe without such a step is refused, unless it is saved
+                              in the free order.
     :ivar book_fields: Names of the parameters that the value 0 leaves to the book, which a step whose plugin reads
                        the whole book declares, so the interface offers the measure of the book beside its settings
                        and knows that such a parameter comes back from a run with the value the book gave. Empty for a
@@ -159,6 +174,7 @@ class ProcessorSpec:
     after: tuple[OrderRule, ...] = ()
     before: tuple[OrderRule, ...] = ()
     requires_after: tuple[OrderRule, ...] = ()
+    required_in_recipe: str = ''
     book_fields: tuple[str, ...] = ()
     measure: StepMeasure | None = None
     paper_tools: bool = False

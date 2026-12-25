@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
-import type { OrderMode, ProcessorSchema, RecipeKind, RecipeSchema, Stage } from '@/api';
+import type {
+  MissingStepSchema,
+  OrderMode,
+  ProcessorSchema,
+  RecipeKind,
+  RecipeSchema,
+  Stage,
+} from '@/api';
 import {
   issuesByStep,
+  missingSteps,
   type OrderIssue,
   orderIssues,
   refusalOf,
@@ -61,6 +69,13 @@ export interface Processing {
   orderIssues: ReadonlyMap<string, readonly OrderIssue[]>;
   /** The places that keep the draft from being saved in the usual order, none in the free order. */
   refused: readonly OrderIssue[];
+  /**
+   * The steps every recipe of the stage keeps, which the draft goes without: the usual order refuses to save it, the
+   * free one saves it with a warning.
+   */
+  missing: readonly MissingStepSchema[];
+  /** Whether the server accepts the draft in its order: every value fits, and nothing the order refuses is broken. */
+  savable: boolean;
   /** The required place that dropping a step on another would break, if any. */
   refusalOf: (activeId: string, overId: string) => OrderIssue | undefined;
   /** Put the steps in their usual order, which keeps every setting. */
@@ -199,7 +214,9 @@ export function useProcessing(
     mode: OrderMode;
   } | null>(null);
 
-  const savedFree = recipe?.order_issues?.some((issue) => issue.kind === 'required') ?? false;
+  const savedFree =
+    (recipe?.order_issues?.some((issue) => issue.kind === 'required') ?? false) ||
+    (recipe?.missing_steps?.length ?? 0) > 0;
   const orderMode: OrderMode =
     modeChoice !== null && modeChoice.owner === recipe?.id
       ? modeChoice.mode
@@ -211,6 +228,8 @@ export function useProcessing(
   const issuesOf = useMemo(() => issuesByStep(issues), [issues]);
 
   const refused = orderMode === 'free' ? [] : issues.filter((issue) => issue.kind === 'required');
+  const missing = useMemo(() => missingSteps(steps, catalogue), [steps, catalogue]);
+  const valid = invalidSteps.size === 0;
 
   const write = (next: StepDraft[]): void => setEdit({ owner: draftOwner, steps: next });
 
@@ -228,12 +247,14 @@ export function useProcessing(
     openId,
     open: (id) => setOpenChoice({ owner: recipe?.id, id }),
     dirty,
-    valid: invalidSteps.size === 0,
+    valid,
     invalidSteps,
     orderMode,
     setOrderMode: (mode) => setModeChoice({ owner: recipe?.id, mode }),
     orderIssues: issuesOf,
     refused,
+    missing,
+    savable: valid && refused.length === 0 && (orderMode === 'free' || missing.length === 0),
     refusalOf: (activeId, overId) => refusalOf(steps, catalogue, activeId, overId),
     restoreOrder: () => write(restoreUsualOrder(steps, catalogue)),
     loadSteps: (next, mode) => {

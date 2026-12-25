@@ -1419,6 +1419,10 @@ export const MESSAGES = {
           'Let a step stand where it cannot work. The recipe is saved with a warning instead of being refused.',
         blocked:
           'A step stands where it cannot work, so the recipe cannot be saved. Restore the usual order, or switch to the free order.',
+        missing: (reason: string) =>
+          `The recipe cannot be saved without this step. ${reason} Add it back or switch it on, or switch to the free order.`,
+        missingFree: (reason: string) =>
+          `The recipe goes without this step, which the free order allows. ${reason}`,
       },
     },
     soon: {

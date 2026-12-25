@@ -146,7 +146,7 @@ async def list_recipes(
     :rtype: Page[RecipeSchema]
     """
     book = await access.book(address.book_id)
-    pager = Pager[Recipe, RecipeSchema](params, lambda recipe: RecipeSchema.of(recipe, order.issues(recipe.steps)))
+    pager = Pager[Recipe, RecipeSchema](params, lambda recipe: RecipeSchema.of(recipe, order))
     return pager.page(await processing.recipes(book, address.stage, pager.request))
 
 
@@ -161,10 +161,10 @@ async def put_recipe(
     """Replace the steps of a recipe of a stage, which marks the pages it processed stale.
 
     No page is processed again by this request; the stage is run by ``POST .../run``. A step whose processor is unknown
-    or of another stage, or whose parameters do not fit, answers 422, and so does a step that stands where it cannot
-    work, unless the body asks for the free order. A step that stands off its usual place is saved and named in the
-    answer. A step the recipe keeps under another processor answers 409: its type is replaced by
-    ``PUT .../steps/{step_id}/type``.
+    or of another stage, or whose parameters do not fit, answers 422, and so do a step that stands where it cannot work
+    and a recipe without a switched-on step every recipe of the stage keeps, unless the body asks for the free order.
+    A step that stands off its usual place is saved and named in the answer. A step the recipe keeps under another
+    processor answers 409: its type is replaced by ``PUT .../steps/{step_id}/type``.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
@@ -183,7 +183,7 @@ async def put_recipe(
     """
     book = await access.book(address.book_id)
     saved = await processing.save_recipe(book, RecipeKey(address.stage, address.recipe_id), body.to_draft())
-    return RecipeSchema.of(saved, order.issues(saved.steps))
+    return RecipeSchema.of(saved, order)
 
 
 @router.put('/{book_id}/stages/{stage}/recipes/{recipe_id}/steps/{step_id}/type')
@@ -201,9 +201,9 @@ async def replace_step_type(
     the edits and the values the pages keep for that type. The history of every page that keeps a setting or an edit of
     the step under either type gains the replacement, as one batch whose undo brings the earlier type back. The pages
     that run the step are marked stale and none is processed. A processor that is unknown or of another stage answers
-    422, and so does one that would stand where it cannot work, unless the body asks for the free order. A step the
-    recipe does not hold answers 404. A recipe saved with another processor for a step it keeps answers 409, so this is
-    the one way to change a type.
+    422, and so does one that would stand where it cannot work or take the place of the step every recipe of the stage
+    keeps, unless the body asks for the free order. A step the recipe does not hold answers 404. A recipe saved with
+    another processor for a step it keeps answers 409, so this is the one way to change a type.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
@@ -222,7 +222,7 @@ async def replace_step_type(
     book = await access.book(address.book_id)
     key = RecipeStepKey(address.stage, address.recipe_id, address.step_id)
     replaced = await processing.replace_step_type(book, key, body.processor_key, body.order)
-    return RecipeSchema.of(replaced, order.issues(replaced.steps))
+    return RecipeSchema.of(replaced, order)
 
 
 @router.post('/{book_id}/stages/{stage}/recipes/{recipe_id}/reset')
@@ -251,7 +251,7 @@ async def reset_recipe(
     """
     book = await access.book(address.book_id)
     reset = await profiles.reset(book, RecipeKey(address.stage, address.recipe_id))
-    return RecipeSchema.of(reset, order.issues(reset.steps))
+    return RecipeSchema.of(reset, order)
 
 
 @router.post('/{book_id}/stages/{stage}/run', status_code=status.HTTP_202_ACCEPTED)

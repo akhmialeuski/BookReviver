@@ -95,8 +95,9 @@ async def create_profile(
 ) -> RecipeProfileSchema:
     """Save the steps of a recipe as a profile of the book.
 
-    A step whose processor is unknown or of another stage, or whose parameters do not fit, answers 422, and so does a
-    step that stands where it cannot work, unless the body asks for the free order.
+    A step whose processor is unknown or of another stage, or whose parameters do not fit, answers 422, and so do a
+    step that stands where it cannot work and steps without a switched-on step every recipe of the stage keeps, unless
+    the body asks for the free order.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
@@ -126,8 +127,9 @@ async def import_profile(
 
     The file is checked as a saved profile is. A file of the first version is read as well, and the condition its
     steps name is dropped. A file of another version of the format, a step whose parameters do not
-    fit, and a step that stands where it cannot work, unless the file asks for the free order, answer 422, and so does
-    a file that needs a processor that is not installed, which the answer names.
+    fit, a step that stands where it cannot work and steps without a switched-on step every recipe of the stage keeps,
+    unless the file asks for the free order, answer 422, and so does a file that needs a processor that is not
+    installed, which the answer names.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
@@ -196,8 +198,9 @@ async def put_profile(
     """Replace the name, the steps and the order of a profile, which is how a book saves its changes to its profile.
 
     The stage stays. The recipes made from the profile are not changed. A step whose processor is
-    unknown or of another stage, or whose parameters do not fit, answers 422, and so does a step that stands where it
-    cannot work, unless the body asks for the free order.
+    unknown or of another stage, or whose parameters do not fit, answers 422, and so do a step that stands where it
+    cannot work and steps without a switched-on step every recipe of the stage keeps, unless the body asks for the
+    free order.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
@@ -291,7 +294,7 @@ async def apply_profile(
     book = await access.book(address.book_id)
     applied = await profiles.apply(book, address.profile_id, kind=body.kind)
     return AppliedProfileSchema(
-        recipe=RecipeSchema.of(applied.recipe, order.issues(applied.recipe.steps)),
+        recipe=RecipeSchema.of(applied.recipe, order),
         missing_processors=list(applied.missing_processors),
     )
 
@@ -325,4 +328,4 @@ async def put_recipe_profile(
     """
     book = await access.book(address.book_id)
     linked = await profiles.link(book, RecipeKey(address.stage, address.recipe_id), body.profile_id)
-    return RecipeSchema.of(linked, order.issues(linked.steps))
+    return RecipeSchema.of(linked, order)
