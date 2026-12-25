@@ -12,6 +12,7 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
+import { waitForStepPicture } from './support/steps';
 
 /**
  * A reader checks the lines of a page in Proofreading by hand, with no model asked: the stage runs the step of the
@@ -124,5 +125,7 @@ test('a reader corrects a line of the text by hand and the stage keeps it as che
       .toEqual({ text: TYPED, checked: true });
   });
 
+  // The canvas swaps to the picture of the new run of the step before it is shown
+  await waitForStepPicture(page, TIMEOUT_MS);
   await snap(page, 'proofreading-lines');
 });
