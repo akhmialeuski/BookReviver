@@ -72,6 +72,8 @@ LINE_TOLERANCE: float = 0.02
 EDGE_TOLERANCE_PX: float = 2.0
 # The block of the alignment tests: shorter and narrower than the work area, so there is room to stand at an edge
 SHORT_BLOCK_PX: tuple[int, int] = (300, 200)
+# A block wider than the room the margins leave on the page, which the step scales down to fit
+WIDE_BLOCK_PX: tuple[int, int] = (1_200, 200)
 # The ink of a block is black, and every sample below this is ink
 INK_LIMIT: int = 128
 # The sheet a block of text lies on in the tests that find the box themselves, and where the block lies on it
@@ -1063,6 +1065,62 @@ class TestNormalizeContentBox:
         expect(grown.top == pytest.approx(-MARGIN_TOP_PX / factor, abs=1))
         expect(grown.width == pytest.approx(block.width + (MARGIN_INNER_PX + MARGIN_OUTER_PX) / factor, abs=1))
         expect(grown.height == pytest.approx(block.height + (MARGIN_TOP_PX + MARGIN_BOTTOM_PX) / factor, abs=1))
+        assert_expectations()
+
+    @pytest.mark.parametrize(
+        ('block', 'given', 'scale'),
+        [
+            pytest.param(SHORT_BLOCK_PX, 1.0, 1.0, id='at-the-target'),
+            pytest.param(SHORT_BLOCK_PX, 1.2, 1.0, id='larger-type'),
+            pytest.param(SHORT_BLOCK_PX, 1.2, HALF_SCALE, id='preview'),
+            pytest.param(WIDE_BLOCK_PX, 1.0, 1.0, id='fitted-into-the-room'),
+        ],
+    )
+    def test_the_page_recorded_for_the_editor_is_the_page_of_the_result(
+        self, fx_normalize: Processor, tmp_path: Path, block: tuple[int, int], given: float, scale: float
+    ) -> None:
+        """Verify the page round the box, which the editor draws on the input, is the page the step made.
+
+        The box is short, so the page of the book is taller than the box and its margins, and the box stands at its top.
+        Brought to the pixels of the result by the scale, the recorded page has the size of the result, and the box
+        stands in it where the ink of the result is, also on a preview and for a box too wide for the room.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param block: Width and height of the block of ink, in the pixels of the image read.
+        :type block: tuple[int, int]
+        :param given: Size of the type over the target, which the box is scaled down by.
+        :type given: float
+        :param scale: Ratio of the image the step reads to the full image.
+        :type scale: float
+        """
+        output = normalized(
+            fx_normalize,
+            solid_block(*block),
+            tmp_path,
+            params={LINE_HEIGHT: TARGET_LINE_PX, ALIGN_Y: VerticalAlign.TOP},
+            facts={VersionData.DPI: TEST_DPI * given},
+            side=PageSide.RIGHT,
+            scale=scale,
+        )
+        assert output.image is not None
+        sheet = Rect.from_data(output.data[VersionData.SHEET_BOX])
+        box = Rect.from_data(output.data[VersionData.CONTENT_BOX])
+        grown = Rect.from_data(output.data[VersionData.MARGIN_BOX])
+        factor = output.data[VersionData.BLOCK_SCALE]
+        assert isinstance(factor, float)
+        # The result is drawn at the scale of the image read, and the recorded boxes are in the pixels of the full image
+        raster = factor * scale
+        left, top, _, _ = ink_box(output.image)
+
+        expect(sheet.width * raster == pytest.approx(output.data[VersionData.WIDTH_PX], abs=1))
+        expect(sheet.height * raster == pytest.approx(output.data[VersionData.HEIGHT_PX], abs=1))
+        expect((box.left - sheet.left) * raster == pytest.approx(left, abs=1))
+        expect((box.top - sheet.top) * raster == pytest.approx(top, abs=1))
+        # The margins alone end short of the foot of the page, which the editor drew as the page before
+        expect(sheet.top + sheet.height > grown.top + grown.height + 1)
         assert_expectations()
 
 

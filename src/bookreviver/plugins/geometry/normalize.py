@@ -552,8 +552,8 @@ class Placing:
         :type color_mode: ColorMode
         :param facts: Data of the input version.
         :type facts: MetadataMap
-        :returns: The size of the page, the box and its place, the scale, the box grown by the margins, and the line
-                  height of the page, in the pixels of the full image.
+        :returns: The size of the page, the box and its place, the scale, the box grown by the margins, the page round
+                  the box, and the line height of the page, in the pixels of the full image.
         :rtype: dict[str, object]
         """
         content = self._content
@@ -594,6 +594,13 @@ class Placing:
                     top=found.top - margin_top / self.factor,
                     width=found.width + (margin_left + margin_right) / self.factor,
                     height=found.height + (margin_top + margin_bottom) / self.factor,
+                ).to_data(),
+                # The page as it came out, with the box where it was placed, so the editor draws the page of the result
+                VersionData.SHEET_BOX: Rect(
+                    left=found.left - self.target.left / self.factor,
+                    top=found.top - self.target.top / self.factor,
+                    width=self._plan.size[0] / self.factor,
+                    height=self._plan.size[1] / self.factor,
                 ).to_data(),
             }
 

@@ -6,7 +6,9 @@ import {
   outerOf,
   sameMargins,
   settingOf,
+  sheetOf,
   sidePoint,
+  spanOf,
   withMargin,
 } from '@/features/editors/contentBox';
 import { readResult } from '@/features/processing/results';
@@ -17,6 +19,8 @@ const FOUND = readResult({
   data: {
     content_box: { left: 100, top: 200, width: 300, height: 400 },
     margin_box: { left: 70, top: 150, width: 380, height: 520 },
+    // The page of the book is taller than the border, since the box is short and stands at the top of the page
+    sheet_box: { left: 70, top: 150, width: 380, height: 900 },
     margin_pixels_per_mm: 4,
   },
 });
@@ -53,6 +57,51 @@ describe('outerOf', () => {
 
     expect(moved.left).toBe(80);
     expect(moved.top).toBe(140);
+  });
+});
+
+describe('sheetOf', () => {
+  it('gives the page the step made where it recorded it, round the box it found', () => {
+    expect(sheetOf(FOUND, BOX)).toEqual({ left: 70, top: 150, width: 380, height: 900 });
+  });
+
+  it('keeps the page at the margins the box was laid against when the box moves or grows', () => {
+    // The box was laid against the left and the top margin, so those gaps are kept
+    expect(sheetOf(FOUND, { ...BOX, left: 120, top: 180, width: 250 })).toEqual({
+      left: 90,
+      top: 130,
+      width: 380,
+      height: 900,
+    });
+  });
+
+  it('keeps the page at the end margin, or round the middle, of a box laid there', () => {
+    // On the right the box ends 50 pixels inside the page, the right margin; down the page it stands in the middle
+    const laid = readResult({
+      data: {
+        content_box: BOX,
+        margin_box: { left: 70, top: 150, width: 380, height: 520 },
+        sheet_box: { left: 0, top: 0, width: 450, height: 1000 },
+      },
+    });
+    const grown = { left: 100, top: 200, width: 340, height: 480 };
+    expect(sheetOf(laid, grown)).toEqual({ left: 40, top: 40, width: 450, height: 1000 });
+  });
+
+  it('gives none for a version that recorded no page, or no result', () => {
+    const older = readResult({ data: { content_box: BOX, margin_box: BOX } });
+    expect(sheetOf(older, BOX)).toBeNull();
+    expect(sheetOf(null, BOX)).toBeNull();
+  });
+});
+
+describe('spanOf', () => {
+  it('holds the border and the page together, or the one that is there', () => {
+    const border = { left: 70, top: 150, width: 380, height: 520 };
+    const page = { left: 60, top: 150, width: 380, height: 900 };
+    expect(spanOf(border, page)).toEqual({ left: 60, top: 150, width: 390, height: 900 });
+    expect(spanOf(border, null)).toEqual(border);
+    expect(spanOf(null, null)).toBeNull();
   });
 });
 

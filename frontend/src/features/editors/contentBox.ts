@@ -44,6 +44,77 @@ export function outerOf(box: RectShape, margins: Margins): RectShape {
   };
 }
 
+/** How far a gap of the page may differ from a margin, in pixels of the picture, to be that margin. */
+const ANCHOR_TOLERANCE_PX = 1;
+
+/** Where a box stands along one axis: the start of it and its length. */
+interface Span {
+  start: number;
+  length: number;
+}
+
+/**
+ * Give where the page starts along one axis once the box has changed, keeping the page at the edge the box was laid
+ * against.
+ *
+ * The step lays a box against the margin at the start of the room, against the margin at the end, or in the middle, as
+ * its alignment says. A gap of the page equal to the margin on that side shows the box was laid against it, so that gap
+ * is kept, and the middle is kept for a box that stands against neither.
+ */
+function sheetStartAlong(found: Span, sheet: Span, border: Span, box: Span): number {
+  const foundEnd = found.start + found.length;
+  const startGap = found.start - sheet.start;
+  const endGap = sheet.start + sheet.length - foundEnd;
+  if (Math.abs(startGap - (found.start - border.start)) <= ANCHOR_TOLERANCE_PX) {
+    return box.start - startGap;
+  }
+  if (Math.abs(endGap - (border.start + border.length - foundEnd)) <= ANCHOR_TOLERANCE_PX) {
+    return box.start + box.length + endGap - sheet.length;
+  }
+  return box.start + box.length / 2 - (found.start + found.length / 2 - sheet.start);
+}
+
+/**
+ * Give the page of the book the step made round the box as it is now, so it follows a box that is moved or resized
+ * until the step runs again.
+ *
+ * @param result What the step found on the page.
+ * @param box The box as it is now, moved or not.
+ * @returns The page, or null when the step did not record it, the box it stands round and the border.
+ */
+export function sheetOf(result: PageResult | null, box: RectShape): RectShape | null {
+  const found = result?.contentBox ?? null;
+  const sheet = result?.sheetBox ?? null;
+  const border = result?.marginBox ?? null;
+  if (found === null || sheet === null || border === null) {
+    return null;
+  }
+
+  const across = (rect: RectShape): Span => ({ start: rect.left, length: rect.width });
+  const down = (rect: RectShape): Span => ({ start: rect.top, length: rect.height });
+  return {
+    left: sheetStartAlong(across(found), across(sheet), across(border), across(box)),
+    top: sheetStartAlong(down(found), down(sheet), down(border), down(box)),
+    width: sheet.width,
+    height: sheet.height,
+  };
+}
+
+/** Give the smallest rectangle that holds two, either of which may be absent. */
+export function spanOf(first: RectShape | null, second: RectShape | null): RectShape | null {
+  if (first === null || second === null) {
+    return first ?? second;
+  }
+  const left = Math.min(first.left, second.left);
+  const top = Math.min(first.top, second.top);
+  return {
+    left,
+    top,
+    width: Math.max(first.left + first.width, second.left + second.width) - left,
+    height: Math.max(first.top + first.height, second.top + second.height) - top,
+  };
+}
+
 /** Give the place of the middle of a side of a rectangle. */
 export function sidePoint(rect: RectShape, side: MarginSide): Point {
   switch (side) {

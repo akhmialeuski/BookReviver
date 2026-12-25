@@ -87,16 +87,18 @@ describe('readResult', () => {
       specks: null,
       contentBox: null,
       marginBox: null,
+      sheetBox: null,
       marginPixelsPerMm: null,
       marginSettings: null,
     });
   });
 
-  it('reads the content box, the border grown by the margins and the settings of the margins', () => {
+  it('reads the content box, the border grown by the margins, the page and the settings of the margins', () => {
     const result = readResult({
       data: {
         content_box: { left: 100, top: 200, width: 300, height: 400 },
         margin_box: { left: 50, top: 150, width: 400, height: 520 },
+        sheet_box: { left: 50, top: 150, width: 400, height: 700 },
         margin_pixels_per_mm: 4,
         margin_params: {
           left: 'margin_inner',
@@ -109,6 +111,7 @@ describe('readResult', () => {
 
     expect(result.contentBox).toEqual({ left: 100, top: 200, width: 300, height: 400 });
     expect(result.marginBox).toEqual({ left: 50, top: 150, width: 400, height: 520 });
+    expect(result.sheetBox).toEqual({ left: 50, top: 150, width: 400, height: 700 });
     expect(result.marginPixelsPerMm).toBe(4);
     expect(result.marginSettings).toEqual({
       left: 'margin_inner',
