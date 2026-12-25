@@ -71,6 +71,7 @@ BOOK_TREE: dict[str, tuple[str, ...]] = {
     'page-steps': (BOOK_PATH + '/pages/{page_id}/steps',),
     'versions': (BOOK_PATH + '/pages/{page_id}/versions', BOOK_PATH + '/versions'),
     'profiles': (BOOK_PATH + '/recipe-profiles',),
+    'editions': (BOOK_PATH + '/editions',),
     'jobs': (BOOK_PATH + '/jobs', BOOK_PATH + '/events'),
 }
 

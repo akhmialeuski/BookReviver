@@ -65,7 +65,7 @@ test('a reader works through the stages of a book', async ({ page }) => {
     }
     await expect(bar.getByRole('link', { name: /^Order/ })).toHaveAttribute('aria-current', 'page');
     // A stage without a processor says so, and still opens
-    await expect(page.getByTestId('stage-recognition')).toContainText('Soon');
+    await expect(page.getByTestId('stage-proofreading')).toContainText('Soon');
     await expect(page.getByTestId('stage-page-order')).toContainText('Done');
     await expect(page.getByTestId('stage-import')).toHaveAttribute('data-status', 'done');
   });
@@ -89,17 +89,17 @@ test('a reader works through the stages of a book', async ({ page }) => {
     // Alt and a digit go to a stage by its place in the bar
     await page.keyboard.press('Alt+4');
     await expect(page).toHaveURL(GEOMETRY_ADDRESS);
-    await page.keyboard.press('Alt+0');
-    await expect(page).toHaveURL(/\/stages\/typesetting$/);
+    await page.keyboard.press('Alt+9');
+    await expect(page).toHaveURL(/\/stages\/proofreading$/);
   });
 
   await test.step('the book opens on the stage it was left on, unless the stage cannot be worked on', async () => {
     const bookId = openBookId(page);
     // The place is written a second after the last move, and a stage without a processor is not worked on
-    await expect.poll(async () => (await readPlace(page, bookId)).place?.stage).toBe('typesetting');
+    await expect.poll(async () => (await readPlace(page, bookId)).place?.stage).toBe('proofreading');
     await page.goto(bookPath);
     await expect(page.getByTestId('stage-screen')).toBeVisible();
-    await expect(page).not.toHaveURL(/\/stages\/typesetting/);
+    await expect(page).not.toHaveURL(/\/stages\/proofreading/);
 
     await page.getByTestId('stage-geometry').click();
     await expect(page).toHaveURL(GEOMETRY_ADDRESS);

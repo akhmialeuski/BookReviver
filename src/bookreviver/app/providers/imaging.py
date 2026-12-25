@@ -1,9 +1,10 @@
-"""Provider of the imaging adapters: the source reader, the tiler and the writers of renditions and layouts.
+"""Provider of the imaging adapters: the source reader, the tiler, the writers of renditions and layouts, the binders.
 
 The adapters keep no per-request state, so one instance of each serves the whole application. One ``SourceReader``
 serves as both the source inspector and the page rasterizer, and this provider is where its formats are registered:
 supporting another kind of source adds its format to the list in ``source_reader``. The formats and the tiler read
-their sizes and quality from ``Settings.imaging``.
+their sizes and quality from ``Settings.imaging``. The binder of the EPUB embeds the typefaces the Typesetting stage
+sets pages in, which the plugin of the stage keeps with their licences.
 """
 
 import logging
@@ -14,16 +15,30 @@ from dishka import AnyOf, Provider, Scope, provide
 from bookreviver.adapters.imaging import (
     DjvuFormat,
     DjvuLibreTools,
+    EpubBinder,
+    EpubPageList,
     ImageFormat,
     PageXmlWriter,
+    PdfBinder,
     PdfFormat,
+    PdfLabelWriter,
     SourceReader,
     VipsRenditionWriter,
     VipsTiler,
 )
 from bookreviver.app.settings import Settings
+from bookreviver.domain.editions import EditionFormat
 from bookreviver.domain.page_layout import LayoutFormat
-from bookreviver.ports.imaging import LayoutWriter, PageRasterizer, RenditionWriter, SourceInspector, Tiler
+from bookreviver.plugins.typesetting.faces import FONTS_DIR
+from bookreviver.ports.imaging import (
+    BookBinder,
+    LayoutWriter,
+    PageLabelWriter,
+    PageRasterizer,
+    RenditionWriter,
+    SourceInspector,
+    Tiler,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -95,3 +110,21 @@ class ImagingProvider(Provider):
         :rtype: Mapping[LayoutFormat, LayoutWriter]
         """
         return {LayoutFormat.PAGE_XML: PageXmlWriter()}
+
+    @provide
+    def book_binders(self) -> Mapping[EditionFormat, BookBinder]:
+        """Build the binder of the book for each format it is bound in.
+
+        :returns: The binder of each format.
+        :rtype: Mapping[EditionFormat, BookBinder]
+        """
+        return {EditionFormat.PDF: PdfBinder(), EditionFormat.EPUB: EpubBinder(fonts=FONTS_DIR)}
+
+    @provide
+    def page_label_writers(self) -> Mapping[EditionFormat, PageLabelWriter]:
+        """Build the writer of the numbering of the book for each format it is bound in.
+
+        :returns: The writer of each format.
+        :rtype: Mapping[EditionFormat, PageLabelWriter]
+        """
+        return {EditionFormat.PDF: PdfLabelWriter(), EditionFormat.EPUB: EpubPageList()}

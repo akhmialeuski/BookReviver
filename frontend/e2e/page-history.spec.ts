@@ -488,8 +488,8 @@ test('a reader reads the changes and the results of a step in one timeline that 
   });
 
   await test.step('a stage that cannot be worked in yet shows the section grey, with the reason', async () => {
-    await page.goto(`${bookPath}/stages/recognition`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Recognition');
+    await page.goto(`${bookPath}/stages/proofreading`);
+    await expect(page.getByTestId('stage-title')).toHaveText('Proofreading');
     await expect(page.getByTestId('stage-panel')).toContainText('Soon');
     await expect(history).toHaveAttribute('aria-disabled', 'true');
     await expect(history.getByTestId('page-history-reason')).toContainText(

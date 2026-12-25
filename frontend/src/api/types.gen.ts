@@ -980,6 +980,58 @@ export type EditForm = {
 };
 
 /**
+ * EditionForm
+ *
+ * The edition to bind.
+ *
+ * :ivar format: The format of the file.
+ */
+export type EditionForm = {
+    /**
+     * The format of the file to bind
+     */
+    format: EditionFormat;
+};
+
+/**
+ * EditionFormat
+ *
+ * A format a book is bound in.
+ */
+export type EditionFormat = 'pdf' | 'epub';
+
+/**
+ * EditionSchema
+ *
+ * The last edition of a format the book was bound in.
+ *
+ * :ivar format: The format of the file.
+ * :ivar built_at: When the edition was bound.
+ * :ivar size_bytes: Size of the file in bytes.
+ * :ivar pages: The number of pages of the file.
+ * :ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out.
+ */
+export type EditionSchema = {
+    format: EditionFormat;
+    /**
+     * Built At
+     */
+    built_at: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes: number;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Current
+     */
+    current: boolean;
+};
+
+/**
  * EditorKind
  *
  * The editor a processor offers for the manual edit of its input.
@@ -1116,7 +1168,7 @@ export type ImagePolicy = 'compact' | 'lossless';
  *
  * What a background job does.
  */
-export type JobKind = 'import-source' | 'prepare-pages' | 'run-stage' | 'preview-step' | 'cut-tiles' | 'collect-versions' | 'measure-book' | 'detect-content' | 'clear-step' | 'choose-version' | 'install-model';
+export type JobKind = 'import-source' | 'prepare-pages' | 'run-stage' | 'preview-step' | 'cut-tiles' | 'collect-versions' | 'measure-book' | 'detect-content' | 'clear-step' | 'choose-version' | 'install-model' | 'bind-edition';
 
 /**
  * JobSchema
@@ -3045,7 +3097,7 @@ export type ResultMarkForm = {
  *
  * Why a processed page is marked for a second look, though its step finished without an error.
  */
-export type ReviewReason = 'low-confidence' | 'not-applied' | 'unsure-gutter' | 'narrow-gutter' | 'cut-by-edge' | 'size-differs' | 'few-lines' | 'high-residual';
+export type ReviewReason = 'low-confidence' | 'not-applied' | 'unsure-gutter' | 'narrow-gutter' | 'cut-by-edge' | 'size-differs' | 'few-lines' | 'high-residual' | 'loose-lines';
 
 /**
  * RightsStatus
@@ -7588,6 +7640,132 @@ export type ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostResponse
 };
 
 export type ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostResponse = ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostResponses[keyof ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostResponses];
+
+export type ListEditionsApiV1BooksBookIdEditionsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+    };
+    query?: never;
+    url: '/api/v1/books/{book_id}/editions';
+};
+
+export type ListEditionsApiV1BooksBookIdEditionsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type ListEditionsApiV1BooksBookIdEditionsGetError = ListEditionsApiV1BooksBookIdEditionsGetErrors[keyof ListEditionsApiV1BooksBookIdEditionsGetErrors];
+
+export type ListEditionsApiV1BooksBookIdEditionsGetResponses = {
+    /**
+     * Response List Editions Api V1 Books  Book Id  Editions Get
+     *
+     * Successful Response
+     */
+    200: Array<EditionSchema>;
+};
+
+export type ListEditionsApiV1BooksBookIdEditionsGetResponse = ListEditionsApiV1BooksBookIdEditionsGetResponses[keyof ListEditionsApiV1BooksBookIdEditionsGetResponses];
+
+export type BindEditionApiV1BooksBookIdEditionsPostData = {
+    body: EditionForm;
+    path: {
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+    };
+    query?: never;
+    url: '/api/v1/books/{book_id}/editions';
+};
+
+export type BindEditionApiV1BooksBookIdEditionsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type BindEditionApiV1BooksBookIdEditionsPostError = BindEditionApiV1BooksBookIdEditionsPostErrors[keyof BindEditionApiV1BooksBookIdEditionsPostErrors];
+
+export type BindEditionApiV1BooksBookIdEditionsPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: JobSchema;
+};
+
+export type BindEditionApiV1BooksBookIdEditionsPostResponse = BindEditionApiV1BooksBookIdEditionsPostResponses[keyof BindEditionApiV1BooksBookIdEditionsPostResponses];
+
+export type EditionFileApiV1BooksBookIdEditionsFormatFileGetData = {
+    body?: never;
+    path: {
+        /**
+         * Format of the edition
+         */
+        format: EditionFormat;
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+    };
+    query?: never;
+    url: '/api/v1/books/{book_id}/editions/{format}/file';
+};
+
+export type EditionFileApiV1BooksBookIdEditionsFormatFileGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type EditionFileApiV1BooksBookIdEditionsFormatFileGetError = EditionFileApiV1BooksBookIdEditionsFormatFileGetErrors[keyof EditionFileApiV1BooksBookIdEditionsFormatFileGetErrors];
+
+export type EditionFileApiV1BooksBookIdEditionsFormatFileGetResponses = {
+    /**
+     * The file of the edition
+     */
+    200: Blob | File;
+};
+
+export type EditionFileApiV1BooksBookIdEditionsFormatFileGetResponse = EditionFileApiV1BooksBookIdEditionsFormatFileGetResponses[keyof EditionFileApiV1BooksBookIdEditionsFormatFileGetResponses];
 
 export type ListProcessorsApiV1ProcessorsGetData = {
     body?: never;

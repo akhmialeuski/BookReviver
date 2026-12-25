@@ -12,7 +12,7 @@ them have a provider of their own, ``RunsProvider``. The IIIF root comes from th
 only ``api`` knows, as it does for the import.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack
 from datetime import timedelta
 
@@ -23,7 +23,10 @@ from bookreviver.app.plugins import EntryPointCatalogSource
 from bookreviver.app.recipe_defaults import load_default_recipes
 from bookreviver.app.settings import Settings
 from bookreviver.core.plugins import ProcessorCatalog
+from bookreviver.domain.editions import EditionFormat
+from bookreviver.ports.imaging import BookBinder, PageLabelWriter
 from bookreviver.ports.processing import StepExecutor
+from bookreviver.services.editions import Editions
 from bookreviver.services.edits import EditService
 from bookreviver.services.job_starter import JobStarter, ProcessingConfig
 from bookreviver.services.model_installs import ModelInstalls
@@ -178,6 +181,26 @@ class ProcessingProvider(Provider):
         :rtype: JobStarter
         """
         return JobStarter(config=config)
+
+    @provide(scope=Scope.APP)
+    def editions(
+        self,
+        binders: Mapping[EditionFormat, BookBinder],
+        label_writers: Mapping[EditionFormat, PageLabelWriter],
+        starter: JobStarter,
+    ) -> Editions:
+        """Build the binding of the editions of books, which works on the book it is given.
+
+        :param binders: The binder of each format.
+        :type binders: Mapping[EditionFormat, BookBinder]
+        :param label_writers: The writer of the numbering of the book of each format.
+        :type label_writers: Mapping[EditionFormat, PageLabelWriter]
+        :param starter: Putter of new jobs.
+        :type starter: JobStarter
+        :returns: The binding of editions.
+        :rtype: Editions
+        """
+        return Editions(binders=binders, label_writers=label_writers, starter=starter)
 
     @provide(scope=Scope.APP)
     def model_installs(self, processors: ProcessorCatalog, starter: JobStarter) -> ModelInstalls:

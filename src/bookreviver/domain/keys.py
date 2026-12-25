@@ -10,6 +10,7 @@ are divided between the two storage ports:
 - ``assets/pages/<page_id>/<stage>/<processor>/<version_id>/`` holds one page version.
 - ``assets/pages/<page_id>/edits/<step_id>/<edit_hash>/`` holds one manual edit of a page a step reads.
 - ``assets/book/`` holds the results of whole-book steps, such as typesetting and export.
+- ``assets/book/editions/<edition_id>/`` holds one edition of the book bound in a format.
 
 The ``SourceStore`` owns ``incoming/`` and ``sources/`` and the ``AssetStore`` owns ``assets/``, so each port removes
 everything of a book it holds with one prefix. Keys name sources, scans and pages by identifier and never by
@@ -23,7 +24,8 @@ from bookreviver.domain.ids import StorageKey
 from bookreviver.domain.labels import LabeledStrEnum
 
 if TYPE_CHECKING:
-    from bookreviver.domain.ids import JobId, PageId, SourceId, StepId
+    from bookreviver.domain.editions import EditionFormat
+    from bookreviver.domain.ids import EditionId, JobId, PageId, SourceId, StepId
     from bookreviver.domain.images import Rendition
     from bookreviver.domain.sources import Scan
     from bookreviver.domain.versions import PageVersion
@@ -40,6 +42,7 @@ class KeySegment(LabeledStrEnum):
     PAGES = 'pages', 'Versions and edits of the pages of the book'
     EDITS = 'edits', 'Manual edits of a page'
     BOOK = 'book', 'Results of whole-book steps'
+    EDITIONS = 'editions', 'The editions the book keeps, the last of each format'
     DATABASE = 'book.db', 'The database of the book, owned by the persistence adapter'
 
 
@@ -177,6 +180,30 @@ class BookKeys:
         :raises ValueError: If the processor key is not a safe directory name.
         """
         return StorageKey(f'{cls.version_directory(version)}{cls.SEPARATOR}{rendition}')
+
+    @classmethod
+    def edition_directory(cls, edition_id: EditionId) -> StorageKey:
+        """Return the key of the directory of an edition, which the edition bound after it removes whole.
+
+        :param edition_id: Identifier of the edition.
+        :type edition_id: EditionId
+        :returns: Key of ``assets/book/editions/<edition_id>``.
+        :rtype: StorageKey
+        """
+        return cls._key(KeySegment.ASSETS, KeySegment.BOOK, KeySegment.EDITIONS, str(edition_id))
+
+    @classmethod
+    def edition(cls, edition_id: EditionId, edition_format: EditionFormat) -> StorageKey:
+        """Return the key of the file of an edition.
+
+        :param edition_id: Identifier of the edition.
+        :type edition_id: EditionId
+        :param edition_format: Format of the edition, which is the extension of the file.
+        :type edition_format: EditionFormat
+        :returns: Key of ``assets/book/editions/<edition_id>/book.<format>``.
+        :rtype: StorageKey
+        """
+        return StorageKey(f'{cls.edition_directory(edition_id)}{cls.SEPARATOR}{KeySegment.BOOK}.{edition_format}')
 
     @classmethod
     def page_edits(cls, page_id: PageId, step_id: StepId) -> StorageKey:

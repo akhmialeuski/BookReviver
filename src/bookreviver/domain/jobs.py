@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
 
+    from bookreviver.domain.editions import EditionFormat
     from bookreviver.domain.ids import JobId, PageId, PageVersionId, StepId
     from bookreviver.domain.page_steps import PageStepKey
     from bookreviver.domain.recipes import Step
@@ -33,6 +34,7 @@ class JobKind(LabeledStrEnum):
     CLEAR_STEP = 'clear-step', 'Clear a step on a page'
     CHOOSE_VERSION = 'choose-version', 'Choose the current version of a page'
     INSTALL_MODEL = 'install-model', 'Install the model of a step'
+    BIND_EDITION = 'bind-edition', 'Bind an edition of the book'
 
     @classmethod
     def processing(cls) -> frozenset[JobKind]:
@@ -285,6 +287,16 @@ class ModelInstall:
     model: str = field(validator=validators.min_len(1))
 
 
+@frozen(kw_only=True)
+class EditionBinding:
+    """What a ``bind-edition`` job binds: the pages the Typesetting stage set, into one file of a format.
+
+    :ivar format: The format of the file.
+    """
+
+    format: EditionFormat
+
+
 # What a job was asked to do: the value of its kind, which says the step or the stage, the pages and the parameters
 type JobWork = (
     ImportRequest
@@ -297,6 +309,7 @@ type JobWork = (
     | StepClearing
     | VersionChoice
     | ModelInstall
+    | EditionBinding
 )
 
 

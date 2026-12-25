@@ -51,7 +51,7 @@ from bookreviver.domain.page_steps import StepLayer
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import Step
 from bookreviver.domain.spans import BlockKind
-from bookreviver.domain.stages import Stage, StageState
+from bookreviver.domain.stages import ReviewReason, Stage, StageState
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.text_scale import TypeMethod, TypeParam
 from bookreviver.plugins.geometry.normalize import NORMALIZE_KEY
@@ -1399,9 +1399,9 @@ class TestRecordsTableRevision:
 
         expect(len(committed) == 1)
         expect(checks == RECORD_CHECKS)
-        # Later revisions add the processors a book was checked against and the order of its image stages as the last
-        # two columns, which go on the way down
-        expect(downgraded == [row[:-2] for row in committed])
+        # Later revisions add the processors a book was checked against, the order of its image stages and its editions
+        # as the last three columns, which go on the way down
+        expect(downgraded == [row[:-3] for row in committed])
         expect(OLD_RECORDS_TABLE in tables and RECORDS_TABLE not in tables)
         expect(upgraded == committed)
         assert_expectations()
@@ -1889,4 +1889,37 @@ class TestStageOrderRevision:
         expect(reasons == [None])
         expect('stage_order' not in columns)
         expect([json.loads(order) for order in orders] == [DEFAULT_STAGE_ORDER])
+        assert_expectations()
+
+
+# The revision before the one that keeps the editions of a book and lets a version mark its lines as set loose
+BEFORE_EDITIONS: str = '8e1e051b348d'
+MARK_LOOSE_LINES = text('UPDATE page_versions SET review = :review')
+
+
+class TestEditionsRevision:
+    """Tests for the revision that keeps the editions of a book and the files of a page set in type."""
+
+    async def test_the_way_down_takes_the_review_for_loose_lines_and_the_editions(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify a version marked for loose lines goes down unmarked, and the record loses its editions.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _commit_book(fx_empty_book)
+        with _session(fx_empty_book) as session:
+            session.execute(MARK_LOOSE_LINES, {'review': ReviewReason.LOOSE_LINES.value})
+            session.commit()
+
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_EDITIONS)
+        with _session(fx_empty_book) as session:
+            reviews: list[str | None] = list(session.execute(text('SELECT review FROM page_versions')).scalars())
+        with fx_empty_book.engine.connect() as connection:
+            columns = {column['name'] for column in inspect(connection).get_columns(RECORDS_TABLE)}
+
+        expect(reviews == [None])
+        expect('editions' not in columns)
         assert_expectations()

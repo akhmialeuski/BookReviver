@@ -25,7 +25,7 @@ from attrs import evolve
 from pydantic import Field
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, StageRule, VersionOutput
+from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.text import PageText
 from bookreviver.domain.typesetting import POINTS_PER_INCH, PageSetting
@@ -115,9 +115,6 @@ class TypesetPage(ModelProcessor):
         scope=ProcessorScope.PAGE,
         outputs=frozenset({VersionOutput.IMAGE}),
         parameters=TypesetParams.model_json_schema(),
-        requires_after_stages=(
-            StageRule(stage=Stage.RECOGNITION, reason='Typesetting sets the text Recognition read on the page.'),
-        ),
         book_fields=(TYPE_SIZE,),
     )
 
