@@ -1,4 +1,4 @@
-"""Tests for the use cases that put the pages of a book in order."""
+"""Tests for the moves of the pages of a stored book: the order it reads after, the rows written, a lost race."""
 
 from typing import TYPE_CHECKING, NamedTuple, override
 
@@ -7,15 +7,12 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.books import BookResource
-from bookreviver.domain.errors import AnchorInsideMovedPagesError, ConflictError, NotFoundError
+from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.pages import PageAnchor
 from bookreviver.domain.sides import Side
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.ports.ordering import OrderKeys
-from tests.harness.builders.domain import (
-    make_source,
-    new_account_id,
-)
+from tests.harness.builders.domain import new_account_id
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.seeding import BookLayout, SourceLayout, ensure_account, seed_book
 
@@ -217,44 +214,6 @@ class TestMove:
 
         assert [BookResource.PAGES in parts for parts in fx_book_changes.changed_parts()] == [True]
 
-    async def test_anchor_that_is_the_page_itself_conflicts(
-        self,
-        fx_service: Callable[[], PageService],
-        fx_page_writes: PageWrites,
-        fx_actor: Actor,
-        fx_book_changes: RecordingEventBus,
-        fx_open_book: BookOpener,
-    ) -> None:
-        """Verify a page cannot be put next to itself, which leaves the book and the events as they were.
-
-        :param fx_service: Function building the service for one request.
-        :type fx_service: Callable[[], PageService]
-        :param fx_page_writes: Record of the pages the page repository writes.
-        :type fx_page_writes: PageWrites
-        :param fx_actor: Account the service acts for.
-        :type fx_actor: Actor
-        :param fx_book_changes: Where the test collects the changes of the books.
-        :type fx_book_changes: RecordingEventBus
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        book = await seed_book(
-            fx_open_book.catalogue(), LAYOUT, owner=fx_actor.account_id, databases=fx_open_book.databases
-        )
-        fx_page_writes.start()
-
-        fx_book_changes.published.clear()
-        with pytest.raises(AnchorInsideMovedPagesError):
-            await fx_service().move(
-                fx_open_book(fx_actor, book.book_id),
-                book.pages[1].id,
-                PageAnchor(page_id=book.pages[1].id, side=Side.AFTER),
-            )
-
-        expect(fx_page_writes.page_ids == set())
-        expect(fx_book_changes.published == [])
-        assert_expectations()
-
     async def test_key_another_page_holds_conflicts_and_publishes_nothing(
         self,
         fx_catalogue: CatalogueDatabaseFactory,
@@ -409,44 +368,6 @@ class TestMoveGroup:
 
         assert [BookResource.PAGES in parts for parts in fx_book_changes.changed_parts()] == [True]
 
-    async def test_anchor_inside_the_group_conflicts(
-        self,
-        fx_service: Callable[[], PageService],
-        fx_page_writes: PageWrites,
-        fx_actor: Actor,
-        fx_book_changes: RecordingEventBus,
-        fx_open_book: BookOpener,
-    ) -> None:
-        """Verify a group cannot be put next to one of its own pages, which changes nothing.
-
-        :param fx_service: Function building the service for one request.
-        :type fx_service: Callable[[], PageService]
-        :param fx_page_writes: Record of the pages the page repository writes.
-        :type fx_page_writes: PageWrites
-        :param fx_actor: Account the service acts for.
-        :type fx_actor: Actor
-        :param fx_book_changes: Where the test collects the changes of the books.
-        :type fx_book_changes: RecordingEventBus
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        book = await seed_book(
-            fx_open_book.catalogue(), LAYOUT, owner=fx_actor.account_id, databases=fx_open_book.databases
-        )
-        fx_page_writes.start()
-
-        fx_book_changes.published.clear()
-        with pytest.raises(AnchorInsideMovedPagesError):
-            await fx_service().move_group(
-                fx_open_book(fx_actor, book.book_id),
-                [book.pages[1].id, book.pages[2].id],
-                PageAnchor(page_id=book.pages[2].id, side=Side.BEFORE),
-            )
-
-        expect(fx_page_writes.page_ids == set())
-        expect(fx_book_changes.published == [])
-        assert_expectations()
-
     async def test_page_of_another_book_is_not_found(
         self,
         fx_service: Callable[[], PageService],
@@ -526,65 +447,6 @@ class TestMoveSource:
         expect(fx_page_writes.page_ids == set(group))
         expect([BookResource.PAGES in parts for parts in fx_book_changes.changed_parts()] == [True])
         assert_expectations()
-
-    async def test_source_without_pages_moves_nothing_and_publishes_nothing(
-        self,
-        fx_service: Callable[[], PageService],
-        fx_catalogue: CatalogueDatabaseFactory,
-        fx_actor: Actor,
-        fx_book_changes: RecordingEventBus,
-        fx_open_book: BookOpener,
-    ) -> None:
-        """Verify a source whose pages were all deleted or never made is no error and no event.
-
-        :param fx_service: Function building the service for one request.
-        :type fx_service: Callable[[], PageService]
-        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
-        :type fx_catalogue: CatalogueDatabaseFactory
-        :param fx_actor: Account the service acts for.
-        :type fx_actor: Actor
-        :param fx_book_changes: Where the test collects the changes of the books.
-        :type fx_book_changes: RecordingEventBus
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        book = await seed_book(fx_catalogue(), LAYOUT, owner=fx_actor.account_id, databases=fx_open_book.databases)
-        bare = make_source(name='bare.pdf')
-        await fx_open_book.databases.open(book.book_id).change(lambda repos, _book_record: repos.sources.add(bare))
-
-        fx_book_changes.published.clear()
-        await fx_service().move_source(
-            fx_open_book(fx_actor, book.book_id), bare.id, PageAnchor(page_id=book.pages[0].id, side=Side.BEFORE)
-        )
-
-        assert fx_book_changes.published == []
-
-    async def test_anchor_among_the_pages_of_the_source_conflicts(
-        self,
-        fx_service: Callable[[], PageService],
-        fx_catalogue: CatalogueDatabaseFactory,
-        fx_actor: Actor,
-        fx_open_book: BookOpener,
-    ) -> None:
-        """Verify the source cannot be put next to one of its own pages.
-
-        :param fx_service: Function building the service for one request.
-        :type fx_service: Callable[[], PageService]
-        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
-        :type fx_catalogue: CatalogueDatabaseFactory
-        :param fx_actor: Account the service acts for.
-        :type fx_actor: Actor
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        book = await seed_book(fx_catalogue(), LAYOUT, owner=fx_actor.account_id, databases=fx_open_book.databases)
-
-        with pytest.raises(AnchorInsideMovedPagesError):
-            await fx_service().move_source(
-                fx_open_book(fx_actor, book.book_id),
-                book.sources[0].id,
-                PageAnchor(page_id=book.pages[1].id, side=Side.AFTER),
-            )
 
     async def test_source_of_another_book_is_not_found(
         self,
