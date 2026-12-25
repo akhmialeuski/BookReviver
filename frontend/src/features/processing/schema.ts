@@ -14,6 +14,9 @@ import validator from '@rjsf/validator-ajv8';
 /** The name of the widget that draws a number with both bounds as a slider with an input. */
 export const BOUNDED_NUMBER_WIDGET = 'bounded-number';
 
+/** The option of the hidden name of a method that draws its description under the choice of the method. */
+export const METHOD_NOTE = 'methodNote';
+
 /** The name under which RJSF looks up the widget of a string whose JSON Schema format is `color`. */
 export const COLOUR_WIDGET = 'ColorWidget';
 
@@ -174,8 +177,10 @@ function widgetsOf(schema: RJSFSchema): UiSchema {
   const ui: UiSchema = {};
   for (const [name, property] of Object.entries(propertiesOf(schema))) {
     if (isRecord(property) && 'const' in property) {
-      // The method of a method's own schema is fixed by the choice of the method, which the form draws itself
-      ui[name] = { 'ui:widget': 'hidden' };
+      // The method of a method's own schema is fixed by the choice of the method, which the form draws itself. Its
+      // description, which says what the method needs, stands first, right under the choice
+      ui[name] = { 'ui:widget': 'hidden', 'ui:options': { [METHOD_NOTE]: true } };
+      ui['ui:order'] = [name, '*'];
     } else if (sliderSpecOf(property) !== null) {
       ui[name] = { 'ui:widget': BOUNDED_NUMBER_WIDGET };
     }

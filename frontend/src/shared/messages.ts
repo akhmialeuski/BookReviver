@@ -1337,6 +1337,13 @@ export const MESSAGES = {
       showSettings: (title: string) => `Show the settings of the ${title} step`,
       hideSettings: (title: string) => `Hide the settings of the ${title} step`,
       noSettings: 'This step has no settings.',
+      list: {
+        add: 'Add',
+        remove: 'Remove',
+        moveUp: 'Move up',
+        moveDown: 'Move down',
+        copy: 'Copy',
+      },
       switchedOff: 'Off: the step is kept, but a run and a preview skip it.',
       passed: (passed: number, total: number) => `${passed} of ${total} pages passed`,
       passedHint: 'Pages whose result of this stage was made through this step or a later one',

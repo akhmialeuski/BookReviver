@@ -5,12 +5,14 @@ import {
   binarize,
   deskew,
   deskewMethods,
+  layout,
   margins,
   processor,
   spread,
   whole,
 } from '@/features/processing/fixtures';
 import { ParamsForm } from '@/features/processing/ParamsForm';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * The form of a step is drawn from the JSON Schema the real plugins give, so these tests draw the forms of the two
@@ -19,6 +21,11 @@ import { ParamsForm } from '@/features/processing/ParamsForm';
  *
  * Radix measures the thumb of a slider, which jsdom cannot, so the observer it asks for is given a stand-in.
  */
+
+/** What the projection and the Hough method of Deskew say of themselves. */
+const PROJECTION_NOTE = 'The angle that piles the ink of the lines into the fewest rows';
+const HOUGH_NOTE =
+  'The slope of the long straight lines, such as the rules and the frames of tables';
 
 class SizeObserverStandIn {
   observe(): void {}
@@ -202,6 +209,79 @@ describe('ParamsForm', () => {
     expect(labels).not.toContain('Fewest lines');
     expect(container.textContent).not.toContain('projection');
     expect(container.textContent).not.toContain('DeskewParams');
+    // What the chosen method does stands under the choice, and nothing of the other methods
+    expect(container.textContent).toContain(PROJECTION_NOTE);
+    expect(container.textContent).not.toContain(HOUGH_NOTE);
+  });
+
+  describe('the form of Layout', () => {
+    const SHARED = {
+      overlap: 0.5,
+      protect_blocks: true,
+      trace_pictures: false,
+      book_page_numbers: true,
+      page_number_places: [],
+    };
+
+    function labels(): (string | null)[] {
+      return [...container.querySelectorAll('label')].map((label) => label.textContent);
+    }
+
+    it('shows the confidence of the model for Heron and nothing of the classical analysis', () => {
+      render(layout(), { ...SHARED, method: 'heron', confidence: 0.5 });
+
+      expect(container.querySelector('button[aria-haspopup="listbox"]')?.textContent).toBe(
+        'Docling Heron',
+      );
+      expect(labels()).toEqual(
+        expect.arrayContaining(['Minimum model confidence', 'Page numbers by the book']),
+      );
+      expect(labels()).not.toContain('Language');
+      expect(labels()).not.toContain('Footnote line pitch, share of the body');
+      // The model is downloaded on first use, so the choice says right under it what to choose where it cannot be
+      const text = container.textContent ?? '';
+      expect(text).toContain('Without it, choose the classical method.');
+      expect(text.indexOf('Without it')).toBeLessThan(text.indexOf('Maximum shared area'));
+    });
+
+    it('shows the language and the footnote of the classical analysis and not the model confidence', () => {
+      render(layout(), {
+        ...SHARED,
+        method: 'classical',
+        language: 'rus',
+        footnote_share: 0.9,
+        fragment_lines: 3,
+      });
+
+      expect(container.querySelector('button[aria-haspopup="listbox"]')?.textContent).toBe(
+        'Classical',
+      );
+      expect(labels()).toEqual(
+        expect.arrayContaining(['Language', 'Footnote line pitch, share of the body']),
+      );
+      expect(labels()).not.toContain('Minimum model confidence');
+      expect(container.textContent).not.toContain('Without it, choose the classical method.');
+    });
+
+    it('draws a place the book gave in the words of the interface and no name of a model', () => {
+      render(layout(), {
+        ...SHARED,
+        method: 'heron',
+        confidence: 0.5,
+        page_number_places: [{ side: 'right', left: 0.48, top: 0.87, width: 0.03, height: 0.02 }],
+      });
+
+      const headings = [...container.querySelectorAll('h5, legend, label')].map((node) =>
+        node.textContent?.trim(),
+      );
+      expect(headings).toContain('Page number place');
+      const buttons = [...container.querySelectorAll('button')].map((button) =>
+        (button.textContent ?? '').trim(),
+      );
+      expect(buttons).toContain(MESSAGES.processing.steps.list.add);
+      expect(container.textContent).not.toContain('NumberPlace');
+      expect(container.textContent).not.toContain('Add Item');
+    });
   });
 
   it('shows the fields of the method the parameters name, and not of the first', () => {
