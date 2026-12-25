@@ -51,8 +51,8 @@ test('a reader sets a real scan in type and downloads it as a PDF and an EPUB', 
   await expect(editions).toBeVisible();
   await expect(page.getByTestId('download-pdf')).toHaveCount(0);
   await runPages(page);
+  await waitForIdleJobs(page, id);
   await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-  await snap(page, 'typesetting-set-page');
 
   for (const format of ['pdf', 'epub'] as const) {
     await page.getByTestId(`bind-${format}`).click();
@@ -67,7 +67,7 @@ test('a reader sets a real scan in type and downloads it as a PDF and an EPUB', 
     expect((await response.body()).subarray(0, MAGIC[format].length).toString()).toBe(
       MAGIC[format],
     );
+    await snap(page, `typesetting-${format}-bound`);
   }
   await expect(page.getByTestId('edition-outdated-pdf')).toHaveCount(0);
-  await snap(page, 'typesetting-editions');
 });
