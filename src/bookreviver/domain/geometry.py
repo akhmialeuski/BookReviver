@@ -175,6 +175,23 @@ class Rect:
             and other.top < self.top + self.height
         )
 
+    def shared_area(self, other: Rect) -> float:
+        """Measure the area the rectangle has in common with another, each half-open.
+
+        :param other: The other rectangle, in the same pixels.
+        :type other: Rect
+        :returns: The shared area in square pixels, zero for rectangles that do not meet.
+        :rtype: float
+        """
+        right = min(self.left + self.width, other.left + other.width)
+        bottom = min(self.top + self.height, other.top + other.height)
+        return max(0.0, right - max(self.left, other.left)) * max(0.0, bottom - max(self.top, other.top))
+
+    @property
+    def area(self) -> float:
+        """The area of the rectangle in square pixels."""
+        return self.width * self.height
+
     def scaled(self, factor: float) -> Self:
         """Return the rectangle in the pixels of an image resized by a factor.
 

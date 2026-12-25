@@ -1,9 +1,10 @@
 """The half of a reading by a vision model that is the same for a model in the cloud and one on this machine.
 
-A model reads one block of the page at a time, the frame Tesseract found round the lines of a paragraph or a column. A
-block keeps the order of the columns, which a whole page leaves to the model, and is what the OCR models were trained
-on, which a single line is not. The text of the model is cut into the lines of Tesseract and each word is judged by how
-far Tesseract read it the same, as ``agreement`` explains.
+A model reads one block of the page at a time: the frame of a block of Layout where the page carries them, else the
+frame Tesseract found round the lines of a paragraph or a column. A block keeps the order of the columns, which a whole
+page leaves to the model, and is what the OCR models were trained on, which a single line is not. The text of the model
+is cut into the lines of Tesseract and each word is judged by how far Tesseract read it the same, as ``agreement``
+explains.
 """
 
 import io
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
 
     from PIL import Image
 
+    from bookreviver.domain.geometry import Rect
+    from bookreviver.plugins.recognition.blocks import SeenPage
     from bookreviver.plugins.recognition.seen import SeenLine
 
 # A word on which the model and Tesseract part on more than half of the letters is likely wrong, and any word they part
@@ -84,7 +87,7 @@ class VisionParams(ReadingParams):
 
 
 class VisionReader(TextReader, ABC):
-    """A step that asks a vision model for the text of each block Tesseract found."""
+    """A step that asks a vision model for the text of each block of the page, of Layout or else of Tesseract."""
 
     @abstractmethod
     def transcribe(self, block: bytes, params: ReadingParams) -> Transcript:
@@ -100,13 +103,13 @@ class VisionReader(TextReader, ABC):
         """
 
     @override
-    def read(self, page: Image.Image, seen: Sequence[SeenLine], params: ReadingParams) -> Reading:
+    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams) -> Reading:
         """Ask the model for each block and put its words on the lines of Tesseract.
 
         :param page: The page in shades of gray.
         :type page: Image.Image
-        :param seen: The lines Tesseract found and read.
-        :type seen: Sequence[SeenLine]
+        :param seen: The lines Tesseract found and read, grouped by block, with the frames of the blocks of Layout.
+        :type seen: SeenPage
         :param params: Parameters of the step.
         :type params: ReadingParams
         :returns: The words of the model on each line, with the share of each Tesseract read the same, and the words of
@@ -117,9 +120,9 @@ class VisionReader(TextReader, ABC):
         lines: list[list[tuple[str, float]]] = []
         tokens: int | None = None
         left_out = 0
-        for _block, members in groupby(seen, key=lambda line: line.block):
+        for number, members in groupby(seen.lines, key=lambda line: line.block):
             block = list(members)
-            transcript = self.transcribe(_cropped(page, block), params)
+            transcript = self.transcribe(_cropped(page, block, seen.frames.get(number)), params)
             agreement = Agreement([line.text for line in block], transcript.text)
             lines.extend([(word.text, word.confidence) for word in words] for words in agreement.lines())
             left_out += agreement.left_out
@@ -128,21 +131,25 @@ class VisionReader(TextReader, ABC):
         return Reading(lines=lines, tokens=tokens, left_out=left_out)
 
 
-def _cropped(page: Image.Image, block: Sequence[SeenLine]) -> bytes:
-    """Cut the frame round the lines of a block out of the page, with some white round it.
+def _cropped(page: Image.Image, block: Sequence[SeenLine], frame: Rect | None) -> bytes:
+    """Cut a block out of the page, with some white round it.
 
     :param page: The page.
     :type page: Image.Image
     :param block: The lines of the block.
     :type block: Sequence[SeenLine]
+    :param frame: The frame of the block of Layout, which holds the lines Tesseract missed too, or None for a block of
+                  Tesseract, which is cut round its lines.
+    :type frame: Rect | None
     :returns: The block as a PNG image.
     :rtype: bytes
     """
     padding = median(line.box.height for line in block) * BLOCK_PADDING_LINES
-    left = max(0, round(min(line.box.left for line in block) - padding))
-    top = max(0, round(min(line.box.top for line in block) - padding))
-    right = min(page.width, round(max(line.box.left + line.box.width for line in block) + padding))
-    bottom = min(page.height, round(max(line.box.top + line.box.height for line in block) + padding))
+    boxes = [line.box for line in block] if frame is None else [frame]
+    left = max(0, round(min(box.left for box in boxes) - padding))
+    top = max(0, round(min(box.top for box in boxes) - padding))
+    right = min(page.width, round(max(box.left + box.width for box in boxes) + padding))
+    bottom = min(page.height, round(max(box.top + box.height for box in boxes) + padding))
     buffer = io.BytesIO()
     page.crop((left, top, right, bottom)).save(buffer, format=BLOCK_FORMAT)
     return buffer.getvalue()

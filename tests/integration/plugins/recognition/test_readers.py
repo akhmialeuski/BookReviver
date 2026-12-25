@@ -19,6 +19,8 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
+from bookreviver.domain.geometry import LayoutRegion, Rect
+from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ModelProvider, ModelState
 from bookreviver.domain.recognition import CloudModel, LocalModel, TextLanguage
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
@@ -58,6 +60,21 @@ KEY: str = 'a key of a test'
 LARGE_TYPE: int = 3
 SCAN_DPI: int = 150
 WHITE: int = 255
+# The blocks Layout gave the reference page: its lower half is text and its upper half a picture, so the step reads
+# only the lower half, as one block
+HALF_HEIGHT: int = PAGE_HEIGHT // 2
+LAID_OUT: dict[str, object] = {
+    VersionData.BLOCKS: [
+        {
+            LayoutRegion.KIND_KEY: BlockKind.PICTURE.value,
+            LayoutRegion.RECT_KEY: Rect(left=0, top=0, width=PAGE_WIDTH, height=HALF_HEIGHT).to_data(),
+        },
+        {
+            LayoutRegion.KIND_KEY: BlockKind.TEXT.value,
+            LayoutRegion.RECT_KEY: Rect(left=0, top=HALF_HEIGHT, width=PAGE_WIDTH, height=HALF_HEIGHT).to_data(),
+        },
+    ]
+}
 # A name no language and no model has
 UNKNOWN_NAME: str = 'no-such-model'
 # What a server that fails says
@@ -213,6 +230,28 @@ class TestTesseractReading:
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == PAGE_WIDTH)
         assert_expectations()
 
+    def test_the_page_is_read_in_the_order_of_the_blocks_of_layout_without_the_text_of_its_pictures(
+        self, tmp_path: Path
+    ) -> None:
+        """Verify the blocks Layout gave the page set the order of its lines, and the lines in a picture are dropped.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        plain, laid_out = tmp_path / 'plain', tmp_path / 'laid out'
+        plain.mkdir()
+        laid_out.mkdir()
+        read = text_of(run_on(configured(TesseractReading()), CLEAN_PAGE, plain).text)
+        lower = [line for line in read.lines if line.box.top + line.box.height / 2 >= HALF_HEIGHT]
+
+        output = run_on(configured(TesseractReading()), CLEAN_PAGE, laid_out, facts=LAID_OUT)
+
+        text = text_of(output.text)
+        expect(0 < len(lower) < len(read.lines))
+        expect([line.text for line in text.lines] == [line.text for line in lower])
+        expect({line.block for line in text.lines} == {0})
+        assert_expectations()
+
     def test_the_trained_data_of_each_language_is_listed_as_ready(self) -> None:
         """Verify every language is a model of the step, ready once its files are in the models directory."""
         models = configured(TesseractReading()).models()
@@ -291,6 +330,16 @@ class TestCloudReading:
         expect({word.doubt for line in text.lines for word in line.words} != {WordDoubt.SURE})
         expect(output.data[VersionData.MODEL_TOKENS] > 0)
         assert_expectations()
+
+    def test_the_model_reads_each_block_of_layout_once(self, tmp_path: Path) -> None:
+        """Verify the model is asked once for the one block of text Layout found, and once for nothing else.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        output = run_on(configured(AnsweringCloud(), google=KEY), CLEAN_PAGE, tmp_path, facts=LAID_OUT)
+
+        assert text_of(output.text).text.split() == ANSWER.split()
 
     def test_a_provider_without_a_key_names_the_setting_to_fill_in(self, tmp_path: Path) -> None:
         """Verify a step refuses before it asks anything, with the setting of the key of the provider.

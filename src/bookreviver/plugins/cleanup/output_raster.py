@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from attrs import frozen
 
-from bookreviver.domain.geometry import Point, Rect, Regions, Transform, TransformKind, Zone
+from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Regions, Transform, TransformKind, Zone
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.cv_image import BLACK, COLOR_PLANES, WHITE, content_frame_of, frame_slices, scan_area
 from bookreviver.plugins.kit.pictures import PictureZones
@@ -21,11 +21,13 @@ if TYPE_CHECKING:
 NO_ENLARGEMENT: Final[float] = 1.0
 PIXEL_CENTRE: Final[float] = 0.5
 SCAN_INTERPOLATION: Final[int] = cv2.INTER_CUBIC
-# What Binarize records about its raster that every later step of the cleanup carries unchanged
+# What Binarize records about its raster that every later step of the cleanup carries unchanged, the blocks of Layout
+# among them, which Recognition reads the page in the order of
 RASTER_DATA: Final[tuple[VersionData, ...]] = (
     VersionData.PICTURE_REGIONS,
     VersionData.PICTURE_GRID,
     VersionData.SCAN_FRAME,
+    VersionData.BLOCKS,
 )
 
 
@@ -171,6 +173,23 @@ class OutputRaster:
         if self.factor > NO_ENLARGEMENT:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * self.factor
         return data
+
+    def blocks(self, stored: object) -> list[object] | None:
+        """Map the blocks of Layout the input carries to the full pixels of the page, as its content frame is.
+
+        :param stored: The blocks in the data of the input, in the full pixels of the input.
+        :type stored: object
+        :returns: The blocks with their frames enlarged with the page, or None for an input that carries none.
+        :rtype: list[object] | None
+        """
+        if not isinstance(stored, list):
+            return None
+        return [
+            {**block, LayoutRegion.RECT_KEY: Rect.from_data(block[LayoutRegion.RECT_KEY]).scaled(self.factor).to_data()}
+            if isinstance(block, dict) and LayoutRegion.RECT_KEY in block
+            else block
+            for block in stored
+        ]
 
     def scan_frame(self, scale: float) -> Rect:
         """Report the actual placed sample extent in full output coordinates.

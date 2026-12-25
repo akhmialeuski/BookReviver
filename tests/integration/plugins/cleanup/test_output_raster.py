@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from bookreviver.domain.geometry import Rect, Regions
+from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
 from bookreviver.domain.versions import VersionData
@@ -83,3 +83,27 @@ class TestBinarizeEnlargedRaster:
                 left, top, right, bottom = PANEL
                 outside = (x < left) | (x >= right) | (y[:, None] < top) | (y[:, None] >= bottom)
                 np.testing.assert_array_equal(samples[outside], WHITE)
+
+    @pytest.mark.parametrize('dpi', [SCAN_DPI, PRINT_DPI])
+    def test_the_blocks_of_layout_are_carried_on_in_the_pixels_of_the_page(self, tmp_path: Path, dpi: int) -> None:
+        """Verify the blocks Layout found reach the page Binarize makes, enlarged with it, for Recognition to read.
+
+        :param tmp_path: Processing directory.
+        :type tmp_path: Path
+        :param dpi: Requested print resolution.
+        :type dpi: int
+        """
+        path = tmp_path / 'blocks.png'
+        Image.new('L', SIZE, WHITE).save(path)
+        facts = {
+            VersionData.DPI.value: SCAN_DPI,
+            VersionData.WIDTH_PX.value: SIZE[0],
+            VersionData.HEIGHT_PX.value: SIZE[1],
+            VersionData.BLOCKS.value: [PICTURE.to_data(1.0)],
+        }
+        params = {MODE: OutputMode.MIXED, METHOD: BinarizationMethod.SAUVOLA, OUTPUT_DPI: dpi, WINDOW: WINDOW_PX}
+
+        result = run_on(Binarize(), path, tmp_path, params, facts=facts)
+
+        [block] = result.data[VersionData.BLOCKS]
+        assert Rect.from_data(block[LayoutRegion.RECT_KEY]) == PICTURE.rect.scaled(dpi / SCAN_DPI)

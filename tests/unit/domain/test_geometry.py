@@ -442,3 +442,27 @@ class TestRectPixelBounds:
         assert Rect(left=1.75, top=-2, width=0.5, height=3).pixel_bounds(3, 2) == (1, 0, 3, 1)
         assert Rect(left=-5, top=2, width=4, height=1).pixel_bounds(3, 2) == (0, 2, 0, 2)
         assert Rect(left=3, top=0, width=1, height=4).pixel_bounds(3, 2) == (3, 0, 3, 2)
+
+
+class TestRectSharedArea:
+    """Tests for Rect.shared_area and Rect.area."""
+
+    @pytest.mark.parametrize(
+        ('other', 'shared'),
+        [
+            (Rect(left=0, top=0, width=10, height=10), 100.0),
+            (Rect(left=5, top=5, width=10, height=10), 25.0),
+            (Rect(left=10, top=0, width=10, height=10), 0.0),
+            (Rect(left=30, top=30, width=5, height=5), 0.0),
+        ],
+    )
+    def test_the_shared_area_is_the_area_both_rectangles_cover(self, other: Rect, shared: float) -> None:
+        """Verify rectangles that overlap share the area of the overlap, and ones that touch or part share none.
+
+        :param other: The other rectangle.
+        :type other: Rect
+        :param shared: The area they share.
+        :type shared: float
+        """
+        square = Rect(left=0, top=0, width=10, height=10)
+        assert (square.shared_area(other), other.shared_area(square), square.area) == (shared, shared, 100.0)
