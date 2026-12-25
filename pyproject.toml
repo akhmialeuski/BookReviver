@@ -91,6 +91,10 @@ dev = [
     "pre-commit==4.6.2",
     "pytest==9.1.1",
     "pytest-cov==7.1.0",
+    # Runs only the tests that reach Python code changed since its last run, for a quick local check that misses data
+    # files and the step processes. It cannot run beside pytest-cov with branch coverage, so the crap gate and CI run
+    # every test without it
+    "pytest-testmon==2.4.2",
     "pytest-xdist==3.8.0",
     # Linters and type checkers
     "mypy==2.3.1",
