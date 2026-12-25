@@ -15,6 +15,7 @@ from bookreviver.domain.stages import PageStageKey, Stage
 from bookreviver.services.run_plans import RunPlan
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.page_batches import PageValues, run_impact
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import run_stage
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeProcessor
@@ -59,7 +60,7 @@ async def worked_book(kit: ProcessingKit) -> tuple[Actor, BookId, list[Page], li
     keys = [await kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY) for page in pages]
     for key in keys[:WORKED_PAGES]:
         await PageValues(kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-    await kit.edits().save(open_for(actor, book_id), keys[0], ROTATION, None)
+    await kit.edits().save(open_for(actor, book_id), address_of(keys[0]), ROTATION, None)
     return actor, book_id, pages, keys
 
 
@@ -314,10 +315,10 @@ class TestDropOwn:
         removals = [
             change
             for key in keys[:WORKED_PAGES]
-            for change in (await fx_kit.page_history().list(fx_open_book(actor, book_id), key)).changes
+            for change in (await fx_kit.page_history().list(fx_open_book(actor, book_id), address_of(key))).changes
             if change.source is ChangeSource.RUN
         ]
-        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), keys[1], None)
+        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(keys[1]), None)
         restored = [await state_of(book_id, key, databases=fx_open_book.databases) for key in keys[:WORKED_PAGES]]
         expect(len({removal.batch_id for removal in removals}) == 1 and removals[0].batch_id is not None)
         expect({removal.layer for removal in removals} == {StepLayer.HAND, StepLayer.SETTINGS})

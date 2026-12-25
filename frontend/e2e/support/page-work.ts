@@ -50,7 +50,7 @@ async function putValue(
   field: string,
 ): Promise<void> {
   const response = await page.request.put(
-    `/api/v1/books/${openBookId(page)}/stages/geometry/steps/${stepId}/values/${field}`,
+    `/api/v1/books/${openBookId(page)}/steps/${stepId}/values/${field}`,
     { headers: await changeHeaders(page), data: { ...target, value } },
   );
   expect(response.ok()).toBe(true);
@@ -87,7 +87,7 @@ export async function putSideValue(
 /** Save the rotation edit of a step as the editor does. */
 export async function saveRotation(page: Page, pageId: string, stepId: string): Promise<void> {
   const response = await page.request.put(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/edits/geometry/${stepId}`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/steps/${stepId}/edit`,
     {
       headers: await changeHeaders(page),
       multipart: { kind: 'rotation', geometry: JSON.stringify({ degrees: ANGLE_OF_THE_EDIT }) },
@@ -99,7 +99,7 @@ export async function saveRotation(page: Page, pageId: string, stepId: string): 
 /** Read the fields a page changes for itself in the steps of the stage, by name, one entry for each step that has any. */
 export async function readSettings(page: Page, pageId: string): Promise<Record<string, number>[]> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/settings/geometry`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/stages/geometry/settings`,
   );
   const body = (await response.json()) as { items: { params: Record<string, number> }[] };
   return body.items.map((item) => item.params);
@@ -117,7 +117,7 @@ export async function readEffective(
   { stepId, field = FIELD }: { stepId?: string; field?: string } = {},
 ): Promise<number | undefined> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/settings/geometry`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/stages/geometry/settings`,
   );
   const body = (await response.json()) as {
     items: { step_id: string; effective: Record<string, number> }[];
@@ -130,7 +130,7 @@ export async function readEffective(
 /** Count the manual edits a page has in the stage. */
 export async function countEdits(page: Page, pageId: string): Promise<number> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/edits/geometry`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/stages/geometry/edits`,
   );
   return ((await response.json()) as { total: number }).total;
 }
@@ -142,7 +142,7 @@ export async function readHistory(
   stepId: string,
 ): Promise<HistoryItem[]> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/history/geometry/${stepId}?size=100`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/steps/${stepId}/history?size=100`,
   );
   return ((await response.json()) as { items: HistoryItem[] }).items;
 }

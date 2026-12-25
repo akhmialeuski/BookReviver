@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import Recipe, Step, StepTypeChange
+    from bookreviver.domain.stages import Stage
     from bookreviver.ports.ordering import OrderKeys
 
 
@@ -112,6 +113,17 @@ class RecipeSteps:
         :raises NotFoundError: If a step of the recipe is a step of another stage.
         """
         StepsWrite(self, recipe).apply()
+
+    def stage_of(self, step_id: UUID) -> Stage:
+        """Read the stage of a step.
+
+        :param step_id: The step.
+        :type step_id: UUID
+        :returns: The stage of the step.
+        :rtype: Stage
+        :raises NotFoundError: If the book has no such step.
+        """
+        return self.steps.get(step_id).stage
 
     def kept_params(self, step_id: UUID, type_key: str) -> dict[UUID, MetadataMap]:
         """Read the parameters a step has under a type in the recipes that hold it.

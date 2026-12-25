@@ -139,7 +139,7 @@ test('a reader sets a value for the even pages and takes it back in one action, 
 
   await test.step('one undo gives the edit and the values back on every page', async () => {
     const response = await page.request.post(
-      `/api/v1/books/${openBookId(page)}/pages/${ids[SECOND]}/history/geometry/${stepId}/undo`,
+      `/api/v1/books/${openBookId(page)}/pages/${ids[SECOND]}/steps/${stepId}/history/undo`,
       { headers: await changeHeaders(page), data: {} },
     );
     expect(response.ok()).toBe(true);

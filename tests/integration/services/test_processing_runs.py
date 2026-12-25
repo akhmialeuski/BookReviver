@@ -30,6 +30,7 @@ from tests.harness.adapters.counting import CountingBookDatabase
 from tests.harness.builders.domain import make_job, make_page, open_for
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.page_services import make_page_service
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import (
     IMAGE_CONTENT,
     ProcessingKit,
@@ -675,7 +676,7 @@ class TestRunThroughStep:
         edit = NewPageEdit(kind=EditorKind.ROTATION, geometry=Rotation(degrees=1.5))
         recipe = await fx_kit.recipes.of_kind(await open_book(fx_kit, book_id), Stage.GEOMETRY, RecipeKind.TEXT)
         key = PageStepKey(page.id, Stage.GEOMETRY, recipe.steps[-1].step_id)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, edit, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), edit, None)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         last = await head_of(fx_kit, book_id, page, Stage.GEOMETRY)
         expect(last.edit_hash != '')
@@ -1028,7 +1029,7 @@ async def set_a_value_for_the_odd_pages(kit: ProcessingKit, seeded: SeededPage) 
     """
     recipe = await kit.recipe_of(seeded.actor, seeded.book_id, Stage.GEOMETRY)
     target = ValueTarget(scope=ValueScope.ODD, page_ids=(), group_label='')
-    field = ValueField(stage=Stage.GEOMETRY, step_id=recipe.steps[0].step_id, name=STRENGTH_PARAMETER, target=target)
+    field = ValueField(step_id=recipe.steps[0].step_id, name=STRENGTH_PARAMETER, target=target)
     await kit.page_settings().change(open_for(seeded.actor, seeded.book_id), field, STRENGTH_BY_HAND)
 
 
@@ -1046,7 +1047,7 @@ async def set_a_value_for_the_group(kit: ProcessingKit, seeded: SeededPage) -> N
 
     recipe = await kit.recipe_of(seeded.actor, seeded.book_id, Stage.GEOMETRY)
     target = ValueTarget(scope=ValueScope.GROUP, page_ids=(), group_label=GROUP_LABEL)
-    field = ValueField(stage=Stage.GEOMETRY, step_id=recipe.steps[0].step_id, name=STRENGTH_PARAMETER, target=target)
+    field = ValueField(step_id=recipe.steps[0].step_id, name=STRENGTH_PARAMETER, target=target)
     await kit.page_settings().change(open_for(seeded.actor, seeded.book_id), field, STRENGTH_BY_HAND)
 
 

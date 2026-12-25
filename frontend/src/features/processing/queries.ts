@@ -18,23 +18,23 @@ import {
   type StageRunBody,
 } from '@/api';
 import {
-  carryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostMutation,
+  carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostMutation,
   chooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutMutation,
   collectableVersionsApiV1BooksBookIdVersionsCollectableGetOptions,
   collectVersionsApiV1BooksBookIdVersionsCollectPostMutation,
-  deleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteMutation,
+  deleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteMutation,
   detectContentTypesApiV1BooksBookIdPagesContentTypesDetectPostMutation,
   listProcessorsApiV1ProcessorsGetOptions,
   listRecipesApiV1BooksBookIdStagesStageRecipesGetOptions,
   listScansApiV1BooksBookIdScansGetQueryKey,
-  listSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetOptions,
+  listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetOptions,
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGetQueryKey,
   measureBookApiV1BooksBookIdStagesStageMeasurePostMutation,
   previewStepApiV1BooksBookIdStagesStagePreviewPostMutation,
   putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutMutation,
   putRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutMutation,
-  putValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutMutation,
-  replaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutMutation,
+  putValueApiV1BooksBookIdStepsStepIdValuesNamePutMutation,
+  replaceStepTypeApiV1BooksBookIdStepsStepIdTypePutMutation,
   resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostMutation,
   runImpactApiV1BooksBookIdStagesStageRunImpactPostMutation,
   runStageApiV1BooksBookIdStagesStageRunPostMutation,
@@ -162,7 +162,7 @@ export function useSaveRecipe(bookId: string) {
 export function useReplaceStepType(bookId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    ...replaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutMutation(),
+    ...replaceStepTypeApiV1BooksBookIdStepsStepIdTypePutMutation(),
     onSettled: () => invalidateAllRecipes(queryClient, bookId),
   });
 }
@@ -289,7 +289,7 @@ export function usePageSettings(
   enabled = true,
 ) {
   return useQuery({
-    ...listSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetOptions({
+    ...listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetOptions({
       path: { book_id: bookId, page_id: pageId ?? '', stage },
       query: { size: LIST_SIZE },
     }),
@@ -309,7 +309,7 @@ export function usePageSettings(
 export function useSetValue(bookId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    ...putValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutMutation(),
+    ...putValueApiV1BooksBookIdStepsStepIdValuesNamePutMutation(),
     scope: { id: `page-settings:${bookId}` },
     onSettled: () => invalidatePageLayers(queryClient),
   });
@@ -319,7 +319,7 @@ export function useSetValue(bookId: string) {
 export function useRemoveValue(bookId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    ...deleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteMutation(),
+    ...deleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteMutation(),
     scope: { id: `page-settings:${bookId}` },
     onSettled: () => invalidatePageLayers(queryClient),
   });
@@ -341,7 +341,7 @@ export function useRemoveValue(bookId: string) {
 export function useCarryShape(bookId: string, onCarried: (result: CarryOverSchema) => void) {
   const queryClient = useQueryClient();
   return useMutation({
-    ...carryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostMutation(),
+    ...carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostMutation(),
     scope: { id: `page-edits:${bookId}` },
     onSuccess: onCarried,
     onSettled: () => invalidatePageLayers(queryClient),

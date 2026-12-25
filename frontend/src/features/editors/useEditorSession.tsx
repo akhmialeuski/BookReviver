@@ -126,7 +126,7 @@ export function useEditorSession({
   serverFigure?: FigureState | null;
 }): EditorSession | null {
   const { bookId, stage, catalogue } = processing;
-  const { save, remove } = useEditChanges(bookId);
+  const { save, remove } = useEditChanges(bookId, stage);
   const run = useRunStage(bookId);
   const { mutate: takeBack } = useUndo(bookId);
   const { mutate: startRun } = run;
@@ -400,7 +400,7 @@ export function useEditorSession({
   const setSettings = (values: Readonly<Record<string, unknown>>): void => {
     void writeInTurn(Object.keys(values), (name, pageId, stepId) =>
       setting.mutateAsync({
-        path: { book_id: bookId, stage, step_id: stepId, name },
+        path: { book_id: bookId, step_id: stepId, name },
         body: { scope: 'pages', page_ids: [pageId], value: values[name] },
       }),
     );
@@ -409,7 +409,7 @@ export function useEditorSession({
   const clearSettings = (names: readonly string[]): void => {
     void writeInTurn(names, (name, pageId, stepId) =>
       unsetting.mutateAsync({
-        path: { book_id: bookId, stage, step_id: stepId, name },
+        path: { book_id: bookId, step_id: stepId, name },
         query: { scope: 'pages', page_ids: [pageId] },
       }),
     );
@@ -427,7 +427,7 @@ export function useEditorSession({
     setDraft(null);
     takeBack(
       {
-        path: { book_id: bookId, page_id: owner.id, stage, step_id: step.step_id },
+        path: { book_id: bookId, page_id: owner.id, step_id: step.step_id },
         body: { change_id: null },
       },
       {

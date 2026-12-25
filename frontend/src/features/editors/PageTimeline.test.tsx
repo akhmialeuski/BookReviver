@@ -29,9 +29,9 @@ const sdk = vi.hoisted(() => ({
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
-  listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGet: sdk.history,
-  undoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPost: sdk.undo,
-  clearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDelete: sdk.clear,
+  listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet: sdk.history,
+  undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPost: sdk.undo,
+  clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDelete: sdk.clear,
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGet: sdk.versions,
   chooseVersionApiV1BooksBookIdPagesPageIdStagesStagePut: sdk.choose,
   putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPut: sdk.mark,
@@ -327,7 +327,7 @@ describe('PageTimeline', () => {
       await render();
 
       expect(sdk.history.mock.calls[0]?.[0]).toMatchObject({
-        path: { book_id: 'book', page_id: 'page', stage: 'geometry', step_id: STEP_ID },
+        path: { book_id: 'book', page_id: 'page', step_id: STEP_ID },
         query: { size: 100 },
       });
     });
@@ -466,7 +466,7 @@ describe('PageTimeline', () => {
       expect(byId('page-history-dialog')).toBeNull();
       expect(sdk.undo).toHaveBeenCalledTimes(1);
       expect(sdk.undo.mock.calls[0]?.[0]).toMatchObject({
-        path: { book_id: 'book', page_id: 'page', stage: 'geometry', step_id: STEP_ID },
+        path: { book_id: 'book', page_id: 'page', step_id: STEP_ID },
         body: { change_id: 'c3' },
       });
     });
@@ -862,7 +862,7 @@ describe('PageTimeline', () => {
 
       expect(sdk.clear).toHaveBeenCalledTimes(1);
       expect(sdk.clear.mock.calls[0]?.[0]).toMatchObject({
-        path: { book_id: 'book', page_id: 'page', stage: 'geometry', step_id: STEP_ID },
+        path: { book_id: 'book', page_id: 'page', step_id: STEP_ID },
       });
       expect(byId('page-history-dialog')).toBeNull();
     });

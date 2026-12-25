@@ -21,9 +21,8 @@ from bookreviver.api.schemas.jobs import JobSchema
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema, UndoForm, UndoneSchema
 from bookreviver.domain.history import PageHistoryEntry
 from bookreviver.domain.ids import BookId, PageId, StepId
-from bookreviver.domain.page_steps import PageStepKey
+from bookreviver.domain.page_steps import PageStepAddress
 from bookreviver.domain.slices import Slice
-from bookreviver.domain.stages import Stage
 from bookreviver.services.page_history import PageHistoryService
 
 router = APIRouter(prefix='/books', tags=['page-history'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
@@ -34,21 +33,19 @@ class StepPath:
     """The identifiers in the address of the history of one step on one page.
 
     :ivar page_id: Identifier of the page.
-    :ivar stage: Stage of the step.
-    :ivar step_id: Identifier of the step of a recipe.
+    :ivar step_id: Identifier of the step of a recipe, which is unique in the book and so names its stage.
     """
 
     page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    stage: Annotated[Stage, Path(description='Stage of the step')]
     step_id: Annotated[StepId, Path(description='Identifier of the step of a recipe')]
 
     @property
-    def key(self) -> PageStepKey:
-        """The key the state of the step on the page is stored under."""
-        return PageStepKey(self.page_id, self.stage, self.step_id)
+    def step(self) -> PageStepAddress:
+        """The page and the step the history belongs to."""
+        return PageStepAddress(self.page_id, self.step_id)
 
 
-@router.get('/{book_id}/pages/{page_id}/history/{stage}/{step_id}')
+@router.get('/{book_id}/pages/{page_id}/steps/{step_id}/history')
 async def list_history(
     access: AccessDep,
     book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
@@ -63,7 +60,7 @@ async def list_history(
     :type access: Access
     :param book_id: Identifier of the book, from the path.
     :type book_id: BookId
-    :param address: Identifiers of the book, the page, the stage and the step.
+    :param address: Identifiers of the page and the step.
     :type address: StepPath
     :param params: Page number and size from the query.
     :type params: Params
@@ -73,7 +70,7 @@ async def list_history(
     :rtype: Page[PageHistoryEntrySchema]
     """
     book = await access.book(book_id)
-    found = await history.list(book, address.key)
+    found = await history.list(book, address.step)
     undone = found.undone
 
     def to_schema(change: PageHistoryEntry) -> PageHistoryEntrySchema:
@@ -92,7 +89,7 @@ async def list_history(
     return pager.page(Slice(items=window, total=len(newest_first)))
 
 
-@router.post('/{book_id}/pages/{page_id}/history/{stage}/{step_id}/undo')
+@router.post('/{book_id}/pages/{page_id}/steps/{step_id}/history/undo')
 async def undo_change(
     access: AccessDep,
     book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
@@ -111,7 +108,7 @@ async def undo_change(
     :type access: Access
     :param book_id: Identifier of the book, from the path.
     :type book_id: BookId
-    :param address: Identifiers of the book, the page, the stage and the step.
+    :param address: Identifiers of the page and the step.
     :type address: StepPath
     :param form: The oldest change to take back, or none for the newest change alone.
     :type form: UndoForm
@@ -121,11 +118,11 @@ async def undo_change(
     :rtype: UndoneSchema
     """
     book = await access.book(book_id)
-    written = await history.undo(book, address.key, form.change_id)
+    written = await history.undo(book, address.step, form.change_id)
     return UndoneSchema(changes=[PageHistoryEntrySchema.model_validate(change) for change in written])
 
 
-@router.delete('/{book_id}/pages/{page_id}/history/{stage}/{step_id}', status_code=status.HTTP_202_ACCEPTED)
+@router.delete('/{book_id}/pages/{page_id}/steps/{step_id}/history', status_code=status.HTTP_202_ACCEPTED)
 async def clear_history(
     access: AccessDep,
     book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
@@ -140,21 +137,21 @@ async def clear_history(
     The clear writes nothing to the history, so nothing of it can be undone. The changes of a batch on other pages
     stay. A book runs one job at a time in the order they were asked for, so a clear asked for while a run, a measure
     of the book, a tile cutting or a collection is queued or running waits behind it. A preview of the book is
-    cancelled. The answer is 404 when no recipe of the stage has the step, and nothing is queued then.
+    cancelled. The answer is 404 when no recipe of the stage of the step holds it, and nothing is queued then.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param book_id: Identifier of the book, from the path.
     :type book_id: BookId
-    :param address: Identifiers of the book, the page, the stage and the step.
+    :param address: Identifiers of the page and the step.
     :type address: StepPath
     :param history: Page history service of the request.
     :type history: PageHistoryService
     :returns: The queued job.
     :rtype: JobSchema
-    :raises NotFoundError: If the actor has no such book, the book has no such page, or no recipe of the stage
-                           has the step.
+    :raises NotFoundError: If the actor has no such book, the book has no such page or step, or no recipe of the
+                           stage of the step holds it.
     """
     book = await access.book(book_id)
-    return JobSchema.model_validate(await history.start_clear(book, address.key))
+    return JobSchema.model_validate(await history.start_clear(book, address.step))

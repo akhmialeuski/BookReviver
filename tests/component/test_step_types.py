@@ -6,6 +6,7 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from dishka import provide
 from fastapi import status
+from pydantic import TypeAdapter
 
 from bookreviver.api.schemas.processing import RecipeSchema
 from bookreviver.app.security import PROBLEM_MEDIA_TYPE
@@ -94,16 +95,16 @@ def type_path(book: Book, recipe: RecipeSchema) -> str:
     :returns: The path.
     :rtype: str
     """
-    return f'{book.path}/stages/geometry/recipes/{recipe.id}/steps/{recipe.steps[0].step_id}/type'
+    return f'{book.path}/steps/{recipe.steps[0].step_id}/type'
 
 
 class TestStepType:
-    """Tests for ``PUT .../recipes/{recipe_id}/steps/{step_id}/type``."""
+    """Tests for ``PUT .../steps/{step_id}/type``."""
 
     async def test_the_step_keeps_its_place_and_takes_the_type_and_the_history_shows_it(
         self, fx_client: httpx.AsyncClient, fx_book: Book
     ) -> None:
-        """Verify the answer is the recipe with the step of the new type, and the history of the page names the change.
+        """Verify the answer is the recipes that hold the step, of the new type, and the history of the page names it.
 
         :param fx_client: Client of the running application.
         :type fx_client: httpx.AsyncClient
@@ -114,10 +115,11 @@ class TestStepType:
         step_id = text.steps[0].step_id
         await set_strength(fx_client, fx_book, str(step_id), 2)
         response = await fx_client.put(type_path(fx_book, text), json={'processor_key': MEASURING_KEY})
-        recipe = RecipeSchema.model_validate_json(response.content)
-        history = await fx_client.get(f'{fx_book.page_path}/history/geometry/{step_id}')
+        held = TypeAdapter(list[RecipeSchema]).validate_json(response.content)
+        history = await fx_client.get(f'{fx_book.page_path}/steps/{step_id}/history')
         expect(response.status_code == status.HTTP_200_OK)
-        expect([(step.step_id, step.processor_key) for step in recipe.steps] == [(step_id, MEASURING_KEY)])
+        expect([recipe.id for recipe in held] == [text.id])
+        expect([(step.step_id, step.processor_key) for step in held[0].steps] == [(step_id, MEASURING_KEY)])
         expect([item['layer'] for item in history.json()[ITEMS]] == ['type'])
         assert_expectations()
 

@@ -56,17 +56,39 @@ class PageStepKey:
     step_id: StepId
 
 
+@frozen
+class PageStepAddress:
+    """The address of a step on a page as a request names it: the page and the step, whose stage the book knows.
+
+    :ivar page_id: The page.
+    :ivar step_id: The step, which is unique in the book.
+    """
+
+    page_id: PageId
+    step_id: StepId
+
+    def key(self, stage: Stage) -> PageStepKey:
+        """Return the key the page keeps the state of the step under.
+
+        :param stage: The stage of the step.
+        :type stage: Stage
+        :returns: The key.
+        :rtype: PageStepKey
+        """
+        return PageStepKey(self.page_id, stage, self.step_id)
+
+
 @frozen(kw_only=True)
 class CarryRequest:
     """What a carry-over asks for: the shape a page has set by hand for a step, and the pages it goes to.
 
-    :ivar key: The source page, the stage and the step.
+    :ivar step: The source page and the step.
     :ivar scope: The pages the shape goes to.
     :ivar page_ids: The pages of a carry-over to the selected pages, which the other scopes ignore.
     :ivar overwrite: Whether a page that has a shape of its own takes the shape as well, instead of being skipped.
     """
 
-    key: PageStepKey
+    step: PageStepAddress
     scope: CarryScope
     page_ids: tuple[PageId, ...] = ()
     overwrite: bool = False

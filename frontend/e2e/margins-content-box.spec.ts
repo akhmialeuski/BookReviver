@@ -106,10 +106,7 @@ test('the content box and the border of a page are found on opening, edited with
 
   page.on('request', (request) => {
     // A margin set on the page is a value of the step for that page
-    if (
-      request.method() === 'PUT' &&
-      /\/stages\/geometry\/steps\/[^/]+\/values\//.test(request.url())
-    ) {
+    if (request.method() === 'PUT' && /\/steps\/[^/]+\/values\//.test(request.url())) {
       settingSaves.push(request.url());
     }
   });

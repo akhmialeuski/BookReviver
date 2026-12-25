@@ -282,9 +282,10 @@ export function invalidateScans(queryClient: QueryClient, bookId: string): Promi
 
 // The generated client names each query by the function that makes it, so these are checked against the client
 const HISTORY_QUERY: keyof typeof sdk =
-  'listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGet';
-const SETTINGS_QUERY: keyof typeof sdk = 'listSettingsApiV1BooksBookIdPagesPageIdSettingsStageGet';
-const EDITS_QUERY: keyof typeof sdk = 'listEditsApiV1BooksBookIdPagesPageIdEditsStageGet';
+  'listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet';
+const SETTINGS_QUERY: keyof typeof sdk =
+  'listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet';
+const EDITS_QUERY: keyof typeof sdk = 'listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet';
 
 // What an undo and a carry-over change: the histories, the settings and the edits of the pages
 const UNDONE_QUERIES: ReadonlySet<unknown> = new Set([HISTORY_QUERY, SETTINGS_QUERY, EDITS_QUERY]);

@@ -14,9 +14,11 @@ from bookreviver.domain.ids import StepId
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import CarryRequest, CarryScope, NewPageEdit, StepLayer
 from bookreviver.domain.pages import PageKind
+from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.services.page_carry import PICTURE_NOT_CARRIED, CarryOverService
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.spreads import book_of, run_stage, stage_of, use_recipe
 from tests.harness.fakes.processors import FAILING_PARAMETER, STRENGTH_PARAMETER, FakeProcessor
 
@@ -107,7 +109,7 @@ def shape_of(key: PageStepKey, scope: CarryScope = CarryScope.FOLLOWING, *, over
     :returns: The request.
     :rtype: CarryRequest
     """
-    return CarryRequest(key=key, scope=scope, overwrite=overwrite)
+    return CarryRequest(step=address_of(key), scope=scope, overwrite=overwrite)
 
 
 class TestShapeSetByHand:
@@ -125,7 +127,7 @@ class TestShapeSetByHand:
         """
         actor, book_id, pages, keys = await carry_book(fx_kit)
         await PageValues(fx_kit, actor, book_id).set(keys[2], FAILING_PARAMETER, NOT_FAILING)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
         carried = await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         expect(sorted(change.page_id for change in carried.changes) == sorted(page.id for page in pages[2:]))
         expect(
@@ -150,8 +152,8 @@ class TestShapeSetByHand:
         :type fx_open_book: BookOpener
         """
         actor, book_id, pages, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], OWN_SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[2]), OWN_SHAPE, None)
         carried = await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         expect(carried.skipped == (pages[2].id,))
         expect([change.page_id for change in carried.changes] == [pages[3].id])
@@ -172,8 +174,8 @@ class TestShapeSetByHand:
         :type fx_open_book: BookOpener
         """
         actor, book_id, pages, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[2]), SHAPE, None)
         carried = await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         expect(carried.skipped == ())
         expect([change.page_id for change in carried.changes] == [pages[3].id])
@@ -190,8 +192,8 @@ class TestShapeSetByHand:
         :type fx_open_book: BookOpener
         """
         actor, book_id, pages, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], OWN_SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[2]), OWN_SHAPE, None)
         carried = await CarryOverService().carry(
             fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], overwrite=True)
         )
@@ -215,7 +217,7 @@ class TestShapeSetByHand:
         :type fx_open_book: BookOpener
         """
         actor, book_id, _, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
         await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], CarryScope.KIND))
         assert [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys] == [SHAPE_ANGLE] * len(
             keys
@@ -235,7 +237,7 @@ class TestShapeSetByHand:
         text = [(await fx_kit.seed_scan_page(book_id, order_key=order_key))[0] for order_key in ('a0', 'a2')]
         plate, _ = await fx_kit.seed_scan_page(book_id, order_key='a1', kind=PageKind.PLATE)
         keys = [await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY) for page in (*text, plate)]
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[0], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[0]), SHAPE, None)
         await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[0], CarryScope.KIND))
         assert [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys] == [
             SHAPE_ANGLE,
@@ -254,14 +256,14 @@ class TestShapeSetByHand:
         :type fx_open_book: BookOpener
         """
         actor, book_id, pages, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[2], OWN_SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[2]), OWN_SHAPE, None)
         carried = await CarryOverService().carry(
             fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], overwrite=True)
         )
         # The undo is asked on the last page, so it names the change written there
         last = next(change for change in carried.changes if change.page_id == pages[3].id)
-        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), keys[3], last.id)
+        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(keys[3]), last.id)
         expect(sorted(undo.page_id for undo in undone) == sorted(page.id for page in pages[2:]))
         expect(
             [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys]
@@ -282,7 +284,7 @@ class TestShapeSetByHand:
         actor, book_id, pages, keys = await carry_book(fx_kit)
         for page in pages:
             await fx_kit.seed_base_version(book_id, page)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         states = [
@@ -319,9 +321,9 @@ class TestSelected:
         :type fx_open_book: BookOpener
         """
         actor, book_id, pages, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
         request = CarryRequest(
-            key=keys[SOURCE_INDEX],
+            step=address_of(keys[SOURCE_INDEX]),
             scope=CarryScope.SELECTED,
             page_ids=(pages[0].id, pages[SOURCE_INDEX].id, pages[3].id),
         )
@@ -344,7 +346,7 @@ class TestSelected:
         :type fx_open_book: BookOpener
         """
         actor, book_id, _, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
         with pytest.raises(InvalidParametersError):
             await CarryOverService().carry(
                 fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX], CarryScope.SELECTED)
@@ -369,7 +371,7 @@ class TestSelected:
         await use_recipe(fx_cv_kit, actor, book_id, Stage.BACKGROUND, PAPER_KEY)
         source, _ = await book_of(book_id, databases=fx_cv_kit.databases)
         key = await fx_cv_kit.edit_key(book_id, source, Stage.BACKGROUND, PAPER_KEY)
-        await fx_cv_kit.edits().save(fx_open_book(actor, book_id), key, STAIN_SHAPE, None)
+        await fx_cv_kit.edits().save(fx_open_book(actor, book_id), address_of(key), STAIN_SHAPE, None)
 
         with pytest.raises(InvalidParametersError, match=PICTURE_NOT_CARRIED):
             await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(key))
@@ -385,11 +387,11 @@ class TestSelected:
         :type fx_open_book: BookOpener
         """
         actor, book_id, pages, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
         _, other_record = await fx_kit.seed_book()
         stranger_page, _ = await fx_kit.seed_scan_page(other_record)
         request = CarryRequest(
-            key=keys[SOURCE_INDEX], scope=CarryScope.SELECTED, page_ids=(pages[3].id, stranger_page.id)
+            step=address_of(keys[SOURCE_INDEX]), scope=CarryScope.SELECTED, page_ids=(pages[3].id, stranger_page.id)
         )
         with pytest.raises(NotFoundError):
             await CarryOverService().carry(fx_open_book(actor, book_id), request)
@@ -408,10 +410,32 @@ class TestRefusals:
         :type fx_open_book: BookOpener
         """
         actor, book_id, _, keys = await carry_book(fx_kit)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), keys[SOURCE_INDEX], SHAPE, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
         unknown = evolve(keys[SOURCE_INDEX], step_id=StepId(uuid4()))
         with pytest.raises(NotFoundError):
             await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(unknown))
+        assert [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys] == [
+            None,
+            SHAPE_ANGLE,
+            None,
+            None,
+        ]
+
+    async def test_a_step_every_recipe_let_go_of_is_not_found(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a step the book keeps after the last recipe let go of it is refused as a source, and nothing is written.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, _, keys = await carry_book(fx_kit)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(keys[SOURCE_INDEX]), SHAPE, None)
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[Step(processor_key=FAKE_KEY)]))
+        with pytest.raises(NotFoundError):
+            await CarryOverService().carry(fx_open_book(actor, book_id), shape_of(keys[SOURCE_INDEX]))
         assert [await angle_of(book_id, key, databases=fx_open_book.databases) for key in keys] == [
             None,
             SHAPE_ANGLE,

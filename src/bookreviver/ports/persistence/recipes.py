@@ -46,6 +46,17 @@ class RecipeRepository(Repository[Recipe, RecipeId]):
         """
 
     @abstractmethod
+    def stage_of(self, step_id: StepId) -> Stage:
+        """Return the stage of a step, which holds it whether or not a recipe holds it now.
+
+        :param step_id: The step.
+        :type step_id: StepId
+        :returns: The stage of the step.
+        :rtype: Stage
+        :raises NotFoundError: If the book has no such step.
+        """
+
+    @abstractmethod
     def kept_params(self, step_id: StepId, processor_key: str) -> Mapping[RecipeId, MetadataMap]:
         """Return the parameters a step had under a type in the recipes that hold it, as each recipe kept them.
 

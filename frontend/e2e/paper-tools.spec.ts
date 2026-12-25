@@ -30,7 +30,7 @@ const CENTER = 0.5;
 const DRAG_STEPS = 8;
 // What each tool saves: the pipette the surface of the page, a brush the edit of the page
 const PICK_SAVE = '/values/surface';
-const STROKE_SAVE = '/edits/background/';
+const STROKE_SAVE = '/edit';
 test.use({ viewport: { width: 1440, height: 1050 } });
 
 test('Background keeps the picked tone and both brushes on reload', async ({ page }) => {

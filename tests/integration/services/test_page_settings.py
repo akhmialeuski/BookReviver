@@ -16,7 +16,7 @@ from bookreviver.domain.ids import RecipeId, StepId
 from bookreviver.domain.jobs import StageRun, StepPreview
 from bookreviver.domain.page_steps import NewPageEdit, PageStepKey, StepLayer
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.recipes import OrderMode, RecipeDraft
+from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_values import ValueField, ValueScope
@@ -24,6 +24,7 @@ from bookreviver.domain.versions import VersionScale
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.geometry_books import GEOMETRY_RUN, on, ran_book, ran_geometry, step_of, strength_field
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import head_of, run_stage, stage_of
 from tests.harness.fakes.processors import FAILING_PARAMETER, RAN_KEY, STRENGTH_PARAMETER, FakeProcessor
@@ -216,8 +217,8 @@ class TestPageValues:
         expect(history == [])
         assert_expectations()
 
-    async def test_unknown_step_other_stage_and_other_book_are_not_found(self, fx_kit: ProcessingKit) -> None:
-        """Verify a step no recipe of the stage has, a step named under another stage and another book are not found.
+    async def test_unknown_step_and_other_book_are_not_found(self, fx_kit: ProcessingKit) -> None:
+        """Verify a step the book does not have and a step of another book are not found.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -227,12 +228,23 @@ class TestPageValues:
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
         attempts = (
             (book_id, evolve(key, step_id=StepId(uuid4()))),
-            (book_id, evolve(key, stage=Stage.CLEANUP)),
             (other_record, key),
         )
         for book, address in attempts:
             with pytest.raises(NotFoundError):
                 await PageValues(fx_kit, actor, book).set(address, STRENGTH_PARAMETER, STRONGER)
+
+    async def test_a_step_every_recipe_let_go_of_takes_no_value(self, fx_kit: ProcessingKit) -> None:
+        """Verify a step the book keeps after the last recipe let go of it takes no value of a page.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        actor, book_id, page, _ = await ran_geometry(fx_kit)
+        key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[Step(processor_key=FAKE_KEY)]))
+        with pytest.raises(NotFoundError):
+            await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
 
     async def test_selected_pages_each_get_the_value_in_one_batch_and_one_undo_takes_it_back(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
@@ -257,7 +269,7 @@ class TestPageValues:
             == [StageState.STALE, StageState.FRESH] * 2
         )
         key = PageStepKey(pages[0].id, Stage.GEOMETRY, step_id)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         expect(await strengths(fx_kit, actor, book_id, pages) == [1, 1, 1, 1])
         assert_expectations()
 
@@ -315,12 +327,12 @@ class TestTakingAPageValueBack:
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
         values = PageValues(fx_kit, actor, book_id)
-        edit = await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+        edit = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
         await values.set(key, STRENGTH_PARAMETER, STRONGER)
         await values.take_back(key, STRENGTH_PARAMETER)
         left = await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.get(key))
         await values.set(key, STRENGTH_PARAMETER, STRONGER)
-        await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
+        await fx_kit.edits().delete(fx_open_book(actor, book_id), address_of(key))
         state = await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.get(key))
         expect(left.params == {} and left.edit == edit)
         expect((state.params, state.edit) == ({STRENGTH_PARAMETER: STRONGER}, None))
@@ -537,7 +549,7 @@ class TestValuesForPartsOfTheBook:
         :type fx_open_book: BookOpener
         """
         actor, book_id, pages, step_id = await ran_book(fx_kit)
-        field = ValueField(stage=Stage.GEOMETRY, step_id=step_id, name=UNKNOWN_FIELD, target=on(ValueScope.EVEN))
+        field = ValueField(step_id=step_id, name=UNKNOWN_FIELD, target=on(ValueScope.EVEN))
         with pytest.raises(InvalidParametersError):
             await fx_kit.page_settings().change(fx_open_book(actor, book_id), field, 1)
         expect(await stored_parts(book_id, step_id, databases=fx_open_book.databases) == [])
@@ -673,7 +685,7 @@ class TestUndoOfAValueForParts:
         )
         await run_stage(fx_kit, actor, book_id, GEOMETRY_RUN)
         undone = await fx_kit.page_history().undo(
-            fx_open_book(actor, book_id), PageStepKey(pages[1].id, Stage.GEOMETRY, step_id), None
+            fx_open_book(actor, book_id), address_of(PageStepKey(pages[1].id, Stage.GEOMETRY, step_id)), None
         )
         expect(sorted(undo.page_id for undo in undone) == sorted([pages[1].id, pages[3].id]))
         expect(all(undo.scope is ValueScope.EVEN and undo.source is ChangeSource.UNDO for undo in undone))
@@ -702,7 +714,7 @@ class TestUndoOfAValueForParts:
         even = strength_field(step_id, on(ValueScope.EVEN))
         first = await fx_kit.page_settings().change(fx_open_book(actor, book_id), even, STRONGER)
         await fx_kit.page_settings().change(fx_open_book(actor, book_id), even, STRONGEST)
-        newest = await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        newest = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         expect(len(newest) == 2)
         expect(len({change.id for change in first.changes}) == len({change.id for change in newest}) == 1)
         expect(
@@ -710,7 +722,7 @@ class TestUndoOfAValueForParts:
             == [{STRENGTH_PARAMETER: STRONGER}]
         )
         oldest = next(change for change in first.changes if change.page_id == pages[1].id)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, oldest.id)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), oldest.id)
         expect(await stored_parts(book_id, step_id, databases=fx_open_book.databases) == [])
         assert_expectations()
 
@@ -739,7 +751,7 @@ class TestUndoOfAValueForParts:
         await run_stage(fx_kit, actor, book_id, every_page)
         before = await stages_of(book_id, pages, databases=fx_open_book.databases)
         await fx_kit.page_history().undo(
-            fx_open_book(actor, book_id), PageStepKey(pages[0].id, Stage.GEOMETRY, step_id), None
+            fx_open_book(actor, book_id), address_of(PageStepKey(pages[0].id, Stage.GEOMETRY, step_id)), None
         )
         expect(before == [StageState.FRESH] * len(pages))
         expect(
@@ -766,13 +778,13 @@ class TestUndoOfAValueForParts:
         even = strength_field(step_id, on(ValueScope.EVEN))
         settings = fx_kit.page_settings()
         await settings.change(fx_open_book(actor, book_id), even, STRONGER)
-        first = (await fx_kit.page_history().list(fx_open_book(actor, book_id), key)).standing[0]
+        first = (await fx_kit.page_history().list(fx_open_book(actor, book_id), address_of(key))).standing[0]
         await settings.change(
             fx_open_book(actor, book_id), strength_field(step_id, on(ValueScope.PAGES, pages[1])), OWN
         )
         await settings.change(fx_open_book(actor, book_id), even, STRONGEST)
         with pytest.raises(ConflictError):
-            await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, first.id)
+            await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), first.id)
         assert [values.params for values in await stored_parts(book_id, step_id, databases=fx_open_book.databases)] == [
             {STRENGTH_PARAMETER: STRONGEST}
         ]

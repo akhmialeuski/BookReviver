@@ -104,7 +104,7 @@ async def set_strength(client: httpx.AsyncClient, book: Book, step_id: str, valu
     :rtype: httpx.Response
     """
     body = {'scope': 'pages', 'page_ids': [str(book.page.id)], 'value': value}
-    return await client.put(f'{book.path}/stages/geometry/steps/{step_id}/values/strength', json=body)
+    return await client.put(f'{book.path}/steps/{step_id}/values/strength', json=body)
 
 
 async def recipes_of(client: httpx.AsyncClient, book: Book, stage: str) -> dict[RecipeKind, RecipeSchema]:

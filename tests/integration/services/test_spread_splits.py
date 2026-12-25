@@ -26,6 +26,7 @@ from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.domain.versions import VersionState
 from bookreviver.plugins.geometry.deskew import Deskew
 from tests.harness.builders.domain import open_for
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import stored_job
 from tests.harness.builders.spreads import (
     HEIGHT_PX,
@@ -120,9 +121,7 @@ async def run_geometry_with_a_value_of_the_odd_pages(
     recipe = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
     step = next(step for step in recipe.steps if step.processor_key == Deskew.spec.key)
 
-    field = ValueField(
-        stage=Stage.GEOMETRY, step_id=step.step_id, name=VALUED_FIELD, target=ValueTarget(scope=ValueScope.ODD)
-    )
+    field = ValueField(step_id=step.step_id, name=VALUED_FIELD, target=ValueTarget(scope=ValueScope.ODD))
     await kit.page_settings().change(open_for(actor, book_id), field, ODD_MAX_ANGLE)
 
     await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
@@ -263,7 +262,7 @@ class TestSplit:
         before = [await head_of(fx_cv_kit, book_id, page, Stage.PAGE_SPLIT) for page in (left, right)]
         key = await fx_cv_kit.edit_key(book_id, left, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         await fx_cv_kit.edits().save(
-            fx_open_book(actor, book_id), key, NewPageEdit(kind=CUT_LINE.editor, geometry=CUT_LINE), None
+            fx_open_book(actor, book_id), address_of(key), NewPageEdit(kind=CUT_LINE.editor, geometry=CUT_LINE), None
         )
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
         after = [await head_of(fx_cv_kit, book_id, page, Stage.PAGE_SPLIT) for page in (left, right)]
@@ -489,7 +488,7 @@ async def draw_the_cut_line(kit: ProcessingKit, book: SplitBook) -> None:
     key = await kit.edit_key(book.book_id, book.page, Stage.PAGE_SPLIT, SPLIT_SPREAD)
     await kit.edits().save(
         open_for(book.actor, book.book_id),
-        key,
+        address_of(key),
         NewPageEdit(kind=CUT_LINE.editor, geometry=CUT_LINE),
         None,
     )

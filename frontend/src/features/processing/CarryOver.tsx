@@ -38,7 +38,7 @@ export function CarryOver({
   result,
   onResult,
 }: {
-  processing: Pick<Processing, 'bookId' | 'stage'>;
+  processing: Pick<Processing, 'bookId'>;
   pageId: string;
   stepId: string;
   /** What is carried is called, such as the shape. */
@@ -52,7 +52,7 @@ export function CarryOver({
   /** Called with what a carry-over did, and with null once it was taken back. */
   onResult: (result: CarryOverSchema | null) => void;
 }): React.JSX.Element {
-  const { bookId, stage } = processing;
+  const { bookId } = processing;
   const carry = useCarryShape(bookId, onResult);
   const undo = useUndo(bookId);
   const others = [...selected].filter((id) => id !== pageId);
@@ -60,7 +60,7 @@ export function CarryOver({
 
   const send = (scope: CarryScope): void => {
     const body = { scope, overwrite, ...(scope === 'selected' ? { page_ids: others } : {}) };
-    const path = { book_id: bookId, page_id: pageId, stage, step_id: stepId };
+    const path = { book_id: bookId, page_id: pageId, step_id: stepId };
     carry.mutate({ path, body });
   };
 
@@ -114,7 +114,6 @@ export function CarryOver({
                     path: {
                       book_id: bookId,
                       page_id: first.page_id,
-                      stage,
                       step_id: stepId,
                     },
                     body: { change_id: first.id },

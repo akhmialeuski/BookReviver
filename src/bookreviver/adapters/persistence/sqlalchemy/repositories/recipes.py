@@ -152,6 +152,18 @@ class SqlAlchemyRecipeRepository(SqlAlchemyRepository[Recipe, RecipeId, RecipeRo
         return sorted(recipes, key=lambda recipe: recipe.stage.position)
 
     @override
+    def stage_of(self, step_id: StepId) -> Stage:
+        """Return the stage of a step, which holds it whether or not a recipe holds it now.
+
+        :param step_id: The step.
+        :type step_id: StepId
+        :returns: The stage of the step.
+        :rtype: Stage
+        :raises NotFoundError: If the book has no such step.
+        """
+        return self._steps.stage_of(step_id)
+
+    @override
     def kept_params(self, step_id: StepId, processor_key: str) -> Mapping[RecipeId, MetadataMap]:
         """Return the parameters a step had under a type in the recipes that hold it, as each recipe kept them.
 

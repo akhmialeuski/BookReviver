@@ -51,7 +51,7 @@ async function pageIdAt(page: Page, position: number): Promise<string> {
 /** Read the settings a page keeps for the steps of the Geometry stage, one entry for each step that has any. */
 async function settingsOf(page: Page, pageId: string): Promise<Record<string, unknown>[]> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/settings/geometry`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/stages/geometry/settings`,
   );
   return ((await response.json()) as { items: { params: Record<string, unknown> }[] }).items.map(
     (item) => item.params,
@@ -61,7 +61,7 @@ async function settingsOf(page: Page, pageId: string): Promise<Record<string, un
 /** Read the layers of the history of a step on a page from the server, the newest change first. */
 async function layersOf(page: Page, pageId: string, stepId: string): Promise<string[]> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/history/geometry/${stepId}?size=100`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/steps/${stepId}/history?size=100`,
   );
   return ((await response.json()) as { items: { layer: string }[] }).items.map(
     (item) => item.layer,
@@ -98,7 +98,7 @@ test('replace the type of a step from the menu of its card and bring the earlier
     pageId = await pageIdAt(page, 0);
     [stepId = ''] = await stepIdsOf(page, 'geometry', DESKEW);
     const response = await page.request.put(
-      `/api/v1/books/${openBookId(page)}/stages/geometry/steps/${stepId}/values/max_angle`,
+      `/api/v1/books/${openBookId(page)}/steps/${stepId}/values/max_angle`,
       {
         headers: await changeHeaders(page),
         data: { scope: 'pages', page_ids: [pageId], value: SLANT },
