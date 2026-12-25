@@ -29,7 +29,7 @@ from bookreviver.domain.images import Rendition
 from bookreviver.domain.jobs import StageRun, StepPreview
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.processors import OrderRuleKind, ProcessorScope, VersionOutput, WorkerPool
+from bookreviver.domain.processors import ModelState, OrderRuleKind, ProcessorScope, VersionOutput, WorkerPool
 from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.runs import RunMode
 from bookreviver.domain.stages import ReviewReason, Stage, StageState
@@ -87,6 +87,9 @@ class ProcessorSchema(ResponseModel):
                        of the book beside them. Empty for a step that needs one page only.
     :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
     :ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws.
+    :ivar model_parameter: Name of the parameter that chooses the model its step reads with, which the panel lists with
+                           whether each is ready and installs on request, or an empty string for a step without a
+                           choice of model.
     """
 
     key: str
@@ -106,6 +109,23 @@ class ProcessorSchema(ResponseModel):
     book_fields: list[str]
     paper_tools: bool
     reading_order: bool
+    model_parameter: str
+
+
+class ModelChoiceSchema(ResponseModel):
+    """One model a step of a processor can read with.
+
+    :ivar name: Value of the parameter of the step that chooses the model.
+    :ivar title: Name the interface shows.
+    :ivar state: Whether the model is ready on this machine, missing, waiting for the key of its provider, or on a
+                 server that does not answer.
+    :ivar installable: Whether the application can install it, which it does for a missing model only.
+    """
+
+    name: str
+    title: str
+    state: ModelState
+    installable: bool
 
 
 class StepSchema(ResponseModel):
@@ -519,6 +539,8 @@ class PageVersionSchema(ResponseModel):
     :ivar error: Why the version failed, or empty.
     :ivar images: Paths of the images of a ready full run that has an image, or None.
     :ivar preview: Path of the preview image of a preview run, or None.
+    :ivar text: Path of the file of the text a step of Recognition read, as JSON of lines with their frames and words,
+                or None for a version without one.
     :ivar created_at: When the version was created.
     :ivar mark: What the user judged of the result, or None while it is not judged.
     :ivar comment: What the user wrote about the result, or empty.
@@ -541,6 +563,7 @@ class PageVersionSchema(ResponseModel):
     error: str
     images: ImagePathsSchema | None
     preview: str | None
+    text: str | None
     created_at: datetime
     mark: ResultMark | None
     comment: str
@@ -570,6 +593,9 @@ class PageVersionSchema(ResponseModel):
             )
         elif ready:
             preview = iiif_path(request, book_id, BookKeys.version_rendition(version, Rendition.PREVIEW))
+        text = None
+        if ready and VersionData.READ_LINES in version.data:
+            text = iiif_path(request, book_id, BookKeys.version_rendition(version, Rendition.TEXT))
         return cls(
             id=version.id,
             page_id=version.page_id,
@@ -588,6 +614,7 @@ class PageVersionSchema(ResponseModel):
             error=str(version.data.get(VersionData.ERROR, '')),
             images=images,
             preview=preview,
+            text=text,
             created_at=version.created_at,
             mark=version.mark,
             comment=version.comment,

@@ -9,7 +9,12 @@ import { useManifest } from '@/features/pages/manifest';
 import { pruneSelection } from '@/features/pages/selection';
 import { barStepsOf, defaultStepOf, hasStepBar } from '@/features/processing/barSteps';
 import { ContentTypeMenu } from '@/features/processing/ContentTypeMenu';
-import { comparePairOf, placementOf, sameImage } from '@/features/processing/compare';
+import {
+  comparePairOf,
+  madeVersionOf,
+  placementOf,
+  sameImage,
+} from '@/features/processing/compare';
 import { useAllScans } from '@/features/processing/queries';
 import { RecipePicker } from '@/features/processing/RecipePicker';
 import { reasonWithStep } from '@/features/processing/reasons';
@@ -49,6 +54,7 @@ import {
 } from '@/features/processing/strip';
 import { useProcessing } from '@/features/processing/useProcessing';
 import { useStepWorkspace } from '@/features/processing/useStepWorkspace';
+import { ReadingOverlay, ReadingSplit, usePageReading } from '@/features/recognition/PageReading';
 import { stageBefore, stageNumber } from '@/features/stages/stages';
 import { PageCanvas, type PageCanvasHandle } from '@/features/viewer/PageCanvas';
 import { FitMode, type StagePage } from '@/features/viewer/stage';
@@ -308,6 +314,9 @@ export function StageScreen({
     serverFigure: workspace.page?.state ?? null,
   });
 
+  // A result that holds the text a step read shows that text beside the page
+  const reading = usePageReading(madeVersionOf(currentItem?.row));
+
   const downstream = stageNumber(stage) > stageNumber('geometry');
   const hasLevelGrid = stage === 'geometry' || downstream;
   const [levelGridOn, toggleLevelGrid] = useGrid(bookId);
@@ -389,7 +398,10 @@ export function StageScreen({
     [row?.picture, row?.step?.version, row?.version],
   );
 
-  const canvasArea =
+  // The text stands beside the page while no editor is drawn on it, and on the picture of one page
+  const readingShown = editing === null && processed && !spread ? reading : null;
+
+  const canvasPage =
     count === 0 ? (
       <p className="p-4 text-sm text-muted-foreground">{MESSAGES.workspace.canvas.empty}</p>
     ) : (
@@ -425,6 +437,9 @@ export function StageScreen({
               <>
                 {editing?.renderCanvas(scene)}
                 {guideVersion && <SheetGuides scene={scene} version={guideVersion} />}
+                {readingShown !== null && compareMode === CompareMode.Off ? (
+                  <ReadingOverlay reading={readingShown} scene={scene} />
+                ) : null}
               </>
             )}
             roomShare={editing === null ? 0 : EDITOR_ROOM_SHARE}
@@ -482,6 +497,12 @@ export function StageScreen({
           </div>
         </div>
       </div>
+    );
+  const canvasArea =
+    readingShown === null || count === 0 ? (
+      canvasPage
+    ) : (
+      <ReadingSplit reading={readingShown}>{canvasPage}</ReadingSplit>
     );
 
   return (

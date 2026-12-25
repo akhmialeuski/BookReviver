@@ -9,9 +9,9 @@ from typing import Self
 from pydantic import BaseModel, Field, PositiveFloat, PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from bookreviver.domain.processors import WorkerPool
+from bookreviver.domain.processors import ModelProvider, WorkerPool
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
-from bookreviver.ports.processing import ONE_PATCH_PER_CALL
+from bookreviver.ports.processing import LOCAL_MODELS_URL, ONE_PATCH_PER_CALL, ProcessorSettings
 
 TRACING_NEEDS_PATH: str = 'Tracing is enabled, so tracing.export_path must name the file the spans are written to.'
 TRACING_PATH_WITHOUT_TRACING: str = (
@@ -140,6 +140,9 @@ class ProcessingSettings(BaseModel):
                        the machine and gives the same pixels, so it is a setting of the machine and not of a recipe.
     :ivar recipes_file: JSON file of the recipes every stage of a new book starts with, the file packaged with the
                         application by default. A file of your own replaces it as a whole.
+    :ivar provider_keys: Key of the API of each provider of cloud models, which a step of Recognition sends the images
+                         of a page to. A provider without a key offers its models as needing one.
+    :ivar local_models_url: Address of the Ollama server that runs the local models of Recognition and downloads them.
     """
 
     worker_pools: frozenset[WorkerPool] = frozenset(WorkerPool)
@@ -149,6 +152,21 @@ class ProcessingSettings(BaseModel):
     preview_step_processes: PositiveInt = 1
     model_batch: PositiveInt = ONE_PATCH_PER_CALL
     recipes_file: Path = Path(__file__).with_name('recipes.json')
+    provider_keys: dict[ModelProvider, SecretStr] = Field(default_factory=dict)
+    local_models_url: str = LOCAL_MODELS_URL
+
+    def processor_settings(self) -> ProcessorSettings:
+        """Give the processors what they read of these settings, the same in every process of the steps.
+
+        :returns: The settings of the processors, with the keys of the providers in plain text.
+        :rtype: ProcessorSettings
+        """
+        return ProcessorSettings(
+            models_dir=self.models_dir.resolve(),
+            model_batch=self.model_batch,
+            provider_keys={provider: key.get_secret_value() for provider, key in self.provider_keys.items()},
+            local_models_url=self.local_models_url,
+        )
 
     # A literal mode: the pydantic plugin of mypy reads the mode only from a literal, even a Final constant fails it
     @model_validator(mode='after')

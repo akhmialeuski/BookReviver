@@ -38,6 +38,7 @@ class TestJobWorkers:
         expect(workers.of(JobKind.RUN_STAGE) is processing.run_stage)
         expect(workers.of(JobKind.MEASURE_BOOK) is processing.measure_book)
         expect(workers.of(JobKind.CHOOSE_VERSION) is choices.make_current)
+        expect(workers.of(JobKind.INSTALL_MODEL) is choices.install_model)
         expect(workers.of(JobKind.CLEAR_STEP) is history.clear_step)
         assert_expectations()
 

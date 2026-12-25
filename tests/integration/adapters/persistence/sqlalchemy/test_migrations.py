@@ -96,6 +96,11 @@ COPIED_MIGRATIONS: str = 'migrations'
 ENCODING: str = 'utf-8'
 # The file a test builds from the tables, to compare with the one the revisions build
 REFERENCE_FILE: str = 'reference.db'
+# What a revision and the tables write differently in the condition of a check: the quotes of names and the spaces
+CHECK_NOISE: str = r'["\s]'
+# A condition that a column holds one of a list of values, once its noise is taken out, and what joins the values
+VALUE_LIST: str = r'(?P<column>\w+)IN\((?P<values>.*)\)'
+VALUE_LIST_SEPARATOR: str = ','
 # The baselines of the two schemas, before the revisions that check the values
 BOOK_BASELINE: str = '99e96bc47c3c'
 CATALOGUE_BASELINE: str = '56d52a4a1656'
@@ -274,18 +279,42 @@ def _session(database: SqlDatabase) -> Iterator[Session]:
         yield session
 
 
-def _checks(database: SqlDatabase) -> dict[str, set[str]]:
-    """Read the names of the checks of every table of a database, the version table left out.
+def _checks(database: SqlDatabase) -> dict[str, set[tuple[str, str]]]:
+    """Read the checks of every table of a database, each by its name and its condition, the version table left out.
+
+    A revision writes a condition with the names quoted and the tables without, and a check of an enum lists its values
+    in the order of the revision that last wrote it, so the condition is compared by ``_condition``.
 
     :param database: The database.
     :type database: SqlDatabase
-    :returns: The names of the checks of each table.
-    :rtype: dict[str, set[str]]
+    :returns: The name and the condition of each check of each table.
+    :rtype: dict[str, set[tuple[str, str]]]
     """
     with database.engine.connect() as connection:
         inspector = inspect(connection)
         tables = set(inspector.get_table_names()) - {database.config.alembic_config.version_table_name}
-        return {table: {str(check['name']) for check in inspector.get_check_constraints(table)} for table in tables}
+        return {
+            table: {
+                (str(check['name']), _condition(str(check['sqltext'])))
+                for check in inspector.get_check_constraints(table)
+            }
+            for table in tables
+        }
+
+
+def _condition(sqltext: str) -> str:
+    """Write the condition of a check the same way whoever wrote it, so two checks that allow the same values are equal.
+
+    :param sqltext: The condition as SQLite keeps it.
+    :type sqltext: str
+    :returns: The condition without the quotes of names and the spaces, the values of a list of them sorted.
+    :rtype: str
+    """
+    bare = re.sub(CHECK_NOISE, '', sqltext)
+    if (listed := re.fullmatch(VALUE_LIST, bare)) is None:
+        return bare
+    values = sorted(str(listed['values']).split(VALUE_LIST_SEPARATOR))
+    return VALUE_LIST_SEPARATOR.join([str(listed['column']), *values])
 
 
 def _primary_keys(database: SqlDatabase) -> dict[str, list[str]]:
@@ -440,10 +469,10 @@ class TestBaseline:
     async def test_the_revisions_add_every_check_and_primary_key_of_the_tables(
         self, fx_empty_database: SqlDatabase, tmp_path: Path
     ) -> None:
-        """Verify the revisions leave every ``CHECK`` and primary key the tables declare, which ``alembic check`` skips.
+        """Verify the revisions leave every ``CHECK``, with what it allows, and primary key the tables declare.
 
         A file built by the revisions and one built from the tables are read back by SQLAlchemy's inspector, which reads
-        the checks of SQLite from the SQL of each table.
+        the checks of SQLite from the SQL of each table. ``alembic check`` compares neither of the two.
 
         :param fx_empty_database: Database of a schema with no table.
         :type fx_empty_database: SqlDatabase

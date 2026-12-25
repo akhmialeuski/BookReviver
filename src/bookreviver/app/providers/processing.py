@@ -23,9 +23,10 @@ from bookreviver.app.plugins import EntryPointCatalogSource
 from bookreviver.app.recipe_defaults import load_default_recipes
 from bookreviver.app.settings import Settings
 from bookreviver.core.plugins import ProcessorCatalog
-from bookreviver.ports.processing import ProcessorSettings, StepExecutor
+from bookreviver.ports.processing import StepExecutor
 from bookreviver.services.edits import EditService
 from bookreviver.services.job_starter import JobStarter, ProcessingConfig
+from bookreviver.services.model_installs import ModelInstalls
 from bookreviver.services.page_carry import CarryOverService
 from bookreviver.services.page_history import PageHistoryService
 from bookreviver.services.page_settings import PageSettingsService
@@ -46,17 +47,14 @@ class ProcessingProvider(Provider):
     def catalog_source(self, settings: Settings) -> EntryPointCatalogSource:
         """Name the processors to load, in a value that each process of the steps builds the same catalogue from.
 
-        :param settings: Application settings, of which ``processing.worker_pools`` and ``processing.models_dir`` are
-                         read.
+        :param settings: Application settings, of which the pools and what the processors read are used.
         :type settings: Settings
         :returns: The source of the catalogue.
         :rtype: EntryPointCatalogSource
         """
         return EntryPointCatalogSource(
             pools=settings.processing.worker_pools,
-            settings=ProcessorSettings(
-                models_dir=settings.processing.models_dir.resolve(), model_batch=settings.processing.model_batch
-            ),
+            settings=settings.processing.processor_settings(),
         )
 
     @provide(scope=Scope.APP)
@@ -181,9 +179,27 @@ class ProcessingProvider(Provider):
         """
         return JobStarter(config=config)
 
+    @provide(scope=Scope.APP)
+    def model_installs(self, processors: ProcessorCatalog, starter: JobStarter) -> ModelInstalls:
+        """Build the lister and installer of the models a step chooses, which keeps no state of its own.
+
+        :param processors: The processors the application can run.
+        :type processors: ProcessorCatalog
+        :param starter: Putter of new jobs.
+        :type starter: JobStarter
+        :returns: The models of the steps.
+        :rtype: ModelInstalls
+        """
+        return ModelInstalls(processors=processors, starter=starter)
+
     @provide(scope=Scope.REQUEST)
     def processing_service(
-        self, processors: ProcessorCatalog, recipes: RecipeBook, records: StageRecords, starter: JobStarter
+        self,
+        processors: ProcessorCatalog,
+        recipes: RecipeBook,
+        records: StageRecords,
+        starter: JobStarter,
+        models: ModelInstalls,
     ) -> ProcessingService:
         """Build the processing service of a request.
 
@@ -195,10 +211,14 @@ class ProcessingProvider(Provider):
         :type records: StageRecords
         :param starter: Putter of new jobs.
         :type starter: JobStarter
+        :param models: Installer of the models a step chooses.
+        :type models: ModelInstalls
         :returns: The processing service.
         :rtype: ProcessingService
         """
-        return ProcessingService(processors=processors, recipes=recipes, records=records, starter=starter)
+        return ProcessingService(
+            processors=processors, recipes=recipes, records=records, starter=starter, models=models
+        )
 
     @provide(scope=Scope.REQUEST)
     def recipe_profiles(self, recipes: RecipeBook, processing: ProcessingService) -> RecipeProfiles:

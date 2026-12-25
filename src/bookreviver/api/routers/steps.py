@@ -13,10 +13,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, status
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
+from bookreviver.api.schemas.jobs import JobSchema
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema
 from bookreviver.api.schemas.page_settings import (
     ValueChangesSchema,
@@ -29,6 +30,7 @@ from bookreviver.api.schemas.processing import (
 )
 from bookreviver.domain.ids import BookId, StepId
 from bookreviver.domain.step_values import ValueField
+from bookreviver.services.model_installs import ModelInstalls
 from bookreviver.services.page_settings import PageSettingsService
 from bookreviver.services.processing import ProcessingService
 from bookreviver.services.recipe_order import RecipeOrder
@@ -115,6 +117,31 @@ async def replace_step_type(
     book = await access.book(address.book_id)
     replaced = await processing.replace_step_type(book, address.step_id, body.processor_key, body.order)
     return [RecipeSchema.of(recipe, order) for recipe in replaced]
+
+
+@router.post('/{book_id}/steps/{step_id}/model-installation', status_code=status.HTTP_202_ACCEPTED)
+async def install_step_model(
+    access: AccessDep, address: Annotated[StepPath, Depends()], models: FromDishka[ModelInstalls]
+) -> JobSchema:
+    """Queue a job that installs the model the step reads with, which its parameters in the recipes choose.
+
+    The model is installed once for the machine, so every book whose steps choose it can read with it afterwards. A
+    model of a provider in the cloud, which nothing installs, makes the job fail with the reason, and so does a server
+    of the local models that does not answer. A step whose processor reads with one model of its own answers 422, and a
+    step the book does not have 404.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param address: Identifiers of the book and the step.
+    :type address: StepPath
+    :param models: Lister and installer of the models of the steps.
+    :type models: ModelInstalls
+    :returns: The queued job.
+    :rtype: JobSchema
+    """
+    book = await access.book(address.book_id)
+    return JobSchema.model_validate(await models.start(book, address.step_id))
 
 
 @router.put('/{book_id}/steps/{step_id}/values/{name}')

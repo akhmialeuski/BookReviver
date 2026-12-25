@@ -25,12 +25,12 @@ from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.processors import ProcessorRole
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from bookreviver.core.content import BookContent
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.domain.processors import ProcessorSpec
+    from bookreviver.domain.processors import ModelChoice, ProcessorSpec
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.processing import ProcessorSettings, StepInput, StepResult
@@ -210,6 +210,48 @@ class ModelUser(ABC):
 
         :raises ConflictError: If the processor was given no settings, or a file cannot be downloaded or is not the one
             that is expected.
+        """
+
+
+class ModelChooser(ABC):
+    """The part of a processor whose step reads with a model the user chooses among several, one at a time.
+
+    A model of such a step is large, needs a key of a provider, or runs on a server of its own, so the processor does
+    not fetch them all for ``bookreviver-models``: it lists them with whether each is ready, and installs the one a step
+    chose when the user asks for it. The methods may block on the disk or the network, so the caller runs them off the
+    event loop.
+    """
+
+    @abstractmethod
+    def model_of(self, params: MetadataMap) -> str:
+        """Name the model a step reads with.
+
+        :param params: Parameters of the step, as a recipe stores them.
+        :type params: MetadataMap
+        :returns: The name of the model, the default one when the parameters name none.
+        :rtype: str
+        :raises InvalidParametersError: If the parameters are not valid for the processor.
+        """
+
+    @abstractmethod
+    def models(self) -> Sequence[ModelChoice]:
+        """List every model a step can choose, with whether each is ready on this machine.
+
+        :returns: The models, in the order the parameters of the step offer them.
+        :rtype: Sequence[ModelChoice]
+        """
+
+    @abstractmethod
+    def install_model(self, name: str, progress: Callable[[int, int], None]) -> None:
+        """Install one model, telling how much of it is done as it goes.
+
+        :param name: Name of the model.
+        :type name: str
+        :param progress: Called with the bytes done and the bytes in all, the latter zero while unknown.
+        :type progress: Callable[[int, int], None]
+        :raises NotFoundError: If the processor has no model of that name.
+        :raises ConflictError: If the model cannot be installed, such as one of a provider in the cloud, or the download
+            fails.
         """
 
 

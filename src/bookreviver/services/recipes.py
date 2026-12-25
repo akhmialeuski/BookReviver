@@ -67,11 +67,27 @@ def find_step(recipes: RecipeRepository, key: PageStepKey) -> Step:
     :rtype: Step
     :raises NotFoundError: If no recipe of the stage has the step.
     """
-    for recipe in recipes.list_for_stage(key.stage):
+    return step_of_stage(recipes, key.stage, key.step_id)
+
+
+def step_of_stage(recipes: RecipeRepository, stage: Stage, step_id: StepId) -> Step:
+    """Find a step by its identifier in the recipes of a stage, from the work of a transaction.
+
+    :param recipes: Repository of the transaction to read the recipes from.
+    :type recipes: RecipeRepository
+    :param stage: The stage whose recipes hold the step.
+    :type stage: Stage
+    :param step_id: The step.
+    :type step_id: StepId
+    :returns: The step as the first recipe of the stage that has it holds it.
+    :rtype: Step
+    :raises NotFoundError: If no recipe of the stage has the step.
+    """
+    for recipe in recipes.list_for_stage(stage):
         for step in recipe.steps:
-            if step.step_id == key.step_id:
+            if step.step_id == step_id:
                 return step
-    raise NotFoundError(key.step_id)
+    raise NotFoundError(step_id)
 
 
 @frozen(kw_only=True)

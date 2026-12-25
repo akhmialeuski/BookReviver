@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { CarryOverSchema, ProcessorSchema } from '@/api';
 import { CarryOver } from '@/features/processing/CarryOver';
 import { MeasureBook } from '@/features/processing/MeasureBook';
+import { ModelChoice } from '@/features/processing/ModelChoice';
 import { ParamsForm } from '@/features/processing/ParamsForm';
 import type { PageValues } from '@/features/processing/pageSettings';
 import { defaultParamsOf, type StepDraft, sameValue } from '@/features/processing/recipe';
@@ -75,7 +76,10 @@ export function StepNotes({
   );
 }
 
-/** The form of the settings of the open step, with the values pages have for each, and the measurement of the book. */
+/**
+ * The form of the settings of the open step, with the values pages have for each, the measurement of the book, and the
+ * models the step can read with.
+ */
 export function StepSettings({
   processing,
   draft,
@@ -119,6 +123,9 @@ export function StepSettings({
       ) : null}
       {processor.book_fields.length > 0 ? (
         <MeasureBook processing={processing} step={draft} />
+      ) : null}
+      {processor.model_parameter !== '' ? (
+        <ModelChoice processing={processing} step={draft} processor={processor} />
       ) : null}
     </>
   );

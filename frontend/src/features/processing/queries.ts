@@ -26,6 +26,8 @@ import {
   detectContentTypesApiV1BooksBookIdPagesContentTypesDetectPostMutation,
   getStageOrderApiV1BooksBookIdStageOrderGetOptions,
   getStageOrderApiV1BooksBookIdStageOrderGetQueryKey,
+  installStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostMutation,
+  listModelsApiV1ProcessorsKeyModelsGetOptions,
   listProcessorsApiV1ProcessorsGetOptions,
   listRecipesApiV1BooksBookIdStagesStageRecipesGetOptions,
   listScansApiV1BooksBookIdScansGetQueryKey,
@@ -265,6 +267,35 @@ export function useMeasureBook(bookId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     ...measureBookApiV1BooksBookIdStagesStageMeasurePostMutation(),
+    onSettled: () => invalidateJobs(queryClient, bookId),
+  });
+}
+
+/**
+ * Read the models a step of a processor can read with, and whether each is ready on this machine.
+ *
+ * A model is installed once for the whole machine, so the list is read by the processor alone. The end of a job
+ * that installs a model reads it again through the event of the job.
+ *
+ * @param processorKey The processor of the step.
+ * @param enabled Whether the processor lets its step choose a model, which is when the list is wanted.
+ */
+export function useModels(processorKey: string, enabled: boolean) {
+  return useQuery({
+    ...listModelsApiV1ProcessorsKeyModelsGetOptions({ path: { key: processorKey } }),
+    enabled,
+  });
+}
+
+/**
+ * Install the model a step chooses in the background, which the job of the book reports the progress of.
+ *
+ * The job reads the model from the saved recipe, so the list of jobs is read again at once to show it.
+ */
+export function useInstallModel(bookId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...installStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostMutation(),
     onSettled: () => invalidateJobs(queryClient, bookId),
   });
 }

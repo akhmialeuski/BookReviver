@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.job_starter import JobStarter
+    from bookreviver.services.model_installs import ModelInstalls
     from bookreviver.services.recipes import RecipeBook
     from bookreviver.services.stage_records import StageRecords
 
@@ -94,6 +95,7 @@ class ProcessingService:
         recipes: RecipeBook,
         records: StageRecords,
         starter: JobStarter,
+        models: ModelInstalls,
     ) -> None:
         """Work on the book of each request.
 
@@ -105,12 +107,15 @@ class ProcessingService:
         :type records: StageRecords
         :param starter: Putter of new jobs on the queue of a book.
         :type starter: JobStarter
+        :param models: Installer of the models a step chooses, whose job this service runs.
+        :type models: ModelInstalls
         """
         self._processors = processors
         self._recipes = recipes
         self._records = records
         self._starter = starter
         self._types = StepTypes(recipes=recipes, records=records)
+        self._models = models
 
     def processors(self) -> Sequence[ProcessorSpec]:
         """List what every processor of the catalogue says about itself.
@@ -390,6 +395,21 @@ class ProcessingService:
         await book.read(lambda repos: self._choosable(repos, repos.pages.get(page_id), stage, version_id))
         choice = VersionChoice(key=PageStageKey(page_id, stage), version_id=version_id)
         return await self._starter.enqueue(book, JobKind.CHOOSE_VERSION, choice)
+
+    async def install_model(self, book: Book, job: Job, control: JobControl) -> JobEnd:
+        """Run an ``install-model`` job: download the model the job names and report how much of it is done.
+
+        :param book: The book of the queue the job was taken from.
+        :type book: Book
+        :param job: The running job.
+        :type job: Job
+        :param control: What the job reports through, and learns of its cancellation from.
+        :type control: JobControl
+        :returns: How the job ended: failed with the reason when the model cannot be installed, else succeeded.
+        :rtype: JobEnd
+        :raises JobCancelledError: If the job was cancelled.
+        """
+        return await self._models.install(book, job, control)
 
     async def make_current(self, book: Book, job: Job, control: JobControl) -> JobEnd:
         """Run a ``choose-version`` job: make the version current, which leaves the later stages of the page stale.
