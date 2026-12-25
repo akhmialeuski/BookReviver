@@ -4,7 +4,9 @@ The adapters keep no per-request state, so one instance of each serves the whole
 serves as both the source inspector and the page rasterizer, and this provider is where its formats are registered:
 supporting another kind of source adds its format to the list in ``source_reader``. The formats and the tiler read
 their sizes and quality from ``Settings.imaging``. The binder of the EPUB embeds the typefaces the Typesetting stage
-sets pages in, which the plugin of the stage keeps with their licences.
+sets pages in, which the plugin of the stage keeps with their licences. A book is bound in DjVu only where
+``pdf2djvu`` and DjVuLibre are installed, so the DjVu binder is registered only then, and the editions refuse the
+format elsewhere.
 """
 
 import logging
@@ -13,8 +15,11 @@ from collections.abc import Mapping
 from dishka import AnyOf, Provider, Scope, provide
 
 from bookreviver.adapters.imaging import (
+    DjvuBinder,
+    DjvuBindingTools,
     DjvuFormat,
     DjvuLibreTools,
+    DjvuPageTitles,
     EpubBinder,
     EpubPageList,
     ImageFormat,
@@ -112,19 +117,42 @@ class ImagingProvider(Provider):
         return {LayoutFormat.PAGE_XML: PageXmlWriter()}
 
     @provide
-    def book_binders(self) -> Mapping[EditionFormat, BookBinder]:
-        """Build the binder of the book for each format it is bound in.
+    def book_binders(self, settings: Settings) -> Mapping[EditionFormat, BookBinder]:
+        """Build the binder of the book for each format it is bound in, DjVu where its tools are installed.
 
+        :param settings: Application settings, of which ``imaging.djvu_binding_timeout_s`` is read.
+        :type settings: Settings
         :returns: The binder of each format.
         :rtype: Mapping[EditionFormat, BookBinder]
         """
-        return {EditionFormat.PDF: PdfBinder(), EditionFormat.EPUB: EpubBinder(fonts=FONTS_DIR)}
+        binders: dict[EditionFormat, BookBinder] = {
+            EditionFormat.PDF: PdfBinder(),
+            EditionFormat.EPUB: EpubBinder(fonts=FONTS_DIR),
+        }
+        tools = DjvuBindingTools.locate(timeout_s=settings.imaging.djvu_binding_timeout_s)
+        if tools is None:
+            logger.warning(
+                'pdf2djvu or djvused is not installed, so no book is bound in DjVu. Install pdf2djvu and djvulibre '
+                'to bind DjVu editions.'
+            )
+        else:
+            binders[EditionFormat.DJVU] = DjvuBinder(tools=tools)
+        return binders
 
     @provide
-    def page_label_writers(self) -> Mapping[EditionFormat, PageLabelWriter]:
+    def page_label_writers(self, settings: Settings) -> Mapping[EditionFormat, PageLabelWriter]:
         """Build the writer of the numbering of the book for each format it is bound in.
 
+        :param settings: Application settings, of which ``imaging.djvu_binding_timeout_s`` is read.
+        :type settings: Settings
         :returns: The writer of each format.
         :rtype: Mapping[EditionFormat, PageLabelWriter]
         """
-        return {EditionFormat.PDF: PdfLabelWriter(), EditionFormat.EPUB: EpubPageList()}
+        writers: dict[EditionFormat, PageLabelWriter] = {
+            EditionFormat.PDF: PdfLabelWriter(),
+            EditionFormat.EPUB: EpubPageList(),
+        }
+        tools = DjvuBindingTools.locate(timeout_s=settings.imaging.djvu_binding_timeout_s)
+        if tools is not None:
+            writers[EditionFormat.DJVU] = DjvuPageTitles(tools=tools)
+        return writers

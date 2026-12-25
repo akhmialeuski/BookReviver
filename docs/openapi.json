@@ -7541,7 +7541,8 @@
             "description": "The file of the edition",
             "content": {
               "application/pdf": {},
-              "application/epub+zip": {}
+              "application/epub+zip": {},
+              "image/vnd.djvu": {}
             }
           },
           "422": {
@@ -10693,7 +10694,8 @@
         "type": "string",
         "enum": [
           "pdf",
-          "epub"
+          "epub",
+          "djvu"
         ],
         "title": "EditionFormat",
         "description": "A format a book is bound in."

@@ -998,7 +998,7 @@ export type EditionForm = {
  *
  * A format a book is bound in.
  */
-export type EditionFormat = 'pdf' | 'epub';
+export type EditionFormat = 'pdf' | 'epub' | 'djvu';
 
 /**
  * EditionSchema
