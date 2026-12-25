@@ -174,18 +174,31 @@ export function invalidateStageSummary(queryClient: QueryClient, bookId: string)
   });
 }
 
-/** Refresh the rows of one stage, where each page of the book stands in it, which the strip draws. */
-export function invalidateStageRows(
+/**
+ * Refresh the rows of one stage, where each page of the book stands in it, which the strip draws, and the rows of its
+ * pages at its steps, which the step bar draws.
+ */
+export async function invalidateStageRows(
   queryClient: QueryClient,
   bookId: string,
   stage: Stage,
 ): Promise<void> {
-  return refreshQueries(queryClient, {
-    queryKey: listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey({
-      path: { book_id: bookId, stage },
+  await Promise.all([
+    refreshQueries(queryClient, {
+      queryKey: listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey({
+        path: { book_id: bookId, stage },
+      }),
     }),
-  });
+    refreshQueries(queryClient, {
+      // The key of a page names it, which a change of the stage does not, so every page of the stage is matched
+      queryKey: [{ _id: PAGE_STEPS_QUERY, path: { book_id: bookId, stage } }],
+    }),
+  ]);
 }
+
+// The generated client names each query by the function that makes it, so this is checked against the client
+const PAGE_STEPS_QUERY: keyof typeof sdk =
+  'listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGet';
 
 /** Refresh the rows of every stage; only the stage on screen is read again at once, the others when it is opened. */
 export async function invalidateAllStageRows(

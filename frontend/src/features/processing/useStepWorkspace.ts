@@ -1,4 +1,4 @@
-import { useQueries } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import type { CarryOverSchema, FigureState, StagePageSchema, StepPageSchema } from '@/api';
 import {
@@ -8,7 +8,7 @@ import {
   openStepOf,
   type StepStates,
 } from '@/features/processing/barSteps';
-import { stepRowOptions, useStepRows } from '@/features/processing/stageQueries';
+import { pageStepsOptions, useStepRows } from '@/features/processing/stageQueries';
 import type { StripItem } from '@/features/processing/strip';
 import type { Processing } from '@/features/processing/useProcessing';
 
@@ -17,9 +17,8 @@ import type { Processing } from '@/features/processing/useProcessing';
  * step did on every page of the book, and the state of each step on the open page.
  *
  * The step is the one the address names, so the bar, the canvas and the panel all follow the link. The pages of the book
- * are read once for the open step, which gives the flags of the strip and the open page's input and result, and each
- * other step is read for the open page alone, since the dots of the bar want one page of every step and not the whole
- * book of each.
+ * are read once for the open step, which gives the flags of the strip and the open page's input and result, and every
+ * step is read for the open page alone in one request, since the dots of the bar show every step on that one page.
  *
  * What the last carry-over of a step did is kept here, by book, stage and step, because the menu that made it is drawn
  * only for a page whose shape was set by hand and goes away with the page, while its result and undo stay the step's.
@@ -71,7 +70,6 @@ export function useStepWorkspace(
   const open = openStepOf(steps, stepId);
   const rows = useStepRows(bookId, stage, open?.stepId);
   const pageId = current?.page.id;
-  const position = current?.page.position;
 
   const [carriedResults, setCarriedResults] = useState<ReadonlyMap<string, CarryOverSchema>>(
     new Map(),
@@ -95,24 +93,24 @@ export function useStepWorkspace(
     [carryKey],
   );
 
-  // Every step but the open one is read for the open page alone: one row of the stage at the place of the page
-  const others = useQueries({
-    queries: steps.map((step) => ({
-      ...stepRowOptions(bookId, stage, step.stepId, position ?? 0),
-      enabled: position !== undefined && step.stepId !== open?.stepId,
-    })),
+  // Every step is read for the open page in one request, which a move to another step of the bar finds read already
+  const stepIds = useMemo(() => steps.map((step) => step.stepId), [steps]);
+  const onPage = useQuery({
+    ...pageStepsOptions(bookId, stage, pageId ?? '', stepIds),
+    enabled: pageId !== undefined && stepIds.length > 0,
   });
 
   const rowOfPage: StagePageSchema | undefined = rows.data?.find((row) => row.page_id === pageId);
   const states = useMemo(() => {
+    const read = new Map((onPage.data ?? []).map((row) => [row.step_id, row.state]));
     const byStep = new Map<string, FigureState | null>();
-    steps.forEach((step, index) => {
-      // A row read at a place stands for the page only when the page is still there, since pages are moved
-      const row = step.stepId === open?.stepId ? rowOfPage : others[index]?.data;
-      byStep.set(step.stepId, row?.page_id === pageId ? (row?.step?.state ?? null) : null);
-    });
+    for (const step of steps) {
+      // The open step takes its state from the rows of the whole book, which the strip and the canvas draw too
+      const state = step.stepId === open?.stepId ? rowOfPage?.step?.state : read.get(step.stepId);
+      byStep.set(step.stepId, state ?? null);
+    }
     return byStep;
-  }, [steps, open, rowOfPage, others, pageId]);
+  }, [steps, open, rowOfPage, onPage.data]);
 
   return {
     steps,
