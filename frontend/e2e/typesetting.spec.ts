@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { MESSAGES } from '../src/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -10,15 +11,18 @@ import {
   writeCleanPageFolder,
 } from './support/account';
 import { test } from './support/fixtures';
-import { runPages, useClassicalLayout } from './support/page-work';
+import { runPages, useClassicalLayout, useStepParams } from './support/page-work';
 
 /**
  * A real scan read and set anew in type, then bound: every stage of the book runs on the page in the default order, the
- * Typesetting stage sets the text Recognition read, and the editions under its run bind the book as a PDF and an EPUB,
- * which the links download in the media type of each.
+ * Typesetting stage sets the text Recognition read, and the editions under its run bind the book as a PDF, an EPUB and
+ * a DjVu, which the links download in the media type of each. Set again in the modern spelling, the page leaves the
+ * editions behind.
  */
 
 const TIMEOUT_MS = 300_000;
+// The step that sets a page in type
+const SET_PAGE = 'typesetting.page';
 // The stages a page passes through before it is set, in the default order of the book
 const STAGES_BEFORE = ['geometry', 'layout', 'background', 'cleanup', 'recognition'] as const;
 const MEDIA_TYPES = {
@@ -74,4 +78,15 @@ test('a reader sets a real scan in type and downloads it as a PDF, an EPUB and a
     await snap(page, `typesetting-${format}-bound`);
   }
   await expect(page.getByTestId('edition-outdated-pdf')).toHaveCount(0);
+
+  await useStepParams(page, 'typesetting', SET_PAGE, { spelling: 'modern' });
+  await page.reload();
+  await runPages(page);
+  await waitForIdleJobs(page, id);
+  await expect(page.getByText(MESSAGES.processing.footer.allClear)).toBeVisible();
+  await expect(page.getByTestId('edition-outdated-pdf')).toBeVisible();
+  // The page is opened again, so the viewer draws the version just set rather than the one it held
+  await page.reload();
+  await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
+  await snap(page, 'typesetting-modern-spelling');
 });
