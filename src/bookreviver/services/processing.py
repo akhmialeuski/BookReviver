@@ -337,7 +337,7 @@ class ProcessingService:
         return await self._starter.enqueue(book, JobKind.PREVIEW_STEP, checked)
 
     async def page_stages(self, book: Book, page_id: PageId, request: SliceRequest) -> Slice[PageStage]:
-        """List the current version and the state of every stage a page has been through, in pipeline order.
+        """List the current version and the state of every stage a page has been through, in the order of the book.
 
         :param book: The open book.
         :type book: Book
@@ -355,12 +355,13 @@ class ProcessingService:
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
-            :returns: Every record of the page.
+            :returns: Every record of the page, in the order the book puts its stages in.
             :rtype: Sequence[PageStage]
             :raises NotFoundError: If the book has no such page.
             """
             repos.pages.get(page_id)
-            return repos.page_stages.list_for_page(page_id)
+            order = repos.book_record.get().stage_order
+            return sorted(repos.page_stages.list_for_page(page_id), key=lambda record: order.position(record.stage))
 
         records = await book.read(work)
         return Slice(items=records[request.offset : request.offset + request.limit], total=len(records))

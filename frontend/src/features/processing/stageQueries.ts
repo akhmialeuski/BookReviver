@@ -1,4 +1,5 @@
 import { queryOptions, type UseQueryResult, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import {
   type JobSchema,
   type ListStagesApiV1BooksBookIdStagesGetError,
@@ -13,6 +14,7 @@ import {
   listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey,
   listStagesApiV1BooksBookIdStagesGetOptions,
 } from '@/api/@tanstack/react-query.gen';
+import { STAGES, type StageEntry, stagesInOrder } from '@/features/stages/stages';
 import { readAllPages } from '@/shared/http/allPages';
 
 /**
@@ -80,7 +82,7 @@ export function useStepRows(
   });
 }
 
-/** Read the summary of every stage of the book, in the order of the pipeline. */
+/** Read the summary of every stage of the book, in the order the book puts its stages in. */
 export function useStageSummaries(
   bookId: string,
 ): UseQueryResult<StageSummarySchema[], ListStagesApiV1BooksBookIdStagesGetError> {
@@ -88,6 +90,19 @@ export function useStageSummaries(
     ...listStagesApiV1BooksBookIdStagesGetOptions({ path: { book_id: bookId } }),
     select: (page) => page.items,
   });
+}
+
+/**
+ * Give the stages of the book in its order, which the stage bar numbers and the keys of the stages count in.
+ *
+ * Until the summary of the stages is read, the stages stand in the order a book takes by default.
+ */
+export function useStageEntries(bookId: string): readonly StageEntry[] {
+  const { data } = useStageSummaries(bookId);
+  return useMemo(
+    () => (data === undefined ? STAGES : stagesInOrder(data.map((summary) => summary.stage))),
+    [data],
+  );
 }
 
 /**

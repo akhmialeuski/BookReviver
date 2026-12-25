@@ -19,6 +19,7 @@ from bookreviver.api.routers import (
     profiles,
     result_marks,
     sources,
+    stage_order,
     stages,
 )
 
@@ -29,6 +30,7 @@ GUARDED_ROUTERS = (
     pages.router,
     pagination.router,
     stages.router,
+    stage_order.router,
     places.router,
     processing.router,
     profiles.router,

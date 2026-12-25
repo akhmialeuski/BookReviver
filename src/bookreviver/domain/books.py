@@ -10,6 +10,7 @@ from attrs import evolve, field, fields_dict, frozen, validators
 from bookreviver.domain.errors import InvalidIdentifierError
 from bookreviver.domain.images import ImagePolicy
 from bookreviver.domain.labels import LabeledStrEnum
+from bookreviver.domain.stages import StageOrder
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -396,6 +397,7 @@ class BookRecord:
     :ivar updated_at: When the book was last changed.
     :ivar checked_processors: The processors, by key and version, that were installed when the results of the book were
                               last checked against them. Empty for a book never checked.
+    :ivar stage_order: The order the book puts its image stages in, which says what each of them reads.
     """
 
     DEFAULT_IMAGE_POLICY: ClassVar[ImagePolicy] = ImagePolicy.COMPACT
@@ -405,3 +407,4 @@ class BookRecord:
     created_at: datetime
     updated_at: datetime
     checked_processors: frozenset[ProcessorRef] = frozenset()
+    stage_order: StageOrder = field(factory=StageOrder)

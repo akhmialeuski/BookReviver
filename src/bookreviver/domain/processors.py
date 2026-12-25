@@ -11,7 +11,7 @@ from bookreviver.domain.versions import ProcessorRef
 if TYPE_CHECKING:
     from bookreviver.domain.ids import StepId
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.domain.stages import Stage
+    from bookreviver.domain.stages import Stage, StageOrder
     from bookreviver.domain.step_measures import StepMeasure
 
 
@@ -86,6 +86,61 @@ class OrderRule:
 
 
 @frozen(kw_only=True)
+class StageRule:
+    """A stage whose result a step reads, so the order of the stages of a book puts it before the stage of the step.
+
+    :ivar stage: The stage the step reads the result of.
+    :ivar reason: One sentence for the reader that names what the step reads of that stage.
+    :ivar when: Values of parameters of the step under which it reads the stage, every one of which must hold, or empty
+                for a step that reads it whatever its parameters.
+    """
+
+    stage: Stage
+    reason: str = field(validator=validators.min_len(1))
+    when: MetadataMap = field(factory=dict)
+
+    def holds(self, params: MetadataMap) -> bool:
+        """Tell whether a step with these parameters reads the stage.
+
+        :param params: The parameters of the step with the defaults of its processor filled in.
+        :type params: MetadataMap
+        :returns: Whether every value the rule names is the value of the step.
+        :rtype: bool
+        """
+        return all(params.get(name) == value for name, value in self.when.items())
+
+
+@frozen(kw_only=True)
+class StageOrderIssue:
+    """A step of a recipe that reads a stage the order of the book puts after the stage of the step.
+
+    :ivar stage: The stage of the step.
+    :ivar processor_key: Key of the processor of the step, which declared the rule.
+    :ivar kind: Whether the order is only off the usual one, which a book may keep, or one the step cannot work in.
+    :ivar other_stage: The stage the step reads, which comes later.
+    :ivar reason: What the step reads of that stage, which the interface shows.
+    """
+
+    stage: Stage
+    processor_key: str
+    kind: OrderRuleKind
+    other_stage: Stage
+    reason: str
+
+
+@frozen(kw_only=True)
+class OrderedStages:
+    """The order a book puts its image stages in, with the steps of its recipes that it puts off their place.
+
+    :ivar order: The order.
+    :ivar issues: The rules of the steps that the order breaks.
+    """
+
+    order: StageOrder
+    issues: tuple[StageOrderIssue, ...] = ()
+
+
+@frozen(kw_only=True)
 class OrderIssue:
     """A step that stands where its processor does not want it, found in the steps of a recipe.
 
@@ -144,6 +199,10 @@ class ProcessorSpec:
     :ivar before: Processors whose steps this step usually stands before, marked the same way.
     :ivar requires_after: Processors whose steps this step must stand after, since it works on what they leave. A step
                           that stands before one of them is refused, unless the recipe is saved in the free order.
+    :ivar after_stages: Stages whose results this step usually reads, so the order of the stages of a book puts them
+                        before its stage. An order that puts one later is marked, and may stay.
+    :ivar requires_after_stages: Stages whose results this step cannot work without, so an order of the stages of a
+                                 book that puts one after its stage is refused.
     :ivar required_in_recipe: Why every recipe of the stage keeps a step of this processor switched on, or empty for a
                               step a recipe may go without. A recipe without such a step is refused, unless it is saved
                               in the free order.
@@ -174,6 +233,8 @@ class ProcessorSpec:
     after: tuple[OrderRule, ...] = ()
     before: tuple[OrderRule, ...] = ()
     requires_after: tuple[OrderRule, ...] = ()
+    after_stages: tuple[StageRule, ...] = ()
+    requires_after_stages: tuple[StageRule, ...] = ()
     required_in_recipe: str = ''
     book_fields: tuple[str, ...] = ()
     measure: StepMeasure | None = None

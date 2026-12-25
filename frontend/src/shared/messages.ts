@@ -587,6 +587,25 @@ export const MESSAGES = {
       label: 'Stages of the book',
       about: 'About the book',
       otherStages: 'Other stages',
+      stageOrder: 'Order of the image stages',
+    },
+    stageOrder: {
+      title: 'Order of the image stages',
+      description:
+        'Geometry always comes first. Each stage below reads the pages of the stage above it, so moving a stage puts the stages whose pages change out of date. Their results are kept.',
+      list: 'Image stages after Geometry',
+      up: (stage: string) => `Move ${stage} up`,
+      down: (stage: string) => `Move ${stage} down`,
+      issues: {
+        usual: 'Steps that read a stage the saved order puts later',
+        required:
+          'Steps that cannot work in the saved order. Until the stage they read comes before them again, or their settings change, they run without it',
+      } satisfies Record<OrderRuleKind, string>,
+      issue: (step: string, stage: string, other: string, reason: string) =>
+        `${step} in ${stage} comes before ${other}. ${reason}`,
+      done: 'Done',
+      save: 'Save the order',
+      working: 'Saving…',
     },
     layout: {
       toggleStrip: 'Show or hide the pages',
@@ -1692,6 +1711,7 @@ export const MESSAGES = {
         processor: 'processor updated',
         order: 'page order changed',
         page: 'kind, content or group changed',
+        stages: 'stage order changed',
       } satisfies Record<StaleReason, string>,
       unknown: 'cause unknown',
     },

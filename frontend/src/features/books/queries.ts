@@ -3,6 +3,7 @@ import type { Stage } from '@/api';
 import {
   bookApiV1BooksBookIdGetQueryKey,
   collectableVersionsApiV1BooksBookIdVersionsCollectableGetQueryKey,
+  getStageOrderApiV1BooksBookIdStageOrderGetQueryKey,
   listBookJobsApiV1BooksBookIdJobsGetQueryKey,
   listBooksApiV1BooksGetQueryKey,
   listPagesApiV1BooksBookIdPagesGetQueryKey,
@@ -169,6 +170,15 @@ export function invalidateSections(queryClient: QueryClient, bookId: string): Pr
 export function invalidateStageSummary(queryClient: QueryClient, bookId: string): Promise<void> {
   return refreshQueries(queryClient, {
     queryKey: listStagesApiV1BooksBookIdStagesGetQueryKey({
+      path: { book_id: bookId },
+    }),
+  });
+}
+
+/** Refresh the order of the image stages of a book with the steps of its recipes that it puts off their place. */
+export function invalidateStageOrder(queryClient: QueryClient, bookId: string): Promise<void> {
+  return refreshQueries(queryClient, {
+    queryKey: getStageOrderApiV1BooksBookIdStageOrderGetQueryKey({
       path: { book_id: bookId },
     }),
   });

@@ -35,6 +35,7 @@ from bookreviver.services.recipe_profiles import RecipeProfiles
 from bookreviver.services.recipes import DefaultRecipes, RecipeBook
 from bookreviver.services.result_marks import ResultMarksService
 from bookreviver.services.run_plans import RunImpactService
+from bookreviver.services.stage_order import StageOrdering
 from bookreviver.services.stage_records import StageRecords
 
 
@@ -104,6 +105,19 @@ class ProcessingProvider(Provider):
         :rtype: RecipeOrder
         """
         return RecipeOrder(processors)
+
+    @provide(scope=Scope.APP)
+    def stage_ordering(self, processors: ProcessorCatalog, recipes: RecipeBook) -> StageOrdering:
+        """Read the stages the processors read from their specs.
+
+        :param processors: The processors the application can run.
+        :type processors: ProcessorCatalog
+        :param recipes: The recipes of the books, which store the recipes a stage starts with.
+        :type recipes: RecipeBook
+        :returns: The reader and setter of the order of the stages of books.
+        :rtype: StageOrdering
+        """
+        return StageOrdering(processors=processors, recipes=recipes)
 
     @provide(scope=Scope.APP)
     def default_recipes(self, settings: Settings) -> DefaultRecipes:

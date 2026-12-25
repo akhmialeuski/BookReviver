@@ -3295,13 +3295,79 @@ export type SourceStatus = 'imported' | 'rejected' | 'skipped';
 /**
  * Stage
  *
- * A step of the digitisation pipeline, in pipeline order.
+ * A step of the digitisation pipeline, in the order a book takes unless it puts its image stages in its own.
  *
  * The image of a page is read for its regions and its paper is evened before it is made black and white, so Layout
  * finds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and
- * Cleanup reads the corrected paper and the picture regions of Layout.
+ * Cleanup reads the corrected paper and the picture regions of Layout. A book may put these three in another order,
+ * which :class:`StageOrder` keeps.
  */
 export type Stage = 'import' | 'page-split' | 'page-order' | 'geometry' | 'layout' | 'background' | 'cleanup' | 'recognition' | 'proofreading' | 'typesetting';
+
+/**
+ * StageOrderForm
+ *
+ * Another order of the image stages of a book.
+ *
+ * :ivar image: Layout, Background and Cleanup, each once, in the order the book is to put them in after Geometry.
+ */
+export type StageOrderForm = {
+    /**
+     * Image
+     *
+     * Layout, Background and Cleanup, each once, in the order the book puts them in after Geometry.
+     */
+    image: Array<Stage>;
+};
+
+/**
+ * StageOrderIssueSchema
+ *
+ * A step of a recipe that reads a stage the order puts after its own.
+ *
+ * :ivar stage: The stage of the step.
+ * :ivar processor_key: Key of the processor of the step.
+ * :ivar kind: ``usual`` for an order the book may keep, ``required`` for one the step cannot work in.
+ * :ivar other_stage: The stage the step reads, which the order puts later.
+ * :ivar reason: What the step reads of that stage.
+ */
+export type StageOrderIssueSchema = {
+    stage: Stage;
+    /**
+     * Processor Key
+     */
+    processor_key: string;
+    kind: OrderRuleKind;
+    other_stage: Stage;
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
+ * StageOrderSchema
+ *
+ * The order of the stages of a book, with the steps of its recipes that it puts off their place.
+ *
+ * :ivar image: Layout, Background and Cleanup in the order the book puts them in after Geometry.
+ * :ivar stages: Every stage in the order of the book.
+ * :ivar issues: The rules of the steps that the order breaks.
+ */
+export type StageOrderSchema = {
+    /**
+     * Image
+     */
+    image: Array<Stage>;
+    /**
+     * Stages
+     */
+    stages: Array<Stage>;
+    /**
+     * Issues
+     */
+    issues: Array<StageOrderIssueSchema>;
+};
 
 /**
  * StagePageSchema
@@ -3500,7 +3566,7 @@ export type StageSummarySchema = {
  *
  * The change that took an accepted stage result out of date.
  */
-export type StaleReason = 'upstream' | 'recipe' | 'edit' | 'clear' | 'undo' | 'processor' | 'order' | 'page';
+export type StaleReason = 'upstream' | 'recipe' | 'edit' | 'clear' | 'undo' | 'processor' | 'order' | 'stages' | 'page';
 
 /**
  * StepBody
@@ -5457,6 +5523,86 @@ export type ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses = {
 };
 
 export type ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponse = ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses[keyof ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses];
+
+export type GetStageOrderApiV1BooksBookIdStageOrderGetData = {
+    body?: never;
+    path: {
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+    };
+    query?: never;
+    url: '/api/v1/books/{book_id}/stage-order';
+};
+
+export type GetStageOrderApiV1BooksBookIdStageOrderGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type GetStageOrderApiV1BooksBookIdStageOrderGetError = GetStageOrderApiV1BooksBookIdStageOrderGetErrors[keyof GetStageOrderApiV1BooksBookIdStageOrderGetErrors];
+
+export type GetStageOrderApiV1BooksBookIdStageOrderGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: StageOrderSchema;
+};
+
+export type GetStageOrderApiV1BooksBookIdStageOrderGetResponse = GetStageOrderApiV1BooksBookIdStageOrderGetResponses[keyof GetStageOrderApiV1BooksBookIdStageOrderGetResponses];
+
+export type PutStageOrderApiV1BooksBookIdStageOrderPutData = {
+    body: StageOrderForm;
+    path: {
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+    };
+    query?: never;
+    url: '/api/v1/books/{book_id}/stage-order';
+};
+
+export type PutStageOrderApiV1BooksBookIdStageOrderPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type PutStageOrderApiV1BooksBookIdStageOrderPutError = PutStageOrderApiV1BooksBookIdStageOrderPutErrors[keyof PutStageOrderApiV1BooksBookIdStageOrderPutErrors];
+
+export type PutStageOrderApiV1BooksBookIdStageOrderPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: StageOrderSchema;
+};
+
+export type PutStageOrderApiV1BooksBookIdStageOrderPutResponse = PutStageOrderApiV1BooksBookIdStageOrderPutResponses[keyof PutStageOrderApiV1BooksBookIdStageOrderPutResponses];
 
 export type GetPlaceApiV1BooksBookIdPlaceGetData = {
     body?: never;

@@ -42,6 +42,7 @@ from bookreviver.services.processing_jobs import ProcessingJobs
 from bookreviver.services.recipe_order import RecipeOrder
 from bookreviver.services.recipe_profiles import RecipeProfiles
 from bookreviver.services.recipes import DefaultRecipes, RecipeBook, RecipeTemplate
+from bookreviver.services.stage_order import StageOrdering
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.stage_runs import StageRuns
 from bookreviver.services.stage_summaries import StageSummaries
@@ -360,6 +361,14 @@ class ProcessingKit:
         :rtype: PageSettingsService
         """
         return PageSettingsService(processors=self.processors)
+
+    def stage_ordering(self) -> StageOrdering:
+        """Build the reader and setter of the order of the stages of a book over the processors of the kit.
+
+        :returns: The service.
+        :rtype: StageOrdering
+        """
+        return StageOrdering(processors=self.processors, recipes=self.recipes)
 
     def page_history(self) -> PageHistoryService:
         """Build the page history service over a new catalogue database.

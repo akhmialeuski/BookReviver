@@ -5,7 +5,8 @@ asks, such as which version a stage reads on each page, so walking a book costs 
 one page with what belongs to it: its versions, and the record and the current version of each of its stages.
 
 What a stage reads on a page is one rule, which a run and the picture of a row both follow. A stage reads the current
-version of the nearest earlier stage of the page whose current version has its images ready, and when no earlier stage
+version of the nearest earlier stage of the page, in the order the book puts its stages in, whose current version has
+its images ready, and when no earlier stage
 has one, the latest base version that is ready. The page split reads the scan itself, so it has no input version. The
 rule only reads: a run that finds an earlier stage out of date brings it up to date first and then asks here.
 """
@@ -256,9 +257,10 @@ class BookPages:
         :returns: The version found, by page, with no entry for a page whose earlier stages have none.
         :rtype: dict[PageId, PageVersion]
         """
+        earlier_stages = self._repos.book_record.get().stage_order.earlier(stage)
         heads: defaultdict[PageId, dict[Stage, PageVersionId]] = defaultdict(dict)
         for record in records:
-            if record.page_id in page_ids and record.stage in stage.earlier and record.head_version_id is not None:
+            if record.page_id in page_ids and record.stage in earlier_stages and record.head_version_id is not None:
                 heads[record.page_id][record.stage] = record.head_version_id
 
         versions = {
@@ -270,7 +272,7 @@ class BookPages:
 
         found: dict[PageId, PageVersion] = {}
         for page_id, head_ids in heads.items():
-            for earlier in stage.earlier:
+            for earlier in earlier_stages:
                 head = versions.get(head_ids[earlier]) if earlier in head_ids else None
                 if head is not None and head.has_image:
                     found[page_id] = head

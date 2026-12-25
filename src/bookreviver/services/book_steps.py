@@ -10,6 +10,7 @@ the steps stand in the recipes (``settling_order``).
 from typing import TYPE_CHECKING
 
 from bookreviver.domain.errors import ConflictError, NotFoundError
+from bookreviver.domain.stages import Stage
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -18,7 +19,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import StepId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import Recipe, Step
-    from bookreviver.domain.stages import Stage
 
 OPPOSITE_ORDERS: str = 'The recipes of the stage put the steps that read the book in opposite orders: {keys}.'
 
@@ -54,7 +54,7 @@ class BookSteps:
         :rtype: list[Stage]
         """
         reading = {spec.stage for spec in self._processors.specs() if self._processors.get(spec.key).book_step}
-        return sorted(reading, key=lambda stage: stage.position)
+        return sorted(reading, key=list(Stage).index)
 
     def first_of_each(self, steps: Iterable[tuple[int, Step]]) -> list[tuple[int, Step, BookStep]]:
         """Find the steps whose plugin reads the book, the first of each processor, which are those the book gives to.

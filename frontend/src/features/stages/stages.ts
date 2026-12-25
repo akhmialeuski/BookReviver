@@ -25,7 +25,10 @@ export interface StageEntry {
   readonly phase: Phase;
 }
 
-/** Every stage in pipeline order, the order the API lists them in. */
+/**
+ * Every stage in the order a book takes unless it puts its image stages in its own. The API lists the stages of a book
+ * in the order of that book, which `stagesInOrder` turns into entries.
+ */
 export const STAGES: readonly StageEntry[] = [
   { stage: 'import', phase: Phase.Prepare },
   { stage: 'page-split', phase: Phase.Prepare },
@@ -57,22 +60,37 @@ export const PAGE_STATUS_TONE: Record<PageStageStatus, string> = {
 };
 
 /**
- * Give the number of a stage as the stage bar shows it, from one.
+ * Give the entries of the stages in the order a book lists them in, each with its phase.
  *
- * @param stage The stage.
- * @returns Its place in the pipeline, counted from one.
+ * @param stages Every stage, in the order of the book.
+ * @returns The entries in that order, or the default order when the list does not hold every stage once.
  */
-export function stageNumber(stage: Stage): number {
-  return STAGES.findIndex((entry) => entry.stage === stage) + 1;
+export function stagesInOrder(stages: readonly Stage[]): readonly StageEntry[] {
+  const entries = stages.flatMap((stage) => STAGES.filter((entry) => entry.stage === stage));
+  return entries.length === STAGES.length && new Set(stages).size === STAGES.length
+    ? entries
+    : STAGES;
 }
 
 /**
- * Give the stage that comes right before a stage in the pipeline.
+ * Give the number of a stage as the stage bar shows it, from one.
  *
  * @param stage The stage.
+ * @param order The stages in the order of the book.
+ * @returns Its place in that order, counted from one.
+ */
+export function stageNumber(stage: Stage, order: readonly StageEntry[] = STAGES): number {
+  return order.findIndex((entry) => entry.stage === stage) + 1;
+}
+
+/**
+ * Give the stage that comes right before a stage, which is the stage it reads its pages from.
+ *
+ * @param stage The stage.
+ * @param order The stages in the order of the book.
  * @returns The stage before it, or null for the first.
  */
-export function stageBefore(stage: Stage): Stage | null {
-  const index = STAGES.findIndex((entry) => entry.stage === stage);
-  return STAGES[index - 1]?.stage ?? null;
+export function stageBefore(stage: Stage, order: readonly StageEntry[] = STAGES): Stage | null {
+  const index = order.findIndex((entry) => entry.stage === stage);
+  return order[index - 1]?.stage ?? null;
 }

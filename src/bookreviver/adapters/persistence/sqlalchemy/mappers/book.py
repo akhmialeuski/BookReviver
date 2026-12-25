@@ -23,6 +23,7 @@ from bookreviver.domain.ids import (
     SourceId,
 )
 from bookreviver.domain.places import BookPlace, CanvasPosition
+from bookreviver.domain.stages import Stage, StageOrder
 from bookreviver.domain.versions import ProcessorRef
 
 if TYPE_CHECKING:
@@ -143,6 +144,7 @@ class BookRecordMapper(RowMapper[BookRecord, BookRecordRow]):
             created_at=row.created_at,
             updated_at=row.updated_at,
             checked_processors=processors_from_json(row.checked_processors),
+            stage_order=StageOrder([Stage(stage) for stage in row.stage_order]),
         )
 
     @override
@@ -188,6 +190,7 @@ class BookRecordMapper(RowMapper[BookRecord, BookRecordRow]):
             created_at=entity.created_at,
             updated_at=entity.updated_at,
             checked_processors=processors_to_json(entity.checked_processors),
+            stage_order=[stage.value for stage in entity.stage_order.image],
         )
 
 

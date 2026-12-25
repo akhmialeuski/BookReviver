@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useBookEvents } from '@/features/books/useBookEvents';
+import { useStageEntries } from '@/features/processing/stageQueries';
 import { BookHeader } from '@/features/workspace/BookHeader';
 import { ShortcutsDialog } from '@/features/workspace/ShortcutsDialog';
 import { StageBar } from '@/features/workspace/StageBar';
@@ -26,7 +27,10 @@ function BookLayout(): React.JSX.Element {
   const { bookId } = Route.useParams();
   const navigate = Route.useNavigate();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
   useBookEvents(bookId);
+  const stages = useStageEntries(bookId);
+
   useBookKeys((action) => {
     switch (action.kind) {
       case 'stage':
@@ -42,7 +46,7 @@ function BookLayout(): React.JSX.Element {
         setShortcutsOpen((open) => !open);
         break;
     }
-  });
+  }, stages);
 
   return (
     <div className="flex h-dvh flex-col">

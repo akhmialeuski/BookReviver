@@ -2,22 +2,25 @@
 
 from typing import TYPE_CHECKING
 
-from attrs import evolve, frozen
+from attrs import evolve, field, frozen
 
 from bookreviver.domain.labels import LabeledStrEnum
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from attrs import Attribute
+
     from bookreviver.domain.ids import PageId, PageVersionId, RecipeId, StepId
 
 
 class Stage(LabeledStrEnum):
-    """A step of the digitisation pipeline, in pipeline order.
+    """A step of the digitisation pipeline, in the order a book takes unless it puts its image stages in its own.
 
     The image of a page is read for its regions and its paper is evened before it is made black and white, so Layout
     finds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and
-    Cleanup reads the corrected paper and the picture regions of Layout.
+    Cleanup reads the corrected paper and the picture regions of Layout. A book may put these three in another order,
+    which :class:`StageOrder` keeps.
     """
 
     IMPORT = 'import', 'Import'
@@ -32,19 +35,97 @@ class Stage(LabeledStrEnum):
     TYPESETTING = 'typesetting', 'Typesetting'
 
     @property
-    def position(self) -> int:
-        """The place of the stage in the pipeline from zero, by which a stage is earlier or later than another."""
-        return list(type(self)).index(self)
-
-    @property
-    def earlier(self) -> tuple[Stage, ...]:
-        """The stages before this one, the nearest first, which is the order a stage looks for its input in."""
-        return tuple(reversed(list(type(self))[: self.position]))
-
-    @property
     def manual(self) -> bool:
         """Whether the user does the stage by hand, so it is available whatever plugins are installed."""
         return self in {Stage.IMPORT, Stage.PAGE_ORDER}
+
+    @classmethod
+    def movable(cls) -> tuple[Stage, ...]:
+        """Give the image stages a book may put in its own order, in the order a book takes by default.
+
+        Geometry stands before them and is not one of them: every later stage reads the straightened page, and none of
+        them moves its regions with the page, so a result laid on the page before Geometry would no longer fit it.
+
+        :returns: Layout, Background and Cleanup.
+        :rtype: tuple[Stage, ...]
+        """
+        return (cls.LAYOUT, cls.BACKGROUND, cls.CLEANUP)
+
+
+def _stages_of(stages: list[Stage] | tuple[Stage, ...]) -> tuple[Stage, ...]:
+    """Keep the stages an order is given in as a tuple, whatever sequence they were given in.
+
+    attrs reads the signature of a converter when it builds the class, so the annotation names only types that exist
+    at runtime.
+
+    :param stages: The stages, in order.
+    :type stages: list[Stage] | tuple[Stage, ...]
+    :returns: The same stages, in the same order.
+    :rtype: tuple[Stage, ...]
+    """
+    return tuple(stages)
+
+
+def _holds_the_movable_stages(
+    _order: StageOrder, _attribute: Attribute[tuple[Stage, ...]], image: tuple[Stage, ...]
+) -> None:
+    """Refuse an order that leaves out a movable stage, names one twice or names a stage that cannot move.
+
+    :param _order: The order being built, which the check does not need.
+    :type _order: StageOrder
+    :param _attribute: The field checked, which the check does not need.
+    :type _attribute: Attribute[tuple[Stage, ...]]
+    :param image: The movable stages in the order given.
+    :type image: tuple[Stage, ...]
+    :raises ValueError: If the stages are not the movable stages, each once.
+    """
+    if sorted(image) != sorted(Stage.movable()) or len(set(image)) != len(image):
+        message = (
+            f'An order of the image stages names each of {", ".join(Stage.movable())} once, not {", ".join(image)}.'
+        )
+        raise ValueError(message)
+
+
+@frozen
+class StageOrder:
+    """The order a book puts its stages in, which says the stage each stage reads its input from.
+
+    The stages that prepare the pages come first, then Geometry, then the movable image stages in the order of the book,
+    then the stages of the text. A stage reads the current version of the nearest earlier stage of the page, so the
+    order decides what each image stage works on.
+
+    :ivar image: The movable image stages in the order of the book.
+    """
+
+    image: tuple[Stage, ...] = field(factory=Stage.movable, converter=_stages_of, validator=_holds_the_movable_stages)
+
+    @property
+    def stages(self) -> tuple[Stage, ...]:
+        """Every stage in the order of the book."""
+        movable = set(Stage.movable())
+        fixed = [stage for stage in Stage if stage not in movable]
+        cut = fixed.index(Stage.GEOMETRY) + 1
+        return (*fixed[:cut], *self.image, *fixed[cut:])
+
+    def position(self, stage: Stage) -> int:
+        """Give the place of a stage in the order of the book, from zero.
+
+        :param stage: The stage.
+        :type stage: Stage
+        :returns: Its place, by which a stage is earlier or later than another.
+        :rtype: int
+        """
+        return self.stages.index(stage)
+
+    def earlier(self, stage: Stage) -> tuple[Stage, ...]:
+        """Give the stages before a stage, the nearest first, which is the order the stage looks for its input in.
+
+        :param stage: The stage.
+        :type stage: Stage
+        :returns: The stages before it in the order of the book, nearest first.
+        :rtype: tuple[Stage, ...]
+        """
+        return tuple(reversed(self.stages[: self.position(stage)]))
 
 
 class StageState(LabeledStrEnum):
@@ -65,6 +146,7 @@ class StaleReason(LabeledStrEnum):
     UNDO = 'undo', 'Change undone'
     PROCESSOR = 'processor', 'Processor version changed'
     ORDER = 'order', 'Page order changed'
+    STAGES = 'stages', 'Order of the stages changed'
     PAGE = 'page', 'Kind, content or group of the page changed'
 
 
