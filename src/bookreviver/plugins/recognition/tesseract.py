@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from PIL import Image
 
     from bookreviver.domain.processors import ModelChoice
-    from bookreviver.plugins.recognition.seen import SeenLine
+    from bookreviver.plugins.recognition.blocks import SeenPage
 
 TESSERACT_KEY: str = 'recognition.tesseract'
 # On the validation words of iskra_ocr, `orus` gives less than 0.75 to 84 percent of the words it misreads and to 23
@@ -59,7 +59,7 @@ class TesseractReading(TextReader):
     params_model = TesseractParams
     spec = ProcessorSpec(
         key=TESSERACT_KEY,
-        version='1',
+        version='2',
         title='Tesseract',
         summary='Read the text on this machine, with the trained data of the Russian spelling before 1918',
         stage=Stage.RECOGNITION,
@@ -69,19 +69,19 @@ class TesseractReading(TextReader):
     )
 
     @override
-    def read(self, page: Image.Image, seen: Sequence[SeenLine], params: ReadingParams) -> Reading:
+    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams) -> Reading:
         """Keep the words Tesseract read.
 
         :param page: The page, which Tesseract has read already.
         :type page: Image.Image
-        :param seen: The lines Tesseract found and read.
-        :type seen: Sequence[SeenLine]
+        :param seen: The lines Tesseract found and read, grouped by block.
+        :type seen: SeenPage
         :param params: Parameters of the step.
         :type params: ReadingParams
         :returns: The words of Tesseract with its confidence.
         :rtype: Reading
         """
-        return Reading(lines=[[(word.text, word.confidence) for word in line.words] for line in seen])
+        return Reading(lines=[[(word.text, word.confidence) for word in line.words] for line in seen.lines])
 
     @override
     def models(self) -> Sequence[ModelChoice]:

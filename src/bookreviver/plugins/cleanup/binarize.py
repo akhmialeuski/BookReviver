@@ -92,7 +92,7 @@ class Binarize(ModelProcessor, ModelUser):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='30',
+        version='31',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -166,6 +166,8 @@ class Binarize(ModelProcessor, ModelUser):
             data[VersionData.PICTURE_GRID] = asdict(tones.evidence.picture_grid)
 
         data |= tones.raster.placement_data(step_input)
+        if (blocks := tones.raster.blocks(facts.get(VersionData.BLOCKS))) is not None:
+            data[VersionData.BLOCKS] = blocks
         transform = tones.raster.transform()
 
         write_png(result, target, facts=data)

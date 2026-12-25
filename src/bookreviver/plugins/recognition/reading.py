@@ -3,7 +3,8 @@
 A step of Recognition passes the image it reads on unchanged, so the page it lights the lines up on is the page it read,
 and keeps the text in a file of its version. The base below reads the page with Tesseract, which finds the blocks and
 the lines in reading order, asks the reader of the step for the words of each line, judges each word with the limits of
-the parameters, and writes the file. A step that reads with Tesseract keeps its words; a step that asks a vision model
+the parameters, and writes the file. Where the page carries the blocks of Layout, the lines follow the blocks and their
+order, as ``blocks`` explains. A step that reads with Tesseract keeps its words, and a step that asks a vision model
 keeps the frames of Tesseract and the words of the model.
 """
 
@@ -28,6 +29,7 @@ from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
 from bookreviver.plugins.kit.models import UNKNOWN_MODEL, models_dir
 from bookreviver.plugins.kit.tess import install_trained, joined_languages, trained_folder
+from bookreviver.plugins.recognition.blocks import PageBlocks
 from bookreviver.plugins.recognition.seen import read_page
 from bookreviver.plugins.recognition.trained import files_of
 from bookreviver.ports.processing import StepOutput, StepResult
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.plugins.recognition.seen import SeenLine
+    from bookreviver.plugins.recognition.blocks import SeenPage
     from bookreviver.ports.processing import StepInput
 
 # The file of its working directory a step writes the text into
@@ -139,16 +141,16 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         return str(validated.model_dump(mode='json')[self.spec.model_parameter])
 
     @abstractmethod
-    def read(self, page: Image.Image, seen: Sequence[SeenLine], params: ReadingParams) -> Reading:
+    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams) -> Reading:
         """Read the words of the lines Tesseract found.
 
         :param page: The page in shades of gray.
         :type page: Image.Image
-        :param seen: The lines Tesseract found and read, in reading order.
-        :type seen: Sequence[SeenLine]
+        :param seen: The lines Tesseract found and read, in reading order and grouped by block.
+        :type seen: SeenPage
         :param params: Parameters of the step.
         :type params: ReadingParams
-        :returns: The words of each line, in the order of ``seen``.
+        :returns: The words of each line, in the order of the lines of ``seen``.
         :rtype: Reading
         :raises ConflictError: If the reader cannot read, such as a model whose provider refuses.
         """
@@ -176,7 +178,9 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
             samples = np.asarray(image)
             page = image.convert(GRAY_MODE)
         with PyTessBaseAPI(path=str(folder), lang=joined_languages(files)) as engine:
-            seen = read_page(engine, page, None if dpi is None else dpi * step_input.scale)
+            seen = PageBlocks.of(facts, step_input.scale).arranged(
+                read_page(engine, page, None if dpi is None else dpi * step_input.scale)
+            )
         reading = self.read(page, seen, params)
 
         text = self._text(seen, reading, params, step_input.scale)
@@ -215,11 +219,11 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         return ReviewReason.LOW_CONFIDENCE if words and wrong / words > REVIEW_WRONG_SHARE else None
 
     @staticmethod
-    def _text(seen: Sequence[SeenLine], reading: Reading, params: ReadingParams, scale: float) -> PageText:
+    def _text(seen: SeenPage, reading: Reading, params: ReadingParams, scale: float) -> PageText:
         """Put the words of the reader on the frames of Tesseract and judge each word.
 
-        :param seen: The lines Tesseract found.
-        :type seen: Sequence[SeenLine]
+        :param seen: The lines Tesseract found, grouped by block.
+        :type seen: SeenPage
         :param reading: The words the reader found on each of them.
         :type reading: Reading
         :param params: Parameters of the step, which hold the limits of doubt.
@@ -230,7 +234,7 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         :rtype: PageText
         """
         lines: list[ReadLine] = []
-        for line, words in zip(seen, reading.lines, strict=True):
+        for line, words in zip(seen.lines, reading.lines, strict=True):
             if not words:
                 continue
             read = [

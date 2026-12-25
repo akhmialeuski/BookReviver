@@ -48,7 +48,7 @@ class LocalReading(VisionReader, OllamaModels):
     params_model = LocalParams
     spec = ProcessorSpec(
         key=LOCAL_KEY,
-        version='1',
+        version='2',
         title='Local OCR model',
         summary='Read the text with DeepSeek-OCR or GLM-OCR, which Ollama runs on this machine',
         stage=Stage.RECOGNITION,
