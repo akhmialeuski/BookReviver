@@ -58,12 +58,14 @@ def mount_api(app: FastAPI, account_routes: APIRouter) -> None:
     :param account_routes: The routes of sign-in, registration and the signed-in account.
     :type account_routes: APIRouter
     """
-    guarded = APIRouter(prefix=API_PREFIX, dependencies=[Depends(access)])
+    guarded = APIRouter(dependencies=[Depends(access)])
     for router in GUARDED_ROUTERS:
         guarded.include_router(router)
-    public = APIRouter(prefix=API_PREFIX)
+    public = APIRouter()
     for router in PUBLIC_ROUTERS:
         public.include_router(router)
     public.include_router(account_routes)
-    app.include_router(guarded)
-    app.include_router(public)
+    # The prefix is given where the routers are included, since FastAPI looks through every route of a router included
+    # without one for an empty path, which works out the dependencies of each route a second time
+    app.include_router(guarded, prefix=API_PREFIX)
+    app.include_router(public, prefix=API_PREFIX)
