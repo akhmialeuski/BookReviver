@@ -3,20 +3,24 @@ import {
   type JobSchema,
   type ListStagesApiV1BooksBookIdStagesGetError,
   listBookJobsApiV1BooksBookIdJobsGet,
+  listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGet,
   listStagePagesApiV1BooksBookIdStagesStagePagesGet,
   type Stage,
   type StagePageSchema,
   type StageSummarySchema,
+  type StepPageSchema,
 } from '@/api';
 import {
   listBookJobsApiV1BooksBookIdJobsGetQueryKey,
+  listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetQueryKey,
   listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey,
   listStagesApiV1BooksBookIdStagesGetOptions,
 } from '@/api/@tanstack/react-query.gen';
 import { readAllPages } from '@/shared/http/allPages';
 
 /**
- * The queries behind the workspace: the summary of the stages, the rows of one stage, and the jobs of the book.
+ * The queries behind the workspace: the summary of the stages, the rows of one stage, the steps of the open page, and
+ * the jobs of the book.
  *
  * Their keys are the generated ones, so the invalidations that the event stream calls, such as `invalidateStageRows`,
  * reach them. The rows are read like the manifest, whole and as one list, since the strip is virtual and the
@@ -125,30 +129,38 @@ export function useRecentJobs(bookId: string, enabled: boolean): UseQueryResult<
   return useQuery({ ...jobsOptions(bookId, false), enabled });
 }
 
+/** Rows of a page at the steps of a stage asked for per request, the most the route gives in one. */
+const PAGE_STEPS_PAGE_SIZE = 100;
+
 /**
- * Query options of one row of a stage at one step: the page at a place in the book, which a request of a single row
- * reads, so the step bar can tell the state of every step on the open page without reading the whole book for each.
+ * Query options of the rows of one page at some steps of a stage, which the step bar reads in one request to tell the
+ * state of every step on the open page.
  *
  * @param bookId The book.
  * @param stage The stage.
- * @param step The step of the recipe to place the page at.
- * @param position Place of the page in the book from zero.
+ * @param pageId The page.
+ * @param steps The steps of the recipe to place the page at, in the order of the rows.
  */
-export function stepRowOptions(bookId: string, stage: Stage, step: string, position: number) {
-  const query = { step, page: position + 1, size: 1 };
+export function pageStepsOptions(
+  bookId: string,
+  stage: Stage,
+  pageId: string,
+  steps: readonly string[],
+) {
+  const query = { step: [...steps], size: PAGE_STEPS_PAGE_SIZE };
   return queryOptions({
-    queryKey: listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey({
-      path: { book_id: bookId, stage },
+    queryKey: listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetQueryKey({
+      path: { book_id: bookId, stage, page_id: pageId },
       query,
     }),
-    queryFn: async ({ signal }): Promise<StagePageSchema | null> => {
-      const { data } = await listStagePagesApiV1BooksBookIdStagesStagePagesGet({
-        path: { book_id: bookId, stage },
-        query,
-        signal,
-        throwOnError: true,
-      });
-      return data.items[0] ?? null;
-    },
+    queryFn: ({ signal }): Promise<StepPageSchema[]> =>
+      readAllPages((page) =>
+        listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGet({
+          path: { book_id: bookId, stage, page_id: pageId },
+          query: { ...query, page },
+          signal,
+          throwOnError: true,
+        }),
+      ),
   });
 }

@@ -8,10 +8,12 @@ from tests.harness.builders.processing import open_book
 from tests.harness.fakes.processing import FakeCatalogue
 
 if TYPE_CHECKING:
-    from bookreviver.domain.ids import BookId, StepId
+    from collections.abc import Sequence
+
+    from bookreviver.domain.ids import BookId, PageId, StepId
     from bookreviver.domain.library import BookOverview
     from bookreviver.domain.slices import Slice
-    from bookreviver.domain.stage_summaries import StageRow, StageSummary
+    from bookreviver.domain.stage_summaries import StageRow, StageSummary, StepRow
     from bookreviver.domain.stages import Stage
     from tests.harness.builders.processing import ProcessingKit
 
@@ -36,6 +38,32 @@ async def stage_rows(
     :raises NotFoundError: If no recipe of the stage has the step.
     """
     return await kit.stages().rows(await open_book(kit, book_id), stage, request, step_id)
+
+
+async def page_steps(
+    kit: ProcessingKit,
+    book_id: BookId,
+    stage: Stage,
+    page_id: PageId,
+    step_ids: Sequence[StepId],
+) -> Slice[StepRow]:
+    """Place one page of a book at steps of a stage, as ``StageSummaries.page_steps`` does.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param book_id: The book.
+    :type book_id: BookId
+    :param stage: The stage.
+    :type stage: Stage
+    :param page_id: The page.
+    :type page_id: PageId
+    :param step_ids: The steps, in the order of the rows.
+    :type step_ids: Sequence[StepId]
+    :returns: The rows of the page at every step, and the number of the steps.
+    :rtype: Slice[StepRow]
+    :raises NotFoundError: If the page is not stored, or no recipe of the stage has one of the steps.
+    """
+    return await kit.stages().page_steps(await open_book(kit, book_id), stage, page_id, step_ids, SliceRequest())
 
 
 async def book_summaries(kit: ProcessingKit, book_id: BookId) -> list[StageSummary]:

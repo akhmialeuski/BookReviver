@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { row, stepPage } from '@/features/pages/fixtures';
 import {
+  canvasPairOf,
   clampDivider,
   clipWidth,
   comparePairOf,
   innerRect,
+  picturesOf,
   placementOf,
   Side,
   SourceKind,
@@ -82,6 +84,43 @@ describe('comparePairOf', () => {
 
   it('draws nothing before while the row loads, never the image of the page', () => {
     expect(comparePairOf(null, undefined)).toEqual({ before: null, after: null });
+  });
+});
+
+describe('canvasPairOf', () => {
+  const BEFORE = { kind: SourceKind.Image, url: '/before.jpg' } as const;
+  const AFTER = { kind: SourceKind.Iiif, url: '/after/info.json' } as const;
+  const PAIR = { before: BEFORE, after: AFTER };
+
+  it('gives both pictures of a compare', () => {
+    expect(canvasPairOf(PAIR, true, true)).toEqual(PAIR);
+  });
+
+  it('draws the picture before while a step is open, which the step and its editor lie on', () => {
+    expect(canvasPairOf(PAIR, true, false)).toEqual({ before: BEFORE, after: BEFORE });
+  });
+
+  it('draws the result of the stage while no step is open, and keeps the picture before for the hold key', () => {
+    expect(canvasPairOf(PAIR, false, false)).toEqual(PAIR);
+    expect(canvasPairOf({ before: BEFORE, after: null }, false, false)).toEqual({
+      before: BEFORE,
+      after: BEFORE,
+    });
+  });
+});
+
+describe('picturesOf', () => {
+  const BEFORE = { kind: SourceKind.Image, url: '/before.jpg' } as const;
+  const AFTER = { kind: SourceKind.Iiif, url: '/after/info.json' } as const;
+
+  it('gives both pictures of a pair, and one picture on both sides once', () => {
+    expect(picturesOf({ before: BEFORE, after: AFTER })).toEqual([BEFORE, AFTER]);
+    expect(picturesOf({ before: BEFORE, after: { ...BEFORE } })).toEqual([BEFORE]);
+  });
+
+  it('leaves out the pictures the page does not have', () => {
+    expect(picturesOf({ before: null, after: AFTER })).toEqual([AFTER]);
+    expect(picturesOf({ before: null, after: null })).toEqual([]);
   });
 });
 

@@ -26,6 +26,7 @@ const stage = vi.hoisted(() => ({
   setHolding: vi.fn(),
   setPadding: vi.fn(),
   setReach: vi.fn(),
+  keep: vi.fn(),
   destroy: vi.fn(),
   viewer: { name: 'viewer' },
   image: { name: 'image' } as { name: string } | null,
@@ -42,6 +43,7 @@ vi.mock('@/features/processing/compareStage', () => ({
     setHolding = stage.setHolding;
     setPadding = stage.setPadding;
     setReach = stage.setReach;
+    keep = stage.keep;
     destroy = stage.destroy;
     viewer = stage.viewer;
     get image() {
@@ -65,7 +67,7 @@ describe('CompareCanvas', () => {
     pairs: ComparePair = { before: BEFORE, after: AFTER },
     editor: Pick<
       React.ComponentProps<typeof CompareCanvas>,
-      'overlay' | 'roomShare' | 'reach' | 'placement' | 'placementPending'
+      'overlay' | 'roomShare' | 'reach' | 'placement' | 'placementPending' | 'around'
     > = {},
   ): void {
     act(() =>
@@ -95,6 +97,7 @@ describe('CompareCanvas', () => {
     stage.setHolding.mockReset();
     stage.setPadding.mockReset();
     stage.setReach.mockReset();
+    stage.keep.mockReset();
     stage.destroy.mockReset();
     stage.image = { name: 'image' };
     container = document.createElement('div');
@@ -215,6 +218,21 @@ describe('CompareCanvas', () => {
 
     expect(container.querySelector('[data-testid="editor-stand-in"]')).toBeNull();
     expect(stage.setPadding).toHaveBeenLastCalledWith(0);
+  });
+
+  it('hands the pictures of the pages around and the pictures of the open page to the stage to keep', async () => {
+    const next = { kind: SourceKind.Iiif, url: '/next/info.json' } as const;
+    render(CompareMode.Off, { before: null, after: AFTER }, { around: [next] });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(stage.keep).toHaveBeenLastCalledWith([next], [AFTER]);
+
+    // The same pictures in new objects are kept already
+    const calls = stage.keep.mock.calls.length;
+    render(CompareMode.Off, { before: null, after: AFTER }, { around: [{ ...next }] });
+    expect(stage.keep).toHaveBeenCalledTimes(calls);
   });
 
   it('does not load the pictures again when only the mode changes', async () => {

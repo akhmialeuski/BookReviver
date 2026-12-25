@@ -67,6 +67,14 @@ class Probe extends CanvasStage {
   add(tileSource: string): Promise<OpenSeadragon.TiledImage | null> {
     return this.loadPicture(this.viewer, tileSource);
   }
+
+  keep(key: string, tileSource: string): Promise<OpenSeadragon.TiledImage | null> {
+    return this.loadKept(key, tileSource);
+  }
+
+  letGo(...wanted: string[]): void {
+    this.letGoExcept(new Set(wanted));
+  }
 }
 
 /** What a picture came to: `item` for one that was read, `null` for one that was not, `pending` after too long a wait. */
@@ -75,7 +83,7 @@ async function outcome(picture: Promise<unknown>): Promise<string> {
   return Promise.race([picture.then((item) => (item === null ? 'null' : 'item')), gaveUp]);
 }
 
-describe('CanvasStage.loadPicture', () => {
+describe('CanvasStage', () => {
   let stage: Probe;
 
   beforeEach(() => {
@@ -118,5 +126,30 @@ describe('CanvasStage.loadPicture', () => {
     stage.destroy();
 
     expect(await outcome(stage.add('http://pages/ok/info.json'))).toBe('null');
+  });
+
+  it('reads a kept picture once for every page that asks for it', async () => {
+    const first = stage.keep('page', 'http://pages/ok/info.json');
+
+    expect(stage.keep('page', 'http://pages/ok/info.json')).toBe(first);
+    expect(await outcome(first)).toBe('item');
+  });
+
+  it('takes a kept picture that no page asks for any more by the time it is read out of the world', async () => {
+    const reading = stage.keep('page', 'http://pages/ok/info.json');
+    stage.letGo();
+
+    expect(await outcome(reading)).toBe('null');
+    expect(stage.viewer.world.getItemCount()).toBe(0);
+  });
+
+  it('keeps a newer read of a picture when an older read of it that was let go fails', async () => {
+    // The pyramid was not cut when the first page asked for it, and is cut by the time a page asks again
+    const older = stage.keep('page', 'http://pages/missing-slow/info.json');
+    stage.letGo();
+    const newer = stage.keep('page', 'http://pages/ok/info.json');
+
+    expect([await outcome(older), await outcome(newer)]).toEqual(['null', 'item']);
+    expect(stage.keep('page', 'http://pages/ok/info.json')).toBe(newer);
   });
 });

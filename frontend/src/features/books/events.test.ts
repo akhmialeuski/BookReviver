@@ -274,6 +274,7 @@ describe('applyBookEvent', () => {
       'bookApiV1BooksBookIdGet',
       'listBookJobsApiV1BooksBookIdJobsGet',
       'listBooksApiV1BooksGet',
+      'listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGet',
       'listStagePagesApiV1BooksBookIdStagesStagePagesGet',
       'listStagesApiV1BooksBookIdStagesGet',
     ]);

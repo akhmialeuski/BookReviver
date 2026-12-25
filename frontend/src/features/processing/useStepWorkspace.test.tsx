@@ -12,15 +12,16 @@ import { type StepWorkspace, useStepWorkspace } from '@/features/processing/useS
  * The workspace of the open step: which step the address names, what that step did on every page of the book, and the
  * state of each step on the open page.
  *
- * The generated client is replaced by a function the test reads, so the requests are seen as the server gets them: the
- * open step is read for the whole book, and every other step for the one row of the open page.
+ * The generated client is replaced by functions the test reads, so the requests are seen as the server gets them: the
+ * open step is read for the whole book, and every step for the open page in one request.
  */
 
-const sdk = vi.hoisted(() => ({ rows: vi.fn() }));
+const sdk = vi.hoisted(() => ({ rows: vi.fn(), steps: vi.fn() }));
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
   listStagePagesApiV1BooksBookIdStagesStagePagesGet: sdk.rows,
+  listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGet: sdk.steps,
 }));
 
 const SAVED = recipe('r1', {
@@ -46,6 +47,12 @@ interface RowsRequest {
   query: { step: string; page: number; size: number };
 }
 
+/** What the server is asked for the rows of a page at steps: the page, and the steps in the order of the rows. */
+interface StepsRequest {
+  path: { page_id: string };
+  query: { step: string[]; page: number; size: number };
+}
+
 /** The size of the window that reads the whole book for the open step. */
 const WHOLE_BOOK = 1000;
 
@@ -68,13 +75,18 @@ describe('useStepWorkspace', () => {
     c: { p1: 'skipped', p2: 'skipped', p3: 'found' },
   };
 
-  /** Answer a request for the rows of a step as the server does: the whole book, or the one row at a place. */
+  /** Answer a request for the rows of a step for the whole book as the server does. */
   async function serveRows({ query }: RowsRequest) {
-    const all = ['p1', 'p2', 'p3'].map((id) =>
+    const items = ['p1', 'p2', 'p3'].map((id) =>
       stepRow(query.step, id, STATES[query.step]?.[id] ?? 'default'),
     );
-    const items = query.size === 1 ? all.slice(query.page - 1, query.page) : all;
     return { data: { items, total: 3, page: query.page, size: query.size, pages: 1 } };
+  }
+
+  /** Answer a request for the rows of a page at steps as the server does: one row for each step, in their order. */
+  async function serveSteps({ path, query }: StepsRequest) {
+    const items = query.step.map((id) => stepPage(id, STATES[id]?.[path.page_id] ?? 'default'));
+    return { data: { items, total: items.length, page: query.page, size: query.size, pages: 1 } };
   }
 
   function Probe({
@@ -112,6 +124,8 @@ describe('useStepWorkspace', () => {
     seen = undefined;
     sdk.rows.mockReset();
     sdk.rows.mockImplementation(serveRows);
+    sdk.steps.mockReset();
+    sdk.steps.mockImplementation(serveSteps);
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -127,18 +141,17 @@ describe('useStepWorkspace', () => {
 
   const requests = (): { step: string; page: number; size: number }[] =>
     sdk.rows.mock.calls.map(([options]) => options.query);
+  const stepRequests = (): { page: string; steps: string[] }[] =>
+    sdk.steps.mock.calls.map(([options]) => ({
+      page: options.path.page_id,
+      steps: options.query.step,
+    }));
 
-  it('reads the open step for the whole book and every other step for the one row of the open page', async () => {
+  it('reads the open step for the whole book and every step for the open page in one request', async () => {
     await render('b');
 
-    expect(requests()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ step: 'b', size: 1000 }),
-        { step: 'a', page: 2, size: 1 },
-        { step: 'c', page: 2, size: 1 },
-      ]),
-    );
-    expect(requests()).toHaveLength(3);
+    expect(requests()).toEqual([expect.objectContaining({ step: 'b', size: WHOLE_BOOK })]);
+    expect(stepRequests()).toEqual([{ page: 'p2', steps: ['a', 'b', 'c'] }]);
   });
 
   it('tells the state of every step on the open page', async () => {
@@ -164,15 +177,15 @@ describe('useStepWorkspace', () => {
 
     expect(seen?.open?.stepId).toBe('c');
     expect(seen?.page?.state).toBe('skipped');
-    const wholeBook = requests().filter((query) => query.size === 1000);
-    expect(wholeBook.map((query) => query.step)).toEqual(['b', 'c']);
+    expect(requests().map((query) => query.step)).toEqual(['b', 'c']);
+    expect(stepRequests()).toHaveLength(1);
   });
 
-  it('reads one row of each step when no step is open, so the bar still has its dots', async () => {
+  it('reads the steps of the open page when no step is open, so the bar still has its dots', async () => {
     await render(undefined);
 
     expect(seen?.open).toBeNull();
-    expect(requests().every((query) => query.size === 1)).toBe(true);
+    expect(requests()).toEqual([]);
     expect([...(seen?.states ?? [])]).toEqual([
       ['a', 'found'],
       ['b', 'by-hand'],
@@ -187,19 +200,12 @@ describe('useStepWorkspace', () => {
     expect(seen?.page).toBeNull();
   });
 
-  it('leaves a step without a state while the row it was read for is of another page', async () => {
-    // The pages were moved while the row was in flight: the row at the place is now another page's
-    sdk.rows.mockImplementation(async ({ query }: { query: { step: string; size: number } }) => ({
-      data: {
-        items: [stepRow(query.step, 'moved', 'found')],
-        total: 1,
-        page: 1,
-        size: query.size,
-        pages: 1,
-      },
-    }));
+  it('reads the steps again for another page, and leaves them without a state until they are read', async () => {
     await render(undefined);
+    sdk.steps.mockImplementation(() => new Promise(() => undefined));
+    await render(undefined, STATE, { page: page('p3', { position: 2 }), row: row('p3') });
 
+    expect(stepRequests().map((request) => request.page)).toEqual(['p2', 'p3']);
     expect([...(seen?.states ?? [])].map(([, state]) => state)).toEqual([null, null, null]);
   });
 
@@ -217,10 +223,8 @@ describe('useStepWorkspace', () => {
   });
 
   it('waits for the rows of the open step while they are read, and not once they are, nor with no step open', async () => {
-    // The read of the whole book for the open step never answers, and the rows of the other steps do
-    sdk.rows.mockImplementation(async (options: RowsRequest) =>
-      options.query.size === WHOLE_BOOK ? new Promise(() => undefined) : serveRows(options),
-    );
+    // The read of the whole book for the open step never answers, and the steps of the open page do
+    sdk.rows.mockImplementation(() => new Promise(() => undefined));
     await render('b');
     const whileRead = { rows: seen?.rows, pending: seen?.rowsPending };
     sdk.rows.mockImplementation(serveRows);
@@ -247,11 +251,8 @@ describe('useStepWorkspace', () => {
   });
 
   it('stops waiting for the rows of the open step when their read fails, which leaves them null', async () => {
-    sdk.rows.mockImplementation(async (options: RowsRequest) => {
-      if (options.query.size === WHOLE_BOOK) {
-        throw new Error('The rows of the step are not served.');
-      }
-      return serveRows(options);
+    sdk.rows.mockImplementation(async () => {
+      throw new Error('The rows of the step are not served.');
     });
 
     await render('b');
@@ -284,7 +285,7 @@ describe('useStepWorkspace', () => {
     expect(seen?.steps.map((entry) => entry.title)).toEqual(['Binarization', 'Thickness']);
     expect(seen?.open?.title).toBe('Thickness');
     expect(requests()).toEqual(
-      expect.arrayContaining([expect.objectContaining({ step: 'b', size: 1000 })]),
+      expect.arrayContaining([expect.objectContaining({ step: 'b', size: WHOLE_BOOK })]),
     );
   });
 

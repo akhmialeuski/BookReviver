@@ -10,12 +10,13 @@ import {
 import type { EditorScene } from '@/features/editors/scene';
 import { usePlaceWriter } from '@/features/place/PlaceWriterContext';
 import { Restore } from '@/features/place/writer';
-import type { ComparePair, PairPlacement } from '@/features/processing/compare';
+import type { ComparePair, ImageSource, PairPlacement } from '@/features/processing/compare';
 import { clampDivider, DIVIDER_CENTRE } from '@/features/processing/compare';
 import { CompareStage, type EditorReach } from '@/features/processing/compareStage';
 import { CompareMode } from '@/features/processing/stageParams';
 import { useHoldKey } from '@/features/processing/useHoldKey';
 import type { PageCanvasHandle } from '@/features/viewer/PageCanvas';
+import { useStableValue } from '@/features/viewer/useViewerStage';
 import { cn } from '@/shared/lib/utils';
 import { MESSAGES } from '@/shared/messages';
 
@@ -31,10 +32,14 @@ import { MESSAGES } from '@/shared/messages';
  *
  * A page editor is drawn over the canvas by the `overlay` the screen passes in. It gets the viewer and the one picture
  * the page is on, once that picture is loaded, and the page is fitted with room round it for the editor's labels.
+ *
+ * The screen names the pictures of the pages around the open one, which the stage keeps loaded and hidden, so turning to
+ * one of those pages draws it at once.
  */
 
 const labels = MESSAGES.processing.compare;
 const KEY_STEP = 0.05;
+const NO_PICTURES: readonly ImageSource[] = [];
 
 type LoadState = 'idle' | 'loading' | 'ready' | 'failed';
 
@@ -50,6 +55,7 @@ export function CompareCanvas({
   reach = null,
   placement = null,
   placementPending = false,
+  around = NO_PICTURES,
 }: {
   pairs: ComparePair;
   mode: CompareMode;
@@ -71,6 +77,8 @@ export function CompareCanvas({
    * since a picture shown now would stand as tall as the other and jump once the place is known.
    */
   placementPending?: boolean;
+  /** The pictures of the pages around the open one, which a turn to one of them draws without reading them first. */
+  around?: readonly ImageSource[];
 }): React.JSX.Element {
   const [first, setFirst] = useState<HTMLDivElement | null>(null);
   const [aside, setAside] = useState<HTMLDivElement | null>(null);
@@ -153,6 +161,12 @@ export function CompareCanvas({
     };
   }, [stage, beforeKind, beforeUrl, afterKind, afterUrl, pageKey, stand, placementPending]);
 
+  // The screen builds the lists on every render, so the effect follows the pictures they name. It comes after the effect
+  // that shows the open page, and names that page's pictures too, so the keeping never lets go of what the page shows
+  const keptAround = useStableValue(around, JSON.stringify(around));
+  const asked = [pairs.before, pairs.after].filter((source) => source !== null);
+  const keptAsked = useStableValue(asked, JSON.stringify(asked));
+  useEffect(() => stage?.keep(keptAround, keptAsked), [stage, keptAround, keptAsked]);
   useEffect(() => stage?.setMode(mode), [stage, mode]);
   useEffect(() => stage?.setDivider(divider), [stage, divider]);
   useEffect(() => stage?.setHolding(holding), [stage, holding]);

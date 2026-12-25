@@ -41,6 +41,13 @@ import {
  * Both pictures are as tall as a page and stand at the origin, unless the step that made the picture after moved and scaled
  * its input, as the margins do. Then the one picture stands whole and the other lies inside it where the transform of the
  * step puts it, so the swipe shows the same part of the page on both sides.
+ *
+ * The pictures of the pages around the open one are kept in the world of the first viewer too, hidden and with
+ * `preload` on, as the reader of the book keeps the views around its own, so a page turn finds its pictures read and
+ * cut into tiles and only changes which pictures are drawn. Each picture is in the world once, whichever page or side
+ * asks for it: the one picture is drawn for both sides when they are the same. The neighbours are loaded one at a time
+ * once the open page is on the stage, so they never stand in its way, and a picture that no page asks for any more
+ * leaves the world.
  */
 
 /** The least a clip may uncover, since a clip of no width is read as no clip at all. */
@@ -72,6 +79,11 @@ function tileSourceOf(source: ImageSource): PictureSource {
   return source.kind === SourceKind.Iiif ? source.url : { type: 'image', url: source.url };
 }
 
+/** What tells one picture from another in the world, whichever page and side it is drawn for. */
+function keyOf(source: ImageSource): string {
+  return `${source.kind}|${source.url}`;
+}
+
 export class CompareStage extends CanvasStage {
   private readonly secondElement: HTMLElement;
   private second: OpenSeadragon.Viewer | null = null;
@@ -88,6 +100,12 @@ export class CompareStage extends CanvasStage {
   private atFit = false;
   private padding = 0;
   private reach: EditorReach | null = null;
+  /** The pictures of the pages around the open one, which are kept loaded and hidden. */
+  private around: readonly ImageSource[] = [];
+  /** The pictures the screen asked for last, which no keeping of the pages around may take out of the world. */
+  private asked: readonly ImageSource[] = [];
+  /** Whether the pictures of the open page are being put on the stage, while which no neighbour is loaded. */
+  private showing = false;
 
   /**
    * Create the viewers inside two elements.
@@ -175,25 +193,27 @@ export class CompareStage extends CanvasStage {
     placement: PairPlacement | null = null,
   ): Promise<ShownCompare | null> {
     const token = this.begin();
+    this.showing = true;
     this.placement = placement;
-    if (!sameSource(this.shown.before, before)) {
-      this.drop(this.viewer, this.before);
-      this.before = null;
-    }
     if (!sameSource(this.shown.after, after)) {
-      this.drop(this.viewer, this.after);
       this.drop(this.second, this.afterAside);
-      this.after = null;
       this.afterAside = null;
     }
     this.shown = { before, after };
+    this.evict();
 
     const [loadedAfter, loadedBefore] = await Promise.all([
-      this.after ?? (after === null ? null : this.loadPicture(this.viewer, tileSourceOf(after))),
-      this.before ?? (before === null ? null : this.loadPicture(this.viewer, tileSourceOf(before))),
+      after === null ? null : this.load(after),
+      before === null ? null : this.load(before),
     ]);
     if (token !== this.generation) {
       return null;
+    }
+    this.showing = false;
+    for (const item of [this.before, this.after]) {
+      if (item !== null && item !== loadedBefore && item !== loadedAfter) {
+        this.putAway(item);
+      }
     }
     this.after = loadedAfter;
     this.before = loadedBefore;
@@ -212,6 +232,7 @@ export class CompareStage extends CanvasStage {
       );
     }
     this.publishPlacement();
+    void this.preload(token);
     return {
       failed: [
         ...(before !== null && this.before === null ? ['before'] : []),
@@ -222,6 +243,67 @@ export class CompareStage extends CanvasStage {
         ...(after !== null && this.after !== null ? [after.url] : []),
       ],
     };
+  }
+
+  /**
+   * Keep the pictures of the pages around the open one loaded and hidden, and let go of the ones no page asks for.
+   *
+   * @param pictures The pictures of the pages around the open one.
+   * @param asked The pictures of the open page, which the screen may ask for before it shows them, as it does while the
+   * place of the pair is still read. They are kept whatever the pictures around are.
+   */
+  keep(pictures: readonly ImageSource[], asked: readonly ImageSource[]): void {
+    this.around = pictures;
+    this.asked = asked;
+    this.evict();
+    if (!this.showing) {
+      void this.preload(this.generation);
+    }
+  }
+
+  /** Read a picture into the first viewer once, hidden, and keep it for every page and side that asks for it. */
+  private load(source: ImageSource): Promise<OpenSeadragon.TiledImage | null> {
+    return this.loadKept(keyOf(source), tileSourceOf(source));
+  }
+
+  /**
+   * Load the pictures around the open page one at a time, until a later page is shown or the screen asks for others.
+   *
+   * @param token The call of `show` the pictures are around.
+   */
+  private async preload(token: number): Promise<void> {
+    const around = this.around;
+    for (const source of around) {
+      if (token !== this.generation || this.showing || around !== this.around) {
+        return;
+      }
+      await this.load(source);
+    }
+  }
+
+  /** Take every picture that neither the open page nor a page around it asks for out of the world. */
+  private evict(): void {
+    const wanted = new Set(
+      [this.shown.before, this.shown.after, ...this.asked, ...this.around].flatMap((source) =>
+        source === null ? [] : [keyOf(source)],
+      ),
+    );
+    this.letGoExcept(wanted, (item) => {
+      if (item === this.before) {
+        this.before = null;
+      }
+      if (item === this.after) {
+        this.after = null;
+      }
+    });
+  }
+
+  /** Hide a picture that has left the open page and stays for a page around it, as it was when it was loaded. */
+  private putAway(item: OpenSeadragon.TiledImage): void {
+    item.setOpacity(HIDDEN);
+    item.setClip(null);
+    item.setHeight(PAGE_HEIGHT, true);
+    item.setPosition(new OpenSeadragon.Point(0, 0), true);
   }
 
   /** Show the pictures another way. */
@@ -409,8 +491,15 @@ export class CompareStage extends CanvasStage {
     const swipe = this.mode === CompareMode.Swipe && !this.holding;
     const showBefore = this.holding || side || swipe;
     const showAfter = !this.holding && !side;
+    if (this.before !== null && this.before === this.after) {
+      // The two sides are one picture, which is drawn whatever is held, and no swipe is offered for it
+      this.before.setOpacity(VISIBLE);
+      this.before.setClip(null);
+      return;
+    }
     this.before?.setOpacity(showBefore ? VISIBLE : HIDDEN);
     this.after?.setOpacity(showAfter || swipe ? VISIBLE : HIDDEN);
+    this.after?.setClip(null);
     if (!swipe) {
       this.before?.setClip(null);
     }
@@ -419,7 +508,12 @@ export class CompareStage extends CanvasStage {
 
   /** Clip the picture before to the part left of the divider, while a swipe is shown. */
   private clip(): void {
-    if (this.mode !== CompareMode.Swipe || this.holding || this.before === null) {
+    if (
+      this.mode !== CompareMode.Swipe ||
+      this.holding ||
+      this.before === null ||
+      this.before === this.after
+    ) {
       return;
     }
     const { viewport } = this.viewer;

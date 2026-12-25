@@ -77,6 +77,38 @@ export function comparePairOf(
 }
 
 /**
+ * Give the two pictures the canvas puts on its stage for a page.
+ *
+ * A compare draws both pictures. Without one the canvas draws one picture as the picture after and keeps the picture
+ * before hidden, which the hold key shows. The picture drawn is the picture before while a step is open, since that is
+ * what the step and its editor lie on, and the result of the stage while none is, or the picture before until there is
+ * a result.
+ *
+ * @param pair The pictures of the page.
+ * @param stepOpen Whether a step of the stage is open.
+ * @param compared Whether the pictures are compared.
+ * @returns The picture before and the picture the canvas draws as the picture after.
+ */
+export function canvasPairOf(pair: ComparePair, stepOpen: boolean, compared: boolean): ComparePair {
+  const drawn = compared ? pair.after : stepOpen ? pair.before : (pair.after ?? pair.before);
+  return { before: pair.before, after: drawn };
+}
+
+/**
+ * Give each picture of a pair once, so the pictures of the pages around the open one can be read before a turn to them.
+ *
+ * @param pair The pictures the canvas puts on its stage for a page.
+ * @returns The pictures, without the ones the page does not have and with one picture that stands on both sides once.
+ */
+export function picturesOf(pair: ComparePair): ImageSource[] {
+  const { before, after } = pair;
+  if (sameImage(before, after)) {
+    return [after].filter((source) => source !== null);
+  }
+  return [before, after].filter((source) => source !== null);
+}
+
+/**
  * Work out how much of the picture before a swipe uncovers, in the pixels of that picture.
  *
  * The divider stands at a place of the screen, so the clip follows the view when the reader pans and zooms: it is the

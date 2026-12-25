@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from attrs import evolve
 
 from bookreviver.core.content import BookContent
-from bookreviver.domain.slices import Slice
+from bookreviver.domain.slices import Slice, SliceRequest
 from bookreviver.domain.stage_summaries import BookProgress, StageRow, StageSummary
 from bookreviver.domain.stages import PageStageStatus, Stage
 from bookreviver.services.step_rows import StepRows
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.library import BookOverview
     from bookreviver.domain.pages import RecipeKind
     from bookreviver.domain.recipes import Recipe
-    from bookreviver.domain.slices import SliceRequest
     from bookreviver.domain.stage_summaries import StageTally, StepRow, StepTally
     from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion
@@ -202,6 +201,63 @@ class StageSummaries:
                 )
 
             return Slice(items=rows, total=pages.total)
+
+        return await book.read(work)
+
+    async def page_steps(
+        self,
+        book: Book,
+        stage: Stage,
+        page_id: PageId,
+        step_ids: Sequence[StepId],
+        request: SliceRequest,
+    ) -> Slice[StepRow]:
+        """Place one page of a book at several steps of a stage, as the rows of those steps hold the page.
+
+        The step bar of the open page shows where each step stands on it, and one read of the page, its records and
+        their heads serves every step, where a row of the stage asked for at each step would read them again for each.
+        A step that measures its pages against the book still reads the stage across the book for its own row.
+
+        :param book: The book to read.
+        :type book: Book
+        :param stage: The stage.
+        :type stage: Stage
+        :param page_id: The page.
+        :type page_id: PageId
+        :param step_ids: The steps, each of which a recipe of the stage must have, in the order the rows are given.
+        :type step_ids: Sequence[StepId]
+        :param request: Offset and limit of the window of the steps.
+        :type request: SliceRequest
+        :returns: The row of the page at each step of the window, and the number of the steps asked for.
+        :rtype: Slice[StepRow]
+        :raises NotFoundError: If the book or the page is not stored, or no recipe of the stage has one of the steps.
+        """
+
+        def work(repos: BookRepositories) -> Slice[StepRow]:
+            """Place the page at each step of the window.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :returns: The rows of the page at the steps of the window and the number of the steps.
+            :rtype: Slice[StepRow]
+            :raises NotFoundError: If the page is not stored, or no recipe of the stage has one of the steps.
+            """
+            page = repos.pages.get(page_id)
+            # The window of the page alone keeps the number of pages of the book, so a step that compares a page with
+            # the whole book takes its median over every page
+            pages = repos.pages.list_window(SliceRequest(offset=repos.pages.count_before(page), limit=1))
+            records = {
+                record.page_id: record
+                for record in repos.page_stages.list_for_pages([page.id])
+                if record.stage is stage
+            }
+            head_ids = {record.head_version_id for record in records.values() if record.head_version_id is not None}
+            heads = {version.id: version for version in repos.page_versions.list_by_ids(head_ids)}
+            rows: list[StepRow] = []
+            for step_id in step_ids[request.offset : request.offset + request.limit]:
+                placed = StepRows(processors=self._processors, stage=stage, step_id=step_id)
+                rows.append(placed.of(repos, pages, records, heads)[page.id])
+            return Slice(items=rows, total=len(step_ids))
 
         return await book.read(work)
 
