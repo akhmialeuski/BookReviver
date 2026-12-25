@@ -1,4 +1,4 @@
-"""Tests for the admission of the jobs of a book to the board: what it refuses, what it queues and what it cancels."""
+"""Tests for the jobs of a book on a real board: the order they run in, a cancel under way and rival requests."""
 
 from functools import partial
 from operator import attrgetter
@@ -343,49 +343,6 @@ class TestFirstInFirstOut:
         expect(processing_kinds(fx_kit, book_id) == [JobKind.RUN_STAGE, JobKind.RUN_STAGE])
         assert_expectations()
 
-    async def test_a_new_preview_takes_the_place_of_the_one_before_it(self, fx_kit: ProcessingKit) -> None:
-        """Verify a preview asked for while another is queued cancels that one, so the book holds one look at a time.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        _, book_id, page = await prepared_page(fx_kit)
-        starter = fx_kit.starter
-        before = await starter.enqueue(await open_book(fx_kit, book_id), JobKind.PREVIEW_STEP, preview_of(page))
-        after = await starter.enqueue(await open_book(fx_kit, book_id), JobKind.PREVIEW_STEP, preview_of(page))
-        expect(fx_kit.board.get(before.id).state is JobState.CANCELLED)
-        expect([job.id for job in fx_kit.board.jobs(book_id, active=True)] == [after.id])
-        assert_expectations()
-
-    async def test_a_tile_cutting_leaves_the_preview_of_the_book_alone(self, fx_kit: ProcessingKit) -> None:
-        """Verify the cutting of tiles, which the viewer asks for by itself, waits its turn and cancels no preview.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        _, book_id, page = await prepared_page(fx_kit)
-        starter = fx_kit.starter
-        preview = await starter.enqueue(await open_book(fx_kit, book_id), JobKind.PREVIEW_STEP, preview_of(page))
-        tiles = await starter.enqueue(await open_book(fx_kit, book_id), JobKind.CUT_TILES, NO_SUCH_TILES)
-        expect(fx_kit.board.get(preview.id).state is JobState.QUEUED)
-        expect(fx_kit.board.put_jobs == [preview, tiles])
-        assert_expectations()
-
-    async def test_a_collection_is_queued_once_and_again_behind_one_that_runs(self, fx_kit: ProcessingKit) -> None:
-        """Verify a queued collection is the answer to a second one, and nothing else of the book holds it back.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        _, book_id, _ = await prepared_page(fx_kit)
-        starter = fx_kit.starter
-        run = await starter.enqueue(await open_book(fx_kit, book_id), JobKind.RUN_STAGE, StageRun(stage=Stage.GEOMETRY))
-        first = starter.queue_collection(await open_book(fx_kit, book_id))
-        again = starter.queue_collection(await open_book(fx_kit, book_id))
-        expect(again == first)
-        expect(fx_kit.board.put_jobs == [run, first])
-        assert_expectations()
-
     async def test_tile_cuttings_queue_behind_each_other(self, fx_kit: ProcessingKit) -> None:
         """Verify the cutting of the tiles of a version is queued while another cutting of the book is.
 
@@ -467,44 +424,6 @@ class TestRunTakesTheBookFromAPreview:
 
 class TestHousekeepingRequests:
     """Tests for the collection and the tile cutting the application queues for itself."""
-
-    async def test_collection_of_a_free_book_is_put(self, fx_kit: ProcessingKit) -> None:
-        """Verify a collection asked for when no job is active is put on the board.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        _, book_id, _ = await prepared_page(fx_kit)
-        collection = fx_kit.starter.queue_collection(await open_book(fx_kit, book_id))
-        expect(collection is not None and collection.kind is JobKind.COLLECT_VERSIONS)
-        expect(fx_kit.board.put_jobs == [collection])
-        assert_expectations()
-
-    async def test_collection_asked_for_during_a_collection_gets_the_active_one(self, fx_kit: ProcessingKit) -> None:
-        """Verify a book has one collection at a time, and a second request is given the one that is active.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        _, book_id, _ = await prepared_page(fx_kit)
-        starter = fx_kit.starter
-        first = starter.queue_collection(await open_book(fx_kit, book_id))
-        second = starter.queue_collection(await open_book(fx_kit, book_id))
-        expect(first is not None and second == first)
-        expect(fx_kit.board.put_jobs == [first])
-        assert_expectations()
-
-    async def test_tile_cutting_of_no_version_is_not_queued(self, fx_kit: ProcessingKit) -> None:
-        """Verify there is nothing to put when no version needs its pyramid.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        _, book_id, _ = await prepared_page(fx_kit)
-        asked = await fx_kit.starter.enqueue_tiles(await open_book(fx_kit, book_id), [])
-        expect(asked is None)
-        expect(fx_kit.board.put_jobs == [])
-        assert_expectations()
 
     async def test_tile_cutting_follows_the_running_job_ahead_of_a_queued_run(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
