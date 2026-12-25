@@ -26,13 +26,15 @@ from bookreviver.domain.provider_keys import ProviderKeys
 from bookreviver.domain.recognition import CloudModel, LocalModel, TextLanguage
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit.numbers import NumberReader
+from bookreviver.plugins.recognition.blocks import NUMBER_MARGIN
 from bookreviver.plugins.recognition.cloud import CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
 from bookreviver.ports.processing import LOCAL_MODELS_URL, ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
-from tests.harness.models import MODELS_DIR, PRE_REFORM_MISSING, PRE_REFORM_MODEL
+from tests.harness.models import MODELS_DIR, NUMBER_MISSING, NUMBER_MODEL, PRE_REFORM_MISSING, PRE_REFORM_MODEL
 from tests.harness.ollama import ANSWER_TOKENS, PROMPT_TOKENS, PULL_PROGRESS, MemoryOllama
 
 if TYPE_CHECKING:
@@ -76,12 +78,42 @@ LAID_OUT: dict[str, object] = {
         },
     ]
 }
+# The head of a page of an old book scanned at 200 dpi: its number, 29 between two dashes, and the first lines of its
+# text, with the blocks Layout gives it. The frame of the number is the frame of its glyphs, as Layout names it, and the
+# frame of the number with its dashes is far wider than the glyphs of the number, so the number reader reads none in it.
+PAGE_HEAD: Path = SCANS_DIR / 'galileo_page_head.png'
+HEAD_DPI: int = 200
+HEAD_NUMBER: Rect = Rect(left=584, top=67, width=32, height=27)
+DASHED_NUMBER: Rect = Rect(left=520, top=58, width=160, height=45)
+HEAD_TEXT: Rect = Rect(left=170, top=125, width=880, height=205)
+PRINTED_NUMBER: str = '29'
+# A test that reads a page number needs the trained data the number reader reads with
+needs_numbers = pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
+# Where the readers of the tests find their trained data
+SETTINGS: ProcessorSettings = ProcessorSettings(models_dir=MODELS_DIR)
 # A name no language and no model has
 UNKNOWN_NAME: str = 'no-such-model'
 # What a server that fails says
 OUT_OF_MEMORY: str = 'model requires more system memory than is available'
 TIMED_OUT: str = 'timed out'
 QUOTA_SPENT: str = 'the quota of the key is spent'
+
+
+def laid_out_head(number: Rect) -> dict[str, object]:
+    """Give the data of the head of the page with the blocks of Layout and the resolution of its scan.
+
+    :param number: The frame of the page number.
+    :type number: Rect
+    :returns: The data.
+    :rtype: dict[str, object]
+    """
+    blocks = ((BlockKind.PAGE_NUMBER, number), (BlockKind.TEXT, HEAD_TEXT))
+    return {
+        VersionData.DPI: HEAD_DPI,
+        VersionData.BLOCKS: [
+            {LayoutRegion.KIND_KEY: kind.value, LayoutRegion.RECT_KEY: rect.to_data()} for kind, rect in blocks
+        ],
+    }
 
 
 def keys_of(*providers: ModelProvider) -> ProviderKeys:
@@ -103,7 +135,7 @@ def configured[T: TextReader](reader: T) -> T:
     :returns: The reader, configured.
     :rtype: T
     """
-    reader.configure(ProcessorSettings(models_dir=MODELS_DIR))
+    reader.configure(SETTINGS)
     return reader
 
 
@@ -251,6 +283,36 @@ class TestTesseractReading:
         expect(0 < len(lower) < len(read.lines))
         expect([line.text for line in text.lines] == [line.text for line in lower])
         expect({line.block for line in text.lines} == {0})
+        assert_expectations()
+
+    @needs_numbers
+    def test_a_page_number_is_read_as_the_number_without_the_dashes_round_it(self, tmp_path: Path) -> None:
+        """Verify a page number of Layout is one line of the number, framed by its block, with nothing else read there.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(HEAD_NUMBER))
+
+        lines = text_of(output.text).lines
+        expect([[word.text for word in line.words] for line in lines[:1]] == [[PRINTED_NUMBER]])
+        expect(lines[0].box == HEAD_NUMBER)
+        expect(0 < lines[0].words[0].confidence <= FULL_CONFIDENCE)
+        expect([line for line in lines[1:] if line.box.top < HEAD_TEXT.top] == [])
+        assert_expectations()
+
+    @needs_numbers
+    def test_a_page_number_read_as_no_number_is_left_out(self, tmp_path: Path) -> None:
+        """Verify the lines of a page number the number reader reads nothing in give no text, the text below kept.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(DASHED_NUMBER))
+
+        lines = text_of(output.text).lines
+        expect(bool(lines))
+        expect([line for line in lines if line.box.top < HEAD_TEXT.top] == [])
         assert_expectations()
 
     def test_the_trained_data_of_each_language_is_listed_as_ready(self) -> None:
@@ -406,6 +468,28 @@ class TestLocalReading:
         blocks = len({line.block for line in text_of(output.text).lines})
         expect(set(server.asked) == {LocalModel.GLM_OCR.value})
         expect(output.data[VersionData.MODEL_TOKENS] == blocks * (PROMPT_TOKENS + ANSWER_TOKENS))
+        assert_expectations()
+
+    @needs_numbers
+    def test_a_page_number_is_not_sent_to_the_model(self, tmp_path: Path) -> None:
+        """Verify the model reads only the text below a page number, whose line keeps the number as it was read.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        server = MemoryOllama({LocalModel.DEEPSEEK_OCR.value}, answer=ANSWER)
+        with Image.open(PAGE_HEAD) as page, NumberReader(page, SETTINGS, NUMBER_MARGIN) as numbers:
+            number = numbers.read(HEAD_NUMBER)
+
+        output = run_on(configured(MemoryLocal(server)), PAGE_HEAD, tmp_path, facts=laid_out_head(HEAD_NUMBER))
+
+        lines = text_of(output.text).lines
+        expect(len(server.asked) == 1)
+        expect(
+            number is not None
+            and [(PRINTED_NUMBER, number.confidence)] == [(word.text, word.confidence) for word in lines[0].words]
+        )
+        expect(text_of(output.text).text.split()[1:] == ANSWER.split())
         assert_expectations()
 
     def test_a_model_the_server_has_not_got_is_refused_and_can_be_installed(self, tmp_path: Path) -> None:

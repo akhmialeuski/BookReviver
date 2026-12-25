@@ -1,8 +1,13 @@
 """Tests for the blocks of Layout, which put the lines Tesseract read in the reading order of the book."""
 
+from typing import override
+
+from PIL import Image
+
 from bookreviver.domain.geometry import LayoutRegion, Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit.numbers import NumberReader, ReadNumber
 from bookreviver.plugins.recognition.blocks import PageBlocks
 from bookreviver.plugins.recognition.seen import SeenLine, SeenWord
 
@@ -44,6 +49,45 @@ def line(text: str, block: int, full: Rect) -> SeenLine:
     :rtype: SeenLine
     """
     return SeenLine(block=block, box=full.scaled(SCALE), words=[SeenWord(text=text, confidence=1.0)])
+
+
+# The page number above the heading, and the line Tesseract read round it from the number and the dashes beside it
+NUMBER: Rect = Rect(left=480, top=10, width=40, height=20)
+DASHED: Rect = Rect(left=400, top=8, width=200, height=24)
+# The number the number reader reads in the page number, and how sure it is of it
+READ: ReadNumber = ReadNumber(text='29', confidence=0.9)
+
+
+class FixedNumbers(NumberReader):
+    """A number reader that reads one number in one frame and none anywhere else, with no Tesseract.
+
+    :ivar frames: Every frame it was asked to read.
+    """
+
+    def __init__(self, frame: Rect, number: ReadNumber | None) -> None:
+        """Keep the number of the frame.
+
+        :param frame: The frame it reads the number in, in the pixels of the image read.
+        :type frame: Rect
+        :param number: The number it reads there, or None for a reader that reads none.
+        :type number: ReadNumber | None
+        """
+        super().__init__(Image.new('L', (1, 1)), None, 0.0)
+        self.frames: list[Rect] = []
+        self._frame = frame
+        self._known = number
+
+    @override
+    def read(self, rect: Rect) -> ReadNumber | None:
+        """Read the number of the frame it knows.
+
+        :param rect: The frame asked for.
+        :type rect: Rect
+        :returns: The number when the frame is the one it knows, else None.
+        :rtype: ReadNumber | None
+        """
+        self.frames.append(rect)
+        return self._known if rect == self._frame else None
 
 
 # Tesseract read the two columns as one block, line by line across both, read text inside the picture, and found a
@@ -118,3 +162,41 @@ class TestPageBlocks:
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('caption', 0), ('joined', 1)]
         assert page.frames == {0: caption.scaled(SCALE), 1: LEFT.scaled(SCALE)}
+
+
+class TestPageNumbersOfPageBlocks:
+    """Tests for PageBlocks.numbered and the page numbers of PageBlocks.arranged."""
+
+    def test_a_page_number_is_one_line_of_the_number_read_in_place_of_the_lines_of_tesseract(self) -> None:
+        """Verify the number read stands as the one word of a line framed by the block, the dashes read round it gone."""
+        facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
+        numbers = FixedNumbers(NUMBER.scaled(SCALE), READ)
+        seen = (line('-29-', 0, DASHED), SEEN[0])
+
+        page = PageBlocks.of(facts, SCALE).numbered(numbers).arranged(seen)
+
+        assert [(seen.block, seen.box, seen.words) for seen in page.lines] == [
+            (0, NUMBER.scaled(SCALE), (SeenWord(text=READ.text, confidence=READ.confidence),)),
+            (1, SEEN[0].box, SEEN[0].words),
+        ]
+        assert page.numbers == frozenset({0})
+        assert numbers.frames == [NUMBER.scaled(SCALE)]
+
+    def test_a_page_number_the_reader_reads_nothing_in_gives_no_line(self) -> None:
+        """Verify the lines of a page number the reader reads no number in are left out, the heading kept."""
+        facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
+        seen = (line('-29-', 0, DASHED), line('2', 0, NUMBER), SEEN[0])
+
+        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER, None)).arranged(seen)
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('heading', 0)]
+        assert page.numbers == frozenset()
+
+    def test_a_line_that_holds_little_of_a_page_number_stays_where_it_was(self) -> None:
+        """Verify a line outside every block that only grazes a page number keeps its place after the blocks."""
+        facts = stored((BlockKind.PAGE_NUMBER, NUMBER))
+        grazing = line('note', 0, Rect(left=510, top=25, width=200, height=20))
+
+        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER, None)).arranged([grazing])
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('note', 0)]
