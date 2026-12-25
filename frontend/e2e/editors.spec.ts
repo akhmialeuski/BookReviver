@@ -44,7 +44,7 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
   const angle = page.getByRole('textbox', { name: 'Angle in degrees' });
   const saves: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
+    if (request.method() === 'PUT' && request.url().endsWith('/edit')) {
       saves.push(request.url());
     }
   });
@@ -147,7 +147,7 @@ test('a reader moves the split line of the automatic split with the keys and the
   const facts = page.getByTestId('this-page-facts');
   const saves: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'PUT' && request.url().includes('/edits/page-split/')) {
+    if (request.method() === 'PUT' && request.url().endsWith('/edit')) {
       saves.push(request.url());
     }
   });

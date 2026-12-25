@@ -761,11 +761,11 @@ class TestEdits:
         :type fx_book: Book
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        path = f'{fx_book.page_path}/edits/geometry/{step_id}'
+        path = f'{fx_book.page_path}/steps/{step_id}/edit'
         saved = await fx_client.put(path, data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'})
-        listed = await fx_client.get(f'{fx_book.page_path}/edits/geometry')
+        listed = await fx_client.get(f'{fx_book.page_path}/stages/geometry/edits')
         deleted = await fx_client.delete(path)
-        after = await fx_client.get(f'{fx_book.page_path}/edits/geometry')
+        after = await fx_client.get(f'{fx_book.page_path}/stages/geometry/edits')
         expect(saved.status_code == status.HTTP_200_OK)
         expect(saved.json()['geometry'] == {'degrees': 1.5})
         expect(saved.json()['step_id'] == step_id)
@@ -796,7 +796,7 @@ class TestEdits:
         :type data: dict[str, str]
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        response = await fx_client.put(f'{fx_book.page_path}/edits/geometry/{step_id}', data=data)
+        response = await fx_client.put(f'{fx_book.page_path}/steps/{step_id}/edit', data=data)
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     async def test_edit_of_a_step_that_no_recipe_has_is_a_404(
@@ -810,7 +810,7 @@ class TestEdits:
         :type fx_book: Book
         """
         response = await fx_client.put(
-            f'{fx_book.page_path}/edits/geometry/{uuid4()}', data={'kind': 'rotation', 'geometry': '{"degrees": 1}'}
+            f'{fx_book.page_path}/steps/{uuid4()}/edit', data={'kind': 'rotation', 'geometry': '{"degrees": 1}'}
         )
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -822,7 +822,7 @@ class TestEdits:
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         """
-        path = f'{fx_book.page_path}/edits/cleanup/{await text_step_id(fx_client, fx_book, Stage.CLEANUP)}'
+        path = f'{fx_book.page_path}/steps/{await text_step_id(fx_client, fx_book, Stage.CLEANUP)}/edit'
         saved = await fx_client.put(path, data={'kind': 'brush-mask'}, files={'mask': ('mask.png', b'mask-bytes')})
         served = await fx_client.get(saved.json()['mask'])
         expect(saved.status_code == status.HTTP_200_OK)
@@ -844,15 +844,15 @@ class TestPageHistory:
         :type fx_book: Book
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        history = f'{fx_book.page_path}/history/geometry/{step_id}'
+        history = f'{fx_book.page_path}/steps/{step_id}/history'
         await set_strength(fx_client, fx_book, step_id, 2)
         await fx_client.put(
-            f'{fx_book.page_path}/edits/geometry/{step_id}', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
+            f'{fx_book.page_path}/steps/{step_id}/edit', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
         )
         listed = await fx_client.get(history)
         undone = await fx_client.post(f'{history}/undo', json={})
         after = await fx_client.get(history)
-        edit = await fx_client.get(f'{fx_book.page_path}/edits/geometry')
+        edit = await fx_client.get(f'{fx_book.page_path}/stages/geometry/edits')
         expect([item['layer'] for item in listed.json()[ITEMS]] == ['hand', 'settings'])
         expect([item['undone'] for item in listed.json()[ITEMS]] == [False, False])
         expect(undone.status_code == status.HTTP_200_OK)
@@ -875,12 +875,12 @@ class TestPageHistory:
         :type fx_book: Book
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        history = f'{fx_book.page_path}/history/geometry/{step_id}'
+        history = f'{fx_book.page_path}/steps/{step_id}/history'
         await set_strength(fx_client, fx_book, step_id, 2)
         await set_strength(fx_client, fx_book, step_id, 3)
         oldest = (await fx_client.get(history)).json()[ITEMS][-1]
         undone = await fx_client.post(f'{history}/undo', json={'change_id': oldest['id']})
-        settings = await fx_client.get(f'{fx_book.page_path}/settings/geometry')
+        settings = await fx_client.get(f'{fx_book.page_path}/stages/geometry/settings')
         expect(len(undone.json()['changes']) == 2)
         expect(settings.json()['total'] == 0)
         assert_expectations()
@@ -896,7 +896,7 @@ class TestPageHistory:
         :type fx_book: Book
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        response = await fx_client.post(f'{fx_book.page_path}/history/geometry/{step_id}/undo', json={})
+        response = await fx_client.post(f'{fx_book.page_path}/steps/{step_id}/history/undo', json={})
         assert (response.status_code, response.json()) == (status.HTTP_200_OK, {'changes': []})
 
     async def test_undo_back_to_an_unknown_change_is_a_404(self, fx_client: httpx.AsyncClient, fx_book: Book) -> None:
@@ -909,7 +909,7 @@ class TestPageHistory:
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         response = await fx_client.post(
-            f'{fx_book.page_path}/history/geometry/{step_id}/undo', json={'change_id': str(uuid4())}
+            f'{fx_book.page_path}/steps/{step_id}/history/undo', json={'change_id': str(uuid4())}
         )
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -926,13 +926,13 @@ class TestPageHistory:
         :type fx_book: Book
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        history = f'{fx_book.page_path}/history/geometry/{step_id}'
+        history = f'{fx_book.page_path}/steps/{step_id}/history'
         await set_strength(fx_client, fx_book, step_id, 2)
         await set_strength(fx_client, fx_book, step_id, 3)
         cleared = await fx_client.delete(history)
         await fx_idle(fx_book.book_id)
         listed = await fx_client.get(history)
-        settings = await fx_client.get(f'{fx_book.page_path}/settings/geometry')
+        settings = await fx_client.get(f'{fx_book.page_path}/stages/geometry/settings')
         job = await fx_client.get(f'{fx_book.path}/jobs/{cleared.json()["id"]}')
         expect(cleared.status_code == status.HTTP_202_ACCEPTED)
         expect(JobSchema.model_validate_json(cleared.content).kind is JobKind.CLEAR_STEP)
@@ -959,7 +959,7 @@ class TestPageHistory:
         versions = f'{fx_book.page_path}/versions'
         of_step = {'stage': 'geometry', 'step': step_id}
         before = await fx_client.get(versions, params=of_step)
-        cleared = await fx_client.delete(f'{fx_book.page_path}/history/geometry/{step_id}')
+        cleared = await fx_client.delete(f'{fx_book.page_path}/steps/{step_id}/history')
         await fx_idle(fx_book.book_id)
         after = await fx_client.get(versions, params=of_step)
         rows = await fx_client.get(f'{fx_book.path}/stages/geometry/pages')
@@ -977,7 +977,7 @@ class TestPageHistory:
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         """
-        response = await fx_client.delete(f'{fx_book.path}/pages/{uuid4()}/history/geometry/{uuid4()}')
+        response = await fx_client.delete(f'{fx_book.path}/pages/{uuid4()}/steps/{uuid4()}/history')
         jobs = await fx_client.get(f'{fx_book.path}/jobs')
         expect(response.status_code == status.HTTP_404_NOT_FOUND)
         expect(jobs.json()['total'] == 0)
@@ -996,7 +996,7 @@ class TestPageHistory:
         :type fx_book: Book
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        history = f'{fx_book.page_path}/history/geometry/{step_id}'
+        history = f'{fx_book.page_path}/steps/{step_id}/history'
         await set_strength(fx_client, fx_book, step_id, 2)
         run = await fx_client.post(f'{fx_book.path}/stages/page-split/run', json={})
         cleared = await fx_client.delete(history)
@@ -1030,7 +1030,7 @@ class TestPageHistory:
         """
         await run_stage(fx_client, fx_idle, fx_book, 'page-split')
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
-        history = f'{fx_book.page_path}/history/geometry/{step_id}'
+        history = f'{fx_book.page_path}/steps/{step_id}/history'
         await set_strength(fx_client, fx_book, step_id, 2)
         preview = await fx_client.post(f'{fx_book.path}/stages/geometry/preview', json=preview_body(fx_book))
         cleared = await fx_client.delete(history)
@@ -1051,7 +1051,7 @@ class TestPageHistory:
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         """
-        response = await fx_client.delete(f'{fx_book.page_path}/history/geometry/{uuid4()}')
+        response = await fx_client.delete(f'{fx_book.page_path}/steps/{uuid4()}/history')
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     async def test_history_of_a_page_of_no_book_is_a_404(self, fx_client: httpx.AsyncClient, fx_book: Book) -> None:
@@ -1062,7 +1062,7 @@ class TestPageHistory:
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         """
-        response = await fx_client.get(f'{fx_book.path}/pages/{uuid4()}/history/geometry/{uuid4()}')
+        response = await fx_client.get(f'{fx_book.path}/pages/{uuid4()}/steps/{uuid4()}/history')
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
@@ -1120,18 +1120,18 @@ class TestCarryOverOfAShape:
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         pages = [(await add_page(fx_book, order_key, databases=fx_databases()))[0] for order_key in ('a1', 'a2')]
         await fx_client.put(
-            f'{fx_book.page_path}/edits/geometry/{step_id}', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
+            f'{fx_book.page_path}/steps/{step_id}/edit', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
         )
         carried = await fx_client.post(
-            f'{fx_book.page_path}/edits/geometry/{step_id}/carry-over', json={'scope': 'following'}
+            f'{fx_book.page_path}/steps/{step_id}/edit/carry-over', json={'scope': 'following'}
         )
         body = carried.json()
         target = f'{fx_book.path}/pages/{pages[0].id}'
-        listed = await fx_client.get(f'{target}/edits/geometry')
+        listed = await fx_client.get(f'{target}/stages/geometry/edits')
         undone = await fx_client.post(
-            f'{target}/history/geometry/{step_id}/undo', json={'change_id': body['changes'][0]['id']}
+            f'{target}/steps/{step_id}/history/undo', json={'change_id': body['changes'][0]['id']}
         )
-        after = await fx_client.get(f'{fx_book.path}/pages/{pages[1].id}/edits/geometry')
+        after = await fx_client.get(f'{fx_book.path}/pages/{pages[1].id}/stages/geometry/edits')
         expect(carried.status_code == status.HTTP_200_OK)
         expect(sorted(change['page_id'] for change in body['changes']) == sorted(str(page.id) for page in pages))
         expect({change['batch_id'] for change in body['changes']} == {body['batch_id']})
@@ -1155,12 +1155,15 @@ class TestCarryOverOfAShape:
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         page, _ = await add_page(fx_book, 'a1', databases=fx_databases())
-        own = f'{fx_book.path}/pages/{page.id}/edits/geometry'
+        own = f'{fx_book.path}/pages/{page.id}/stages/geometry/edits'
         await fx_client.put(
-            f'{fx_book.page_path}/edits/geometry/{step_id}', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
+            f'{fx_book.page_path}/steps/{step_id}/edit', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
         )
-        await fx_client.put(f'{own}/{step_id}', data={'kind': 'rotation', 'geometry': '{"degrees": 2.5}'})
-        path = f'{fx_book.page_path}/edits/geometry/{step_id}/carry-over'
+        await fx_client.put(
+            f'{fx_book.path}/pages/{page.id}/steps/{step_id}/edit',
+            data={'kind': 'rotation', 'geometry': '{"degrees": 2.5}'},
+        )
+        path = f'{fx_book.page_path}/steps/{step_id}/edit/carry-over'
         skipped = await fx_client.post(path, json={'scope': 'kind'})
         kept = await fx_client.get(own)
         overwritten = await fx_client.post(path, json={'scope': 'kind', 'overwrite': True})
@@ -1179,7 +1182,7 @@ class TestCarryOverOfAShape:
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         response = await fx_client.post(
-            f'{fx_book.page_path}/edits/geometry/{step_id}/carry-over', json={'scope': 'following'}
+            f'{fx_book.page_path}/steps/{step_id}/edit/carry-over', json={'scope': 'following'}
         )
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -1195,10 +1198,10 @@ class TestCarryOverOfAShape:
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         await fx_client.put(
-            f'{fx_book.page_path}/edits/geometry/{step_id}', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
+            f'{fx_book.page_path}/steps/{step_id}/edit', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
         )
         response = await fx_client.post(
-            f'{fx_book.page_path}/edits/geometry/{step_id}/carry-over', json={'scope': 'selected'}
+            f'{fx_book.page_path}/steps/{step_id}/edit/carry-over', json={'scope': 'selected'}
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
@@ -1243,7 +1246,7 @@ class TestRunModes:
         refused = await fx_client.post(path, json={'mode': 'drop-own-work'})
         accepted = await fx_client.post(path, json={'mode': 'drop-own-work', 'confirm_overwrite': True})
         await fx_idle(fx_book.book_id)
-        settings = await fx_client.get(f'{fx_book.page_path}/settings/geometry')
+        settings = await fx_client.get(f'{fx_book.page_path}/stages/geometry/settings')
         expect(refused.status_code == status.HTTP_409_CONFLICT and '1 pages' in refused.json()['detail'])
         expect(accepted.status_code == status.HTTP_202_ACCEPTED)
         expect(settings.json()['total'] == 0)
@@ -1264,7 +1267,7 @@ class TestRunModes:
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         await set_strength(fx_client, fx_book, step_id, 2)
         await run_stage(fx_client, fx_idle, fx_book, 'geometry')
-        settings = await fx_client.get(f'{fx_book.page_path}/settings/geometry')
+        settings = await fx_client.get(f'{fx_book.page_path}/stages/geometry/settings')
         assert [item['params'] for item in settings.json()[ITEMS]] == [{'strength': 2}]
 
     async def test_a_mode_that_does_not_exist_is_a_422(self, fx_client: httpx.AsyncClient, fx_book: Book) -> None:
@@ -1443,7 +1446,7 @@ class TestStepRows:
         """
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         await fx_client.put(
-            f'{fx_book.page_path}/edits/geometry/{step_id}', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
+            f'{fx_book.page_path}/steps/{step_id}/edit', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
         )
         response = await fx_client.get(f'{fx_book.path}/stages/geometry/pages', params={'step': step_id})
         step = response.json()[ITEMS][0]['step']

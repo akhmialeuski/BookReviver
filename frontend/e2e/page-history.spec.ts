@@ -79,7 +79,7 @@ async function firstPageId(page: Page): Promise<string> {
 /** Save the rotation edit of a step as the editor does, which writes the manual layer of the step to the history. */
 async function saveRotation(page: Page, pageId: string, stepId: string): Promise<void> {
   const response = await page.request.put(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/edits/geometry/${stepId}`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/steps/${stepId}/edit`,
     {
       headers: await changeHeaders(page),
       multipart: { kind: 'rotation', geometry: JSON.stringify({ degrees: ANGLE_OF_THE_EDIT }) },
@@ -99,7 +99,7 @@ async function changeHeaders(page: Page): Promise<Record<string, string>> {
 /** Set the value a page uses for the largest slant of the step, as a value for the open page does. */
 async function putSlant(page: Page, pageId: string, stepId: string, value: number): Promise<void> {
   const response = await page.request.put(
-    `/api/v1/books/${openBookId(page)}/stages/geometry/steps/${stepId}/values/max_angle`,
+    `/api/v1/books/${openBookId(page)}/steps/${stepId}/values/max_angle`,
     { headers: await changeHeaders(page), data: { scope: 'pages', page_ids: [pageId], value } },
   );
   expect(response.ok()).toBe(true);
@@ -108,7 +108,7 @@ async function putSlant(page: Page, pageId: string, stepId: string, value: numbe
 /** Read the settings a page has for the steps of the Geometry stage, one entry for each step that has any. */
 async function readSettings(page: Page, pageId: string): Promise<Record<string, number>[]> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/settings/geometry`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/stages/geometry/settings`,
   );
   return ((await response.json()) as { items: { params: Record<string, number> }[] }).items.map(
     (item) => item.params,
@@ -118,7 +118,7 @@ async function readSettings(page: Page, pageId: string): Promise<Record<string, 
 /** Read the history of a step on a page from the server, the newest change first. */
 async function readHistory(page: Page, pageId: string, stepId: string): Promise<HistoryItem[]> {
   const response = await page.request.get(
-    `/api/v1/books/${openBookId(page)}/pages/${pageId}/history/geometry/${stepId}?size=100`,
+    `/api/v1/books/${openBookId(page)}/pages/${pageId}/steps/${stepId}/history?size=100`,
   );
   return ((await response.json()) as { items: HistoryItem[] }).items;
 }
@@ -234,7 +234,7 @@ test('a reader sees what changed on a page, takes the last change back with the 
       ['hand', 'user', true],
     ]);
     const edits = await page.request.get(
-      `/api/v1/books/${openBookId(page)}/pages/${pageId}/edits/geometry`,
+      `/api/v1/books/${openBookId(page)}/pages/${pageId}/stages/geometry/edits`,
     );
     expect(((await edits.json()) as { total: number }).total).toBe(0);
   });

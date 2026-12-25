@@ -11,6 +11,7 @@ from bookreviver.domain.page_steps import NewPageEdit
 from bookreviver.domain.pages import Page
 from bookreviver.domain.stages import ReviewReason, Stage, StageState
 from tests.harness.builders.domain import open_for
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.spreads import book_of, head_of, run_stage, stage_of
 from tests.harness.images.samples import png_bytes
 from tests.harness.images.synthetic import draw_blank, draw_single_page, draw_spread
@@ -62,7 +63,7 @@ async def choose(kit: ProcessingKit, actor: Actor, book_id: BookId, page: Page, 
     key = await kit.edit_key(book_id, page, Stage.PAGE_SPLIT, SPLIT_AUTO)
     await kit.edits().save(
         open_for(actor, book_id),
-        key,
+        address_of(key),
         NewPageEdit(kind=choice.editor, geometry=choice),
         None,
     )
@@ -201,7 +202,7 @@ class TestSplitChoice:
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
         await fx_cv_kit.edits().delete(
             fx_open_book(actor, book_id),
-            await fx_cv_kit.edit_key(book_id, single, Stage.PAGE_SPLIT, SPLIT_AUTO),
+            address_of(await fx_cv_kit.edit_key(book_id, single, Stage.PAGE_SPLIT, SPLIT_AUTO)),
         )
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, confirm_unsplit=True))
         pages = await book_of(book_id, databases=fx_open_book.databases)

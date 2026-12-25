@@ -38,7 +38,6 @@ def _page_field(key: PageStepKey, name: str) -> ValueField:
     :rtype: ValueField
     """
     return ValueField(
-        stage=key.stage,
         step_id=key.step_id,
         name=name,
         target=ValueTarget(scope=ValueScope.PAGES, page_ids=(key.page_id,)),

@@ -12,6 +12,7 @@ from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReas
 from bookreviver.plugins.split.split_none import SplitNone
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import ProcessingKit
 from tests.harness.builders.spreads import run_stage
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, CleanupProcessor, FakeProcessor
@@ -269,7 +270,7 @@ class TestCauses:
         recipe = await fx_kit.recipe_of(book.actor, book.book_id, Stage.GEOMETRY)
         changed = [evolve(step, params={**step.params, STRENGTH_PARAMETER: RECIPE_STRENGTH}) for step in recipe.steps]
         await fx_kit.edit_recipe(book.actor, book.book_id, Stage.GEOMETRY, RecipeDraft(steps=changed))
-        await fx_kit.page_history().undo(open_for(book.actor, book.book_id), key, None)
+        await fx_kit.page_history().undo(open_for(book.actor, book.book_id), address_of(key), None)
 
         record = (await records_of(fx_kit, book))[Stage.GEOMETRY]
 

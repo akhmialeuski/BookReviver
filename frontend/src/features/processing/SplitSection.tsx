@@ -47,7 +47,7 @@ export function SplitSection({
 }): React.JSX.Element | null {
   const { bookId, stage } = processing;
   const run = useRunStage(bookId);
-  const { save: saveEdit, remove: deleteEdit } = useEditChanges(bookId);
+  const { save: saveEdit, remove: deleteEdit } = useEditChanges(bookId, stage);
   const activeJobs = useActiveJobs(bookId);
   const runInFlight = useRunInFlight(bookId);
   const [asking, setAsking] = useState<UnsplitQuestion | null>(null);

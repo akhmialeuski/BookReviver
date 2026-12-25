@@ -33,6 +33,7 @@ from tests.harness.builders.geometry_books import (
     sheet,
 )
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import stored_job
 from tests.harness.builders.spreads import book_of, head_of, run_stage, use_recipe
 from tests.harness.images.samples import PAPER, png_bytes
@@ -157,7 +158,10 @@ class TestOnePageSizeForTheBook:
         page = pages[-1]
         edit_key = await fx_cv_kit.edit_key(book_id, page, Stage.GEOMETRY, NORMALIZE)
         await fx_cv_kit.edits().save(
-            fx_open_book(actor, book_id), edit_key, NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX), None
+            fx_open_book(actor, book_id),
+            address_of(edit_key),
+            NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX),
+            None,
         )
 
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
@@ -293,7 +297,10 @@ class TestOnePageSizeForTheBook:
         before = size_of(await margins_of(fx_cv_kit, book_id, pages[CHANGED]))
         key = await fx_cv_kit.edit_key(book_id, pages[CHANGED], Stage.GEOMETRY, NORMALIZE)
         await fx_cv_kit.edits().save(
-            fx_open_book(actor, book_id), key, NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX), None
+            fx_open_book(actor, book_id),
+            address_of(key),
+            NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX),
+            None,
         )
 
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(pages[CHANGED].id,)))
@@ -342,7 +349,10 @@ class TestWhatTheUserSetsOnAPage:
         actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         key = await fx_cv_kit.edit_key(book_id, pages[CHANGED], Stage.GEOMETRY, NORMALIZE)
         await fx_cv_kit.edits().save(
-            fx_open_book(actor, book_id), key, NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX), None
+            fx_open_book(actor, book_id),
+            address_of(key),
+            NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX),
+            None,
         )
 
         await PageValues(fx_cv_kit, actor, book_id).set(key, NormalizeParam.MARGIN_TOP.value, MARGIN_TOP_BY_HAND)
@@ -371,7 +381,10 @@ class TestWhatTheUserSetsOnAPage:
         actor, book_id, pages = await seed_sheet_book(fx_cv_kit)
         key = await fx_cv_kit.edit_key(book_id, pages[CHANGED], Stage.GEOMETRY, NORMALIZE)
         await fx_cv_kit.edits().save(
-            fx_open_book(actor, book_id), key, NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX), None
+            fx_open_book(actor, book_id),
+            address_of(key),
+            NewPageEdit(kind=ContentBox.editor, geometry=MANUAL_BOX),
+            None,
         )
 
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
@@ -401,7 +414,7 @@ class TestWhatTheUserSetsOnAPage:
         before = size_of(await margins_of(fx_cv_kit, book_id, pages[LARGEST]))
         key = await fx_cv_kit.edit_key(book_id, pages[CHANGED], Stage.GEOMETRY, NORMALIZE)
         await fx_cv_kit.edits().save(
-            fx_open_book(actor, book_id), key, NewPageEdit(kind=ContentBox.editor, geometry=LARGE_BOX), None
+            fx_open_book(actor, book_id), address_of(key), NewPageEdit(kind=ContentBox.editor, geometry=LARGE_BOX), None
         )
 
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
@@ -485,7 +498,7 @@ class TestMarginsAfterSelectContent:
         actor, book_id, pages = await TestMarginsAfterSelectContent.seed_two_steps(fx_cv_kit)
         key = await fx_cv_kit.edit_key(book_id, pages[CHANGED], Stage.GEOMETRY, CROP)
         await fx_cv_kit.edits().save(
-            fx_open_book(actor, book_id), key, NewPageEdit(kind=Rect.editor, geometry=HAND_FRAME), None
+            fx_open_book(actor, book_id), address_of(key), NewPageEdit(kind=Rect.editor, geometry=HAND_FRAME), None
         )
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         margins = await margins_of(fx_cv_kit, book_id, pages[CHANGED])

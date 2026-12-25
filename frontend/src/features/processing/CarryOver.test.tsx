@@ -14,8 +14,8 @@ const sdk = vi.hoisted(() => ({ carry: vi.fn(), undo: vi.fn() }));
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
-  carryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPost: sdk.carry,
-  undoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPost: sdk.undo,
+  carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPost: sdk.carry,
+  undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPost: sdk.undo,
 }));
 
 // The component reads only the identifiers of the changes, so the other fields of a change are left out
@@ -53,7 +53,7 @@ describe('CarryOver', () => {
         <output data-testid="kept">{result?.batch_id ?? ''}</output>
         {shown ? (
           <CarryOver
-            processing={{ bookId: 'book', stage: 'geometry' }}
+            processing={{ bookId: 'book' }}
             pageId="page"
             stepId="step"
             title="the shape"
@@ -137,12 +137,12 @@ describe('CarryOver', () => {
       path: {
         book_id: 'book',
         page_id: 'page',
-        stage: 'geometry',
         step_id: 'step',
       },
       body: { scope: 'following', overwrite: false },
     });
     expect(sdk.carry.mock.calls[0]?.[0].path).not.toHaveProperty('name');
+    expect(sdk.carry.mock.calls[0]?.[0].path).not.toHaveProperty('stage');
     expect(sdk.carry.mock.calls[0]?.[0].body).not.toHaveProperty('page_ids');
   });
 
@@ -219,7 +219,7 @@ describe('CarryOver', () => {
 
     expect(sdk.undo).toHaveBeenCalledTimes(1);
     expect(sdk.undo.mock.calls[0]?.[0]).toMatchObject({
-      path: { book_id: 'book', page_id: 'next-1', stage: 'geometry', step_id: 'step' },
+      path: { book_id: 'book', page_id: 'next-1', step_id: 'step' },
       body: { change_id: 'change-1' },
     });
     expect(container.querySelector('[data-testid="carry-result"]')).toBeNull();

@@ -110,8 +110,8 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
 
   const saves: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
-      saves.push(request.url().replace(/^.*\/edits\/geometry\//, ''));
+    if (request.method() === 'PUT' && request.url().endsWith('/edit')) {
+      saves.push(request.url().replace(/^.*\/steps\/([^/]+)\/edit$/, '$1'));
     }
   });
 

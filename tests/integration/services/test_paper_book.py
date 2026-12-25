@@ -13,6 +13,7 @@ from bookreviver.domain.step_settings import PaperParam, PaperSurface
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.domain.versions import VersionData
 from tests.harness.builders.domain import open_for
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.spreads import book_of, head_of, run_stage, use_recipe
 from tests.harness.images.samples import png_bytes
 
@@ -88,11 +89,11 @@ async def test_paper_edit_survives_batch(fx_cv_kit: ProcessingKit, fx_open_book:
 
     key = await fx_cv_kit.edit_key(book_id, selected, stage, processor)
     await fx_cv_kit.edits().save(
-        fx_open_book(actor, book_id), key, NewPageEdit(kind=Regions.editor, geometry=PAPER_EDIT), None
+        fx_open_book(actor, book_id), address_of(key), NewPageEdit(kind=Regions.editor, geometry=PAPER_EDIT), None
     )
     picked = ValueTarget(scope=ValueScope.PAGES, page_ids=(selected.id,))
     for name, value in ((PaperParam.SURFACE.value, PaperSurface.SAMPLE.value), (COLOUR_FIELD, MANUAL)):
-        field = ValueField(stage=stage, step_id=recipe.steps[0].step_id, name=name, target=picked)
+        field = ValueField(step_id=recipe.steps[0].step_id, name=name, target=picked)
         await fx_cv_kit.page_settings().change(open_for(actor, book_id), field, value)
 
     for selection in ((selected.id,), (selected.id, other.id)):

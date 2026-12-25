@@ -22,6 +22,7 @@ from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReas
 from tests.harness.builders.domain import make_page_step_state, open_for
 from tests.harness.builders.geometry_books import ran_geometry, ran_two_steps
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import open_book, started_after, stored_job
 from tests.harness.builders.spreads import run_stage, stage_of
 from tests.harness.fakes.processors import FAILING_PARAMETER, STRENGTH_PARAMETER, FakeProcessor
@@ -87,7 +88,7 @@ async def history_of(kit: ProcessingKit, actor: Actor, book_id: BookId, key: Pag
     :returns: The changes.
     :rtype: list[PageHistoryEntry]
     """
-    return list((await kit.page_history().list(open_for(actor, book_id), key)).changes)
+    return list((await kit.page_history().list(open_for(actor, book_id), address_of(key))).changes)
 
 
 async def queued_clear(kit: ProcessingKit, actor: Actor, book_id: BookId, key: PageStepKey) -> Job:
@@ -104,7 +105,7 @@ async def queued_clear(kit: ProcessingKit, actor: Actor, book_id: BookId, key: P
     :returns: The queued job.
     :rtype: Job
     """
-    return await kit.page_history().start_clear(open_for(actor, book_id), key)
+    return await kit.page_history().start_clear(open_for(actor, book_id), address_of(key))
 
 
 async def stored_edit(book_id: BookId, key: PageStepKey, *, databases: LocatedBookDatabases) -> PageEdit | None:
@@ -198,9 +199,9 @@ class TestHistoryOfEdits:
         """
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
-        first = await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
-        second = await fx_kit.edits().save(fx_open_book(actor, book_id), key, SECOND, None)
-        await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
+        first = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
+        second = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), SECOND, None)
+        await fx_kit.edits().delete(fx_open_book(actor, book_id), address_of(key))
         history = await history_of(fx_kit, actor, book_id, key)
         expect([change.layer for change in history] == [StepLayer.HAND] * 3)
         expect(all(change.source is ChangeSource.USER for change in history))
@@ -223,14 +224,14 @@ class TestHistoryOfEdits:
         """
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
         assert len(await history_of(fx_kit, actor, book_id, key)) == 1
 
     async def test_the_changes_of_a_page_list_only_for_its_step(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify the history of a step lists its own changes and not those of another page or another step.
+        """Verify the history of a step lists only its own changes, and the history of an unknown step is not found.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -240,12 +241,12 @@ class TestHistoryOfEdits:
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         other, _ = await fx_kit.seed_scan_page(book_id, order_key=OTHER_ORDER_KEY)
         key = await step_key(fx_kit, book_id, page)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), evolve(key, page_id=other.id), SECOND, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(evolve(key, page_id=other.id)), SECOND, None)
         history = await history_of(fx_kit, actor, book_id, key)
-        elsewhere = await history_of(fx_kit, actor, book_id, evolve(key, step_id=StepId(uuid4())))
         expect([change.page_id for change in history] == [page.id])
-        expect(elsewhere == [])
+        with pytest.raises(NotFoundError):
+            await history_of(fx_kit, actor, book_id, evolve(key, step_id=StepId(uuid4())))
         assert_expectations()
 
 
@@ -266,8 +267,8 @@ class TestUndo:
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         [change] = await history_of(fx_kit, actor, book_id, key)
-        [undo] = await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
-        history = await fx_kit.page_history().list(fx_open_book(actor, book_id), key)
+        [undo] = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
+        history = await fx_kit.page_history().list(fx_open_book(actor, book_id), address_of(key))
         expect(await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.find(key)) is None)
         expect(history.changes == (change, undo))
         expect((undo.source, undo.layer, undo.undoes) == (ChangeSource.UNDO, StepLayer.SETTINGS, change.id))
@@ -289,10 +290,10 @@ class TestUndo:
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGEST)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         after_one = await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.get(key))
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
-        nothing = await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
+        nothing = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         expect(after_one.params == {STRENGTH_PARAMETER: STRONGER})
         expect(await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.find(key)) is None)
         expect(len(nothing) == 0)
@@ -311,11 +312,11 @@ class TestUndo:
         """
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
-        first = await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, SECOND, None)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        first = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), SECOND, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         back = await stored_edit(book_id, key, databases=fx_open_book.databases)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         expect(back is not None and (back.edit_hash, back.geometry) == (first.edit_hash, first.geometry))
         expect(await stored_edit(book_id, key, databases=fx_open_book.databases) is None)
         assert_expectations()
@@ -332,12 +333,12 @@ class TestUndo:
         """
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
-        saved = await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
-        await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
+        saved = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
+        await fx_kit.edits().delete(fx_open_book(actor, book_id), address_of(key))
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         expect(await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.find(key)) is None)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         back = await stored_edit(book_id, key, databases=fx_open_book.databases)
         expect(back is not None and (back.edit_hash, back.geometry) == (saved.edit_hash, saved.geometry))
         assert_expectations()
@@ -355,7 +356,7 @@ class TestUndo:
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
 
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         stored = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
         )
@@ -376,7 +377,7 @@ class TestUndo:
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         states = [(await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)).state]
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         states.append((await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)).state)
         assert states == [StageState.STALE, StageState.FRESH]
 
@@ -400,7 +401,7 @@ class TestUndo:
             ),
         )
         with pytest.raises(ConflictError):
-            await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, change.id)
+            await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), change.id)
         expect(
             (await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.get(key))).params
             == {'x': 1}
@@ -425,7 +426,7 @@ class TestUndo:
         attempts = ((other_record, None), (book_id, PageHistoryEntryId(uuid4())))
         for book, change_id in attempts:
             with pytest.raises(NotFoundError):
-                await fx_kit.page_history().undo(fx_open_book(actor, book), key, change_id)
+                await fx_kit.page_history().undo(fx_open_book(actor, book), address_of(key), change_id)
         assert len(await history_of(fx_kit, actor, book_id, key)) == 1
 
 
@@ -445,13 +446,13 @@ class TestUndoBackTo:
         actor, book_id, page, _ = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
         await PageValues(fx_kit, actor, book_id).set(key, FAILING_PARAMETER, NOT_FAILING)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, SECOND, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), SECOND, None)
         chosen = (await history_of(fx_kit, actor, book_id, key))[1]
-        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, chosen.id)
+        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), chosen.id)
         state = await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.get(key))
-        history = await fx_kit.page_history().list(fx_open_book(actor, book_id), key)
+        history = await fx_kit.page_history().list(fx_open_book(actor, book_id), address_of(key))
         expect([undo.undoes for undo in undone] == [change.id for change in reversed(history.changes[1:4])])
         expect(state.params == {STRENGTH_PARAMETER: STRONGER} and state.edit is None)
         expect([change.id for change in history.standing] == [history.changes[0].id])
@@ -472,10 +473,10 @@ class TestUndoBackTo:
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         [change] = await history_of(fx_kit, actor, book_id, key)
-        [undo] = await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        [undo] = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         for gone in (change.id, undo.id):
             with pytest.raises(NotFoundError):
-                await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, gone)
+                await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), gone)
 
 
 class TestUndoOfABatch:
@@ -497,7 +498,7 @@ class TestUndoOfABatch:
         other_key = evolve(key, page_id=other.id)
         batch = ChangeBatchId(uuid4())
         await store_carried_batch(book_id, (key, other_key), batch, databases=fx_open_book.databases)
-        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         expect(sorted(undo.page_id for undo in undone) == sorted([page.id, other.id]))
         expect(len({undo.batch_id for undo in undone}) == 1 and undone[0].batch_id not in {None, batch})
         expect(await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.find(key)) is None)
@@ -505,7 +506,7 @@ class TestUndoOfABatch:
             await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.find(other_key))
             is None
         )
-        expect(len(await fx_kit.page_history().undo(fx_open_book(actor, book_id), other_key, None)) == 0)
+        expect(len(await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(other_key), None)) == 0)
         assert_expectations()
 
     async def test_a_page_of_the_batch_that_changed_since_stops_the_whole_undo(
@@ -545,7 +546,7 @@ class TestUndoOfABatch:
 
         await fx_open_book.databases.open(book_id).change(carry_then_change_one_page)
         with pytest.raises(ConflictError):
-            await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+            await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         expect(
             (await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_step_states.get(key))).params
             == {STRENGTH_PARAMETER: STRONGER}
@@ -575,8 +576,8 @@ class TestClear:
         actor, book_id, page, version = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, FIRST, None)
-        await fx_kit.page_history().undo(fx_open_book(actor, book_id), key, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
+        await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(key), None)
         written = len(await history_of(fx_kit, actor, book_id, key))
         cleared = await fx_kit.page_history().clear(fx_open_book(actor, book_id), key)
         expect(cleared.changes == written == HISTORY)
@@ -934,7 +935,7 @@ class TestClear:
         await store_carried_batch(book_id, (key, other_key), batch, databases=fx_open_book.databases)
         await fx_kit.page_history().clear(fx_open_book(actor, book_id), key)
         kept = await history_of(fx_kit, actor, book_id, other_key)
-        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), other_key, None)
+        undone = await fx_kit.page_history().undo(fx_open_book(actor, book_id), address_of(other_key), None)
         expect(len(kept) == 1 and kept[0].batch_id == batch)
         expect([undo.page_id for undo in undone] == [other.id])
         expect(
@@ -957,7 +958,7 @@ class TestClear:
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
         queued = len(fx_kit.board.put_jobs)
         with pytest.raises(NotFoundError):
-            await fx_kit.page_history().start_clear(fx_open_book(actor, other_record), key)
+            await fx_kit.page_history().start_clear(fx_open_book(actor, other_record), address_of(key))
         expect(fx_kit.board.put_jobs[queued:] == [])
         expect(len(await history_of(fx_kit, actor, book_id, key)) == 1)
         assert_expectations()
@@ -1104,7 +1105,9 @@ class TestClear:
         preview = await fx_kit.starter.enqueue(await open_book(fx_kit, book_id), JobKind.PREVIEW_STEP)
         queued = len(fx_kit.board.put_jobs)
         with pytest.raises(NotFoundError):
-            await fx_kit.page_history().start_clear(fx_open_book(actor, book_id), evolve(key, step_id=StepId(uuid4())))
+            await fx_kit.page_history().start_clear(
+                fx_open_book(actor, book_id), address_of(evolve(key, step_id=StepId(uuid4())))
+            )
         expect(fx_kit.board.get(preview.id).state is JobState.QUEUED)
         expect(fx_kit.board.put_jobs[queued:] == [])
         assert_expectations()
@@ -1114,6 +1117,9 @@ class TestClear:
     ) -> None:
         """Reject a clear of a step that is in no recipe, as the listing of its versions does, and delete nothing.
 
+        The step is first an identifier the book never had, and then the step of the page once every recipe let go of
+        it, which the book keeps with what the page holds for it.
+
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1122,12 +1128,20 @@ class TestClear:
         actor, book_id, page, version = await ran_geometry(fx_kit)
         key = await step_key(fx_kit, book_id, page)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
+
         with pytest.raises(NotFoundError):
-            await fx_kit.page_history().start_clear(fx_open_book(actor, book_id), evolve(key, step_id=StepId(uuid4())))
+            await fx_kit.page_history().start_clear(
+                fx_open_book(actor, book_id), address_of(evolve(key, step_id=StepId(uuid4())))
+            )
+
         state, kept = await fx_open_book.databases.open(book_id).read(
             lambda repos: (repos.page_step_states.find(key), repos.page_versions.find(version.id))
         )
         expect(len(await history_of(fx_kit, actor, book_id, key)) == 1)
         expect(state is not None)
         expect(kept is not None)
+
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[Step(processor_key=FAKE_KEY)]))
+        with pytest.raises(NotFoundError):
+            await fx_kit.page_history().start_clear(fx_open_book(actor, book_id), address_of(key))
         assert_expectations()

@@ -9,7 +9,7 @@ from delayed_assert import assert_expectations, expect
 from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.recipes import OrderMode, ProfileDraft, RecipeDraft, RecipeStepKey, Step
+from bookreviver.domain.recipes import OrderMode, ProfileDraft, RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from tests.harness.adapters.statements import StatementLog
@@ -314,8 +314,7 @@ class TestApplyProfile:
         profile = await saved(kit, book)
         first = (await kit.profiles().apply(book, profile.id, kind=RecipeKind.TEXT)).recipe
         retyped = first.steps[1].step_id
-        address = RecipeStepKey(Stage.GEOMETRY, first.id, retyped)
-        await kit.service().replace_step_type(book, address, MEASURING_KEY, OrderMode.FREE)
+        await kit.service().replace_step_type(book, retyped, MEASURING_KEY, OrderMode.FREE)
         again = (await kit.profiles().apply(book, profile.id, kind=RecipeKind.TEXT)).recipe
         expect(again.steps[0].step_id == first.steps[0].step_id)
         expect(retyped not in {step.step_id for step in again.steps})

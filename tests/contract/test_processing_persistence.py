@@ -437,6 +437,35 @@ class TestRecipeSteps:
         stored = await fx_databases().open(book_id).read(lambda repos: repos.recipes.get(recipe.id))
         assert stored == moved_back
 
+    async def test_a_step_held_or_let_go_of_has_its_stage_and_an_unknown_one_is_not_found(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify the stage of a step is read while a recipe holds it and after the last recipe let it go.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_id, _ = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
+        recipe = three_steps()
+        held, gone = recipe.steps[0].step_id, recipe.steps[1].step_id
+        shorter = evolve(recipe, steps=(recipe.steps[0], recipe.steps[2]))
+        await fx_databases().open(book_id).change(lambda repos, _book_record: repos.recipes.add(recipe))
+        await fx_databases().open(book_id).change(lambda repos, _book_record: repos.recipes.update(shorter))
+
+        stages = (
+            await fx_databases()
+            .open(book_id)
+            .read(lambda repos: [repos.recipes.stage_of(held), repos.recipes.stage_of(gone)])
+        )
+        expect(stages == [recipe.stage, recipe.stage])
+        with pytest.raises(NotFoundError):
+            await fx_databases().open(book_id).read(lambda repos: repos.recipes.stage_of(StepId(uuid4())))
+        assert_expectations()
+
     async def test_a_removed_step_keeps_what_the_pages_hold_for_it(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
     ) -> None:

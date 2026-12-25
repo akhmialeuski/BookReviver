@@ -1,25 +1,28 @@
 """Tests for the replacement of the type of a step: the parameters, the page state and the history of each type."""
 
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import pytest
-from attrs import evolve
+from attrs import evolve, frozen
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.core.book import Book
 from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError, StepTypeChangedError
 from bookreviver.domain.geometry import EditorKind, Rotation
 from bookreviver.domain.history import TYPE_FIELD
+from bookreviver.domain.ids import StepId
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import NewPageEdit, PageStepKey, StepLayer
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.recipes import OrderMode, RecipeDraft, RecipeStepKey, Step
+from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.services.step_params import PageLayers
 from tests.harness.builders.domain import directory_of, open_for
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import ProcessingKit
 from tests.harness.builders.spreads import run_stage, stage_of
 from tests.harness.fakes.processors import (
@@ -41,7 +44,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.history import PageHistoryEntry
-    from bookreviver.domain.ids import BookId, StepId
+    from bookreviver.domain.ids import BookId
     from bookreviver.domain.page_steps import PageEdit
     from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Recipe
@@ -102,30 +105,29 @@ def strong(key: str, strength: int, step_id: StepId | None = None) -> Step:
     return step if step_id is None else evolve(step, step_id=step_id)
 
 
-def at(recipe: Recipe, step_id: StepId) -> RecipeStepKey:
-    """Name a step of a recipe of the geometry, as the address of the route does.
+@frozen
+class HeldStep:
+    """A step named the way the route names it, with the recipe the test reads it back from.
 
-    :param recipe: A recipe that holds the step.
-    :type recipe: Recipe
-    :param step_id: The step.
-    :type step_id: StepId
-    :returns: The address of the step.
-    :rtype: RecipeStepKey
+    :ivar recipe: A recipe that holds the step, whose stored form the replacement returns.
+    :ivar step_id: The step.
     """
-    return RecipeStepKey(Stage.GEOMETRY, recipe.id, step_id)
+
+    recipe: Recipe
+    step_id: StepId
 
 
 async def replace(
-    kit: ProcessingKit, book_id: BookId, address: RecipeStepKey, key: str, order: OrderMode = OrderMode.USUAL
+    kit: ProcessingKit, book_id: BookId, held: HeldStep, key: str, order: OrderMode = OrderMode.USUAL
 ) -> Recipe:
-    """Replace the type of a step of a recipe, as the route does.
+    """Replace the type of a step, as the route does, and return the recipe of the test as stored.
 
     :param kit: What the processing services of the test share.
     :type kit: ProcessingKit
     :param book_id: The book.
     :type book_id: BookId
-    :param address: The stage, the recipe and the step.
-    :type address: RecipeStepKey
+    :param held: The step and the recipe that holds it.
+    :type held: HeldStep
     :param key: Key of the processor of the new type.
     :type key: str
     :param order: Whether a place the order refuses is refused or only warned of.
@@ -133,7 +135,8 @@ async def replace(
     :returns: The recipe as stored.
     :rtype: Recipe
     """
-    return await kit.service().replace_step_type(Book(directory_of(book_id)), address, key, order)
+    replaced = await kit.service().replace_step_type(Book(directory_of(book_id)), held.step_id, key, order)
+    return next(recipe for recipe in replaced if recipe.id == held.recipe.id)
 
 
 async def seeded_page(kit: ProcessingKit, book_id: BookId, order_key: str) -> Page:
@@ -219,7 +222,7 @@ async def history_of(kit: ProcessingKit, actor: Actor, book_id: BookId, key: Pag
     :returns: The changes.
     :rtype: list[PageHistoryEntry]
     """
-    return list((await kit.page_history().list(open_for(actor, book_id), key)).changes)
+    return list((await kit.page_history().list(open_for(actor, book_id), address_of(key))).changes)
 
 
 async def state_of_stage(kit: ProcessingKit, book_id: BookId, page: Page) -> StageState:
@@ -277,11 +280,11 @@ class TestParameters:
         kit = fx_types_kit
         actor, book_id, _, recipe = await ran_book(kit)
         step_id = recipe.steps[0].step_id
-        measuring = await replace(kit, book_id, at(recipe, step_id), MEASURING_KEY)
+        measuring = await replace(kit, book_id, HeldStep(recipe, step_id), MEASURING_KEY)
         draft = RecipeDraft(steps=[strong(MEASURING_KEY, STRONGER, step_id)])
         await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft)
-        back = await replace(kit, book_id, at(recipe, step_id), FAKE_KEY)
-        again = await replace(kit, book_id, at(recipe, step_id), MEASURING_KEY)
+        back = await replace(kit, book_id, HeldStep(recipe, step_id), FAKE_KEY)
+        again = await replace(kit, book_id, HeldStep(recipe, step_id), MEASURING_KEY)
         expect([(step.step_id, step.processor_key) for step in measuring.steps] == [(step_id, MEASURING_KEY)])
         expect(measuring.steps[0].params == MeasuringProcessor().validate_params({}))
         expect(back.steps[0] == recipe.steps[0])
@@ -301,11 +304,11 @@ class TestParameters:
         step_id = recipe.steps[0].step_id
         blank_draft = RecipeDraft(steps=[strong(FAKE_KEY, STRONGEST, step_id)])
         blank = await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, blank_draft, RecipeKind.BLANK)
-        await replace(kit, book_id, at(recipe, step_id), MEASURING_KEY)
+        await replace(kit, book_id, HeldStep(recipe, step_id), MEASURING_KEY)
         both = [
             await kit.recipe_of(actor, book_id, Stage.GEOMETRY, kind) for kind in (RecipeKind.TEXT, RecipeKind.BLANK)
         ]
-        await replace(kit, book_id, at(blank, step_id), FAKE_KEY)
+        await replace(kit, book_id, HeldStep(blank, step_id), FAKE_KEY)
         back = [
             await kit.recipe_of(actor, book_id, Stage.GEOMETRY, kind) for kind in (RecipeKind.TEXT, RecipeKind.BLANK)
         ]
@@ -331,9 +334,9 @@ class TestRefusals:
         recipe = await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft)
         step_id = recipe.steps[0].step_id
         with pytest.raises(InvalidParametersError):
-            await replace(kit, book_id, at(recipe, step_id), THIRD_KEY)
+            await replace(kit, book_id, HeldStep(recipe, step_id), THIRD_KEY)
         kept = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
-        free = await replace(kit, book_id, at(recipe, step_id), THIRD_KEY, OrderMode.FREE)
+        free = await replace(kit, book_id, HeldStep(recipe, step_id), THIRD_KEY, OrderMode.FREE)
         expect(kept == recipe)
         expect(free.steps[0].processor_key == THIRD_KEY)
         assert_expectations()
@@ -351,20 +354,24 @@ class TestRefusals:
         actor, book_id = await kit.seed_book()
         recipe = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         with pytest.raises(InvalidParametersError):
-            await replace(kit, book_id, at(recipe, recipe.steps[0].step_id), key)
+            await replace(kit, book_id, HeldStep(recipe, recipe.steps[0].step_id), key)
 
-    async def test_a_step_the_recipe_does_not_hold_is_not_found(self, fx_types_kit: ProcessingKit) -> None:
-        """Verify the step is named through a recipe that holds it.
+    async def test_a_step_the_book_does_not_have_or_no_recipe_holds_is_not_found(
+        self, fx_types_kit: ProcessingKit
+    ) -> None:
+        """Verify the step is named by its own identifier, and one that is unknown or left every recipe is not found.
 
         :param fx_types_kit: What the processing services of the test share.
         :type fx_types_kit: ProcessingKit
         """
         kit = fx_types_kit
-        actor, book_id = await kit.seed_book()
-        text = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
-        blank = await kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.BLANK)
-        with pytest.raises(NotFoundError):
-            await replace(kit, book_id, at(text, blank.steps[0].step_id), MEASURING_KEY)
+        actor, book_id, _, recipe = await ran_book(kit)
+        left = recipe.steps[0].step_id
+        await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[strong(FAKE_KEY, STRONGER)]))
+        book = Book(directory_of(book_id))
+        for step_id in (StepId(uuid4()), left):
+            with pytest.raises(NotFoundError):
+                await kit.service().replace_step_type(book, step_id, MEASURING_KEY, OrderMode.USUAL)
 
     async def test_saving_a_draft_that_changes_the_type_of_a_step_is_refused(self, fx_types_kit: ProcessingKit) -> None:
         """Verify a recipe saved with another processor for a step it keeps is refused, and stays as it was.
@@ -401,13 +408,13 @@ class TestPageState:
             lambda repos, _book_record: repos.pages.update(evolve(page, group_label=GROUP))
         )
         target = ValueTarget(scope=ValueScope.GROUP, group_label=GROUP)
-        field = ValueField(stage=Stage.GEOMETRY, step_id=key.step_id, name=STRENGTH_PARAMETER, target=target)
+        field = ValueField(step_id=key.step_id, name=STRENGTH_PARAMETER, target=target)
         await kit.page_settings().change(open_for(actor, book_id), field, STRONGER)
-        await kit.edits().save(open_for(actor, book_id), key, ROTATION, None)
+        await kit.edits().save(open_for(actor, book_id), address_of(key), ROTATION, None)
         before = await kept_on_page(kit, actor, book_id, key)
-        await replace(kit, book_id, at(recipe, key.step_id), MEASURING_KEY)
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), MEASURING_KEY)
         under_measuring = await kept_on_page(kit, actor, book_id, key)
-        await replace(kit, book_id, at(recipe, key.step_id), FAKE_KEY)
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), FAKE_KEY)
         back = await kept_on_page(kit, actor, book_id, key)
         expect(before[0][STRENGTH_PARAMETER] == STRONGER and len(before[1]) == 1 and len(before[2]) == 1)
         expect(under_measuring == (MeasuringProcessor().validate_params({}), [], []))
@@ -425,14 +432,14 @@ class TestPageState:
         kit = fx_types_kit
         actor, book_id, page, recipe = await ran_book(kit)
         await make_fresh(kit, book_id, page)
-        await replace(kit, book_id, at(recipe, recipe.steps[0].step_id), MEASURING_KEY)
+        await replace(kit, book_id, HeldStep(recipe, recipe.steps[0].step_id), MEASURING_KEY)
         enabled = await stage_of(book_id, page, Stage.GEOMETRY, databases=kit.databases)
 
         off = evolve(strong(FAKE_KEY, STRONG), enabled=False)
         draft = RecipeDraft(steps=[off, strong(MEASURING_KEY, STRONG, recipe.steps[0].step_id)])
         two = await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft)
         await make_fresh(kit, book_id, page)
-        await replace(kit, book_id, at(two, two.steps[0].step_id), SECOND_KEY)
+        await replace(kit, book_id, HeldStep(two, two.steps[0].step_id), SECOND_KEY)
 
         expect((enabled.state, enabled.stale_reason) == (StageState.STALE, StaleReason.RECIPE))
         expect(await state_of_stage(kit, book_id, page) is StageState.FRESH)
@@ -456,11 +463,11 @@ class TestHistory:
         for order_key in (SECOND_ORDER_KEY, THIRD_ORDER_KEY):
             keys.append(evolve(keys[0], page_id=(await seeded_page(kit, book_id, order_key)).id))
         await PageValues(kit, actor, book_id).set(keys[0], STRENGTH_PARAMETER, STRONGER)
-        await kit.edits().save(open_for(actor, book_id), keys[1], ROTATION, None)
+        await kit.edits().save(open_for(actor, book_id), address_of(keys[1]), ROTATION, None)
         kept = await kept_on_page(kit, actor, book_id, keys[1])
-        await replace(kit, book_id, at(recipe, keys[0].step_id), MEASURING_KEY)
+        await replace(kit, book_id, HeldStep(recipe, keys[0].step_id), MEASURING_KEY)
         replaced = [(await history_of(kit, actor, book_id, key))[-1:] for key in keys]
-        undone = await kit.page_history().undo(open_for(actor, book_id), keys[0], None)
+        undone = await kit.page_history().undo(open_for(actor, book_id), address_of(keys[0]), None)
         restored = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         changes = [entries[0] for entries in replaced[:2]]
         expect(replaced[2] == [])
@@ -487,8 +494,8 @@ class TestHistory:
         actor, book_id, page, recipe = await ran_book(kit)
         key = PageStepKey(page.id, Stage.GEOMETRY, recipe.steps[0].step_id)
         await PageValues(kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-        await replace(kit, book_id, at(recipe, key.step_id), MEASURING_KEY)
-        await replace(kit, book_id, at(recipe, key.step_id), FAKE_KEY)
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), MEASURING_KEY)
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), FAKE_KEY)
         history = await history_of(kit, actor, book_id, key)
         assert [(change.layer, change.after) for change in history] == [
             (StepLayer.SETTINGS, {STRENGTH_PARAMETER: STRONGER}),
@@ -506,7 +513,7 @@ class TestHistory:
         actor, book_id, page, recipe = await ran_book(kit)
         key = PageStepKey(page.id, Stage.GEOMETRY, recipe.steps[0].step_id)
         await PageValues(kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-        same = await replace(kit, book_id, at(recipe, key.step_id), FAKE_KEY)
+        same = await replace(kit, book_id, HeldStep(recipe, key.step_id), FAKE_KEY)
         expect(same == recipe)
         expect([change.layer for change in await history_of(kit, actor, book_id, key)] == [StepLayer.SETTINGS])
         assert_expectations()
@@ -525,9 +532,9 @@ class TestHistory:
         actor, book_id, page, recipe = await ran_book(kit)
         key = PageStepKey(page.id, Stage.GEOMETRY, recipe.steps[0].step_id)
         await PageValues(kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
-        await replace(kit, book_id, at(recipe, key.step_id), MEASURING_KEY)
-        await replace(kit, book_id, at(recipe, key.step_id), SECOND_KEY)
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), MEASURING_KEY)
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), SECOND_KEY)
         with pytest.raises(ConflictError):
-            await kit.page_history().undo(open_for(actor, book_id), key, None)
+            await kit.page_history().undo(open_for(actor, book_id), address_of(key), None)
         kept = await kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         assert kept.steps[0].processor_key == SECOND_KEY

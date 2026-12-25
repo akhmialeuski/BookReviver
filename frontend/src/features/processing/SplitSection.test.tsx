@@ -26,9 +26,9 @@ vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
   runStageApiV1BooksBookIdStagesStageRunPost: sdk.run,
   listBookJobsApiV1BooksBookIdJobsGet: sdk.jobs,
-  listEditsApiV1BooksBookIdPagesPageIdEditsStageGet: sdk.edits,
-  putEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPut: sdk.put,
-  deleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDelete: sdk.remove,
+  listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet: sdk.edits,
+  putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPut: sdk.put,
+  deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDelete: sdk.remove,
 }));
 
 const AUTO = recipe('auto', { stage: 'page-split', steps: [step('split.auto')] });
@@ -149,7 +149,7 @@ describe('SplitSection', () => {
 
     expect(dialog()).toBeNull();
     expect(sdk.put.mock.calls[0]?.[0]).toMatchObject({
-      path: { page_id: 'w', stage: 'page-split', step_id: 'id-split.auto' },
+      path: { page_id: 'w', step_id: 'id-split.auto' },
       body: { kind: 'split', geometry: '{"pages":2}' },
     });
     expect(sdk.run.mock.calls[0]?.[0].body).toEqual({ page_ids: ['w'] });
@@ -284,7 +284,7 @@ describe('SplitSection', () => {
 
     expect(dialog()).toBeNull();
     expect(sdk.remove.mock.calls[0]?.[0]).toMatchObject({
-      path: { page_id: 'w', stage: 'page-split', step_id: 'id-split.auto' },
+      path: { page_id: 'w', step_id: 'id-split.auto' },
     });
     expect(sdk.run.mock.calls[0]?.[0].body).toEqual({ page_ids: ['w'] });
   });

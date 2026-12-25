@@ -16,6 +16,7 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_steps import NewPageEdit
 from bookreviver.domain.stages import Stage
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.spreads import (
     HEIGHT_PX,
     PAGE_WIDTH_PX,
@@ -107,7 +108,7 @@ class TestChainOfTransforms:
         if degrees is not None:
             edit = NewPageEdit(kind=Rotation.editor, geometry=Rotation(degrees=degrees))
             key = await fx_cv_kit.edit_key(book_id, left, Stage.GEOMETRY, DESKEW)
-            await fx_cv_kit.edits().save(fx_open_book(actor, book_id), key, edit, None)
+            await fx_cv_kit.edits().save(fx_open_book(actor, book_id), address_of(key), edit, None)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(left.id,)))
         deskewed = await head_of(fx_cv_kit, book_id, left, Stage.GEOMETRY)
         found = await landmark_on(fx_cv_kit, book_id, deskewed)

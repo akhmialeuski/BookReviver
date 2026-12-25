@@ -53,11 +53,11 @@ if TYPE_CHECKING:
     from bookreviver.core.plugins import ProcessorCatalog
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.geometry import Point
-    from bookreviver.domain.ids import PageId, PageVersionId, SourceId
+    from bookreviver.domain.ids import PageId, PageVersionId, SourceId, StepId
     from bookreviver.domain.jobs import Job
     from bookreviver.domain.pages import Page
     from bookreviver.domain.processors import ProcessorSpec
-    from bookreviver.domain.recipes import Recipe, RecipeDraft, RecipeKey, RecipeStepKey
+    from bookreviver.domain.recipes import Recipe, RecipeDraft, RecipeKey
     from bookreviver.domain.slices import SliceRequest
     from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion, VersionFilter
@@ -174,7 +174,9 @@ class ProcessingService:
 
         return await book.change(work)
 
-    async def replace_step_type(self, book: Book, key: RecipeStepKey, processor_key: str, order: OrderMode) -> Recipe:
+    async def replace_step_type(
+        self, book: Book, step_id: StepId, processor_key: str, order: OrderMode
+    ) -> Sequence[Recipe]:
         """Give a step another type in every recipe of its stage that holds it, in one transaction.
 
         The step keeps its identifier and its place. Each recipe keeps the parameters of the earlier type and runs the
@@ -185,37 +187,35 @@ class ProcessingService:
 
         :param book: The open book.
         :type book: Book
-        :param key: The stage the request names, the recipe and the step, which the recipe must hold.
-        :type key: RecipeStepKey
+        :param step_id: The step, which is unique in the book and so names its stage.
+        :type step_id: StepId
         :param processor_key: Key of the processor of the new type.
         :type processor_key: str
         :param order: Whether the new type is refused where it would stand off a required place, or only warned of.
         :type order: OrderMode
-        :returns: The recipe of the request as stored.
-        :rtype: Recipe
-        :raises NotFoundError: If the book has no such recipe of the stage, or the recipe does not hold the step.
+        :returns: The recipes of the stage that hold the step, as stored, in the order of ``list_for_stage``.
+        :rtype: Sequence[Recipe]
+        :raises NotFoundError: If the book has no such step, or no recipe of its stage holds it.
         :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or in the usual
                                         order of a recipe that holds the step would stand off a required place or take
                                         the place of the step every recipe of the stage keeps.
         """
 
-        def work(repos: BookRepositories, _book_record: BookRecord) -> Recipe:
+        def work(repos: BookRepositories, _book_record: BookRecord) -> list[Recipe]:
             """Replace the type of the step and keep it in the histories, which leaves the pages that run it stale.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
             :param _book_record: The record of the book as the change finds it.
             :type _book_record: BookRecord
-            :returns: The recipe of the request as stored.
-            :rtype: Recipe
-            :raises NotFoundError: If the book has no such recipe of the stage, or the recipe does not hold the step.
+            :returns: The recipes of the stage that hold the step, as stored.
+            :rtype: list[Recipe]
+            :raises NotFoundError: If the book has no such step, or no recipe of its stage holds it.
             :raises InvalidParametersError: If the new type does not fit the recipes that hold the step.
             """
-            recipe = self._recipes.get(repos, key.recipe_id, stage=key.stage)
-            if not recipe.holds(key.step_id):
-                raise NotFoundError(key.step_id)
-            self._types.open(repos, key.stage, key.step_id).replace(processor_key, order)
-            return repos.recipes.get(recipe.id)
+            stage = repos.recipes.stage_of(step_id)
+            self._types.open(repos, stage, step_id).replace(processor_key, order)
+            return [recipe for recipe in repos.recipes.list_for_stage(stage) if recipe.holds(step_id)]
 
         return await book.change(work)
 
