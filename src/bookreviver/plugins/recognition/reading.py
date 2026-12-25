@@ -4,8 +4,8 @@ A step of Recognition passes the image it reads on unchanged, so the page it lig
 and keeps the text in a file of its version. The base below reads the page with Tesseract, which finds the blocks and
 the lines in reading order, asks the reader of the step for the words of each line, judges each word with the limits of
 the parameters, and writes the file. Where the page carries the blocks of Layout, the lines follow the blocks and their
-order, as ``blocks`` explains. A step that reads with Tesseract keeps its words, and a step that asks a vision model
-keeps the frames of Tesseract and the words of the model.
+order, and a page number is read with the number reader of the kit, as ``blocks`` explains. A step that reads with
+Tesseract keeps its words, and a step that asks a vision model keeps the frames of Tesseract and the words of the model.
 """
 
 import json
@@ -28,6 +28,7 @@ from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
 from bookreviver.plugins.kit.models import UNKNOWN_MODEL, models_dir
+from bookreviver.plugins.kit.numbers import NumberReader, install_number_reader
 from bookreviver.plugins.kit.tess import install_trained, joined_languages, trained_folder
 from bookreviver.plugins.recognition.blocks import PageBlocks
 from bookreviver.plugins.recognition.seen import read_page
@@ -110,9 +111,9 @@ class Reading:
 class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
     """A step of Recognition, whose subclasses differ only in what reads the words of the lines.
 
-    The trained data of Tesseract the step finds the lines with is pinned and small, so ``install_models`` fetches it
-    for ``bookreviver-models``. The model a step reads with is chosen in its parameters, which ``ModelChooser`` lists
-    and installs one at a time.
+    The trained data of Tesseract the step finds the lines and reads the page numbers with is pinned and small, so
+    ``install_models`` fetches it for ``bookreviver-models``. The model a step reads with is chosen in its parameters,
+    which ``ModelChooser`` lists and installs one at a time.
 
     :cvar params_model: The parameters of the step, ``ReadingParams`` or a subclass of it.
     """
@@ -121,12 +122,13 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
 
     @override
     def install_models(self) -> None:
-        """Download the trained data of every language a step can choose.
+        """Download the trained data of every language a step can choose and the one the page numbers are read with.
 
         :raises ConflictError: If the processor was given no settings, or a file cannot be downloaded or verified.
         """
         for language in TextLanguage:
             trained_folder(self.settings, files_of(language))
+        install_number_reader(self.settings)
 
     @override
     def model_of(self, params: MetadataMap) -> str:
@@ -173,17 +175,11 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
 
         params = self.params_model.model_validate(step_input.params)
         facts = step_input.input_data
-        dpi = physical_dpi(facts.get(VersionData.DPI))
-        files = files_of(params.language)
-        folder = trained_folder(self.settings, files)
 
         with Image.open(step_input.image) as image:
             samples = np.asarray(image)
             page = image.convert(GRAY_MODE)
-        with PyTessBaseAPI(path=str(folder), lang=joined_languages(files)) as engine:
-            seen = PageBlocks.of(facts, step_input.scale).arranged(
-                read_page(engine, page, None if dpi is None else dpi * step_input.scale)
-            )
+        seen = self._seen(page, params, step_input)
         reading = self.read(page, seen, params, step_input.keys)
 
         text = self._text(seen, reading, params, step_input.scale)
@@ -196,6 +192,29 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         review = settle_review(data, self._counted(data, text, reading), facts)
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
         return StepResult(outputs=[output])
+
+    def _seen(self, page: Image.Image, params: ReadingParams, step_input: StepInput) -> SeenPage:
+        """Find the lines of the page with Tesseract and put them in the blocks of Layout, reading its page numbers.
+
+        :param page: The page in shades of gray.
+        :type page: Image.Image
+        :param params: Parameters of the step, whose language chooses the trained data.
+        :type params: ReadingParams
+        :param step_input: The input of the step, whose data holds the resolution and the blocks of the page.
+        :type step_input: StepInput
+        :returns: The lines Tesseract read, in reading order and grouped by block.
+        :rtype: SeenPage
+        :raises ConflictError: If the trained data cannot be installed.
+        """
+        facts = step_input.input_data
+        dpi = physical_dpi(facts.get(VersionData.DPI))
+        files = files_of(params.language)
+        folder = trained_folder(self.settings, files)
+        with PyTessBaseAPI(path=str(folder), lang=joined_languages(files)) as engine:
+            lines = read_page(engine, page, None if dpi is None else dpi * step_input.scale)
+        with NumberReader(page, self.settings) as numbers:
+            blocks = PageBlocks.of(facts, step_input.scale).numbered(numbers)
+        return blocks.arranged(lines)
 
     @staticmethod
     def _counted(data: dict[str, object], text: PageText, reading: Reading) -> ReviewReason | None:

@@ -8,45 +8,29 @@ in a place a page number and cuts a number joined to another block out of it. A 
 detector drew one frame round both; ink of the number that touches the ink of the ornament is not told apart.
 """
 
-import re
-from typing import TYPE_CHECKING, ClassVar, Final, Self, cast
+from typing import TYPE_CHECKING, ClassVar, Final, Self
 
 import cv2
 import numpy as np
 from pydantic import ConfigDict, Field
-from tesserocr import PSM
 
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.sides import PageSide
-from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.kit.base import Params
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.heron import Block
-from bookreviver.plugins.kit.tess import tesseract
+from bookreviver.plugins.kit.numbers import NumberReader
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from PIL import Image
-    from tesserocr import PyTessBaseAPI
 
     from bookreviver.ports.processing import ProcessorSettings
 
 # Whether the step names page numbers by the book when its parameters do not say, which is the default of the step
 DEFAULT_BOOK_PAGE_NUMBERS: Final[bool] = True
-# Digits and Roman numerals are read alike in every language, and English knows the letters of the Roman ones
-NUMBER_LANGUAGE: OcrLanguage = OcrLanguage.ENG
-NUMBER_SYMBOLS: str = '0123456789IVXLCivxlc'
-NUMBER_TEXT: re.Pattern[str] = re.compile(r'\d{1,4}|[ivxlc]{1,8}', re.IGNORECASE)
-WHITELIST_VARIABLE: str = 'tessedit_char_whitelist'
-# A number is read as one line of text
-ONE_LINE = cast('PSM', PSM.SINGLE_LINE)
-# The least mean confidence of Tesseract, from 0 to 100, at which a read is a number and not a word squeezed into digits
-MIN_CONFIDENCE: float = 60.0
-# A glyph of a number is at most this many times as wide as it is high, and a gap of this share of the height is left
-MAX_GLYPH_RATIO: float = 1.0
-READ_MARGIN: float = 0.25
 # Where a page number may stand: within this share of the height of the page from its top or its bottom, no higher
 # than this share of the height of the page and no wider than this share of its width
 EDGE_SHARE: float = 0.15
@@ -227,9 +211,7 @@ class PageNumbers:
         """
         self._page = page.convert('L')
         self._places = [place.on(*page.size) for place in places if place.side is side]
-        self._settings = settings
-        self._read: dict[tuple[int, int, int, int], str | None] = {}
-        self._opened: PyTessBaseAPI | None = None
+        self._numbers = NumberReader(self._page, settings)
 
     def __enter__(self) -> Self:
         """Begin the work on the page.
@@ -241,21 +223,7 @@ class PageNumbers:
 
     def __exit__(self, *_: object) -> None:
         """End Tesseract when the page read a number with it."""
-        if self._opened is not None:
-            self._opened.End()
-
-    @property
-    def _engine(self) -> PyTessBaseAPI:
-        """Open Tesseract the first time the page reads a number, to read every number of it.
-
-        :returns: The engine, set to read one line of digits and Roman letters.
-        :rtype: PyTessBaseAPI
-        """
-        if self._opened is None:
-            self._opened = tesseract(self._settings, NUMBER_LANGUAGE)
-            self._opened.SetPageSegMode(ONE_LINE)
-            self._opened.SetVariable(WHITELIST_VARIABLE, NUMBER_SYMBOLS)
-        return self._opened
+        self._numbers.close()
 
     def named(self, found: list[Block], pinned: Sequence[Block]) -> list[Block]:
         """Name the block in each place of the book a page number, cutting the number out of a block it is joined to.
@@ -300,40 +268,8 @@ class PageNumbers:
         :returns: The number, or None when Tesseract is not sure of one or the ink is too wide for its glyphs.
         :rtype: str | None
         """
-        margin = rect.height * READ_MARGIN
-        bounds = Rect(
-            left=rect.left - margin,
-            top=rect.top - margin,
-            width=rect.width + 2 * margin,
-            height=rect.height + 2 * margin,
-        ).pixel_bounds(*self._page.size)
-
-        if bounds not in self._read:
-            self._read[bounds] = self._text(bounds, rect)
-        return self._read[bounds]
-
-    def _text(self, bounds: tuple[int, int, int, int], rect: Rect) -> str | None:
-        """Read the pixels of a rectangle with Tesseract and keep the read only when it is a number.
-
-        :param bounds: The pixels to read, the rectangle with a margin round it.
-        :type bounds: tuple[int, int, int, int]
-        :param rect: The rectangle, whose shape tells whether the glyphs read fit it.
-        :type rect: Rect
-        :returns: The number, or None.
-        :rtype: str | None
-        """
-        left, top, right, bottom = bounds
-        if left >= right or top >= bottom:
-            return None
-
-        self._engine.SetImage(self._page.crop(bounds))
-        text, confidence = self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf()
-
-        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text):
-            return None
-        if rect.width > rect.height * (MAX_GLYPH_RATIO * len(text) + READ_MARGIN):
-            return None
-        return text
+        number = self._numbers.read(rect)
+        return None if number is None else number.text
 
     def _candidate(self, block: Block) -> bool:
         """Tell whether a block is small enough and close enough to the head or the foot of the page to be its number.

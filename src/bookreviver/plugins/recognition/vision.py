@@ -4,7 +4,8 @@ A model reads one block of the page at a time: the frame of a block of Layout wh
 frame Tesseract found round the lines of a paragraph or a column. A block keeps the order of the columns, which a whole
 page leaves to the model, and is what the OCR models were trained on, which a single line is not. The text of the model
 is cut into the lines of Tesseract and each word is judged by how far Tesseract read it the same, as ``agreement``
-explains.
+explains. A page number is never sent to the model: its line keeps the number the number reader read and how sure the
+reader is of it.
 """
 
 import io
@@ -117,8 +118,8 @@ class VisionReader(TextReader, ABC):
         :type params: ReadingParams
         :param keys: The keys of the cloud providers of the account that asked for the job.
         :type keys: ProviderKeys
-        :returns: The words of the model on each line, with the share of each Tesseract read the same, and the words of
-                  Tesseract the model left out.
+        :returns: The words of the model on each line, with the share of each Tesseract read the same, the number of a
+                  page number as read, and the words of Tesseract the model left out.
         :rtype: Reading
         :raises ConflictError: If the model cannot be asked.
         """
@@ -127,6 +128,9 @@ class VisionReader(TextReader, ABC):
         left_out = 0
         for number, members in groupby(seen.lines, key=lambda line: line.block):
             block = list(members)
+            if number in seen.numbers:
+                lines.extend([(word.text, word.confidence) for word in line.words] for line in block)
+                continue
             transcript = self.transcribe(_cropped(page, block, seen.frames.get(number)), params, keys)
             agreement = Agreement([line.text for line in block], transcript.text)
             lines.extend([(word.text, word.confidence) for word in words] for words in agreement.lines())

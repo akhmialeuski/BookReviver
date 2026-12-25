@@ -60,7 +60,7 @@ class TesseractReading(TextReader):
     params_model = TesseractParams
     spec = ProcessorSpec(
         key=TESSERACT_KEY,
-        version='2',
+        version='3',
         title='Tesseract',
         summary='Read the text on this machine, with the trained data of the Russian spelling before 1918',
         stage=Stage.RECOGNITION,
