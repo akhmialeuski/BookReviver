@@ -19,7 +19,7 @@ from attrs import evolve
 from bookreviver.core.content import BookContent
 from bookreviver.domain.slices import Slice
 from bookreviver.domain.stage_summaries import BookProgress, StageRow, StageSummary
-from bookreviver.domain.stages import PageStageStatus, Stage
+from bookreviver.domain.stages import PageStageStatus
 from bookreviver.services.step_rows import StepRows
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.recipes import Recipe
     from bookreviver.domain.slices import SliceRequest
     from bookreviver.domain.stage_summaries import StageTally, StepRow, StepTally
-    from bookreviver.domain.stages import PageStage
+    from bookreviver.domain.stages import PageStage, Stage
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
 
@@ -73,20 +73,24 @@ class StageSummaries:
             tallies = {tally.stage: tally for tally in repos.page_stages.tally()}
             running = {job.stage for job in book.jobs.active() if job.stage is not None}
             summaries = self._summarize(
-                image_page_count=overview.image_page_count, tallies=tallies, recipes={}, kinds={}, stopped={}
+                overview,
+                tallies=tallies,
+                recipes={},
+                kinds={},
+                stopped={},
             )
             return evolve(overview, progress=BookProgress.of(summaries, running))
 
         return await book.read(work)
 
     async def stages(self, book: Book, request: SliceRequest) -> Slice[StageSummary]:
-        """Sum every stage of a book over its pages, in the order of the pipeline, and cut a window of them.
+        """Sum every stage of a book over its pages, in the order of the book, and cut a window of them.
 
         :param book: The book to read.
         :type book: Book
         :param request: Offset and limit of the window of stages.
         :type request: SliceRequest
-        :returns: The window of the stages in the order of the pipeline, with the recipes of each kind of page when the
+        :returns: The window of the stages in the order of the book, with the recipes of each kind of page when the
                   stage has them, and the number of all the stages.
         :rtype: Slice[StageSummary]
         :raises NotFoundError: If the book is not stored.
@@ -101,20 +105,25 @@ class StageSummaries:
             :rtype: Slice[StageSummary]
             """
             tallies = {tally.stage: tally for tally in repos.page_stages.tally()}
+
             recipes: defaultdict[Stage, list[Recipe]] = defaultdict(list)
             for recipe in repos.recipes.list_all():
                 recipes[recipe.stage].append(recipe)
+
             kinds = repos.pages.kind_tally()
+
             stopped: defaultdict[Stage, list[StepTally]] = defaultdict(list)
             for step_tally in repos.page_stages.step_tally():
                 stopped[step_tally.stage].append(step_tally)
+            overview = repos.book_record.overview()
             summaries = self._summarize(
-                image_page_count=repos.book_record.overview().image_page_count,
+                overview,
                 tallies=tallies,
                 recipes=recipes,
                 kinds=kinds,
                 stopped=stopped,
             )
+
             return Slice(items=summaries[request.offset : request.offset + request.limit], total=len(summaries))
 
         return await book.read(work)
@@ -269,8 +278,8 @@ class StageSummaries:
 
     def _summarize(
         self,
+        overview: BookOverview,
         *,
-        image_page_count: int,
         tallies: Mapping[Stage, StageTally],
         recipes: Mapping[Stage, Sequence[Recipe]],
         kinds: Mapping[RecipeKind, int],
@@ -278,8 +287,9 @@ class StageSummaries:
     ) -> list[StageSummary]:
         """Sum every stage of a book from the counts already read.
 
-        :param image_page_count: The number of pages of the book that have an image.
-        :type image_page_count: int
+        :param overview: The book with its counts, whose order of the stages the summaries follow and whose pages with
+                         an image each stage counts against.
+        :type overview: BookOverview
         :param tallies: The counts of the records of each stage that has any.
         :type tallies: Mapping[Stage, StageTally]
         :param recipes: The recipes of each stage that has any, or none for a list of books, which does not show them.
@@ -288,7 +298,7 @@ class StageSummaries:
         :type kinds: Mapping[RecipeKind, int]
         :param stopped: How many pages stopped at each step, for each stage that has any, or none for a list of books.
         :type stopped: Mapping[Stage, Sequence[StepTally]]
-        :returns: One summary for each stage, in the order of the pipeline.
+        :returns: One summary for each stage, in the order of the book.
         :rtype: list[StageSummary]
         """
         with_processor = {spec.stage for spec in self._processors.specs()}
@@ -296,10 +306,10 @@ class StageSummaries:
             StageSummary.of(
                 stage,
                 available=stage.manual or stage in with_processor,
-                pages=image_page_count,
+                pages=overview.image_page_count,
                 tally=tallies.get(stage),
             )
             .with_recipes(recipes.get(stage, ()), kinds)
             .with_stopped(stopped.get(stage, ()), recipes.get(stage, ()))
-            for stage in Stage
+            for stage in overview.book_record.stage_order.stages
         ]

@@ -1,6 +1,8 @@
 """The tables of the one record of a book and of the one place the reader left it at."""
 
+import json
 from datetime import datetime
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import JSON, CheckConstraint
@@ -21,6 +23,9 @@ from bookreviver.domain.images import ImagePolicy
 from bookreviver.domain.pages import PageFilter
 from bookreviver.domain.places import CompareMode, PlaceMode, ViewMode
 from bookreviver.domain.stages import Stage
+
+# The order a book takes when it puts its image stages in none of its own, as the column stores it
+DEFAULT_STAGE_ORDER: Final = json.dumps([stage.value for stage in Stage.movable()])
 
 
 class BookRecordRow(BookTable):
@@ -63,6 +68,7 @@ class BookRecordRow(BookTable):
     :ivar updated_at: Time of the last change, set by the domain.
     :ivar checked_processors: The processors the results of the book were last checked against, as a JSON list of
                               ``{key, version}`` objects sorted by key.
+    :ivar stage_order: The movable image stages in the order of the book, as a JSON list of their values.
     :ivar version: Number of the changes of the book committed so far, which only a change of the book raises, by one
                    for every change that wrote a part of the book a reader asks for.
     """
@@ -102,6 +108,7 @@ class BookRecordRow(BookTable):
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
     checked_processors: Mapped[list[dict[str, str]]] = mapped_column(JSON, server_default=EMPTY_LIST)
+    stage_order: Mapped[list[str]] = mapped_column(JSON, server_default=DEFAULT_STAGE_ORDER)
     version: Mapped[int] = mapped_column(server_default=FIRST_VERSION)
 
 

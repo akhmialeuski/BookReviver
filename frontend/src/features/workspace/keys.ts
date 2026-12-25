@@ -1,5 +1,5 @@
 import type { Stage } from '@/api';
-import { STAGES } from '@/features/stages/stages';
+import { STAGES, type StageEntry } from '@/features/stages/stages';
 import { isEditableTarget, type KeyPress } from '@/features/viewer/keys';
 
 /**
@@ -25,14 +25,15 @@ const DIGIT_CODE = /^Digit([0-9])$/;
 const ABOUT_CODE = 'KeyI';
 
 /**
- * The stage a digit goes to: 1 to 9 are the first nine stages in the order of the pipeline, and 0 is the last one.
+ * The stage a digit goes to: 1 to 9 are the first nine stages in the order of the book, and 0 is the last one.
  *
  * @param digit The digit of the key, 0 to 9.
+ * @param order The stages in the order of the book, whose numbers the stage bar shows.
  * @returns The stage, or null when the book has fewer stages than the digit asks for.
  */
-export function stageOfDigit(digit: number): Stage | null {
-  const index = digit === 0 ? STAGES.length - 1 : digit - 1;
-  return STAGES[index]?.stage ?? null;
+export function stageOfDigit(digit: number, order: readonly StageEntry[] = STAGES): Stage | null {
+  const index = digit === 0 ? order.length - 1 : digit - 1;
+  return order[index]?.stage ?? null;
 }
 
 /**
@@ -40,22 +41,30 @@ export function stageOfDigit(digit: number): Stage | null {
  *
  * @param press The key press.
  * @param dialogOpen Whether a dialog is open, in which case the keys belong to it.
+ * @param order The stages in the order of the book, which the digits count in.
  * @returns The action, or null when the key is not one of the book screen's.
  */
-export function bookKeyAction(press: BookKeyPress, dialogOpen: boolean): BookKeyAction | null {
+export function bookKeyAction(
+  press: BookKeyPress,
+  dialogOpen: boolean,
+  order: readonly StageEntry[] = STAGES,
+): BookKeyAction | null {
   if (dialogOpen || press.ctrlKey || press.metaKey || isEditableTarget(press.target)) {
     return null;
   }
+
   if (press.key === '?' && !press.altKey) {
     return { kind: 'shortcuts' };
   }
+
   if (!press.altKey || press.shiftKey) {
     return null;
   }
   if (press.code === ABOUT_CODE) {
     return { kind: 'about' };
   }
+
   const digit = DIGIT_CODE.exec(press.code)?.[1];
-  const stage = digit === undefined ? null : stageOfDigit(Number(digit));
+  const stage = digit === undefined ? null : stageOfDigit(Number(digit), order);
   return stage === null ? null : { kind: 'stage', stage };
 }

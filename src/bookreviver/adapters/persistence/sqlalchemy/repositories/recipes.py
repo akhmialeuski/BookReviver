@@ -22,6 +22,7 @@ from bookreviver.domain.ids import (
     RecipeProfileId,
 )
 from bookreviver.domain.recipes import Recipe, RecipeProfile
+from bookreviver.domain.stages import Stage
 from bookreviver.ports.persistence import (
     RecipeProfileRepository,
     RecipeRepository,
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import StepId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import StepTypeChange
-    from bookreviver.domain.stages import Stage
     from bookreviver.ports.ordering import OrderKeys
 
 
@@ -149,7 +149,7 @@ class SqlAlchemyRecipeRepository(SqlAlchemyRepository[Recipe, RecipeId, RecipeRo
         :rtype: Sequence[Recipe]
         """
         recipes = self._with_steps(self._rows.get_many(order_by=[RecipeRow.created_at.asc(), RecipeRow.id.asc()]))
-        return sorted(recipes, key=lambda recipe: recipe.stage.position)
+        return sorted(recipes, key=lambda recipe: list(Stage).index(recipe.stage))
 
     @override
     def stage_of(self, step_id: StepId) -> Stage:
@@ -224,5 +224,5 @@ class SqlAlchemyRecipeProfileRepository(
         rows = self._rows.get_many(order_by=[RecipeProfileRow.created_at.asc(), RecipeProfileRow.id.asc()])
         return sorted(
             (self._mapper.to_entity(row) for row in rows if stage is None or row.stage is stage),
-            key=lambda profile: profile.stage.position,
+            key=lambda profile: list(Stage).index(profile.stage),
         )

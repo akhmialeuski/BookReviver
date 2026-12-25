@@ -187,22 +187,23 @@ class RunPlan:
         picked = await self._picked()
         stage = self._run.stage
 
-        def read(repos: BookRepositories) -> tuple[list[PageStage], set[PageVersionId]]:
-            """Read the records of the pages and which head versions of the stage are ready, from one snapshot.
+        def read(repos: BookRepositories) -> tuple[list[PageStage], set[PageVersionId], tuple[Stage, ...]]:
+            """Read the records of the pages, which head versions of the stage are ready and the stages before it.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
-            :returns: Every record of the pages, and the identifiers of the ready head versions of the stage.
-            :rtype: tuple[list[PageStage], set[PageVersionId]]
+            :returns: Every record of the pages, the identifiers of the ready head versions of the stage, and the stages
+                      before it in the order of the book, from one snapshot.
+            :rtype: tuple[list[PageStage], set[PageVersionId], tuple[Stage, ...]]
             """
             records = list(repos.page_stages.list_for_pages([page.id for page in pages]))
             heads = [record.head_version_id for record in records if record.stage is stage and record.head_version_id]
             ready = {
                 version.id for version in repos.page_versions.list_by_ids(heads) if version.state is VersionState.READY
             }
-            return records, ready
+            return records, ready, repos.book_record.get().stage_order.earlier(stage)
 
-        records, ready = await self._book.read(read)
+        records, ready, earlier_stages = await self._book.read(read)
         by_page: dict[PageId, dict[Stage, PageStage]] = {}
         for record in records:
             by_page.setdefault(record.page_id, {})[record.stage] = record
@@ -223,7 +224,7 @@ class RunPlan:
                 and self._is_fresh(record, picked[page.id], through_step_id=self._run.through_step_id)
                 and record is not None
                 and record.head_version_id in ready
-                and all(earlier.state is StageState.FRESH for key, earlier in stages.items() if key in stage.earlier)
+                and all(earlier.state is StageState.FRESH for key, earlier in stages.items() if key in earlier_stages)
             )
 
         return [page for page in pages if not done(page)]

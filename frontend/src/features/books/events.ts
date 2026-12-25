@@ -16,6 +16,7 @@ import {
   invalidateScans,
   invalidateSections,
   invalidateSources,
+  invalidateStageOrder,
   invalidateStageSummary,
   numberingPreviewKey,
   type VersionReady,
@@ -150,6 +151,7 @@ const BookRead = {
   NumberingPreviews: 'numbering-previews',
   Sections: 'sections',
   StageSummary: 'stage-summary',
+  StageOrder: 'stage-order',
   StageRows: 'stage-rows',
   Versions: 'versions',
   Collectable: 'collectable',
@@ -164,7 +166,15 @@ type BookRead = (typeof BookRead)[keyof typeof BookRead];
 
 /** The reads a change of each part of a book makes stale. */
 const READS_OF_PART: Record<BookResource, readonly BookRead[]> = {
-  record: [BookRead.Book, BookRead.BookList],
+  // The record keeps the order of the image stages, in which the summary of the stages lists them and from which a row
+  // of a stage takes the picture before, the result of the stage the order puts before it
+  record: [
+    BookRead.Book,
+    BookRead.BookList,
+    BookRead.StageSummary,
+    BookRead.StageRows,
+    BookRead.StageOrder,
+  ],
   sources: [BookRead.Sources, BookRead.Book, BookRead.BookList],
   // A page whose scan was just cut gets its images in the manifest
   scans: [BookRead.Scans, BookRead.Pages],
@@ -199,8 +209,14 @@ const READS_OF_PART: Record<BookResource, readonly BookRead[]> = {
   history: [BookRead.History],
   // The recipe profiles of the book are kept with its recipes, and a step whose type is replaced runs with the settings
   // and edits the pages kept for the new type, which no write of a setting names, so the layers of the pages and the
-  // rows of the stages that show them are read again
-  recipes: [BookRead.Recipes, BookRead.Profiles, BookRead.PageLayers, BookRead.StageRows],
+  // rows of the stages that show them are read again. The steps of the recipes say which order of the stages suits them
+  recipes: [
+    BookRead.Recipes,
+    BookRead.Profiles,
+    BookRead.PageLayers,
+    BookRead.StageRows,
+    BookRead.StageOrder,
+  ],
 };
 
 /** The reads that show the jobs of a book, which change with every job and raise no version of the book. */
@@ -230,6 +246,8 @@ function readAgain(queryClient: QueryClient, bookId: string, read: BookRead): Pr
       return invalidateSections(queryClient, bookId);
     case BookRead.StageSummary:
       return invalidateStageSummary(queryClient, bookId);
+    case BookRead.StageOrder:
+      return invalidateStageOrder(queryClient, bookId);
     case BookRead.StageRows:
       return invalidateAllStageRows(queryClient, bookId);
     case BookRead.Versions:

@@ -17,7 +17,7 @@ and a row of a recipe or of a value of a part of the book says the whole book. A
 a stage reads changed, so a label or a note written on every page names none of them. A bulk statement names its pages
 by its parameters, and one that cannot name them says the whole book. The version of a processor is read by every
 stage it has a step in, so the record of the book says the whole book too when the processors its results were checked
-against are written.
+against are written, and when the order of its image stages is, which says what each of them reads.
 """
 
 from collections.abc import Mapping
@@ -180,6 +180,8 @@ class WrittenParts:
             if table == BOOK_RECORDS and BookRecordRow.checked_processors.key in changed:
                 self.book = True
                 self.processors_changed = True
+            if table == BOOK_RECORDS and BookRecordRow.stage_order.key in changed:
+                self.book = True
 
             if self._is_read(table, changed):
                 self._read(table, [{name: getattr(row, name) for name in histories}], moved=False)

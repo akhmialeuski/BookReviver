@@ -24,6 +24,8 @@ import {
   collectVersionsApiV1BooksBookIdVersionsCollectPostMutation,
   deleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteMutation,
   detectContentTypesApiV1BooksBookIdPagesContentTypesDetectPostMutation,
+  getStageOrderApiV1BooksBookIdStageOrderGetOptions,
+  getStageOrderApiV1BooksBookIdStageOrderGetQueryKey,
   listProcessorsApiV1ProcessorsGetOptions,
   listRecipesApiV1BooksBookIdStagesStageRecipesGetOptions,
   listScansApiV1BooksBookIdScansGetQueryKey,
@@ -33,6 +35,7 @@ import {
   previewStepApiV1BooksBookIdStagesStagePreviewPostMutation,
   putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutMutation,
   putRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutMutation,
+  putStageOrderApiV1BooksBookIdStageOrderPutMutation,
   putValueApiV1BooksBookIdStepsStepIdValuesNamePutMutation,
   replaceStepTypeApiV1BooksBookIdStepsStepIdTypePutMutation,
   resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostMutation,
@@ -43,6 +46,8 @@ import {
   invalidateAllRecipes,
   invalidateJobs,
   invalidatePageLayers,
+  invalidateStageOrder,
+  invalidateStageSummary,
   invalidateVersions,
 } from '@/features/books/queries';
 import { readAllPages } from '@/shared/http/allPages';
@@ -176,6 +181,44 @@ export function useResetRecipe(bookId: string) {
   return useMutation({
     ...resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostMutation(),
     onSettled: () => invalidateAllRecipes(queryClient, bookId),
+  });
+}
+
+/**
+ * Read the order of the image stages of a book, with the steps of its recipes that read a stage it puts later.
+ *
+ * @param bookId The book.
+ * @param enabled Whether to read it, which the dialog that shows it asks for while it is open.
+ */
+export function useStageOrder(bookId: string, enabled: boolean) {
+  return useQuery({
+    ...getStageOrderApiV1BooksBookIdStageOrderGetOptions({ path: { book_id: bookId } }),
+    enabled,
+  });
+}
+
+/**
+ * Put the image stages of a book in another order, which marks the stages it moves out of date on the server.
+ *
+ * The answer is the order the book keeps, which takes the place of the one read, so the window shows it at once. The
+ * order and the stage bar that numbers the stages in it are read again, and the rows of the stages follow the
+ * `book-changed` event.
+ */
+export function useChangeStageOrder(bookId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...putStageOrderApiV1BooksBookIdStageOrderPutMutation(),
+    onSuccess: (kept) => {
+      queryClient.setQueryData(
+        getStageOrderApiV1BooksBookIdStageOrderGetQueryKey({ path: { book_id: bookId } }),
+        kept,
+      );
+    },
+    onSettled: () =>
+      Promise.all([
+        invalidateStageOrder(queryClient, bookId),
+        invalidateStageSummary(queryClient, bookId),
+      ]),
   });
 }
 

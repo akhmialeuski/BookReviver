@@ -81,12 +81,15 @@ class PageWork:
     async def _refresh_earlier(self) -> None:
         """Bring the earlier stages of the page up to date, nearest first, as far back as the one that can be read.
 
+        The stages are earlier in the order the book puts them in, as ``BookPages.inputs`` reads them.
+
         A stage the page has not been through, or that has no current version, is passed by. A stage that is stale, or
         run through some of its steps only, is not ready to be read and is run through the rest first.
 
         :raises ConflictError: If an earlier stage of the page is stale and running it again failed.
         """
-        for earlier in self.stage.earlier:
+        order = await self.work.book.read(lambda repos: repos.book_record.get().stage_order)
+        for earlier in order.earlier(self.stage):
             record, readable = await self._earlier(earlier)
             if record is None or record.head_version_id is None:
                 continue

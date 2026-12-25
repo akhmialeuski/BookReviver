@@ -34,7 +34,7 @@ from PIL import Image
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
-from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
+from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, StageRule, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
@@ -75,12 +75,15 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.geometry import Zone
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.plugins.cleanup.binarize_params import BinarizeChoice, CommonParams
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
 
 
 BINARIZED_IMAGE_NAME: str = 'binarized.png'
+# The parameters under which a mixed page takes its pictures from Layout, which it then cannot do without
+MIXED_WITH_LAYOUT_PICTURES: MetadataMap = {'mode': OutputMode.MIXED.value, 'use_layout_pictures': True}
 
 
 class Binarize(ModelProcessor, ModelUser):
@@ -97,6 +100,19 @@ class Binarize(ModelProcessor, ModelUser):
         outputs=frozenset({VersionOutput.IMAGE}),
         parameters=BinarizeParams.model_json_schema(),
         editor=EditorKind.REGIONS,
+        after_stages=(
+            StageRule(
+                stage=Stage.BACKGROUND,
+                reason='Binarization thresholds the paper Background evened, so its shadows do not turn into ink.',
+            ),
+        ),
+        requires_after_stages=(
+            StageRule(
+                stage=Stage.LAYOUT,
+                reason='Mixed output with the picture zones of Layout keeps in tones the pictures Layout found.',
+                when=MIXED_WITH_LAYOUT_PICTURES,
+            ),
+        ),
     )
 
     @override
