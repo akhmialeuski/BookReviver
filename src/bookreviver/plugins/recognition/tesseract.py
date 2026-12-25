@@ -25,8 +25,8 @@ if TYPE_CHECKING:
     from bookreviver.plugins.recognition.blocks import SeenPage
 
 TESSERACT_KEY: str = 'recognition.tesseract'
-# On the validation words of iskra_ocr, `orus` gives less than 0.75 to 84 percent of the words it misreads and to 23
-# percent of those it reads right, and less than 0.5 to 67 and 10 percent
+# On the validation words of iskra_ocr, `orusd` gives less than 0.75 to 72 percent of the words it misreads and to 11
+# percent of those it reads right, and less than 0.5 to 58 and 2 percent
 TESSERACT_DOUBTFUL: float = 0.75
 TESSERACT_WRONG: float = 0.5
 
@@ -60,7 +60,7 @@ class TesseractReading(TextReader):
     params_model = TesseractParams
     spec = ProcessorSpec(
         key=TESSERACT_KEY,
-        version='3',
+        version='4',
         title='Tesseract',
         summary='Read the text on this machine, with the trained data of the Russian spelling before 1918',
         stage=Stage.RECOGNITION,

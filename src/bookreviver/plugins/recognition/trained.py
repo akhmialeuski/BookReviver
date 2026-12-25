@@ -3,10 +3,20 @@
 The steps of the image stages read with the fast models of Tesseract, which are enough to find letters and lines. A
 step of Recognition keeps the words it reads, so it reads with the best models, which are larger and slower and make
 fewer mistakes. Neither set knows the letters of the Russian spelling before 1918, so the language of such pages is
-the model ``orus``, which the project iskra_ocr of HSE University fine-tuned from the best Russian model on the
-newspaper Iskra of 1900 to 1905, released under the Apache License 2.0
+read with the model ``orus``, which the project iskra_ocr of HSE University fine-tuned from the best Russian model on
+the newspaper Iskra of 1900 to 1905, released under the Apache License 2.0
 (https://github.com/AButon-8/iskra_ocr). On its test pages it misreads 1.3 percent of the characters where the best
 Russian model misreads 9.5.
+
+``orus`` ships without a dictionary, so Tesseract settles every letter by its shape alone and reads a worn yat or
+i-decimal as another letter. The file a step downloads is ``orusd``, the recipe of the project ru-petr1708-OCR
+(https://github.com/slavenica/ru-petr1708-OCR, Apache License 2.0): the network, the characters and the recoder of
+``orus`` byte for byte, a word dictionary of the 1,425,045 forms of the Hunspell dictionary ru_petr1708 that ``orus``
+can write (https://github.com/slavenica/ru-petr1708-hunspell, MIT License), and the punctuation and number patterns of
+the best Russian model compiled again for the characters of ``orus``. On a page of a biography of Galileo printed in the
+old spelling it misreads 14 of 161 words where ``orus`` misreads 23, and on the validation words of iskra_ocr it
+misreads 6.7 percent of them where ``orus`` misreads 7.6. Tesseract compiles a dictionary only with its training
+tools, so the file is built once with them and attached to a release of this repository.
 """
 
 from typing import TYPE_CHECKING
@@ -20,10 +30,13 @@ if TYPE_CHECKING:
 BEST_FOLDER: str = 'tessdata_best'
 BEST_REVISION: str = 'e12c65a915945e4c28e237a9b52bc4a8f39a0cec'
 BEST_URL: str = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/{revision}/{language}{suffix}'
-PRE_REFORM_REVISION: str = '02f34dc42af9f78d022848e83e103b182c9af134'
-PRE_REFORM_URL: str = 'https://raw.githubusercontent.com/AButon-8/iskra_ocr/{revision}/{language}{suffix}'
-# The code of the language of the Russian spelling before 1918, which is the name of its file
+# The release of this repository the file of the Russian spelling before 1918 is attached to
+PRE_REFORM_RELEASE: str = 'models-orusd-1'
+PRE_REFORM_URL: str = 'https://github.com/akhmialeuski/BookReviver/releases/download/{release}/{language}{suffix}'
+# The code of the language of the Russian spelling before 1918 the pages are given in
 PRE_REFORM: str = 'orus'
+# The name of the file of that language with its dictionary, which is the code Tesseract is given
+PRE_REFORM_TRAINED: str = 'orusd'
 
 
 def _best(language: str, digest: str) -> TrainedData:
@@ -42,9 +55,9 @@ def _best(language: str, digest: str) -> TrainedData:
 
 TRAINED: dict[str, TrainedData] = {
     PRE_REFORM: TrainedData(
-        language=PRE_REFORM,
-        url=PRE_REFORM_URL.format(revision=PRE_REFORM_REVISION, language=PRE_REFORM, suffix=TRAINED_DATA_SUFFIX),
-        digest='cac59e7e4b8e29de87a1ab8c831c8abff5bfc4492f137adc3bd31ec9e8bf2a13',
+        language=PRE_REFORM_TRAINED,
+        url=PRE_REFORM_URL.format(release=PRE_REFORM_RELEASE, language=PRE_REFORM_TRAINED, suffix=TRAINED_DATA_SUFFIX),
+        digest='dfc764163525dd76709c61721b3773c17ba844b6f22e17714f5275885f6cee8b',
         folder=BEST_FOLDER,
     ),
     'rus': _best('rus', 'b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6'),
