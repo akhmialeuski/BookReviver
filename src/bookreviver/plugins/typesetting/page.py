@@ -1,7 +1,8 @@
 """Setting a page anew in type, line for line, from the text a step of Recognition read on it.
 
 ``typesetting.page`` reads the text the input version keeps, the lines of the page with their frames, and sets each
-line in its frame in the typeface the step chooses: justified when the printer justified it, else flush left or
+line in its frame in the typeface and the spelling the step chooses, as printed or modern, as ``spelled`` spells it:
+justified when the printer justified it, else flush left or
 centred, as ``PageSetter`` works out. The page keeps the size of its paper, so a book set this way keeps its pages,
 its lines, its line breaks and its page numbers, and the numbering of the paper book still names its pages.
 
@@ -45,6 +46,7 @@ from bookreviver.plugins.typesetting.faces import DEFAULT_TYPEFACE, FACES, Typef
 from bookreviver.plugins.typesetting.lines import PageSetter
 from bookreviver.plugins.typesetting.page_book import TYPE_SIZE, TypesetBook
 from bookreviver.plugins.typesetting.pictures import cut, leftover_regions
+from bookreviver.plugins.typesetting.spelling import DEFAULT_SPELLING, Spelling, spelled
 from bookreviver.plugins.typesetting.typst_page import PDF_FORMAT, PNG_FORMAT, TypstPage
 from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
 
@@ -77,6 +79,7 @@ class TypesetParams(Params):
 
     :ivar typeface: The typeface the lines are set in.
     :ivar type_size: Size of the body type in points, or 0 for the size the lines of the book fit.
+    :ivar spelling: The spelling the text is set in.
     :ivar pictures: Whether the set page shows what the page prints apart from its lines, as it is printed.
     """
 
@@ -92,6 +95,12 @@ class TypesetParams(Params):
         allow_inf_nan=False,
         title='Body type, pt',
         description='Zero takes the size the lines of the book fit. Notes and headings far from it keep their own.',
+    )
+    spelling: Annotated[Spelling, labelled(Spelling)] = Field(
+        default=DEFAULT_SPELLING,
+        title='Spelling',
+        description='Modern Russian sets the text as the reform of 1918 spells it, without the letters it took out of '
+        'the alphabet and without the hard sign that ends a word.',
     )
     pictures: bool = Field(
         default=True,
@@ -158,7 +167,7 @@ class PageTypesetting:
     :ivar params: The parameters of the step.
     :ivar image: The samples of the page, gray or in colour.
     :ivar gray: The page in gray samples.
-    :ivar lines: The lines of the text, their frames in the pixels of the image read.
+    :ivar lines: The lines of the text in the spelling of the step, their frames in the pixels of the image read.
     :ivar dpi: Pixels of the image read in an inch of the paper.
     :ivar typst: The typesetter of the page.
     """
@@ -177,7 +186,7 @@ class PageTypesetting:
         self.params = TypesetParams.model_validate(step_input.params)
         scale = step_input.scale
         read = PageText.from_data(json.loads(text.read_text(encoding='utf-8')))
-        self.lines = [evolve(line, box=line.box.scaled(scale)) for line in read.lines]
+        self.lines = spelled([evolve(line, box=line.box.scaled(scale)) for line in read.lines], self.params.spelling)
         self.image = read_samples(image)
         self.gray = (
             np.asarray(cv2.cvtColor(self.image, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
