@@ -96,7 +96,9 @@ test('a reader works through the stages of a book', async ({ page }) => {
   await test.step('the book opens on the stage it was left on, unless the stage cannot be worked on', async () => {
     const bookId = openBookId(page);
     // The place is written a second after the last move, and a stage without a processor is not worked on
-    await expect.poll(async () => (await readPlace(page, bookId)).place?.stage).toBe('proofreading');
+    await expect
+      .poll(async () => (await readPlace(page, bookId)).place?.stage)
+      .toBe('proofreading');
     await page.goto(bookPath);
     await expect(page.getByTestId('stage-screen')).toBeVisible();
     await expect(page).not.toHaveURL(/\/stages\/proofreading/);
