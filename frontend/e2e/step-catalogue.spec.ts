@@ -14,7 +14,6 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { STEP_TITLES } from './support/steps';
-import { withAnyNumber } from './support/texts';
 
 /**
  * The catalogue of steps and the window of the gear in the step bar, and the carrying of a shape over to other pages.
@@ -122,9 +121,7 @@ test('a step is added from the catalogue twice, removed in the window of the gea
     await page.getByTestId('steps-gear').click();
     await windowOfSteps.getByTestId('steps-reset').click();
     const confirmation = page.getByTestId('steps-reset-dialog');
-    await expect(confirmation).toContainText(
-      withAnyNumber((pages) => MESSAGES.workspace.steps.gear.reset.body(pages)),
-    );
+    await expect(confirmation).toContainText(MESSAGES.workspace.steps.gear.reset.body(0));
     await snap(page, 'reset-to-the-default-steps');
     await confirmation.getByTestId('steps-reset-confirm').click();
 

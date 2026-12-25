@@ -143,19 +143,32 @@ export async function createBook(page: Page, title: string): Promise<string> {
   return unique;
 }
 
+// The folder that writePagesFolder writes, whose name the book puts before the name of each of its files
+const PAGES_FOLDER = 'book';
+
+/** The name of the image of a page that writePagesFolder writes, numbered from one. */
+function pageFileName(number: number): string {
+  return `page-${String(number).padStart(2, '0')}.png`;
+}
+
+/** The name the book gives the image of a page from the folder of writePagesFolder, with the folder before it. */
+export function uploadedPageName(number: number): string {
+  return `${PAGES_FOLDER}/${pageFileName(number)}`;
+}
+
 /**
  * Write a folder of solid-colour page images, `page-01.png`, `page-02.png` and so on, and return its path.
  *
  * @param count Number of pages.
  */
 export async function writePagesFolder(count: number): Promise<string> {
-  const root = path.join(await mkdtemp(path.join(tmpdir(), 'bookreviver-')), 'book');
+  const root = path.join(await mkdtemp(path.join(tmpdir(), 'bookreviver-')), PAGES_FOLDER);
   await mkdir(root, { recursive: true });
   for (let number = 1; number <= count; number += 1) {
     // A colour of its own for every page, so the server does not take one for a duplicate of another
     const color = [(number * 37) % 256, (number * 91) % 256, (number * 53) % 256] as const;
     await writeFile(
-      path.join(root, `page-${String(number).padStart(2, '0')}.png`),
+      path.join(root, pageFileName(number)),
       solidPng(PAGE_SIZE, PAGE_SIZE + number, color),
     );
   }

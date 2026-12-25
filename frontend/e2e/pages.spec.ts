@@ -11,6 +11,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { MOVE_TAKEN } from './support/page-work';
 import { withAnyText } from './support/texts';
 
 /**
@@ -25,7 +26,6 @@ const PAGES = 5;
 const IMAGE_TIMEOUT_MS = 30_000;
 const SCENARIO_TIMEOUT_MS = 180_000;
 // The reason the server gives for a move it refused, which the scenario sends in its place
-const TAKEN = 'Another move took that place first.';
 
 /** The ids of the tiles of the grid in the order they stand. */
 async function tileOrder(page: Page): Promise<string[]> {
@@ -160,7 +160,7 @@ test('a reader arranges the pages of a book', async ({ page }) => {
           type: 'about:blank',
           title: 'Conflict',
           status: 409,
-          detail: TAKEN,
+          detail: MOVE_TAKEN,
         }),
       }),
     );
@@ -171,7 +171,7 @@ test('a reader arranges the pages of a book', async ({ page }) => {
         name: withAnyText((name) => MESSAGES.order.move.submit('after', name)),
       })
       .click();
-    await expect(page.getByRole('dialog')).toContainText(MESSAGES.pages.conflict(TAKEN));
+    await expect(page.getByRole('dialog')).toContainText(MESSAGES.pages.conflict(MOVE_TAKEN));
     await page.unroute('**/api/v1/books/*/pages/move');
     await page.getByRole('button', { name: MESSAGES.common.cancel }).click();
     await page.getByRole('button', { name: MESSAGES.workspace.grid.clear }).click();

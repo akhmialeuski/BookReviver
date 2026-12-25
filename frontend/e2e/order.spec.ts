@@ -11,6 +11,7 @@ import {
 } from './support/account';
 import { liftWithKeyboard } from './support/drag';
 import { test } from './support/fixtures';
+import { MOVE_TAKEN } from './support/page-work';
 import { withAnyText } from './support/texts';
 
 /**
@@ -24,7 +25,6 @@ const SCENARIO_TIMEOUT_MS = 180_000;
 const SAME_PLACE = 5;
 // The numbers that numbering from 10 gives the pages, and the reason the server gives for a move it refused
 const NEW_NUMBERS = ['10', '11', '12', '13', '14'];
-const TAKEN = 'Another move took that place first.';
 const tileTexts = MESSAGES.order.tile;
 const panelTexts = MESSAGES.order.panel;
 const dragTexts = MESSAGES.order.drag;
@@ -225,7 +225,7 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
           type: 'about:blank',
           title: 'Conflict',
           status: 409,
-          detail: TAKEN,
+          detail: MOVE_TAKEN,
         }),
       }),
     );
@@ -235,7 +235,7 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
     await page.keyboard.press('Space');
 
     const failure = page.getByTestId('move-error');
-    await expect(failure).toContainText(MESSAGES.pages.conflict(TAKEN));
+    await expect(failure).toContainText(MESSAGES.pages.conflict(MOVE_TAKEN));
     await expect.poll(() => tileIds(page)).toEqual(before);
     await page.unroute('**/api/v1/books/*/pages/move');
     await page.getByRole('button', { name: MESSAGES.order.grid.dismiss }).click();

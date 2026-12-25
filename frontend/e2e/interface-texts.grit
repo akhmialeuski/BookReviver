@@ -1,6 +1,8 @@
-// A scenario names a text of the interface by its message in MESSAGES and a text the server sends by a named
-// constant, so that a changed caption changes no spec. This rule finds a text written in place where a spec reads
-// what the page shows. Biome's GritQL matches several node kinds only through `any`, so every kind is written out.
+// A scenario names a text of the interface by its message in MESSAGES and a text the server sends or the scenario
+// writes by a named constant, so that a changed caption changes no spec. This rule finds a text written in place where
+// a spec reads what the page shows: a literal, a template or a pattern with words of its own, alone, joined to another
+// value, or in an array or a branch. A pattern of a message the scenario cannot fill comes from e2e/support/texts.ts.
+// Biome's GritQL matches several node kinds only through `any`, so every kind is written out.
 language js
 
 or {
@@ -14,53 +16,167 @@ or {
       `toHaveText`,
       `toContainText`,
       `toHaveAccessibleName`,
-      `toHaveAccessibleDescription`
+      `toHaveAccessibleDescription`,
+      `toHaveAccessibleErrorMessage`,
+      `toHaveTitle`
     },
     $text <: any {
       JsStringLiteralExpression(),
       JsRegexLiteralExpression(),
-      JsTemplateExpression(),
-      JsNewExpression(),
+      JsTemplateExpression(elements=some JsTemplateChunkElement()),
+      JsNewExpression(arguments=JsCallArguments(args=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement())
+      })),
+      JsBinaryExpression(left=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsBinaryExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsParenthesizedExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      TsAsExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
       JsConditionalExpression(consequent=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsConditionalExpression(alternate=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsLogicalExpression(right=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsArrayExpression(elements=some any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        })),
+        JsBinaryExpression(left=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsBinaryExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsParenthesizedExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        TsAsExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
         JsConditionalExpression(consequent=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsConditionalExpression(alternate=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsLogicalExpression(right=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         })
       })
     },
@@ -76,53 +192,167 @@ or {
       `toHaveText`,
       `toContainText`,
       `toHaveAccessibleName`,
-      `toHaveAccessibleDescription`
+      `toHaveAccessibleDescription`,
+      `toHaveAccessibleErrorMessage`,
+      `toHaveTitle`
     },
     $text <: any {
       JsStringLiteralExpression(),
       JsRegexLiteralExpression(),
-      JsTemplateExpression(),
-      JsNewExpression(),
+      JsTemplateExpression(elements=some JsTemplateChunkElement()),
+      JsNewExpression(arguments=JsCallArguments(args=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement())
+      })),
+      JsBinaryExpression(left=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsBinaryExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsParenthesizedExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      TsAsExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
       JsConditionalExpression(consequent=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsConditionalExpression(alternate=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsLogicalExpression(right=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsArrayExpression(elements=some any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        })),
+        JsBinaryExpression(left=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsBinaryExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsParenthesizedExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        TsAsExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
         JsConditionalExpression(consequent=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsConditionalExpression(alternate=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsLogicalExpression(right=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         })
       })
     },
@@ -133,48 +363,324 @@ or {
     $text <: any {
       JsStringLiteralExpression(),
       JsRegexLiteralExpression(),
-      JsTemplateExpression(),
-      JsNewExpression(),
+      JsTemplateExpression(elements=some JsTemplateChunkElement()),
+      JsNewExpression(arguments=JsCallArguments(args=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement())
+      })),
+      JsBinaryExpression(left=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsBinaryExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsParenthesizedExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      TsAsExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
       JsConditionalExpression(consequent=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsConditionalExpression(alternate=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsLogicalExpression(right=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsArrayExpression(elements=some any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        })),
+        JsBinaryExpression(left=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsBinaryExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsParenthesizedExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        TsAsExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
         JsConditionalExpression(consequent=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsConditionalExpression(alternate=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsLogicalExpression(right=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        })
+      })
+    },
+    register_diagnostic(span=$text, message="A spec takes the texts of the interface from MESSAGES, and test data from a named constant.")
+  },
+  `$owner.selectOption($options)` where {
+    $options <: contains `label: $text`,
+    $text <: any {
+      JsStringLiteralExpression(),
+      JsRegexLiteralExpression(),
+      JsTemplateExpression(elements=some JsTemplateChunkElement()),
+      JsNewExpression(arguments=JsCallArguments(args=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement())
+      })),
+      JsBinaryExpression(left=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsBinaryExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsParenthesizedExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      TsAsExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsConditionalExpression(consequent=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsConditionalExpression(alternate=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsLogicalExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsArrayExpression(elements=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        })),
+        JsBinaryExpression(left=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsBinaryExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsParenthesizedExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        TsAsExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsConditionalExpression(consequent=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsConditionalExpression(alternate=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsLogicalExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         })
       })
     },
@@ -183,54 +689,169 @@ or {
   `$owner.toHaveAttribute($attribute, $text)` where {
     $attribute <: or {
       `'aria-label'`,
+      `'aria-description'`,
+      `'aria-valuetext'`,
       `'title'`,
-      `'placeholder'`
+      `'placeholder'`,
+      `'alt'`
     },
     $text <: any {
       JsStringLiteralExpression(),
       JsRegexLiteralExpression(),
-      JsTemplateExpression(),
-      JsNewExpression(),
+      JsTemplateExpression(elements=some JsTemplateChunkElement()),
+      JsNewExpression(arguments=JsCallArguments(args=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement())
+      })),
+      JsBinaryExpression(left=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsBinaryExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsParenthesizedExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      TsAsExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
       JsConditionalExpression(consequent=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsConditionalExpression(alternate=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsLogicalExpression(right=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsArrayExpression(elements=some any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        })),
+        JsBinaryExpression(left=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsBinaryExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsParenthesizedExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        TsAsExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
         JsConditionalExpression(consequent=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsConditionalExpression(alternate=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsLogicalExpression(right=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         })
       })
     },
@@ -240,48 +861,160 @@ or {
     $text <: any {
       JsStringLiteralExpression(),
       JsRegexLiteralExpression(),
-      JsTemplateExpression(),
-      JsNewExpression(),
+      JsTemplateExpression(elements=some JsTemplateChunkElement()),
+      JsNewExpression(arguments=JsCallArguments(args=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement())
+      })),
+      JsBinaryExpression(left=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsBinaryExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsParenthesizedExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      TsAsExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
       JsConditionalExpression(consequent=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsConditionalExpression(alternate=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsLogicalExpression(right=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsArrayExpression(elements=some any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        })),
+        JsBinaryExpression(left=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsBinaryExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsParenthesizedExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        TsAsExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
         JsConditionalExpression(consequent=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsConditionalExpression(alternate=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsLogicalExpression(right=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         })
       })
     },
@@ -291,48 +1024,160 @@ or {
     $text <: any {
       JsStringLiteralExpression(),
       JsRegexLiteralExpression(),
-      JsTemplateExpression(),
-      JsNewExpression(),
+      JsTemplateExpression(elements=some JsTemplateChunkElement()),
+      JsNewExpression(arguments=JsCallArguments(args=some any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement())
+      })),
+      JsBinaryExpression(left=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsBinaryExpression(right=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      JsParenthesizedExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
+      TsAsExpression(expression=any {
+        JsStringLiteralExpression(),
+        JsRegexLiteralExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
+      }),
       JsConditionalExpression(consequent=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsConditionalExpression(alternate=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsLogicalExpression(right=any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression()
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        }))
       }),
       JsArrayExpression(elements=some any {
         JsStringLiteralExpression(),
         JsRegexLiteralExpression(),
-        JsTemplateExpression(),
-        JsNewExpression(),
+        JsTemplateExpression(elements=some JsTemplateChunkElement()),
+        JsNewExpression(arguments=JsCallArguments(args=some any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement())
+        })),
+        JsBinaryExpression(left=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsBinaryExpression(right=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        JsParenthesizedExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
+        TsAsExpression(expression=any {
+          JsStringLiteralExpression(),
+          JsRegexLiteralExpression(),
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
+        }),
         JsConditionalExpression(consequent=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsConditionalExpression(alternate=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         }),
         JsLogicalExpression(right=any {
           JsStringLiteralExpression(),
           JsRegexLiteralExpression(),
-          JsTemplateExpression(),
-          JsNewExpression()
+          JsTemplateExpression(elements=some JsTemplateChunkElement()),
+          JsNewExpression(arguments=JsCallArguments(args=some any {
+            JsStringLiteralExpression(),
+            JsRegexLiteralExpression(),
+            JsTemplateExpression(elements=some JsTemplateChunkElement())
+          }))
         })
       })
     },

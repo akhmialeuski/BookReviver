@@ -39,7 +39,7 @@ export async function liftAndMoveUp(
   };
 
   await windowStepOf(page, processor)
-    .getByRole('button', { name: MESSAGES.processing.steps.move(titleAt(0)) })
+    .getByRole('button', { name: MESSAGES.processing.steps.move(titleAt(0)), exact: true })
     .focus();
   const lifted = drag.over(titleAt(0));
   await liftWithKeyboard(page, page.getByRole('status').filter({ hasText: lifted }), lifted);

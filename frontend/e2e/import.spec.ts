@@ -6,6 +6,7 @@ import {
   createBook,
   openImportStage,
   openLibrary,
+  uploadedPageName,
   uploadFolder,
   writePagesFolder,
 } from './support/account';
@@ -19,10 +20,10 @@ import { withAnyText } from './support/texts';
  */
 
 const FILES = 4;
-// The files of the folder the scenario uploads, by the names the writer of the folder gives them
-const FIRST_FILE = 'book/page-01.png';
-const THIRD_FILE = 'book/page-03.png';
-const FILE_NAMES = [FIRST_FILE, 'book/page-02.png', THIRD_FILE, 'book/page-04.png'];
+// The files of the folder the scenario uploads, by the names the book gives them
+const FILE_NAMES = Array.from({ length: FILES }, (_, index) => uploadedPageName(index + 1));
+const FIRST_FILE = uploadedPageName(1);
+const THIRD_FILE = uploadedPageName(3);
 
 test('the Import stage lists the files, opens their scans and leads on to Order', async ({
   page,

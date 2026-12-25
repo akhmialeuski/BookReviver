@@ -145,7 +145,7 @@ test('a reader uploads a folder and sees the book with its pages', async ({ page
     const skipped = page.getByTestId('skipped-files');
     await expect(skipped).toContainText(inFolder(FIRST_VOLUME, THUMBNAILS));
     await expect(skipped).toContainText(inFolder(FIRST_VOLUME, RESOURCE_FORK));
-    await expect(skipped).toContainText(MESSAGES.importJob.reasons['system-file']);
+    await expect(skipped).toContainText(MESSAGES.upload.skipped.reasons['system-file']);
     await expect(skipped).toContainText(inFolder(SECOND_VOLUME, NOTES));
     await expect(skipped).toContainText(MESSAGES.upload.skipped.reasons['unsupported-type']);
   });

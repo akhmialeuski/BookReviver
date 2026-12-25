@@ -74,7 +74,7 @@ test('a reader who forgot the password resets it from the mailed link', async ({
     await page.getByLabel(MESSAGES.auth.fields.email).fill(email);
     await page.getByLabel(MESSAGES.auth.fields.password).fill(PASSWORD);
     await page.getByRole('button', { name: MESSAGES.auth.register.submit }).click();
-    await expect(page.getByText(MESSAGES.auth.forgotPassword.doneTitle)).toBeVisible();
+    await expect(page.getByText(MESSAGES.auth.register.doneTitle)).toBeVisible();
     await page.goto(await mailedPath(email, 'verify-email'));
     await expect(page.getByText(MESSAGES.auth.verify.done)).toBeVisible();
   });

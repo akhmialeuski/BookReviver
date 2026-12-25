@@ -8,6 +8,9 @@ import { openBookId, waitForIdleJobs } from './account';
  * page changes for a step, the manual edits, and the history of a step on a page.
  */
 
+/** Why the server refuses a move of pages in the scenarios that answer for it, as the detail of its problem. */
+export const MOVE_TAKEN = 'Another move took that place first.';
+
 const FIELD = 'max_angle';
 const ANGLE_OF_THE_EDIT = 1.5;
 
