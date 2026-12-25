@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { FigureState, PageSchema, ScanSchema } from '@/api';
+import type { FigureState, PageSchema, PageVersionSchema, ScanSchema } from '@/api';
 import type { EditorScene } from '@/features/editors/scene';
 import type { PageResult } from '@/features/processing/results';
 import type { Geometry, RectShape, Size } from '@/features/processing/shapes';
@@ -28,12 +28,19 @@ export type Picture = (typeof Picture)[keyof typeof Picture];
 
 /** The open page and the pages around it in the strip. */
 export interface PageContext {
+  /** The book the open page belongs to. */
+  bookId: string;
   current: StripItem;
   items: readonly StripItem[];
   /** The scan the open page was cut from, or null for a page without one. */
   scan: ScanSchema | null;
   /** What the step of the editor found on the open page, or null when it has not run. */
   result: PageResult | null;
+  /**
+   * The version the step of the editor made on the open page, or null when it has not run. An editor that shows what the
+   * step read, such as the text of the lines of Proofreading, finds it by the input of this version.
+   */
+  made: PageVersionSchema | null;
   /** The key of the processor of the step the editor sets. */
   processorKey: string;
   /** Whether the step finds the blocks of the page in reading order, which the editor of regions draws. */
@@ -74,6 +81,7 @@ export interface CanvasProps<S> {
 /** What the part of an editor in the panel gets. */
 export interface PanelProps<S> {
   shape: S;
+  context: PageContext;
   /** The key of the processor of the step the editor sets. */
   processorKey: string;
   /** The settings of the step the editor sets, as the recipe saved them. */
@@ -92,6 +100,11 @@ export interface EditorDefinition<S> {
   alwaysOn: boolean;
   /** Whether the editor is offered only once its step has run on the page, since it starts from what the step found. */
   needsResult: boolean;
+  /**
+   * Whether an edit can be carried over to other pages; absent for an editor whose shape fits any page of the kind, and
+   * false for one whose edit is about the lines of one page, such as the corrections of Proofreading.
+   */
+  carries?: boolean;
   /** The page the edit belongs to, which is not always the open one. */
   owner: (context: PageContext) => PageSchema;
   /** The size of the picture in the pixels of the edit, or null for the picture's own. */
@@ -140,6 +153,7 @@ export interface GeometryCanvasProps {
 /** What the part of a registered editor in the panel gets. */
 export interface GeometryPanelProps {
   geometry: Geometry;
+  context: PageContext;
   processorKey: string;
   params: Readonly<Record<string, unknown>>;
   size: Size | null;
@@ -152,6 +166,8 @@ export interface RegisteredEditor {
   picture: Picture;
   alwaysOn: boolean;
   needsResult: boolean;
+  /** Whether an edit can be carried over to other pages. */
+  carries: boolean;
   owner: (context: PageContext) => PageSchema;
   size: (context: PageContext) => Size | null;
   runsAfterEdit: (context: PageContext) => boolean;

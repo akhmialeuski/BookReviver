@@ -9,9 +9,10 @@ import {
 } from '@/features/processing/shapes';
 
 /**
- * The text a step of Recognition read on a page, as the file its version points at holds it: the lines in reading order,
- * each with its frame in the pixels of the full image of the version and its words, and how much the step doubts each
- * word.
+ * The text a step of a stage of the text keeps on a page, as the file its version points at holds it: the lines in
+ * reading order, each with its frame in the pixels of the full image of the version and its words, and how much the step
+ * doubts each word. Recognition reads the text, and Proofreading adds to a line what a model suggests it says and whether
+ * a person has checked it.
  *
  * The step judges the doubt of a word from the limits of its own settings, so the interface marks a word by its doubt
  * and never by its confidence.
@@ -44,6 +45,10 @@ export interface ReadLine {
   /** The frame of the line in the pixels of the full image of the version. */
   box: RectShape;
   words: ReadWord[];
+  /** What a model suggests the line says, or null when no model was asked or it read the line as the step did. */
+  suggestion: string | null;
+  /** Whether a person has corrected the line or confirmed it as read. */
+  checked: boolean;
 }
 
 /** The text of a page. */
@@ -95,7 +100,8 @@ function lineOf(value: unknown): ReadLine | null {
     return null;
   }
   const words = record.words.map(wordOf).filter((word) => word !== null);
-  return { block, box, words };
+  const suggestion = typeof record.suggestion === 'string' ? record.suggestion : null;
+  return { block, box, words, suggestion, checked: record.checked === true };
 }
 
 /**
@@ -133,6 +139,22 @@ export function placedWords(line: ReadLine): { word: ReadWord; start: number }[]
     start += word.text.length + WORD_SEPARATOR.length;
     return placed;
   });
+}
+
+/** Give the text of a line, its words as the backend joins them. */
+export function lineTextOf(line: ReadLine): string {
+  return line.words.map((word) => word.text).join(WORD_SEPARATOR);
+}
+
+/**
+ * Tell whether a line waits for a person: it is not checked, and the step doubts one of its words or a model suggests
+ * another text for it, as `ReadLine.waits` of the backend decides.
+ */
+export function waitsOf(line: ReadLine): boolean {
+  return (
+    !line.checked &&
+    (line.suggestion !== null || line.words.some((word) => word.doubt !== WordDoubt.Sure))
+  );
 }
 
 /** Count the lines of a page and the words the step doubts. */

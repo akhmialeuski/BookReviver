@@ -39,6 +39,8 @@ export interface EditorSession {
   choose: (stepKey: string) => void;
   /** Whether the page has a manual edit saved for the step that is shown. */
   hasEdit: boolean;
+  /** Whether the edit of the step can be carried over to other pages, which an edit made for one page cannot. */
+  carries: boolean;
   /** Whether a change is being saved or the page is waiting to be run again. */
   busy: boolean;
   /** Why the last change could not be saved or run, or null. */

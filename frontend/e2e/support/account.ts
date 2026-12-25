@@ -332,7 +332,7 @@ export function openBookId(page: Page): string {
 /** A recipe of a stage as the API gives it: the kind of page it is for, its steps and what is wrong with their order. */
 export interface StoredRecipe {
   kind: string;
-  steps: { processor_key: string; step_id: string }[];
+  steps: { processor_key: string; step_id: string; enabled: boolean }[];
   order_issues: { kind: string; processor_key: string }[];
 }
 

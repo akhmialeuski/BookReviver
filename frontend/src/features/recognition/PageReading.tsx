@@ -1,11 +1,11 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import type { PageVersionSchema } from '@/api';
+import { LineHighlight } from '@/features/editors/LineHighlight';
 import type { EditorScene } from '@/features/editors/scene';
-import { LineHighlight } from '@/features/recognition/LineHighlight';
-import { usePageText } from '@/features/recognition/queries';
+import { type PageText, textSizeOf } from '@/features/processing/text';
+import { usePageText } from '@/features/processing/textQueries';
 import { TextPanel } from '@/features/recognition/TextPanel';
-import { type PageText, textSizeOf } from '@/features/recognition/text';
 
 /**
  * The text of the open page beside the page, for a result that holds the text a step read.

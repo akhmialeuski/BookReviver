@@ -531,6 +531,8 @@ export const MESSAGES = {
       'few-lines': 'Check: too few lines of text to tell how the page is bent',
       'high-residual': 'Check: the lines are still bent after dewarping',
       'loose-lines': 'Check: some lines were too short to fill their width',
+      'unchecked-lines': 'Check: some lines wait for a person to read them',
+      'stale-corrections': 'Check: a correction lost its line when the page was read again',
     } satisfies Record<ReviewReason, string>,
   },
   viewer: {
@@ -1628,6 +1630,10 @@ export const MESSAGES = {
           'The lines of this page are still bent after dewarping, so the result may be off.',
         'loose-lines':
           'Some lines were too short to fill the width they were printed in, so they were set to the left instead of justified.',
+        'unchecked-lines':
+          'Some lines hold a word the reading doubts or a text a model suggests, and no person has checked them yet.',
+        'stale-corrections':
+          'The page was read again, and a line you corrected now reads otherwise, so your correction was left out.',
       },
       reviewHint: 'Set it by hand in the page editor, or change the settings and preview again.',
       stoppedAt: (title: string) =>
@@ -1714,6 +1720,8 @@ export const MESSAGES = {
             `${zones} ${pluralize(zones, 'region', 'regions')}`,
             ...(strokes > 0 ? [`${strokes} paper ${pluralize(strokes, 'stroke', 'strokes')}`] : []),
           ].join(', '),
+        proof: (corrections: number) =>
+          `${corrections} ${pluralize(corrections, 'line', 'lines')} corrected or confirmed by hand`,
         unknown: 'Set by hand',
       },
       failed: 'The history of this page could not be read.',
@@ -1924,6 +1932,34 @@ export const MESSAGES = {
         `${mode === 'add' ? 'Picture' : 'Not a picture'} ${index}`,
       deleteZone: (name: string) => `Delete ${name}`,
     },
+    proof: {
+      loading: 'Reading the lines…',
+      failed: 'The lines of this page could not be read.',
+      empty: 'No text was read on this page.',
+      allChecked:
+        'No line of this page waits. Pick a line on the page or in the list to change it.',
+      counts: (waiting: number, checked: number, lines: number) =>
+        `${waiting} to check · ${checked} checked · ${lines} ${pluralize(lines, 'line', 'lines')}`,
+      previous: 'Previous line to check',
+      next: 'Next line to check',
+      line: (number: number) => `Line ${number}`,
+      states: { checked: 'Checked', waiting: 'To check', sure: 'Read for certain' },
+      read: 'As read',
+      suggested: 'Suggested by the model',
+      given: 'Your text',
+      removed: 'Removed from the text',
+      text: 'Text of the line',
+      textHint:
+        'Type the line as the page prints it, in its own spelling, and press Enter. The field starts with the suggestion, so Enter accepts it. Alt and an arrow go to the line to check above or below. An empty line is removed from the text.',
+      save: 'Save',
+      accept: 'Accept the suggestion',
+      keep: 'Keep as read',
+      takeBack: 'Take back',
+      lines: 'Lines of the page',
+      stale: (count: number) =>
+        `${count} ${pluralize(count, 'correction', 'corrections')} lost ${pluralize(count, 'its line', 'their lines')} when the page was read again`,
+      dropStale: 'Drop',
+    },
     brush: {
       name: 'Eraser brush',
       size: 'Brush size',
@@ -1945,6 +1981,7 @@ export const MESSAGES = {
         regions: 'Picture zones',
         'brush-mask': 'Eraser',
         'content-box': 'Content box',
+        proof: 'Lines',
       },
       auto: 'auto',
       manual: 'by hand',
@@ -1961,5 +1998,7 @@ export const MESSAGES = {
     line: (number: number) => `Line ${number}`,
     confidence: (percent: number) => `Confidence ${percent}%`,
     hint: 'Click a line to light it up on the page, or click a line on the page.',
+    checked: 'Checked by a person',
+    suggested: (suggestion: string) => `A model suggests: ${suggestion}`,
   },
 } as const;

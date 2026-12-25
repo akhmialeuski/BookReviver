@@ -17,6 +17,7 @@ function session(overrides: Partial<EditorSession> = {}): EditorSession {
     steps: [],
     choose: vi.fn(),
     hasEdit: false,
+    carries: true,
     busy: false,
     error: null,
     open: vi.fn(),

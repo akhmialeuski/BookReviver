@@ -487,17 +487,6 @@ test('a reader reads the changes and the results of a step in one timeline that 
     await expect(history.getByTestId('page-history-clear')).toHaveCount(1);
   });
 
-  await test.step('a stage that cannot be worked in yet shows the section grey, with the reason', async () => {
-    await page.goto(`${bookPath}/stages/proofreading`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Proofreading');
-    await expect(page.getByTestId('stage-panel')).toContainText('Soon');
-    await expect(history).toHaveAttribute('aria-disabled', 'true');
-    await expect(history.getByTestId('page-history-reason')).toContainText(
-      'keeps no history of its pages',
-    );
-    await expect(area.locator(':scope > *').last()).toHaveAttribute('data-testid', 'page-history');
-  });
-
   await test.step('Import and Order show the same section grey, with the reason that they keep no history', async () => {
     await openImportStage(page);
     await expect(history).toHaveAttribute('aria-disabled', 'true');

@@ -164,6 +164,24 @@ export interface BrushShape {
  */
 export type ContentBoxShape = RectShape;
 
+/**
+ * The text a person gave one line of the page in Proofreading. The line is named by its place and by the text it was
+ * read as, so the server finds it again after Recognition reads the page once more, and an empty text removes the line.
+ */
+export interface LineCorrectionShape {
+  /** The place of the line among the lines of the page, from 0. */
+  line: number;
+  /** The text of the line as the step before read it. */
+  read: string;
+  /** The text the person gave the line, which is the read text for a line they confirmed. */
+  text: string;
+}
+
+/** What a person corrected or confirmed in the lines of a page, in the order the corrections take their lines. */
+export interface TextCorrectionsShape {
+  corrections: LineCorrectionShape[];
+}
+
 /** The shape of each editor that has a component, by the name of its kind. */
 export interface EditorShapes {
   line: LineShape;
@@ -175,6 +193,7 @@ export interface EditorShapes {
   regions: RegionsShape;
   'brush-mask': BrushShape;
   'content-box': ContentBoxShape;
+  proof: TextCorrectionsShape;
 }
 
 /** The kinds of editor that have a component. */
@@ -432,6 +451,40 @@ export function writeBrush(brush: BrushShape): Geometry {
       radius: stroke.radius,
       points: stroke.points.map((point) => ({ x: point.x, y: point.y })),
     })),
+  };
+}
+
+/** Read the corrections of the lines of an edit, or null when the geometry holds no list of them or one that does not fit. */
+export function readTextCorrections(geometry: Geometry | null): TextCorrectionsShape | null {
+  const stored = geometry?.corrections;
+  if (!Array.isArray(stored)) {
+    return null;
+  }
+  const corrections: LineCorrectionShape[] = [];
+  for (const entry of stored) {
+    const record = recordOf(entry);
+    const line = numberOf(record?.line);
+    const read = record?.read;
+    const text = record?.text;
+    if (
+      line === null ||
+      !Number.isInteger(line) ||
+      line < 0 ||
+      typeof read !== 'string' ||
+      read.length === 0 ||
+      typeof text !== 'string'
+    ) {
+      return null;
+    }
+    corrections.push({ line, read, text });
+  }
+  return { corrections };
+}
+
+/** Write the corrections of the lines the way the server reads them. */
+export function writeTextCorrections(shape: TextCorrectionsShape): Geometry {
+  return {
+    corrections: shape.corrections.map(({ line, read, text }) => ({ line, read, text })),
   };
 }
 

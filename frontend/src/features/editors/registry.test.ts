@@ -19,6 +19,7 @@ import type { EditableKind, Geometry } from '@/features/processing/shapes';
 
 describe('hasEditor', () => {
   it.each([
+    'proof',
     'line',
     'rotation',
     'split',
@@ -47,6 +48,8 @@ describe('editorOf', () => {
       result: null,
       processorKey: 'geometry.normalize',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: null,
     };
 
@@ -72,6 +75,8 @@ describe('editorOf', () => {
       result,
       processorKey: 'geometry.normalize',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: null,
     };
 
@@ -96,6 +101,9 @@ describe('editorOf', () => {
 
   it('keeps the split line open on its stage and the rotation behind Set by hand', () => {
     expect(editorOf('line').alwaysOn).toBe(true);
+    expect(editorOf('proof').alwaysOn).toBe(true);
+    expect(editorOf('proof').needsResult).toBe(true);
+    expect(editorOf('proof').picture).toBe(Picture.Input);
     expect(editorOf('rotation').alwaysOn).toBe(false);
   });
 
@@ -108,6 +116,8 @@ describe('editorOf', () => {
       result: null,
       processorKey: 'geometry.deskew',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: null,
     };
 
@@ -129,6 +139,8 @@ describe('editorOf', () => {
       result: null,
       processorKey: 'split.auto',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: null,
     };
 
@@ -147,6 +159,8 @@ describe('editorOf', () => {
       result: null,
       processorKey: 'split.auto',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: null,
     };
 
@@ -185,6 +199,8 @@ describe('editorOf', () => {
       result,
       processorKey: 'geometry.crop',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: null,
       size: sourceSize(result),
     };
@@ -213,6 +229,8 @@ describe('editorOf', () => {
       result: null,
       processorKey: 'geometry.crop',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: { width: 1000, height: 2000 },
     };
     const size = editorOf('rect').size(context);
@@ -257,6 +275,8 @@ describe('editorOf', () => {
       result,
       processorKey: 'geometry.dewarp',
       readingOrder: false,
+      bookId: 'b',
+      made: null,
       pictureSize: null,
       size: sourceSize(result),
     };
@@ -282,6 +302,8 @@ describe('the editors of the cleanup', () => {
     result,
     processorKey: 'cleanup.binarize',
     readingOrder: false,
+    bookId: 'b',
+    made: null,
     pictureSize: null,
     size: sourceSize(result),
   };
@@ -429,6 +451,7 @@ describe('describeEdit', () => {
     regions: { zones: [zone] },
     'brush-mask': { strokes: [{ radius: 5, points: [corner] }] },
     'content-box': frame,
+    proof: { corrections: [{ line: 0, read: 'городе', text: 'городѣ' }] },
   };
   const UNKNOWN = 'Set by hand';
 

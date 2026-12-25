@@ -19,6 +19,7 @@ _DOWNLOAD = threading.Lock()
 DOWNLOAD_TIMEOUT_S = 120.0
 NOT_CONFIGURED: str = 'A step that runs a model needs the models directory of the settings, which it was not given.'
 PROVIDERS: tuple[str, ...] = ('CPUExecutionProvider',)
+UNKNOWN_MODEL: str = 'The step {key} has no model {name}.'
 
 
 def install_model(target: Path, url: str, digest: str) -> None:
