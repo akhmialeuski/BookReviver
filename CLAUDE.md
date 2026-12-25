@@ -19,8 +19,10 @@ uv run bookreviver-migrate split-shared-database  # once: the shared bookreviver
 uv run bookreviver-migrate move-book-directories  # once: data/storage/projects/ to data/storage/books/
 uv run pytest -m unit                    # the unit tests alone, which run in memory
 uv run pytest tests/contract             # port contracts, run against every adapter of the port
-uv run pytest --testmon                  # only the tests that reach code changed since the last such run, the first
-                                         # run records them all; CI and the crap gate still run every test
+uv run pytest --testmon                  # a quick check: only the tests that reach Python changed since the last such
+                                         # run, the first records them all. It misses data files, templates, settings
+                                         # and code run only in the step processes, and -m, -k or a test id turn it off,
+                                         # so every test still runs before a push, as CI and the crap gate run them
 uv run lint-imports                      # the layer contracts on their own
 uv run bookreviver-openapi               # write docs/openapi.json again after a route or a schema changes
 uv run bookreviver-models                # download the models of every processor into data/models, which the
@@ -37,8 +39,9 @@ npm --prefix frontend run generate       # frontend/src/api again, after docs/op
 npm --prefix frontend run check          # Biome, tsc and Vitest
 npm --prefix frontend run test -- --changed  # Vitest on the files changed since HEAD and the tests that import them
 npm --prefix frontend run e2e            # builds, then Playwright, each worker against a backend of its own
-npm --prefix frontend run e2e -- --only-changed  # the specs changed since HEAD and those importing a changed helper,
-                                         # not the specs of changed application code```
+npm --prefix frontend run e2e -- --only-changed  # the specs changed since HEAD and those importing a changed module,
+                                         # not the specs of the backend or of interface code no spec imports
+```
 
 ## Reuse before writing
 
