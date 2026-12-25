@@ -1,25 +1,37 @@
 """Tests for the order of the image stages of a book: what each stage reads in it, and what setting it does."""
 
+import itertools
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
+from PIL import Image
 
 from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import InvalidParametersError
+from bookreviver.domain.geometry import LayoutRegion, Rect, Regions
 from bookreviver.domain.jobs import StageRun
+from bookreviver.domain.layout import BlockKind
+from bookreviver.domain.page_steps import NewPageEdit
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.processors import OrderRuleKind, StageRule
-from bookreviver.domain.recipes import RecipeDraft, Step
+from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageOrder, StageState, StaleReason
+from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.background.paper import Paper
+from bookreviver.plugins.cleanup.binarize import MIXED_WITH_LAYOUT_PICTURES, Binarize
+from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.builders.domain import SPLIT_NONE, open_for
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import ProcessingKit
-from tests.harness.builders.spreads import run_stage
+from tests.harness.builders.spreads import book_of, head_of, run_stage, use_recipe
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, CleanupProcessor, FakeProcessor
+from tests.harness.images.samples import png_bytes
 
 if TYPE_CHECKING:
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
@@ -43,6 +55,13 @@ BACKGROUND_FIRST: StageOrder = StageOrder((Stage.BACKGROUND, Stage.LAYOUT, Stage
 CLEANUP_FIRST: StageOrder = StageOrder((Stage.CLEANUP, Stage.LAYOUT, Stage.BACKGROUND))
 CLEANUP_SECOND: StageOrder = StageOrder((Stage.LAYOUT, Stage.CLEANUP, Stage.BACKGROUND))
 IMAGE_STAGES: tuple[Stage, ...] = (Stage.GEOMETRY, *Stage.movable())
+# A blank sheet with one line of print, and a picture that Layout marks where the paper is blank, so that only Layout
+# can have put it there
+SHEET_SIZE: tuple[int, int] = (480, 320)
+PAPER_TONE: int = 250
+INK_TONE: int = 20
+PRINT_LINE = np.s_[300:310, 40:280]
+DRAWN_PICTURE: LayoutRegion = LayoutRegion(kind=BlockKind.PICTURE, rect=Rect(left=60, top=100, width=200, height=100))
 
 
 class LayoutProcessor(FakeProcessor):
@@ -288,3 +307,59 @@ class TestStageOrder:
         actor, book_id, _ = await ran_image_stages(fx_stages_kit, READS_NOTHING)
         changed = await fx_stages_kit.stage_ordering().change(open_for(actor, book_id), CLEANUP_FIRST)
         assert changed.order == CLEANUP_FIRST
+
+
+class TestLayoutPicturesReachCleanup:
+    """A mixed cleanup after Layout keeps in tones the pictures of Layout, whichever stage stands between them."""
+
+    @pytest.mark.parametrize('order', [StageOrder(), CLEANUP_SECOND], ids=['background-between', 'cleanup-next'])
+    async def test_mixed_cleanup_reads_the_pictures_of_layout(
+        self, fx_cv_kit: ProcessingKit, fx_open_book: BookOpener, order: StageOrder
+    ) -> None:
+        """Verify the picture Layout was given by hand reaches a mixed binarization in both orders.
+
+        Every stage runs first in the default order, so that a run in another order finds a version of each stage and
+        reads the stage before it in the order of the book only if the engine follows that order.
+
+        :param fx_cv_kit: The services over the real processors.
+        :type fx_cv_kit: ProcessingKit
+        :param fx_open_book: Open a book for edits.
+        :type fx_open_book: BookOpener
+        :param order: The order of the image stages of the book.
+        :type order: StageOrder
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        scan = np.full(SHEET_SIZE, PAPER_TONE, dtype=np.uint8)
+        scan[PRINT_LINE] = INK_TONE
+        await fx_cv_kit.seed_scan_page(book_id, image=png_bytes(Image.fromarray(scan)))
+
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_NONE.key)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+        (page,) = await book_of(book_id, databases=fx_cv_kit.databases)
+
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.LAYOUT, Layout.spec.key)
+        key = await fx_cv_kit.edit_key(book_id, page, Stage.LAYOUT, Layout.spec.key)
+        drawn = NewPageEdit(kind=Regions.editor, geometry=Regions(zones=(), blocks=(DRAWN_PICTURE,)))
+        await fx_cv_kit.edits().save(fx_open_book(actor, book_id), address_of(key), drawn, None)
+
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.BACKGROUND, Paper.spec.key)
+        mixed = Step(processor_key=Binarize.spec.key, params=dict(MIXED_WITH_LAYOUT_PICTURES))
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.CLEANUP, RecipeDraft(steps=[mixed], order=OrderMode.FREE))
+
+        for stage in StageOrder().image:
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        await fx_cv_kit.stage_ordering().change(open_for(actor, book_id), order)
+        for stage in order.image:
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
+
+        heads = {stage: await head_of(fx_cv_kit, book_id, page, stage) for stage in order.image}
+        pictures = Regions.from_data(heads[Stage.LAYOUT].data[VersionData.PICTURE_REGIONS]).zones
+        cleanup = heads[Stage.CLEANUP].data
+
+        expect(bool(pictures))
+        expect(VersionData.PICTURE_REGIONS in cleanup)
+        expect(Regions.from_data(cleanup.get(VersionData.PICTURE_REGIONS, {})).zones == pictures)
+        for earlier, later in itertools.pairwise(order.image):
+            expect(heads[later].input_id == heads[earlier].id, f'{later} reads {earlier}')
+        assert_expectations()
