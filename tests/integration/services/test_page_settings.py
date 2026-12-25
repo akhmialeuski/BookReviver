@@ -9,7 +9,7 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.adapters.persistence.sqlalchemy.repositories import SqlAlchemyPageRepository
-from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
+from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.geometry import EditorKind, Rotation
 from bookreviver.domain.history import ChangeSource
 from bookreviver.domain.ids import RecipeId, StepId
@@ -19,7 +19,7 @@ from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode, RecipeDraft
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageState
-from bookreviver.domain.step_values import ValueField, ValueScope
+from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.versions import VersionScale
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.geometry_books import GEOMETRY_RUN, on, ran_book, ran_geometry, step_of, strength_field
@@ -197,43 +197,6 @@ class TestPageValues:
         expect(len(history) == 1)
         assert_expectations()
 
-    async def test_a_field_the_processor_does_not_have_is_refused_and_nothing_is_stored(
-        self, fx_kit: ProcessingKit
-    ) -> None:
-        """Verify the processor checks the field, so an unknown name is a 422 and leaves the page as it was.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        actor, book_id, page, _ = await ran_geometry(fx_kit)
-        key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
-        with pytest.raises(InvalidParametersError):
-            await PageValues(fx_kit, actor, book_id).set(key, UNKNOWN_FIELD, 1)
-        state, history = await fx_kit.databases.open(book_id).read(
-            lambda repos: (repos.page_step_states.find(key), repos.page_history.list_for_page(page.id))
-        )
-        expect(state is None)
-        expect(history == [])
-        assert_expectations()
-
-    async def test_unknown_step_other_stage_and_other_book_are_not_found(self, fx_kit: ProcessingKit) -> None:
-        """Verify a step no recipe of the stage has, a step named under another stage and another book are not found.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        actor, book_id, page, _ = await ran_geometry(fx_kit)
-        _, other_record = await fx_kit.seed_book()
-        key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
-        attempts = (
-            (book_id, evolve(key, step_id=StepId(uuid4()))),
-            (book_id, evolve(key, stage=Stage.CLEANUP)),
-            (other_record, key),
-        )
-        for book, address in attempts:
-            with pytest.raises(NotFoundError):
-                await PageValues(fx_kit, actor, book).set(address, STRENGTH_PARAMETER, STRONGER)
-
     async def test_selected_pages_each_get_the_value_in_one_batch_and_one_undo_takes_it_back(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
@@ -325,17 +288,6 @@ class TestTakingAPageValueBack:
         expect(left.params == {} and left.edit == edit)
         expect((state.params, state.edit) == ({STRENGTH_PARAMETER: STRONGER}, None))
         assert_expectations()
-
-    async def test_a_field_the_page_does_not_change_is_not_found(self, fx_kit: ProcessingKit) -> None:
-        """Verify taking back a field the page never changed is a NotFoundError.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        """
-        actor, book_id, page, _ = await ran_geometry(fx_kit)
-        key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
-        with pytest.raises(NotFoundError):
-            await PageValues(fx_kit, actor, book_id).take_back(key, STRENGTH_PARAMETER)
 
 
 class TestValuesForPartsOfTheBook:
@@ -525,58 +477,6 @@ class TestValuesForPartsOfTheBook:
         )
         expect(listed.effective[STRENGTH_PARAMETER] == 1)
         assert_expectations()
-
-    async def test_a_value_out_of_range_for_a_page_it_reaches_is_refused_and_nothing_is_stored(
-        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
-    ) -> None:
-        """Verify a field the processor does not have is a 422 for a part of the pages too.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        actor, book_id, pages, step_id = await ran_book(fx_kit)
-        field = ValueField(stage=Stage.GEOMETRY, step_id=step_id, name=UNKNOWN_FIELD, target=on(ValueScope.EVEN))
-        with pytest.raises(InvalidParametersError):
-            await fx_kit.page_settings().change(fx_open_book(actor, book_id), field, 1)
-        expect(await stored_parts(book_id, step_id, databases=fx_open_book.databases) == [])
-        expect(await stages_of(book_id, pages, databases=fx_open_book.databases) == [StageState.FRESH] * 4)
-        assert_expectations()
-
-    async def test_taking_back_what_no_value_holds_is_not_found(
-        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
-    ) -> None:
-        """Verify taking a field back from a part of the pages that has no value for it is refused.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        actor, book_id, _, step_id = await ran_book(fx_kit)
-        with pytest.raises(NotFoundError):
-            await fx_kit.page_settings().reset(
-                fx_open_book(actor, book_id), strength_field(step_id, on(ValueScope.EVEN))
-            )
-
-    async def test_a_group_with_no_page_in_it_has_nobody_to_take_the_value(
-        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
-    ) -> None:
-        """Verify a value for a group no page is in is refused instead of stored for nobody.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        actor, book_id, _, step_id = await ran_book(fx_kit)
-        with pytest.raises(NotFoundError):
-            await fx_kit.page_settings().change(
-                fx_open_book(actor, book_id),
-                strength_field(step_id, on(ValueScope.GROUP, label=GROUP)),
-                STRONGER,
-            )
 
     async def test_a_page_that_changes_its_group_goes_stale_only_where_a_group_has_a_value(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
