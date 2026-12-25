@@ -4,7 +4,7 @@ import { SceneMapping } from '@/features/editors/mapping';
 import { handlePoint, RectHandle } from '@/features/editors/rect';
 import { type EditorScene, useSceneFrame } from '@/features/editors/scene';
 import type { RectShape, Size } from '@/features/processing/shapes';
-import { lineAt, type ReadLine } from '@/features/recognition/text';
+import { lineAt, type ReadLine } from '@/features/processing/text';
 
 /**
  * The line of the text that is selected, lit up on the page under it, and a click on the page that selects the line

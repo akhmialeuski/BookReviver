@@ -1036,7 +1036,7 @@ export type EditionSchema = {
  *
  * The editor a processor offers for the manual edit of its input.
  */
-export type EditorKind = 'none' | 'rect' | 'quad' | 'line' | 'rotation' | 'split' | 'mesh' | 'brush-mask' | 'regions' | 'content-box';
+export type EditorKind = 'none' | 'rect' | 'quad' | 'line' | 'rotation' | 'split' | 'mesh' | 'brush-mask' | 'regions' | 'content-box' | 'proof';
 
 /**
  * ErrorModel
@@ -3097,7 +3097,7 @@ export type ResultMarkForm = {
  *
  * Why a processed page is marked for a second look, though its step finished without an error.
  */
-export type ReviewReason = 'low-confidence' | 'not-applied' | 'unsure-gutter' | 'narrow-gutter' | 'cut-by-edge' | 'size-differs' | 'few-lines' | 'high-residual' | 'loose-lines';
+export type ReviewReason = 'low-confidence' | 'not-applied' | 'unsure-gutter' | 'narrow-gutter' | 'cut-by-edge' | 'size-differs' | 'few-lines' | 'high-residual' | 'loose-lines' | 'unchecked-lines' | 'stale-corrections';
 
 /**
  * RightsStatus

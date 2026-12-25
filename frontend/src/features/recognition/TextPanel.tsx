@@ -1,3 +1,4 @@
+import { CheckIcon, SparklesIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {
   blocksOf,
@@ -7,7 +8,7 @@ import {
   placedWords,
   type ReadLine,
   WORD_SEPARATOR,
-} from '@/features/recognition/text';
+} from '@/features/processing/text';
 import { cn } from '@/shared/lib/utils';
 import { MESSAGES } from '@/shared/messages';
 import { ErrorAlert } from '@/shared/ui/error-alert';
@@ -17,7 +18,8 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  * gap between two blocks, each word marked by how much the step doubts it, and the counts of the lines and the doubted
  * words at the top.
  *
- * A line is a button, so a click or the keyboard selects it, and the line selected on the page is scrolled into view.
+ * A line is a button, so a click or the keyboard selects it, and the line selected on the page is scrolled into view. A
+ * line a person checked in Proofreading is marked so, and one a model suggests another text for is marked with it.
  */
 
 const labels = MESSAGES.recognition;
@@ -54,8 +56,18 @@ function LineButton({
       data-testid="text-line"
       data-index={index}
       data-selected={selected}
+      data-checked={line.checked}
+      data-suggested={line.suggestion !== null}
       onClick={() => onSelect(index)}
     >
+      {line.checked ? (
+        <CheckIcon className="mr-1 inline size-3 text-status-done" aria-label={labels.checked} />
+      ) : line.suggestion === null ? null : (
+        <SparklesIcon
+          className="mr-1 inline size-3 text-status-attention"
+          aria-label={labels.suggested(line.suggestion)}
+        />
+      )}
       {placedWords(line).map(({ word, start }) => (
         <span key={start}>
           {start === 0 ? null : WORD_SEPARATOR}

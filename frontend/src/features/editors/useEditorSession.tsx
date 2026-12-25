@@ -249,10 +249,12 @@ export function useEditorSession({
     current === undefined || processor === undefined
       ? undefined
       : {
+          bookId,
           current,
           items,
           scan,
           result,
+          made,
           processorKey: processor.key,
           readingOrder: processor.reading_order,
           pictureSize,
@@ -591,6 +593,7 @@ export function useEditorSession({
       <StepSettingsContext.Provider value={stepSettings}>
         <editor.Panel
           geometry={geometry}
+          context={context}
           processorKey={processor.key}
           params={step?.params ?? {}}
           size={editor.size(context)}

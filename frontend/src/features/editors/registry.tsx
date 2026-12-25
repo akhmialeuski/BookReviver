@@ -3,6 +3,7 @@ import { brushEditor } from '@/features/editors/brushEditor';
 import { lineEditor } from '@/features/editors/lineEditor';
 import { marginsEditor } from '@/features/editors/marginsEditor';
 import { meshEditor } from '@/features/editors/meshEditor';
+import { proofEditor } from '@/features/editors/proofEditor';
 import { quadEditor } from '@/features/editors/quadEditor';
 import { rectEditor } from '@/features/editors/rectEditor';
 import { regionsEditor } from '@/features/editors/regionsEditor';
@@ -51,6 +52,7 @@ function register<K extends EditableKind>(
     return shape === null || Content === undefined ? null : (
       <Content
         shape={shape}
+        context={props.context}
         processorKey={props.processorKey}
         params={props.params}
         size={props.size}
@@ -100,6 +102,7 @@ const EDITORS: Readonly<Record<EditableKind, RegisteredEditor>> = {
   regions: register<'regions'>(regionsEditor),
   'brush-mask': register<'brush-mask'>(brushEditor),
   'content-box': register<'content-box'>(marginsEditor),
+  proof: register<'proof'>(proofEditor),
 };
 
 /** Tell whether the kind of editor of a processor has a component. */
