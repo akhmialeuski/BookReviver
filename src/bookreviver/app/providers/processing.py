@@ -34,6 +34,7 @@ from bookreviver.services.page_carry import CarryOverService
 from bookreviver.services.page_history import PageHistoryService
 from bookreviver.services.page_settings import PageSettingsService
 from bookreviver.services.processing import ProcessingService
+from bookreviver.services.provider_keys import ProviderKeysService
 from bookreviver.services.recipe_order import RecipeOrder
 from bookreviver.services.recipe_profiles import RecipeProfiles
 from bookreviver.services.recipes import DefaultRecipes, RecipeBook
@@ -202,18 +203,22 @@ class ProcessingProvider(Provider):
         """
         return Editions(binders=binders, label_writers=label_writers, starter=starter)
 
-    @provide(scope=Scope.APP)
-    def model_installs(self, processors: ProcessorCatalog, starter: JobStarter) -> ModelInstalls:
-        """Build the lister and installer of the models a step chooses, which keeps no state of its own.
+    @provide(scope=Scope.REQUEST)
+    def model_installs(
+        self, processors: ProcessorCatalog, starter: JobStarter, keys: ProviderKeysService
+    ) -> ModelInstalls:
+        """Build the lister and installer of the models a step chooses, for the account of a request.
 
         :param processors: The processors the application can run.
         :type processors: ProcessorCatalog
         :param starter: Putter of new jobs.
         :type starter: JobStarter
+        :param keys: The keys of the cloud providers, which tell which providers have ready models.
+        :type keys: ProviderKeysService
         :returns: The models of the steps.
         :rtype: ModelInstalls
         """
-        return ModelInstalls(processors=processors, starter=starter)
+        return ModelInstalls(processors=processors, starter=starter, keys=keys)
 
     @provide(scope=Scope.REQUEST)
     def processing_service(

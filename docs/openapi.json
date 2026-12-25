@@ -7684,7 +7684,7 @@
           "processors"
         ],
         "summary": "List Models",
-        "description": "List the models a step of the processor can read with, with whether each is ready on this machine.\n\nA cloud model is ready when the settings of the application hold the key of its provider, and a local one when the\nserver of the local models has it. A processor that reads with one model of its own answers 422, and an unknown\none 404.",
+        "description": "List the models a step of the processor can read with, with whether each is ready on this machine.\n\nA cloud model is ready when the signed-in account saved the key of its provider, and a local one when the server of\nthe local models has it. A processor that reads with one model of its own answers 422, and an unknown one 404.",
         "operationId": "list_models_api_v1_processors__key__models_get",
         "parameters": [
           {
@@ -8112,6 +8112,210 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/provider-keys": {
+      "get": {
+        "tags": [
+          "provider-keys"
+        ],
+        "summary": "List Provider Keys",
+        "description": "List every cloud provider with whether the signed-in account saved a key of it, never the key.",
+        "operationId": "list_provider_keys_api_v1_account_provider_keys_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderKeyStateSchema"
+                  },
+                  "type": "array",
+                  "title": "Response List Provider Keys Api V1 Account Provider Keys Get"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/provider-keys/{provider}": {
+      "put": {
+        "tags": [
+          "provider-keys"
+        ],
+        "summary": "Save Provider Key",
+        "description": "Save the key of a provider for the signed-in account, in place of the one saved before.\n\nThe key is stored encrypted, and the answer has no body, so the key never comes back.",
+        "operationId": "save_provider_key_api_v1_account_provider_keys__provider__put",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ModelProvider",
+              "description": "Cloud provider of models"
+            },
+            "description": "Cloud provider of models"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "provider-keys"
+        ],
+        "summary": "Remove Provider Key",
+        "description": "Remove the key of a provider the signed-in account saved, which changes nothing when it saved none.",
+        "operationId": "remove_provider_key_api_v1_account_provider_keys__provider__delete",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ModelProvider",
+              "description": "Cloud provider of models"
+            },
+            "description": "Cloud provider of models"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -11292,6 +11496,16 @@
         "title": "ModelChoiceSchema",
         "description": "One model a step of a processor can read with.\n\n:ivar name: Value of the parameter of the step that chooses the model.\n:ivar title: Name the interface shows.\n:ivar state: Whether the model is ready on this machine, missing, waiting for the key of its provider, or on a\n             server that does not answer.\n:ivar installable: Whether the application can install it, which it does for a missing model only."
       },
+      "ModelProvider": {
+        "type": "string",
+        "enum": [
+          "google",
+          "anthropic",
+          "openai"
+        ],
+        "title": "ModelProvider",
+        "description": "A service that runs models in the cloud, whose key each account saves for the steps it asks for."
+      },
       "ModelState": {
         "type": "string",
         "enum": [
@@ -13377,6 +13591,48 @@
         ],
         "title": "ProgressSchema",
         "description": "How far a job has come.\n\n:ivar done: Steps completed.\n:ivar total: Steps in all, zero while unknown.\n:ivar fraction: Completed share between 0 and 1, zero while the total is unknown."
+      },
+      "ProviderKeyBody": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "format": "password",
+            "title": "Key",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "ProviderKeyBody",
+        "description": "The key of a provider to save, in place of the one saved before.\n\n:ivar key: The key of the API the provider issued."
+      },
+      "ProviderKeyStateSchema": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/ModelProvider"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "label",
+          "saved"
+        ],
+        "title": "ProviderKeyStateSchema",
+        "description": "What the account sees of one cloud provider.\n\n:ivar provider: The provider.\n:ivar label: Name of the provider the interface shows.\n:ivar saved: Whether the account saved a key of the provider."
       },
       "QuadSchema": {
         "properties": {

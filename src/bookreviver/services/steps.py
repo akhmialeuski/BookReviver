@@ -21,12 +21,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import anyio
-from attrs import evolve, frozen
+from attrs import evolve, field, frozen
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Transform, TransformKind
 from bookreviver.domain.images import ColorMode, Rendition, Renditions
 from bookreviver.domain.keys import BookKeys
+from bookreviver.domain.provider_keys import ProviderKeys
 from bookreviver.domain.sources import COLOR_MODE_KEY
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.versions import VersionData, VersionScale, VersionState
@@ -64,6 +65,8 @@ class StepRun:
     :ivar references: Keys of the ``full`` images of other pages the step looks at without processing them, or none.
     :ivar skipped: Whether the page is a leaf the program drew, so the processor is not run and the page passes with
                    its image and its data as they are.
+    :ivar keys: The keys of the cloud providers of the account that asked for the job, which a step that asks a cloud
+                model sends, kept out of the representation.
     """
 
     processor_key: str
@@ -77,6 +80,7 @@ class StepRun:
     side: PageSide | None = None
     references: Sequence[StorageKey] = ()
     skipped: bool = False
+    keys: ProviderKeys = field(factory=ProviderKeys, repr=False)
 
 
 class StepRunner:
@@ -140,6 +144,7 @@ class StepRunner:
                 side=run.side,
                 references=references,
                 text=text,
+                keys=run.keys,
                 workdir=Path(workdir),
             )
             yield await self._executor.run(processor_key=run.processor_key, scale=run.scale, step_input=step_input)

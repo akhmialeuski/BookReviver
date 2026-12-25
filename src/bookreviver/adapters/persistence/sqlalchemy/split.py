@@ -6,7 +6,7 @@ reads that file and never writes to it. It fills an empty catalogue at its head 
 library entry for each book, whose time of joining the library is the time the book was created, and makes the file of
 each book in the directory the book already has under the storage root, filled with the rows of the book. A row moves
 with the columns the new table still has, so the owner of a book and the account of a place, which no table of a book
-keeps any more, stay behind.
+keeps any more, stay behind. The shared database kept no key of a provider, so the catalogue starts with none.
 
 The file of a book is filled at the baseline revision of its schema, ``99e96bc47c3c``, whose tables are those of the
 shared database without the accounts, and then brought to the head, so the rows go through every later revision as the
@@ -34,7 +34,7 @@ from sqlalchemy import MetaData, create_engine
 from sqlalchemy.engine import make_url
 
 from bookreviver.adapters.persistence.sqlalchemy.accounts import USER_TABLE
-from bookreviver.adapters.persistence.sqlalchemy.catalogue import LIBRARY_TABLE
+from bookreviver.adapters.persistence.sqlalchemy.catalogue import LIBRARY_TABLE, PROVIDER_KEYS_TABLE
 from bookreviver.adapters.persistence.sqlalchemy.database import Schema
 from bookreviver.domain.ids import BookDirectoryName, BookId
 from bookreviver.ports.storage import BookDirectory
@@ -196,8 +196,9 @@ class SharedDatabaseSplit:
                     err_msg = f'The catalogue holds rows of {table.name} already, so the split would mix two of them.'
                     raise SplitRefusedError(err_msg)
             connection.execute(BEGIN_COPY)
+            # The library is filled from the books below, and the keys of the providers came after the shared database
             for table in metadata.sorted_tables:
-                if table.name != LIBRARY_TABLE:
+                if table.name not in {LIBRARY_TABLE, PROVIDER_KEYS_TABLE}:
                     _copy(connection, table, condition=None)
             # The entry of a book is its owner, the book joined the library when it was created, and its directory is
             # named by the text of its identifier, as the earlier releases named it

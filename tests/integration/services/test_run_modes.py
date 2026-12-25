@@ -255,7 +255,7 @@ class TestConfirmation:
         actor, book_id, _, keys = await worked_book(fx_kit)
         run = StageRun(stage=Stage.GEOMETRY, mode=RunMode.DROP_OWN)
         with pytest.raises(ConflictError, match=r'takes the work of \d+ pages away'):
-            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run)
+            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
         expect(fx_kit.board.put_jobs == [])
         expect(await states_of(book_id, keys[:1], databases=fx_open_book.databases) != [None])
         assert_expectations()
@@ -274,7 +274,10 @@ class TestConfirmation:
         page, _ = await fx_kit.seed_scan_page(book_id)
         await fx_kit.seed_base_version(book_id, page)
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY, mode=RunMode.DROP_OWN)
+            fx_open_book(actor, book_id),
+            Stage.GEOMETRY,
+            StageRun(stage=Stage.GEOMETRY, mode=RunMode.DROP_OWN),
+            asker=actor,
         )
         assert job.asked(StageRun).mode is RunMode.DROP_OWN
 

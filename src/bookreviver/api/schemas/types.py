@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Annotated
 
-from pydantic import AfterValidator, Field, StringConstraints
+from pydantic import AfterValidator, Field, SecretStr, StringConstraints
 
 from bookreviver.domain.ids import PageId, PageVersionId
 from bookreviver.domain.pages import PageKind
@@ -104,6 +104,12 @@ PageIdList = Annotated[
 TitleList = Annotated[list[ListedText], Field(max_length=TITLES_MAX_LENGTH)]
 # The kinds of page a series by kind takes, each at most once
 PageKindList = Annotated[list[PageKind], AfterValidator(_refuse_repeats)]
+
+# Longest key of a cloud provider a body takes, far longer than the keys of Google, Anthropic and OpenAI, which bounds
+# what one request stores
+PROVIDER_KEY_MAX_LENGTH: int = 1_024
+# The key of the API of a cloud provider, which no answer, log or representation shows, without the white space round it
+ProviderKey = Annotated[SecretStr, Field(min_length=1, max_length=PROVIDER_KEY_MAX_LENGTH)]
 
 # The largest zoom of a canvas as a multiple of the fitted view, and the farthest a centre lies from the view in page
 # heights, which bound what a place can hold

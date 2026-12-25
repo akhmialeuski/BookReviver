@@ -8,6 +8,7 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.core.book import Book
 from bookreviver.domain.margins import NormalizeParam
+from bookreviver.domain.provider_keys import ProviderKeys
 from bookreviver.domain.recipes import Step
 from bookreviver.ports.runtime import JobControl
 from bookreviver.services.book_steps import BookSteps
@@ -40,7 +41,9 @@ def recipe_run(books: dict[RecipeId, dict[StepId, MetadataMap]]) -> RecipeRun:
     runs = Mock(spec=StageRuns)
     runs.engine = engine
 
-    run = RecipeRun(runs, book=Mock(spec=Book), book_record=make_record(), control=Mock(spec=JobControl))
+    run = RecipeRun(
+        runs, book=Mock(spec=Book), book_record=make_record(), control=Mock(spec=JobControl), keys=ProviderKeys()
+    )
     run.books.update(books)
 
     return run

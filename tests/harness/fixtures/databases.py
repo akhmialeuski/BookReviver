@@ -9,6 +9,7 @@ from bookreviver.adapters.persistence.sqlalchemy.book_database import SqlAlchemy
 from bookreviver.adapters.persistence.sqlalchemy.books import BookRegistry
 from bookreviver.adapters.persistence.sqlalchemy.catalogue_database import SqlAlchemyCatalogueDatabase
 from bookreviver.adapters.persistence.sqlalchemy.database import Schema, SqlDatabase
+from bookreviver.adapters.persistence.sqlalchemy.vault import KeyVault
 from bookreviver.adapters.tracing.null import NullTracer
 from bookreviver.ports.persistence import BookDatabase
 from bookreviver.ports.runtime import BookJobs
@@ -168,13 +169,27 @@ async def fx_books(fx_settings: Settings, fx_book_template: Path) -> AsyncIterat
 
 
 @pytest.fixture
-def fx_catalogue(fx_database: SqlDatabase, fx_settings: Settings) -> CatalogueDatabaseFactory:
+def fx_vault(fx_settings: Settings) -> KeyVault:
+    """Build the vault of the keys of the providers from the secret of the test, as the application builds its own.
+
+    :param fx_settings: Settings of the test, whose secret the vault is derived from.
+    :type fx_settings: Settings
+    :returns: The vault every catalogue database of the test seals the keys with.
+    :rtype: KeyVault
+    """
+    return KeyVault(fx_settings.auth.secret.get_secret_value())
+
+
+@pytest.fixture
+def fx_catalogue(fx_database: SqlDatabase, fx_settings: Settings, fx_vault: KeyVault) -> CatalogueDatabaseFactory:
     """Return a function opening a new catalogue database over the catalogue of the test, as a request would get.
 
     :param fx_database: Catalogue of the test.
     :type fx_database: SqlDatabase
     :param fx_settings: Settings of the test, whose job limit is the wait of a catalogue database opened with none.
     :type fx_settings: Settings
+    :param fx_vault: The vault of the keys of the providers of the test.
+    :type fx_vault: KeyVault
     :returns: Function opening a catalogue database over ``fx_database``.
     :rtype: CatalogueDatabaseFactory
     """
@@ -188,7 +203,7 @@ def fx_catalogue(fx_database: SqlDatabase, fx_settings: Settings) -> CatalogueDa
         :rtype: CatalogueDatabase
         """
         seconds = fx_settings.change_wait.job_seconds if wait_seconds is None else wait_seconds
-        return SqlAlchemyCatalogueDatabase(fx_database, wait_seconds=seconds)
+        return SqlAlchemyCatalogueDatabase(fx_database, vault=fx_vault, wait_seconds=seconds)
 
     return open_catalogue_database
 

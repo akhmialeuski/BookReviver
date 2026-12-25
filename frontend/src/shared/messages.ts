@@ -174,6 +174,27 @@ export const MESSAGES = {
     },
     signOut: 'Sign out',
     signingOut: 'Signing out…',
+    settings: {
+      link: 'Settings',
+      title: 'Settings of your account',
+      providerKeys: {
+        title: 'Provider keys',
+        description:
+          'A step that reads with a cloud model sends the key of its provider that you save here, and the provider bills your account for what the step asks. A key is stored encrypted and never shown again.',
+        loading: 'Reading the keys…',
+        saved: 'Key saved',
+        notSaved: 'No key',
+        field: (label: string) => `Key of ${label}`,
+        placeholder: 'Paste the key',
+        replace: 'Paste a new key to replace the saved one',
+        save: 'Save',
+        saveFor: (label: string) => `Save the key for ${label}`,
+        saving: 'Saving…',
+        remove: 'Remove',
+        removeFor: (label: string) => `Remove the key for ${label}`,
+        removing: 'Removing…',
+      },
+    },
   },
   books: {
     title: 'Your books',
@@ -1396,10 +1417,11 @@ export const MESSAGES = {
         states: {
           ready: 'Ready',
           missing: 'Not installed',
-          'needs-key':
-            'Needs an API key: set BOOKREVIVER_PROCESSING__PROVIDER_KEYS__ with the name of the provider in the .env file of the server',
+          'needs-key': 'Needs the key of its provider',
           'no-server': 'The local model server does not answer: install Ollama and start it',
         } satisfies Record<ModelState, string>,
+        addKey: 'Add the key of a provider under Provider keys in the settings of your account.',
+        openSettings: 'Open the settings',
         install: (title: string) => `Install ${title}`,
         installHint: 'Download the chosen model to this machine.',
         installing: (percent: number) => `Installing… ${percent}%`,

@@ -6,6 +6,7 @@ import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.adapters.persistence.sqlalchemy.catalogue import PROVIDER_KEYS_TABLE
 from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import RecipeKind
@@ -180,6 +181,8 @@ class TestApplyProfile:
     ) -> None:
         """Two independent books share settings without sharing any identifiers.
 
+        The catalogue is read once, for the keys of the cloud providers of the account that asked for the run.
+
         :param fx_kit: Services and stores of the test.
         :type fx_kit: ProcessingKit
         :param fx_open_book: Opens a book without a dependency on the other book.
@@ -215,7 +218,8 @@ class TestApplyProfile:
             )
 
         expect(result.state is StageState.FRESH)
-        expect(reads.statements == [])
+        # The one read of the catalogue: its BEGIN, then the keys of the account
+        expect([PROVIDER_KEYS_TABLE in statement for statement in reads.statements] == [False, True])
         expect(writes.statements == [])
 
         expect(original.id != copied.id)

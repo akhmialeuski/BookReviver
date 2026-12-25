@@ -39,6 +39,7 @@ from bookreviver.services.imports import ImportLimits, ImportService
 from bookreviver.services.job_starter import JobStarter, ProcessingConfig
 from bookreviver.services.model_installs import ModelInstalls
 from bookreviver.services.processing import ProcessingService
+from bookreviver.services.provider_keys import ProviderKeysService
 from bookreviver.services.recipe_order import RecipeOrder
 from bookreviver.services.recipes import RecipeBook
 from bookreviver.services.scan_cuts import ScanCutter
@@ -591,7 +592,11 @@ class ImportRig:
                 recipes=RecipeBook(processors=processors, defaults=self.defaults, order=RecipeOrder(processors)),
                 records=records,
                 starter=JobStarter(config=config),
-                models=ModelInstalls(processors=processors, starter=JobStarter(config=config)),
+                models=ModelInstalls(
+                    processors=processors,
+                    starter=JobStarter(config=config),
+                    keys=ProviderKeysService(catalogue=catalogue),
+                ),
             ),
         )
 

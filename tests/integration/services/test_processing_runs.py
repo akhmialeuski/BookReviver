@@ -121,7 +121,7 @@ class TestRunPagesTogether:
             pages.append(page)
         fx_kit.parallel_pages = PAGES_RUN_TOGETHER
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, job.id)
@@ -169,7 +169,7 @@ class TestRunStage:
         """
         actor, book_id, _ = await prepared_page(fx_kit)
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, job.id)
@@ -192,7 +192,7 @@ class TestRunStage:
         await fx_kit.seed_base_version(book_id, second)
         await save_three_steps(fx_kit, actor, book_id)
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, job.id)
@@ -229,7 +229,7 @@ class TestRunStage:
         actor, book_id, _ = await prepared_page(fx_kit)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         again = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, again.id)
@@ -375,7 +375,7 @@ class TestRunStage:
         failing = RecipeDraft(steps=[Step(processor_key=FAKE_KEY, params={FAILING_PARAMETER: True})])
         await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, failing)
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_kit.work_queue()
         versions = await stage_versions(book_id, first, Stage.GEOMETRY, databases=fx_open_book.databases)
@@ -421,7 +421,7 @@ class TestRunStage:
         placeholder = make_page()
         await fx_open_book.databases.open(book_id).change(lambda repos, _book_record: repos.pages.add(placeholder))
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, job.id)
@@ -513,7 +513,7 @@ class TestRunStage:
         """
         actor, book_id, page = await prepared_page(fx_kit)
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_kit.board.cancel(job.id)
         await fx_kit.work_queue()
@@ -745,7 +745,7 @@ class TestRunThroughStep:
             step_id = step_ids[-1]
         run = StageRun(stage=Stage.GEOMETRY, through_step_id=step_id)
         with pytest.raises(ConflictError):
-            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run)
+            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
         assert fx_kit.board.put_jobs == []
 
     async def test_run_through_a_step_with_every_step_up_to_it_off_is_refused(
@@ -763,7 +763,7 @@ class TestRunThroughStep:
         recipe = await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=steps))
         run = StageRun(stage=Stage.GEOMETRY, through_step_id=recipe.steps[0].step_id)
         with pytest.raises(ConflictError):
-            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run)
+            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
 
     async def test_run_through_a_step_is_stored_with_the_job_and_read_back(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
@@ -778,7 +778,7 @@ class TestRunThroughStep:
         actor, book_id, _ = await prepared_page(fx_kit)
         step_ids = await save_three_steps(fx_kit, actor, book_id)
         run = StageRun(stage=Stage.GEOMETRY, through_step_id=step_ids[1])
-        job = await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run)
+        job = await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
         assert job.asked(StageRun) == run
 
 
@@ -799,7 +799,7 @@ class TestPreviewStep:
         preview = StepPreview(
             page_id=page.id, stage=Stage.GEOMETRY, steps=(Step(processor_key=FAKE_KEY),), step_index=0
         )
-        await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+        await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
         versions = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_versions.list_for_stage(page.id, Stage.GEOMETRY, VersionScale.PREVIEW, EVERYTHING),
@@ -830,7 +830,7 @@ class TestPreviewStep:
             page_id=page.id, stage=Stage.GEOMETRY, steps=(Step(processor_key=FAKE_KEY),), step_index=0
         )
         for _ in range(2):
-            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
             await fx_kit.work_queue()
         assert fx_kit.fake.previews == 1
 
@@ -849,7 +849,7 @@ class TestPreviewStep:
         for strength in (1, 2):
             steps = (first, Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: strength + 1}))
             preview = StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=steps, step_index=1)
-            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
             await fx_kit.work_queue()
         assert fx_kit.fake.previews == 3
 
@@ -869,7 +869,7 @@ class TestPreviewStep:
             Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: 2}, enabled=False),
         )
         preview = StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=steps, step_index=1)
-        job = await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+        job = await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, job.id)
         expect((stored.state, fx_kit.fake.previews) == (JobState.SUCCEEDED, 1))
@@ -891,7 +891,7 @@ class TestPreviewStep:
             Step(processor_key=FAKE_KEY, params={STRENGTH_PARAMETER: 2}),
         )
         preview = StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=steps, step_index=0)
-        job = await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+        job = await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, job.id)
         expect((stored.state, fx_kit.fake.previews) == (JobState.FAILED, 0))
@@ -916,7 +916,7 @@ class TestPreviewStep:
             step_index=0,
         )
         with pytest.raises(InvalidParametersError):
-            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
 
     async def test_preview_of_a_page_without_an_image_fails_its_job(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
@@ -934,7 +934,7 @@ class TestPreviewStep:
         preview = StepPreview(
             page_id=placeholder.id, stage=Stage.GEOMETRY, steps=(Step(processor_key=FAKE_KEY),), step_index=0
         )
-        job = await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+        job = await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
         stored = stored_job(fx_kit, job.id)
         assert (stored.state, stored.error) == (JobState.FAILED, 'The page has no image to preview a step on.')
@@ -1111,7 +1111,10 @@ class TestRunApplyStep:
         """
         seeded = SeededPage(*await prepared_page(fx_kit))
         job = await fx_kit.service().start_run(
-            fx_open_book(seeded.actor, seeded.book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(seeded.actor, seeded.book_id),
+            Stage.GEOMETRY,
+            StageRun(stage=Stage.GEOMETRY),
+            asker=seeded.actor,
         )
         change_while_writing(fx_kit, monkeypatch, partial(change, fx_kit, seeded))
         await fx_kit.work_queue()
@@ -1135,7 +1138,10 @@ class TestRunApplyStep:
         """
         seeded = SeededPage(*await prepared_page(fx_kit))
         await fx_kit.service().start_run(
-            fx_open_book(seeded.actor, seeded.book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(seeded.actor, seeded.book_id),
+            Stage.GEOMETRY,
+            StageRun(stage=Stage.GEOMETRY),
+            asker=seeded.actor,
         )
         change_while_writing(fx_kit, monkeypatch, partial(delete_the_page, fx_kit, seeded))
         await fx_kit.work_queue()
@@ -1192,6 +1198,7 @@ async def interrupted_book(kit: ProcessingKit) -> tuple[Actor, BookId, list[Page
         open_for(actor, book_id),
         Stage.GEOMETRY,
         StageRun(stage=Stage.GEOMETRY),
+        asker=actor,
     )
     async with steps_held(kit, after=INTERRUPTED_BOOK_PAGES - 1):
         await kit.board.cancel(job.id)
@@ -1256,7 +1263,7 @@ class TestRestart:
         )
         restarted = ProcessingKit(fx_kit.database, fx_open_book)
         job = await restarted.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await restarted.work_queue()
         stored = stored_job(restarted, job.id)
@@ -1294,7 +1301,7 @@ class TestStartRun:
         book = fx_open_book(actor, book_id)
         run = StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,))
 
-        await fx_kit.service().start_run(book, Stage.GEOMETRY, run)
+        await fx_kit.service().start_run(book, Stage.GEOMETRY, run, asker=actor)
 
         assert database.reads == 1
 

@@ -144,7 +144,7 @@ async def run_stage(
     until the body confirms it, when it would take them from any page.
 
     \N{FORM FEED}
-    :param access: Access of the signed-in account, which opens the book the path names.
+    :param access: Access of the signed-in account, which opens the book the path names and owns the job.
     :type access: Access
     :param address: Identifiers of the book and the stage.
     :type address: StagePath
@@ -156,7 +156,8 @@ async def run_stage(
     :rtype: JobSchema
     """
     book = await access.book(address.book_id)
-    return JobSchema.model_validate(await processing.start_run(book, address.stage, body.to_run(address.stage)))
+    run = body.to_run(address.stage)
+    return JobSchema.model_validate(await processing.start_run(book, address.stage, run, asker=access.actor))
 
 
 @router.post('/{book_id}/stages/{stage}/run-impact')
@@ -202,7 +203,7 @@ async def preview_step(
     version of the stage.
 
     \N{FORM FEED}
-    :param access: Access of the signed-in account, which opens the book the path names.
+    :param access: Access of the signed-in account, which opens the book the path names and owns the job.
     :type access: Access
     :param address: Identifiers of the book and the stage.
     :type address: StagePath
@@ -214,7 +215,8 @@ async def preview_step(
     :rtype: JobSchema
     """
     book = await access.book(address.book_id)
-    return JobSchema.model_validate(await processing.start_preview(book, body.to_preview(address.stage)))
+    preview = body.to_preview(address.stage)
+    return JobSchema.model_validate(await processing.start_preview(book, preview, asker=access.actor))
 
 
 @router.post('/{book_id}/stages/{stage}/measure', status_code=status.HTTP_202_ACCEPTED)

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
     from pathlib import Path
 
+    from bookreviver.adapters.persistence.sqlalchemy.vault import KeyVault
     from bookreviver.app.settings import Settings
     from bookreviver.domain.ids import AccountId, BookDirectoryName, BookId
     from bookreviver.domain.jobs import Job
@@ -233,11 +234,13 @@ def fx_impatient_books(fx_open_books: Callable[[float], BookRegistry]) -> BookRe
 
 
 @pytest.fixture
-def fx_traced_catalogue(fx_traced_database: SqlDatabase) -> Callable[..., CatalogueDatabase]:
+def fx_traced_catalogue(fx_traced_database: SqlDatabase, fx_vault: KeyVault) -> Callable[..., CatalogueDatabase]:
     """Give a function opening a catalogue database over the traced catalogue, with the limit it is told.
 
     :param fx_traced_database: The traced catalogue.
     :type fx_traced_database: SqlDatabase
+    :param fx_vault: The vault of the keys of the providers of the test.
+    :type fx_vault: KeyVault
     :returns: Function taking an optional wait limit and returning a new catalogue database.
     :rtype: Callable[..., CatalogueDatabase]
     """
@@ -250,7 +253,7 @@ def fx_traced_catalogue(fx_traced_database: SqlDatabase) -> Callable[..., Catalo
         :returns: A new catalogue database.
         :rtype: CatalogueDatabase
         """
-        return SqlAlchemyCatalogueDatabase(fx_traced_database, wait_seconds=wait_seconds)
+        return SqlAlchemyCatalogueDatabase(fx_traced_database, vault=fx_vault, wait_seconds=wait_seconds)
 
     return open_catalogue_database
 

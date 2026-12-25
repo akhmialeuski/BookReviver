@@ -66,7 +66,7 @@ class VersionOutput(LabeledStrEnum):
 
 
 class ModelProvider(LabeledStrEnum):
-    """A service that runs models in the cloud, whose key the settings of the application give the steps that use it."""
+    """A service that runs models in the cloud, whose key each account saves for the steps it asks for."""
 
     GOOGLE = 'google', 'Google Gemini'
     ANTHROPIC = 'anthropic', 'Anthropic Claude'
@@ -78,7 +78,7 @@ class ModelState(LabeledStrEnum):
 
     READY = 'ready', 'Ready'
     MISSING = 'missing', 'Not installed'
-    NEEDS_KEY = 'needs-key', 'Needs the key of its provider in the settings'
+    NEEDS_KEY = 'needs-key', 'Needs the key of its provider in the settings of the account'
     NO_SERVER = 'no-server', 'The server that runs local models does not answer'
 
 

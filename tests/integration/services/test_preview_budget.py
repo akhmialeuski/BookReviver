@@ -53,7 +53,7 @@ class TestPreviewBudget:
         preview = StepPreview(
             page_id=page.id, stage=Stage.GEOMETRY, steps=(Step(processor_key=DESKEW_KEY),), step_index=0
         )
-        job = await fx_cv_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+        job = await fx_cv_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         # The application opens this span around the entry point of every job in app.jobs.job_runner, which the runner
         # of the kit does not do, so it is opened here with the same name and attributes
         job_attributes = {SpanAttribute.JOB_KIND: JobKind.PREVIEW_STEP, SpanAttribute.JOB_ID: str(job.id)}

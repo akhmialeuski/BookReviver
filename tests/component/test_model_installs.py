@@ -20,6 +20,8 @@ from tests.harness.builders.processing import ProcessingFakesProvider
 from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import (
     CHOOSING_KEY,
+    KEYED_MODEL,
+    KEYED_PROVIDER,
     MISSING_MODEL,
     MODEL_PARAMETER,
     READY_MODEL,
@@ -44,6 +46,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 PROCESSORS_PATH: str = '/api/v1/processors'
+PROVIDER_KEYS_PATH: str = '/api/v1/account/provider-keys'
+PROVIDER_KEY: str = 'sk-ant-a-key-of-a-test'
 # A model no processor has, and the fields of a step a recipe is saved with
 UNKNOWN_MODEL: str = 'no-such-model'
 STEP_FIELDS: set[str] = {'processor_key', 'params', 'enabled', 'step_id'}
@@ -151,6 +155,24 @@ class TestModels:
         expect(response.status_code == status.HTTP_200_OK)
         expect((models[READY_MODEL].state, models[READY_MODEL].installable) == (ModelState.READY, False))
         expect((models[MISSING_MODEL].state, models[MISSING_MODEL].installable) == (ModelState.MISSING, True))
+        expect((models[KEYED_MODEL].state, models[KEYED_MODEL].installable) == (ModelState.NEEDS_KEY, False))
+        assert_expectations()
+
+    async def test_a_model_of_a_cloud_provider_is_ready_once_the_account_saved_its_key(
+        self, fx_client: httpx.AsyncClient
+    ) -> None:
+        """Verify the list is drawn for the signed-in account, whose saved key makes the model of the provider ready.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        """
+        saved = await fx_client.put(f'{PROVIDER_KEYS_PATH}/{KEYED_PROVIDER.value}', json={'key': PROVIDER_KEY})
+
+        response = await fx_client.get(f'{PROCESSORS_PATH}/{CHOOSING_KEY}/models')
+
+        models = {model.name: model.state for model in MODELS.validate_json(response.content)}
+        expect(saved.status_code == status.HTTP_204_NO_CONTENT)
+        expect(models[KEYED_MODEL] is ModelState.READY)
         assert_expectations()
 
     async def test_a_processor_without_a_choice_of_model_is_refused_and_an_unknown_one_is_missing(
@@ -202,7 +224,7 @@ class TestModelInstallation:
         expect(queued.kind is JobKind.INSTALL_MODEL)
         expect(ended.state is JobState.SUCCEEDED)
         expect(fx_chooser.installed == [MISSING_MODEL])
-        expect({model.state for model in listed} == {ModelState.READY})
+        expect({model.name: model.state for model in listed}[MISSING_MODEL] is ModelState.READY)
         assert_expectations()
 
     async def test_a_model_the_processor_has_not_got_fails_the_job_with_the_reason(

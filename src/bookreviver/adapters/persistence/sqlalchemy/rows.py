@@ -27,7 +27,7 @@ from advanced_alchemy.repository import DEFAULT_ERROR_MESSAGE_TEMPLATES, SQLAlch
 from sqlalchemy import Table, UniqueConstraint, delete, exists
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from bookreviver.adapters.persistence.sqlalchemy.catalogue import LibraryRow
+from bookreviver.adapters.persistence.sqlalchemy.catalogue import LibraryRow, ProviderKeyRow
 from bookreviver.adapters.persistence.sqlalchemy.database import SQLITE_DIALECT
 from bookreviver.adapters.persistence.sqlalchemy.tables import (
     BookPlaceRow,
@@ -277,6 +277,12 @@ class LibraryRows(RowRepository[LibraryRow]):
 
     model_type = LibraryRow
     id_attribute = LibraryRow.book_id.key
+
+
+class ProviderKeyRows(RowRepository[ProviderKeyRow]):
+    """Rows of the ``provider_keys`` table of the catalogue, keyed by the account and the provider."""
+
+    model_type = ProviderKeyRow
 
 
 class BookRecordRows(RowRepository[BookRecordRow]):

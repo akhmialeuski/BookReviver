@@ -1439,6 +1439,13 @@ export type ModelChoiceSchema = {
 };
 
 /**
+ * ModelProvider
+ *
+ * A service that runs models in the cloud, whose key each account saves for the steps it asks for.
+ */
+export type ModelProvider = 'google' | 'anthropic' | 'openai';
+
+/**
  * ModelState
  *
  * Whether a model a step can choose is ready to read with on this machine, and what it lacks when it is not.
@@ -2893,6 +2900,41 @@ export type ProgressSchema = {
      * Fraction
      */
     fraction: number;
+};
+
+/**
+ * ProviderKeyBody
+ *
+ * The key of a provider to save, in place of the one saved before.
+ *
+ * :ivar key: The key of the API the provider issued.
+ */
+export type ProviderKeyBody = {
+    /**
+     * Key
+     */
+    key: string;
+};
+
+/**
+ * ProviderKeyStateSchema
+ *
+ * What the account sees of one cloud provider.
+ *
+ * :ivar provider: The provider.
+ * :ivar label: Name of the provider the interface shows.
+ * :ivar saved: Whether the account saved a key of the provider.
+ */
+export type ProviderKeyStateSchema = {
+    provider: ModelProvider;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Saved
+     */
+    saved: boolean;
 };
 
 /**
@@ -8039,6 +8081,113 @@ export type BookEventsApiV1BooksBookIdEventsGetResponses = {
      */
     200: unknown;
 };
+
+export type ListProviderKeysApiV1AccountProviderKeysGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/provider-keys';
+};
+
+export type ListProviderKeysApiV1AccountProviderKeysGetErrors = {
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type ListProviderKeysApiV1AccountProviderKeysGetError = ListProviderKeysApiV1AccountProviderKeysGetErrors[keyof ListProviderKeysApiV1AccountProviderKeysGetErrors];
+
+export type ListProviderKeysApiV1AccountProviderKeysGetResponses = {
+    /**
+     * Response List Provider Keys Api V1 Account Provider Keys Get
+     *
+     * Successful Response
+     */
+    200: Array<ProviderKeyStateSchema>;
+};
+
+export type ListProviderKeysApiV1AccountProviderKeysGetResponse = ListProviderKeysApiV1AccountProviderKeysGetResponses[keyof ListProviderKeysApiV1AccountProviderKeysGetResponses];
+
+export type RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Cloud provider of models
+         */
+        provider: ModelProvider;
+    };
+    query?: never;
+    url: '/api/v1/account/provider-keys/{provider}';
+};
+
+export type RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteError = RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteErrors[keyof RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteErrors];
+
+export type RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteResponse = RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteResponses[keyof RemoveProviderKeyApiV1AccountProviderKeysProviderDeleteResponses];
+
+export type SaveProviderKeyApiV1AccountProviderKeysProviderPutData = {
+    body: ProviderKeyBody;
+    path: {
+        /**
+         * Cloud provider of models
+         */
+        provider: ModelProvider;
+    };
+    query?: never;
+    url: '/api/v1/account/provider-keys/{provider}';
+};
+
+export type SaveProviderKeyApiV1AccountProviderKeysProviderPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type SaveProviderKeyApiV1AccountProviderKeysProviderPutError = SaveProviderKeyApiV1AccountProviderKeysProviderPutErrors[keyof SaveProviderKeyApiV1AccountProviderKeysProviderPutErrors];
+
+export type SaveProviderKeyApiV1AccountProviderKeysProviderPutResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SaveProviderKeyApiV1AccountProviderKeysProviderPutResponse = SaveProviderKeyApiV1AccountProviderKeysProviderPutResponses[keyof SaveProviderKeyApiV1AccountProviderKeysProviderPutResponses];
 
 export type IiifFileApiV1IiifBookIdKeyGetData = {
     body?: never;

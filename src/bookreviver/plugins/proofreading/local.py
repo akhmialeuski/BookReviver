@@ -25,7 +25,8 @@ from bookreviver.plugins.proofreading.suggestion import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from bookreviver.domain.processors import ModelChoice
+    from bookreviver.domain.processors import ModelChoice, ModelProvider
+    from bookreviver.domain.provider_keys import ProviderKeys
 
 LOCAL_KEY: str = 'proofreading.local'
 # What separates the instruction from the numbered lines in the message to the model
@@ -63,7 +64,7 @@ class LocalSuggestion(LineSuggester, OllamaModels):
     )
 
     @override
-    def propose(self, block: bytes, numbered: str, params: SuggestionParams) -> Proposal:
+    def propose(self, block: bytes, numbered: str, params: SuggestionParams, keys: ProviderKeys) -> Proposal:
         """Ask the model of the step about a block.
 
         :param block: The part of the page the lines cover, as a PNG image.
@@ -72,6 +73,8 @@ class LocalSuggestion(LineSuggester, OllamaModels):
         :type numbered: str
         :param params: Parameters of the step.
         :type params: SuggestionParams
+        :param keys: Not read, since the server of the local models needs no key.
+        :type keys: ProviderKeys
         :returns: The line the model gives each number, and the tokens the model read and wrote.
         :rtype: Proposal
         :raises ConflictError: If the server does not answer, has not got the model, or the answer is out of shape.
@@ -87,9 +90,11 @@ class LocalSuggestion(LineSuggester, OllamaModels):
         return Proposal(lines={line.number: line.text for line in answer.lines}, tokens=tokens)
 
     @override
-    def models(self) -> Sequence[ModelChoice]:
+    def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
         """List the models a step can choose, ready when the server has pulled them.
 
+        :param keyed: Not read, since the server of the local models needs no key.
+        :type keyed: frozenset[ModelProvider]
         :returns: One model for each choice of the parameters, every one of them marked when the server does not answer.
         :rtype: Sequence[ModelChoice]
         """

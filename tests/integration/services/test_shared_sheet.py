@@ -8,7 +8,7 @@ from PIL import Image
 
 from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.geometry import Rect
-from bookreviver.domain.jobs import JobState, StageRun
+from bookreviver.domain.jobs import JobKind, JobState, StageRun
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.pages import BlankFill, ContentType, PageKind, RecipeKind
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
@@ -166,7 +166,9 @@ class TestSettleBook:
         types: dict[RecipeKind, MetadataMap] = {RecipeKind.COLOR_PICTURE: {TypeParam.BOOK_DPI: PRINT_DPI}}
         actor, book_id, _ = await seed_kinds_book(kit, pages=text_and_plate(), params=params, types=types)
 
-        job = await kit.service().start_run(open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY))
+        job = await kit.service().start_run(
+            open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
+        )
         await kit.work_queue()
 
         ended = stored_job(kit, job.id)
@@ -271,6 +273,8 @@ class TestLeavesFollowTheSheet:
     ) -> None:
         """Verify a leaf drawn of the median size of the scans takes the sheet, and its Geometry passes it, fresh.
 
+        The run that passes the leaf has the owner of the run before it, so its steps send the keys of that account.
+
         :param fx_cv_kit: Real OpenCV services.
         :type fx_cv_kit: ProcessingKit
         """
@@ -291,12 +295,14 @@ class TestLeavesFollowTheSheet:
         passed = await head_of(kit, book_id, blank, Stage.GEOMETRY)
         record = await geometry_record(kit, book_id, blank)
         sheet_of_book = (placed.data[VersionData.WIDTH_PX], placed.data[VersionData.HEIGHT_PX])
+        runs = [job for job in kit.board.put_jobs if job.kind is JobKind.RUN_STAGE and job.stage is Stage.GEOMETRY]
 
         expect((drawn.data[VersionData.WIDTH_PX], drawn.data[VersionData.HEIGHT_PX]) != sheet_of_book)
         expect((leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(leaf.processor == PAGES_BLANK)
         expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(record.state is StageState.FRESH)
+        expect([job.owner for job in runs] == [actor.account_id] * 2)
         assert_expectations()
 
     async def test_a_leaf_chosen_while_the_run_waits_comes_out_of_it_on_the_sheet(
@@ -316,7 +322,9 @@ class TestLeavesFollowTheSheet:
         await pages.set_blank_fill(open_for(actor, book_id), [blanks[0].id], BlankFill.WHITE)
         await kit.work_queue()
 
-        await kit.service().start_run(open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY))
+        await kit.service().start_run(
+            open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
+        )
         await pages.set_blank_fill(open_for(actor, book_id), [blanks[1].id], BlankFill.WHITE)
         await kit.work_queue()
 

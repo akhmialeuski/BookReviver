@@ -16,6 +16,7 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedBooksIndexRouteImport } from './routes/_authenticated/books/index'
 import { Route as AuthenticatedBooksBookIdRouteRouteImport } from './routes/_authenticated/books/$bookId/route'
 import { Route as AuthProviderCallbackRouteImport } from './routes/auth.$provider.callback'
@@ -59,6 +60,11 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
   id: '/verify-email',
   path: '/verify-email',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedBooksIndexRoute = AuthenticatedBooksIndexRouteImport.update({
   id: '/books/',
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/books/$bookId': typeof AuthenticatedBooksBookIdRouteRouteWithChildren
   '/auth/$provider/callback': typeof AuthProviderCallbackRoute
   '/books/': typeof AuthenticatedBooksIndexRoute
@@ -137,6 +144,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/auth/$provider/callback': typeof AuthProviderCallbackRoute
   '/books': typeof AuthenticatedBooksIndexRoute
   '/books/$bookId/about': typeof AuthenticatedBooksBookIdAboutRoute
@@ -154,6 +162,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/books/$bookId': typeof AuthenticatedBooksBookIdRouteRouteWithChildren
   '/auth/$provider/callback': typeof AuthProviderCallbackRoute
   '/_authenticated/books/': typeof AuthenticatedBooksIndexRoute
@@ -173,6 +182,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/verify-email'
+    | '/settings'
     | '/books/$bookId'
     | '/auth/$provider/callback'
     | '/books/'
@@ -190,6 +200,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/verify-email'
+    | '/settings'
     | '/auth/$provider/callback'
     | '/books'
     | '/books/$bookId/about'
@@ -206,6 +217,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/verify-email'
+    | '/_authenticated/settings'
     | '/_authenticated/books/$bookId'
     | '/auth/$provider/callback'
     | '/_authenticated/books/'
@@ -278,6 +290,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/verify-email'
       preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/settings': {
+      id: '/_authenticated/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/books/': {
       id: '/_authenticated/books/'
@@ -385,11 +404,13 @@ const AuthenticatedBooksBookIdRouteRouteWithChildren =
   )
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedBooksBookIdRouteRoute: typeof AuthenticatedBooksBookIdRouteRouteWithChildren
   AuthenticatedBooksIndexRoute: typeof AuthenticatedBooksIndexRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedBooksBookIdRouteRoute:
     AuthenticatedBooksBookIdRouteRouteWithChildren,
   AuthenticatedBooksIndexRoute: AuthenticatedBooksIndexRoute,

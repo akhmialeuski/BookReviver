@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from bookreviver.core.content import BookContent
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.domain.processors import ModelChoice, ProcessorSpec
+    from bookreviver.domain.processors import ModelChoice, ModelProvider, ProcessorSpec
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.processing import ProcessorSettings, StepInput, StepResult
@@ -216,10 +216,10 @@ class ModelUser(ABC):
 class ModelChooser(ABC):
     """The part of a processor whose step reads with a model the user chooses among several, one at a time.
 
-    A model of such a step is large, needs a key of a provider, or runs on a server of its own, so the processor does
-    not fetch them all for ``bookreviver-models``: it lists them with whether each is ready, and installs the one a step
-    chose when the user asks for it. The methods may block on the disk or the network, so the caller runs them off the
-    event loop.
+    A model of such a step is large, needs a key of a provider the account saves, or runs on a server of its own, so the
+    processor does not fetch them all for ``bookreviver-models``: it lists them with whether each is ready, and installs
+    the one a step chose when the user asks for it. The methods may block on the disk or the network, so the caller runs
+    them off the event loop.
     """
 
     @abstractmethod
@@ -234,9 +234,11 @@ class ModelChooser(ABC):
         """
 
     @abstractmethod
-    def models(self) -> Sequence[ModelChoice]:
-        """List every model a step can choose, with whether each is ready on this machine.
+    def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
+        """List every model a step can choose, with whether each is ready on this machine for the asking account.
 
+        :param keyed: The providers the asking account saved a key for, which make a model of a cloud provider ready.
+        :type keyed: frozenset[ModelProvider]
         :returns: The models, in the order the parameters of the step offer them.
         :rtype: Sequence[ModelChoice]
         """

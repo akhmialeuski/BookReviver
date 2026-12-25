@@ -351,6 +351,7 @@ class PageSplit:
             input_data=source.data,
             image=source.image,
             edit=None if basis.state is None else basis.state.edit,
+            keys=spread.work.keys,
         )
         try:
             made = await self._cached(basis.stored)
