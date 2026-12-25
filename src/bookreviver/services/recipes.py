@@ -330,15 +330,16 @@ class RecipeBook:
         :returns: The steps with the defaults of each processor filled in.
         :rtype: tuple[Step, ...]
         :raises InvalidParametersError: If there is no step or every step is switched off, a processor does not exist
-                                        or belongs to another stage, a parameter is wrong, or a step stands off a
-                                        required place in the usual order.
+                                        or belongs to another stage, a parameter is wrong, or in the usual order a
+                                        step stands off a required place or a step every recipe of the stage keeps is
+                                        missing.
         """
         if not steps:
             raise InvalidParametersError(NO_STEPS)
         if not any(step.enabled for step in steps):
             raise InvalidParametersError(ALL_STEPS_OFF)
         checked = tuple(self._check_step(stage, step) for step in steps)
-        self._order.enforce(checked, order)
+        self._order.enforce(stage, checked, order)
         return checked
 
     def _check_step(self, stage: Stage, step: Step) -> Step:
@@ -380,11 +381,12 @@ class RecipeBook:
         :returns: The step with its checked parameters.
         :rtype: Step
         :raises InvalidParametersError: If the processor does not exist or belongs to another stage, a parameter is
-                                        wrong, or the step would stand off a required place in the usual order.
+                                        wrong, or in the usual order the step would stand off a required place or the
+                                        recipe would lose a step every recipe of the stage keeps.
         """
         checked = self._check_step(recipe.stage, step)
         after = tuple(checked if held.step_id == step.step_id else held for held in recipe.steps)
-        self._order.enforce_change(recipe.steps, after, order)
+        self._order.enforce_change(recipe.stage, recipe.steps, after, order)
         return checked
 
     def unattended(self, step: Step) -> bool:

@@ -53,7 +53,12 @@ export function RecipeSaveBar({
           <Button
             size="sm"
             title={labels.save.saveHint}
-            disabled={!processing.valid || processing.refused.length > 0 || save.isPending}
+            disabled={
+              !processing.valid ||
+              processing.refused.length > 0 ||
+              processing.missing.length > 0 ||
+              save.isPending
+            }
             data-testid="recipe-save"
             onClick={() =>
               save.mutate({
@@ -83,6 +88,15 @@ export function RecipeSaveBar({
           {labels.steps.order.blocked}
         </p>
       )}
+      {processing.missing.map((step) => (
+        <p
+          key={step.processor_key}
+          className="text-sm text-destructive"
+          data-testid="recipe-step-missing"
+        >
+          {labels.steps.order.missing(step.reason)}
+        </p>
+      ))}
       {save.error === null ? null : <ErrorAlert message={describeError(save.error)} />}
     </div>
   );

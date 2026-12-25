@@ -1,6 +1,6 @@
 """Tests for the order of steps on the recipe and profile endpoints, over processors that declare a place."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 import pytest
 from delayed_assert import assert_expectations, expect
@@ -22,6 +22,8 @@ from tests.harness.builders.seeding import store_book
 from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import (
     FIRST_KEY,
+    KEPT_KEY,
+    KEPT_REASON,
     SECOND_KEY,
     SECOND_REASON,
     THIRD_KEY,
@@ -29,6 +31,7 @@ from tests.harness.fakes.processors import (
     CleanupProcessor,
     FakeProcessor,
     FirstProcessor,
+    KeptProcessor,
     OpeningProcessor,
     SecondProcessor,
     ThirdProcessor,
@@ -86,6 +89,20 @@ class OrderedFakesProvider(Provider):
         :rtype: DefaultRecipes
         """
         return DEFAULTS
+
+
+class KeptFakesProvider(OrderedFakesProvider):
+    """Adds to the fakes of the tests a processor every recipe of the geometry stage keeps a step of."""
+
+    @provide(override=True)
+    @override
+    def processor_catalog(self) -> ProcessorCatalog:
+        """Offer the fakes of the processing tests and the processor every geometry recipe keeps.
+
+        :returns: The catalogue of the tests.
+        :rtype: ProcessorCatalog
+        """
+        return FakeCatalogue([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), KeptProcessor()])
 
 
 @pytest.fixture
@@ -293,6 +310,79 @@ class TestRecipeOrder:
         )
         expect(free.status_code == status.HTTP_200_OK)
         expect(len(read.order_issues) == 1)
+        assert_expectations()
+
+
+class TestKeptSteps:
+    """Tests for saving a recipe that goes without the step every recipe of its stage keeps."""
+
+    @pytest.fixture
+    def fx_extra_providers(self) -> Sequence[Provider]:
+        """Replace the catalogue of processors with one that holds a processor every geometry recipe keeps.
+
+        :returns: The provider of the catalogue and the recipes.
+        :rtype: Sequence[Provider]
+        """
+        return [KeptFakesProvider()]
+
+    async def test_a_processor_lists_why_every_recipe_keeps_its_step(self, fx_client: httpx.AsyncClient) -> None:
+        """Verify the reason is in the listing of the kept processor, and the others list none.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        """
+        response = await fx_client.get(PROCESSORS_PATH)
+        listed = {item['key']: ProcessorSchema.model_validate(item) for item in response.json()[ITEMS]}
+        expect(listed[KEPT_KEY].required_in_recipe == KEPT_REASON)
+        expect(listed[FAKE_KEY].required_in_recipe == '')
+        assert_expectations()
+
+    @pytest.mark.parametrize(
+        'steps',
+        [
+            pytest.param([{'processor_key': FAKE_KEY}], id='left-out'),
+            pytest.param(
+                [{'processor_key': FAKE_KEY}, {'processor_key': KEPT_KEY, 'enabled': False}], id='switched-off'
+            ),
+        ],
+    )
+    async def test_a_recipe_without_the_kept_step_is_refused_with_its_reason_and_the_recipe_stays(
+        self, fx_client: httpx.AsyncClient, fx_book: BookId, steps: list[dict[str, object]]
+    ) -> None:
+        """Verify the usual order answers 422 with the reason as the detail, and stores nothing.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: BookId
+        :param steps: The steps of the body, which keep no switched-on step of the kept processor.
+        :type steps: list[dict[str, object]]
+        """
+        url = await recipe_url(fx_client, fx_book)
+        kept = await fx_client.put(url, json=body_of(FAKE_KEY, KEPT_KEY))
+        refused = await fx_client.put(url, json={'steps': steps})
+        read = await recipe_of(fx_client, fx_book)
+        expect(RecipeSchema.model_validate_json(kept.content).missing_steps == [])
+        expect(refused.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT)
+        expect(refused.json()[DETAIL] == KEPT_REASON)
+        expect([step.processor_key for step in read.steps] == [FAKE_KEY, KEPT_KEY])
+        assert_expectations()
+
+    async def test_the_free_order_saves_the_recipe_and_names_the_missing_step_on_every_later_read(
+        self, fx_client: httpx.AsyncClient, fx_book: BookId
+    ) -> None:
+        """Verify the free order stores the recipe, and the missing step is read back with its reason.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: BookId
+        """
+        saved = await fx_client.put(await recipe_url(fx_client, fx_book), json=body_of(FAKE_KEY, order=OrderMode.FREE))
+        read = await recipe_of(fx_client, fx_book)
+        expect(saved.status_code == status.HTTP_200_OK)
+        for missing in (RecipeSchema.model_validate_json(saved.content).missing_steps, read.missing_steps):
+            expect([(step.processor_key, step.reason) for step in missing] == [(KEPT_KEY, KEPT_REASON)])
         assert_expectations()
 
 

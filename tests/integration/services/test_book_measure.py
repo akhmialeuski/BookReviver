@@ -18,7 +18,7 @@ from bookreviver.domain.ids import PageVersionId
 from bookreviver.domain.jobs import JobKind, JobState
 from bookreviver.domain.margins import MM_PER_INCH, MarginsSource, NormalizeParam
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.recipes import RecipeDraft, Step
+from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
@@ -658,7 +658,11 @@ class TestMeasureBook:
         actor, book_id = await fx_cv_kit.seed_book()
         recipes = [
             await fx_cv_kit.edit_recipe(
-                actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[Step(processor_key=CROP_KEY)]), kind
+                actor,
+                book_id,
+                Stage.GEOMETRY,
+                RecipeDraft(steps=[Step(processor_key=CROP_KEY)], order=OrderMode.FREE),
+                kind,
             )
             for kind in RecipeKind
         ]

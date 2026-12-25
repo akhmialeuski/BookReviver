@@ -10693,6 +10693,25 @@
         "title": "MetadataSuggestionSchema",
         "description": "Description fields found in a source; an empty string or list means nothing was found.\n\n:ivar title: Title found in the source.\n:ivar contributors: People found in the source, each with the role the metadata gives them.\n:ivar publisher: Publisher found in the source.\n:ivar publication_year: Year of publication found in the source.\n:ivar languages: ISO 639-3 codes of the languages found in the source.\n:ivar identifiers: Valid ISBNs and web addresses found in the source.\n:ivar subjects: Topics found in the source."
       },
+      "MissingStepSchema": {
+        "properties": {
+          "processor_key": {
+            "type": "string",
+            "title": "Processor Key"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "processor_key",
+          "reason"
+        ],
+        "title": "MissingStepSchema",
+        "description": "A processor every recipe of its stage keeps a step of, which a recipe goes without.\n\n:ivar processor_key: Key of the processor.\n:ivar reason: One sentence that says why every recipe keeps its step."
+      },
       "NewPageOrigin": {
         "type": "string",
         "enum": [
@@ -12477,6 +12496,10 @@
             "type": "array",
             "title": "Requires After"
           },
+          "required_in_recipe": {
+            "type": "string",
+            "title": "Required In Recipe"
+          },
           "book_fields": {
             "items": {
               "type": "string"
@@ -12507,12 +12530,13 @@
           "after",
           "before",
           "requires_after",
+          "required_in_recipe",
           "book_fields",
           "paper_tools",
           "reading_order"
         ],
         "title": "ProcessorSchema",
-        "description": "A processor a recipe can use.\n\n:ivar key: Key of the processor, such as ``geometry.deskew``.\n:ivar version: Version of its algorithm.\n:ivar title: Name the interface shows.\n:ivar summary: One line that says what the step does, which the catalogue of steps shows, or an empty string.\n:ivar stage: Stage whose recipe it can be put into.\n:ivar scope: Whether it makes one output for a page or one for each part of a scan.\n:ivar outputs: What it writes.\n:ivar parameters: JSON Schema of its parameters, from which the interface builds the form.\n:ivar editor: Editor of the manual edit it reads.\n:ivar pool: Class of worker it runs on.\n:ivar after: Processors whose steps its step usually stands after.\n:ivar before: Processors whose steps its step usually stands before.\n:ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.\n:ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure\n                   of the book beside them. Empty for a step that needs one page only.\n:ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.\n:ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws."
+        "description": "A processor a recipe can use.\n\n:ivar key: Key of the processor, such as ``geometry.deskew``.\n:ivar version: Version of its algorithm.\n:ivar title: Name the interface shows.\n:ivar summary: One line that says what the step does, which the catalogue of steps shows, or an empty string.\n:ivar stage: Stage whose recipe it can be put into.\n:ivar scope: Whether it makes one output for a page or one for each part of a scan.\n:ivar outputs: What it writes.\n:ivar parameters: JSON Schema of its parameters, from which the interface builds the form.\n:ivar editor: Editor of the manual edit it reads.\n:ivar pool: Class of worker it runs on.\n:ivar after: Processors whose steps its step usually stands after.\n:ivar before: Processors whose steps its step usually stands before.\n:ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.\n:ivar required_in_recipe: Why every recipe of its stage keeps a step of it switched on, or an empty string for a\n                          step a recipe may go without.\n:ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure\n                   of the book beside them. Empty for a step that needs one page only.\n:ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.\n:ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws."
       },
       "ProcessorScope": {
         "type": "string",
@@ -12954,6 +12978,13 @@
             },
             "type": "array",
             "title": "Order Issues"
+          },
+          "missing_steps": {
+            "items": {
+              "$ref": "#/components/schemas/MissingStepSchema"
+            },
+            "type": "array",
+            "title": "Missing Steps"
           }
         },
         "type": "object",
@@ -12967,7 +12998,7 @@
           "updated_at"
         ],
         "title": "RecipeSchema",
-        "description": "A recipe: the ordered steps of one stage for one kind of page.\n\n:ivar id: Identifier of the recipe.\n:ivar stage: Stage the recipe processes.\n:ivar kind: Kind of the pages the recipe processes, which is also its name.\n:ivar steps: The steps in the order they run.\n:ivar profile_id: The profile of the book the recipe was made from, or null for a recipe that was not.\n:ivar created_at: When the recipe was created.\n:ivar updated_at: When the recipe was last changed.\n:ivar order_issues: The steps that stand off the place their processors ask for, none for a recipe in its usual\n                    order. A required place appears here only for a recipe saved in the free order."
+        "description": "A recipe: the ordered steps of one stage for one kind of page.\n\n:ivar id: Identifier of the recipe.\n:ivar stage: Stage the recipe processes.\n:ivar kind: Kind of the pages the recipe processes, which is also its name.\n:ivar steps: The steps in the order they run.\n:ivar profile_id: The profile of the book the recipe was made from, or null for a recipe that was not.\n:ivar created_at: When the recipe was created.\n:ivar updated_at: When the recipe was last changed.\n:ivar order_issues: The steps that stand off the place their processors ask for, none for a recipe in its usual\n                    order. A required place appears here only for a recipe saved in the free order.\n:ivar missing_steps: The processors every recipe of the stage keeps a step of, which this one goes without, none\n                     but for a recipe saved in the free order."
       },
       "RejectionReason": {
         "type": "string",

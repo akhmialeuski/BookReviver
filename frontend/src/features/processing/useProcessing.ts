@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
-import type { OrderMode, ProcessorSchema, RecipeKind, RecipeSchema, Stage } from '@/api';
+import type {
+  MissingStepSchema,
+  OrderMode,
+  ProcessorSchema,
+  RecipeKind,
+  RecipeSchema,
+  Stage,
+} from '@/api';
 import {
   issuesByStep,
+  missingSteps,
   type OrderIssue,
   orderIssues,
   refusalOf,
@@ -61,6 +69,8 @@ export interface Processing {
   orderIssues: ReadonlyMap<string, readonly OrderIssue[]>;
   /** The places that keep the draft from being saved in the usual order, none in the free order. */
   refused: readonly OrderIssue[];
+  /** The steps every recipe of the stage keeps, which the draft goes without, so it cannot be saved in the usual order. */
+  missing: readonly MissingStepSchema[];
   /** The required place that dropping a step on another would break, if any. */
   refusalOf: (activeId: string, overId: string) => OrderIssue | undefined;
   /** Put the steps in their usual order, which keeps every setting. */
@@ -199,7 +209,9 @@ export function useProcessing(
     mode: OrderMode;
   } | null>(null);
 
-  const savedFree = recipe?.order_issues?.some((issue) => issue.kind === 'required') ?? false;
+  const savedFree =
+    (recipe?.order_issues?.some((issue) => issue.kind === 'required') ?? false) ||
+    (recipe?.missing_steps?.length ?? 0) > 0;
   const orderMode: OrderMode =
     modeChoice !== null && modeChoice.owner === recipe?.id
       ? modeChoice.mode
@@ -211,6 +223,10 @@ export function useProcessing(
   const issuesOf = useMemo(() => issuesByStep(issues), [issues]);
 
   const refused = orderMode === 'free' ? [] : issues.filter((issue) => issue.kind === 'required');
+  const missing = useMemo(
+    () => (orderMode === 'free' ? [] : missingSteps(steps, catalogue)),
+    [orderMode, steps, catalogue],
+  );
 
   const write = (next: StepDraft[]): void => setEdit({ owner: draftOwner, steps: next });
 
@@ -234,6 +250,7 @@ export function useProcessing(
     setOrderMode: (mode) => setModeChoice({ owner: recipe?.id, mode }),
     orderIssues: issuesOf,
     refused,
+    missing,
     refusalOf: (activeId, overId) => refusalOf(steps, catalogue, activeId, overId),
     restoreOrder: () => write(restoreUsualOrder(steps, catalogue)),
     loadSteps: (next, mode) => {

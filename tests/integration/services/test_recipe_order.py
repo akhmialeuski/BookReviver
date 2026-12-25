@@ -14,13 +14,17 @@ from bookreviver.services.recipe_order import RecipeOrder
 from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import (
     FIRST_KEY,
+    KEPT_KEY,
+    KEPT_REASON,
     OPENING_KEY,
     OPENING_REASON,
     SECOND_KEY,
     SECOND_REASON,
+    STRENGTH_PARAMETER,
     THIRD_KEY,
     THIRD_REASON,
     FirstProcessor,
+    KeptProcessor,
     OpeningProcessor,
     SecondProcessor,
     ThirdProcessor,
@@ -156,6 +160,55 @@ class TestIssues:
         assert [issue.step_id for issue in fx_order.issues(late)] == [late[0].step_id]
 
 
+@pytest.fixture
+def fx_kept() -> RecipeOrder:
+    """Build the finder over a catalogue that holds a processor every Geometry recipe keeps a step of.
+
+    :returns: The finder of steps that are out of their place or missing.
+    :rtype: RecipeOrder
+    """
+    return RecipeOrder(FakeCatalogue([FirstProcessor(), KeptProcessor()]))
+
+
+class TestMissing:
+    """Tests for RecipeOrder.missing."""
+
+    @pytest.mark.parametrize(
+        ('steps', 'missing'),
+        [
+            pytest.param([Step(processor_key=FIRST_KEY), Step(processor_key=KEPT_KEY)], [], id='kept'),
+            pytest.param([Step(processor_key=FIRST_KEY)], [KEPT_KEY], id='left-out'),
+            pytest.param(
+                [Step(processor_key=FIRST_KEY), Step(processor_key=KEPT_KEY, enabled=False)], [KEPT_KEY], id='off'
+            ),
+        ],
+    )
+    def test_a_recipe_without_a_switched_on_step_of_a_kept_processor_misses_it(
+        self, fx_kept: RecipeOrder, steps: list[Step], missing: list[str]
+    ) -> None:
+        """Verify a step that is left out or switched off is missing, with the reason of its processor.
+
+        :param fx_kept: Finder over a catalogue with a kept processor.
+        :type fx_kept: RecipeOrder
+        :param steps: The steps of the recipe.
+        :type steps: list[Step]
+        :param missing: Keys of the processors that should be missing.
+        :type missing: list[str]
+        """
+        found = fx_kept.missing(Stage.GEOMETRY, steps)
+        expect([step.processor_key for step in found] == missing)
+        expect(all(step.reason == KEPT_REASON for step in found))
+        assert_expectations()
+
+    def test_a_recipe_of_another_stage_misses_nothing(self, fx_kept: RecipeOrder) -> None:
+        """Verify the rule of a Geometry processor does not reach the recipes of other stages.
+
+        :param fx_kept: Finder over a catalogue with a kept processor.
+        :type fx_kept: RecipeOrder
+        """
+        assert fx_kept.missing(Stage.CLEANUP, [Step(processor_key=FIRST_KEY)]) == ()
+
+
 class TestEnforce:
     """Tests for RecipeOrder.enforce."""
 
@@ -166,7 +219,7 @@ class TestEnforce:
         :type fx_order: RecipeOrder
         """
         with pytest.raises(InvalidParametersError, match=THIRD_REASON):
-            fx_order.enforce(steps_of(THIRD_KEY, SECOND_KEY), OrderMode.USUAL)
+            fx_order.enforce(Stage.GEOMETRY, steps_of(THIRD_KEY, SECOND_KEY), OrderMode.USUAL)
 
     def test_a_required_place_is_allowed_in_the_free_order(self, fx_order: RecipeOrder) -> None:
         """Verify the free order lets the step stand, the issue staying for the interface to warn of.
@@ -175,7 +228,7 @@ class TestEnforce:
         :type fx_order: RecipeOrder
         """
         steps = steps_of(THIRD_KEY, SECOND_KEY)
-        fx_order.enforce(steps, OrderMode.FREE)
+        fx_order.enforce(Stage.GEOMETRY, steps, OrderMode.FREE)
         assert [issue.kind for issue in fx_order.issues(steps)] == [OrderRuleKind.REQUIRED]
 
     def test_a_step_off_its_usual_place_is_never_refused(self, fx_order: RecipeOrder) -> None:
@@ -184,7 +237,7 @@ class TestEnforce:
         :param fx_order: Finder over the processors of the test.
         :type fx_order: RecipeOrder
         """
-        fx_order.enforce(steps_of(SECOND_KEY, FIRST_KEY), OrderMode.USUAL)
+        fx_order.enforce(Stage.GEOMETRY, steps_of(SECOND_KEY, FIRST_KEY), OrderMode.USUAL)
 
     def test_the_refusal_names_each_reason_once(self, fx_order: RecipeOrder) -> None:
         """Verify two steps that break the same rule do not repeat its reason.
@@ -193,8 +246,19 @@ class TestEnforce:
         :type fx_order: RecipeOrder
         """
         with pytest.raises(InvalidParametersError) as refused:
-            fx_order.enforce(steps_of(THIRD_KEY, THIRD_KEY, SECOND_KEY), OrderMode.USUAL)
+            fx_order.enforce(Stage.GEOMETRY, steps_of(THIRD_KEY, THIRD_KEY, SECOND_KEY), OrderMode.USUAL)
         assert str(refused.value) == THIRD_REASON
+
+    def test_a_missing_kept_step_is_refused_in_the_usual_order_only(self, fx_kept: RecipeOrder) -> None:
+        """Verify the refusal carries the reason of the processor, and the free order lets the recipe be.
+
+        :param fx_kept: Finder over a catalogue with a kept processor.
+        :type fx_kept: RecipeOrder
+        """
+        steps = steps_of(FIRST_KEY)
+        with pytest.raises(InvalidParametersError, match=KEPT_REASON):
+            fx_kept.enforce(Stage.GEOMETRY, steps, OrderMode.USUAL)
+        fx_kept.enforce(Stage.GEOMETRY, steps, OrderMode.FREE)
 
 
 class TestEnforceChange:
@@ -209,8 +273,8 @@ class TestEnforceChange:
         before = steps_of(FIRST_KEY, SECOND_KEY)
         after = [Step(processor_key=THIRD_KEY, step_id=before[0].step_id), before[1]]
         with pytest.raises(InvalidParametersError, match=THIRD_REASON):
-            fx_order.enforce_change(before, after, OrderMode.USUAL)
-        fx_order.enforce_change(before, after, OrderMode.FREE)
+            fx_order.enforce_change(Stage.GEOMETRY, before, after, OrderMode.USUAL)
+        fx_order.enforce_change(Stage.GEOMETRY, before, after, OrderMode.FREE)
 
     def test_a_required_place_the_steps_broke_before_the_change_is_not_refused(self, fx_order: RecipeOrder) -> None:
         """Verify a recipe saved in the free order can still be changed in the usual one where the change breaks nothing.
@@ -220,7 +284,29 @@ class TestEnforceChange:
         """
         before = steps_of(THIRD_KEY, SECOND_KEY, FIRST_KEY)
         after = [*before[:2], Step(processor_key=OPENING_KEY, step_id=before[2].step_id)]
-        fx_order.enforce_change(before, after, OrderMode.USUAL)
+        fx_order.enforce_change(Stage.GEOMETRY, before, after, OrderMode.USUAL)
+
+    def test_a_change_that_drops_the_kept_step_is_refused_in_the_usual_order(self, fx_kept: RecipeOrder) -> None:
+        """Verify giving the kept step another type is refused with its reason, and let be in the free order.
+
+        :param fx_kept: Finder over a catalogue with a kept processor.
+        :type fx_kept: RecipeOrder
+        """
+        before = steps_of(FIRST_KEY, KEPT_KEY)
+        after = [before[0], Step(processor_key=FIRST_KEY, step_id=before[1].step_id)]
+        with pytest.raises(InvalidParametersError, match=KEPT_REASON):
+            fx_kept.enforce_change(Stage.GEOMETRY, before, after, OrderMode.USUAL)
+        fx_kept.enforce_change(Stage.GEOMETRY, before, after, OrderMode.FREE)
+
+    def test_a_kept_step_the_recipe_went_without_before_the_change_is_not_refused(self, fx_kept: RecipeOrder) -> None:
+        """Verify a recipe saved in the free order without the kept step can still be changed in the usual one.
+
+        :param fx_kept: Finder over a catalogue with a kept processor.
+        :type fx_kept: RecipeOrder
+        """
+        before = steps_of(FIRST_KEY, FIRST_KEY)
+        after = [before[0], Step(processor_key=FIRST_KEY, step_id=before[1].step_id, params={STRENGTH_PARAMETER: 2})]
+        fx_kept.enforce_change(Stage.GEOMETRY, before, after, OrderMode.USUAL)
 
 
 def draft_of(*keys: str, order: OrderMode = OrderMode.USUAL) -> RecipeDraft:

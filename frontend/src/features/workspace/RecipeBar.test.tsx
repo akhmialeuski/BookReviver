@@ -259,6 +259,20 @@ describe('RecipeBar', () => {
       expect(byId('recipe-order-blocked')?.textContent).toContain('cannot be saved');
     });
 
+    it('does not let a recipe without a step every recipe keeps be saved, and says why', () => {
+      const reason =
+        'Margins sets the page of the book, so every Geometry recipe keeps it switched on.';
+      render(
+        processing({
+          dirty: true,
+          missing: [{ processor_key: 'geometry.normalize', reason }],
+        }),
+      );
+
+      expect(byId('recipe-save')?.disabled).toBe(true);
+      expect(byId('recipe-step-missing')?.textContent).toContain(reason);
+    });
+
     it('does not let a value outside its limits be saved', () => {
       render(processing({ dirty: true, valid: false }));
 

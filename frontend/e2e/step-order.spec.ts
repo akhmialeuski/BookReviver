@@ -24,7 +24,8 @@ import {
  * The order of the steps of the Geometry recipe, which is set in the window of the gear: a step dragged off its usual place
  * is marked with the reason, in the window and in the panel of the step, and put back by "Restore the usual order" without a
  * change of settings, a place where a step cannot work is refused while dragging with the reason, and the free order lets
- * the step stand and saves the recipe with a warning.
+ * the step stand and saves the recipe with a warning. Margins sets the one page size of the book, so a recipe that switches it
+ * off cannot be saved in the usual order either.
  */
 
 const PAGES = 2;
@@ -111,6 +112,18 @@ test('a step off its usual place is marked and put back, a place where it cannot
     await expect(notice).toHaveCount(0);
 
     expect(await processorsInWindow(page)).toEqual(BUILT_IN);
+  });
+
+  await test.step('Margins switched off keeps the recipe from being saved with the reason, and switched on again it can be', async () => {
+    const margins = windowStepOf(page, NORMALIZE);
+    await margins.getByTestId('step-enabled').click();
+    const missing = window.getByTestId('recipe-step-missing');
+    await expect(missing).toContainText('every Geometry recipe keeps it switched on');
+    await expect(window.getByTestId('recipe-save')).toBeDisabled();
+    await snap(page, 'margins-kept-in-every-recipe');
+    await margins.getByTestId('step-enabled').click();
+    await expect(missing).toHaveCount(0);
+    await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
   });
 
   await test.step('in the free order the same drop is allowed with a warning, and the recipe is saved with it', async () => {

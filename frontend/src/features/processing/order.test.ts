@@ -3,6 +3,7 @@ import type { ProcessorSchema } from '@/api';
 import { processor, recipe, step } from '@/features/processing/fixtures';
 import {
   issuesByStep,
+  missingSteps,
   orderIssues,
   refusalOf,
   refusalOfAdd,
@@ -101,6 +102,35 @@ describe('orderIssues', () => {
     expect(orderIssues(draft('b', 'a', 'b'), CATALOGUE).map((issue) => issue.stepId)).toEqual([
       'step-0',
     ]);
+  });
+});
+
+describe('missingSteps', () => {
+  const KEPT_REASON = 'K sets the page of the book, so every recipe keeps it switched on.';
+  const kept = [
+    ...CATALOGUE,
+    processor('geometry.k', { title: 'K', required_in_recipe: KEPT_REASON }),
+  ];
+
+  it('finds nothing in a draft that keeps a switched-on step of every kept processor', () => {
+    expect(missingSteps(draft('a', 'k'), kept)).toEqual([]);
+  });
+
+  it('names a kept processor the draft goes without, with its reason', () => {
+    expect(missingSteps(draft('a', 'b'), kept)).toEqual([
+      { processor_key: 'geometry.k', reason: KEPT_REASON },
+    ]);
+  });
+
+  it('counts a kept step that is switched off as missing', () => {
+    const steps = draft('a', 'k').map((entry) =>
+      entry.processorKey === 'geometry.k' ? { ...entry, enabled: false } : entry,
+    );
+    expect(missingSteps(steps, kept).map((entry) => entry.processor_key)).toEqual(['geometry.k']);
+  });
+
+  it('finds nothing when no processor of the catalogue is kept', () => {
+    expect(missingSteps(draft('a'), CATALOGUE)).toEqual([]);
   });
 });
 

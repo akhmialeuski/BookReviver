@@ -291,7 +291,7 @@ async def apply_profile(
     book = await access.book(address.book_id)
     applied = await profiles.apply(book, address.profile_id, kind=body.kind)
     return AppliedProfileSchema(
-        recipe=RecipeSchema.of(applied.recipe, order.issues(applied.recipe.steps)),
+        recipe=RecipeSchema.of(applied.recipe, order),
         missing_processors=list(applied.missing_processors),
     )
 
@@ -325,4 +325,4 @@ async def put_recipe_profile(
     """
     book = await access.book(address.book_id)
     linked = await profiles.link(book, RecipeKey(address.stage, address.recipe_id), body.profile_id)
-    return RecipeSchema.of(linked, order.issues(linked.steps))
+    return RecipeSchema.of(linked, order)
