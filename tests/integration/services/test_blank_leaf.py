@@ -930,10 +930,12 @@ async def leave_the_sheet_to_the_book(desk: LeafDesk, book: LeafBook) -> None:
 
 
 class TestFollowSheet:
-    """Tests for PageService.follow_sheet(), which a run of the Geometry stage calls when it ends."""
+    """Tests for the size of a leaf once the book has a sheet, and for PageService.follow_sheet()."""
 
-    async def test_a_leaf_is_drawn_of_the_sheet_most_pages_were_placed_on(self, fx_desk: LeafDesk) -> None:
-        """Verify a leaf chosen once the book has a sheet takes it, and not the median of the scans.
+    async def test_a_leaf_chosen_once_the_book_has_a_sheet_is_drawn_of_the_sheet_most_pages_were_placed_on(
+        self, fx_desk: LeafDesk
+    ) -> None:
+        """Verify a leaf takes the sheet the book left to its pages, and not the median of the scans.
 
         :param fx_desk: What the tests of the choice of leaves share.
         :type fx_desk: LeafDesk
@@ -948,8 +950,8 @@ class TestFollowSheet:
         [leaf] = await fx_desk.leaves(book.book_id, book.pages[3])
         assert leaf.params == leaf_params(*NORMALIZED_SIZE)
 
-    async def test_every_leaf_of_another_size_is_drawn_again_of_the_sheet(self, fx_desk: LeafDesk) -> None:
-        """Verify a chosen leaf and an added one get the sheet, the added one white, behind the running job.
+    async def test_every_leaf_of_another_size_becomes_the_same_leaf_on_the_sheet(self, fx_desk: LeafDesk) -> None:
+        """Verify a chosen leaf and an added one get the sheet and keep their resolution, fill and pages of the paper.
 
         :param fx_desk: What the tests of the choice of leaves share.
         :type fx_desk: LeafDesk
@@ -960,22 +962,53 @@ class TestFollowSheet:
         added = (await fx_desk.add_blank_page(book)).page
         await fx_desk.prepare()
 
-        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+        [chosen_before] = await fx_desk.leaves(book.book_id, book.pages[1])
         jobs = len(fx_desk.prepare_jobs())
 
-        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+        redrawn = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        queued = len(fx_desk.prepare_jobs())
+        fx_desk.service().prepare_next(open_for(fx_desk.actor, book.book_id))
         await fx_desk.prepare()
 
-        chosen = await fx_desk.leaves(book.book_id, book.pages[1])
-        made = await fx_desk.leaves(book.book_id, added)
+        chosen = (await fx_desk.leaves(book.book_id, book.pages[1]))[-1]
+        made = (await fx_desk.leaves(book.book_id, added))[-1]
         heads = [(await fx_desk.heads(book.book_id, page))[Stage.PAGE_ORDER] for page in (book.pages[1], added)]
-        sizes = [(leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) for leaf in (chosen[-1], made[-1])]
 
-        expect(sizes == [NORMALIZED_SIZE, NORMALIZED_SIZE])
-        expect([head.head_version_id for head in heads] == [chosen[-1].id, made[-1].id])
-        expect(chosen[-1].params[BlankParam.FILL] == PaperFill.PAPER.value)
-        expect(BlankParam.FILL not in made[-1].params)
-        expect(len(fx_desk.prepare_jobs()) == jobs + 1)
+        expect(sorted(redrawn) == sorted([book.pages[1].id, added.id]))
+        expect(queued == jobs)
+        expect(
+            [(leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) for leaf in (chosen, made)]
+            == [NORMALIZED_SIZE, NORMALIZED_SIZE]
+        )
+        expect([leaf.data[VersionData.DPI] for leaf in (chosen, made)] == [SCAN_DPI, SCAN_DPI])
+        expect([head.head_version_id for head in heads] == [chosen.id, made.id])
+
+        expect(chosen.params[BlankParam.FILL] == PaperFill.PAPER.value)
+        expect(chosen.params[BlankParam.PAPER_FROM] == chosen_before.params[BlankParam.PAPER_FROM])
+        expect(BlankParam.FILL not in made.params)
+        assert_expectations()
+
+    async def test_a_leaf_still_waiting_for_its_job_is_replaced_by_the_leaf_of_the_sheet(
+        self, fx_desk: LeafDesk
+    ) -> None:
+        """Verify a pending leaf of another size is deleted, so the job draws only the leaf of the sheet.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.WHITE)
+        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+
+        redrawn = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+
+        leaves = await fx_desk.leaves(book.book_id, book.pages[1])
+        expect(redrawn == [book.pages[1].id])
+        expect(
+            [(leaf.state, leaf.params) for leaf in leaves] == [(VersionState.PENDING, leaf_params(*NORMALIZED_SIZE))]
+        )
         assert_expectations()
 
     @pytest.mark.parametrize(
@@ -986,7 +1019,7 @@ class TestFollowSheet:
         ],
     )
     async def test_a_leaf_stays_while_the_book_has_no_other_sheet(self, fx_desk: LeafDesk, *, placed: bool) -> None:
-        """Verify nothing is drawn or queued before any page is placed, nor for a leaf of the sheet already.
+        """Verify nothing is drawn before any page is placed, nor for a leaf of the sheet already.
 
         :param fx_desk: What the tests of the choice of leaves share.
         :type fx_desk: LeafDesk
@@ -1000,10 +1033,10 @@ class TestFollowSheet:
         if placed:
             await place(fx_desk, book, [0], (SCAN_WIDTH_PX, SCAN_HEIGHT_PX))
 
-        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        redrawn = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
 
+        expect(redrawn == [])
         expect(len(await fx_desk.leaves(book.book_id, book.pages[1])) == 1)
-        expect(len(fx_desk.prepare_jobs()) == 1)
         assert_expectations()
 
 

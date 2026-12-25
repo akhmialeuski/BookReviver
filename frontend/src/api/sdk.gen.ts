@@ -190,9 +190,10 @@ export const listPagesApiV1BooksBookIdPagesGet = <ThrowOnError extends boolean =
  *
  * Add a placeholder or a blank leaf to the book, and point to the page in the ``Location`` header.
  *
- * A placeholder has no image. A blank leaf has the median size of the book's pages unless its size is given, and
- * its white image is written by a job, so its images appear once the job is done. The answer is 409 for a blank
- * leaf without a size when no page of the book has an image to take the median of.
+ * A placeholder has no image. A blank leaf has the sheet of the book, or the median size of its pages while it has
+ * none, unless its size is given, and its white image is written by a job, so its images appear once the job is done.
+ * A run of Geometry that places the pages on a sheet of another size draws every leaf again on it. The answer is 409
+ * for a blank leaf without a size when no page of the book has an image to take the median of.
  */
 export const createPageApiV1BooksBookIdPagesPost = <ThrowOnError extends boolean = false>(options: Options<CreatePageApiV1BooksBookIdPagesPostData, ThrowOnError>): RequestResult<CreatePageApiV1BooksBookIdPagesPostResponses, CreatePageApiV1BooksBookIdPagesPostErrors, ThrowOnError> => (options.client ?? client).post<CreatePageApiV1BooksBookIdPagesPostResponses, CreatePageApiV1BooksBookIdPagesPostErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/pages',

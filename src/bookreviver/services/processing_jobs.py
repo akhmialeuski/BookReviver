@@ -13,7 +13,7 @@ failed and the job goes on to the next, and the job succeeds when it processed a
 queues a collection of the book's versions that are no longer current, behind itself, so their files go as soon as the
 run has replaced them, without the user asking. A run of the page split that made pages is followed by the detection
 of the content of the pages that have none, and a run of the stage that places the pages on the sheet of the book by
-the drawing of the leaves of another size.
+the drawing of the leaves of another size and a run of the stage over them.
 
 A measure of the book asks the plugins that read the whole book what their steps found on every page, and writes it
 into the parameters of those steps in every recipe that has one, which leaves the pages of those recipes stale.
@@ -33,7 +33,16 @@ from typing import TYPE_CHECKING, ClassVar
 from bookreviver.domain.errors import DomainError
 from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.images import Rendition
-from bookreviver.domain.jobs import JobEnd, JobState, StageMeasure, StageRun, StepPreview, TileCut, VersionCollection
+from bookreviver.domain.jobs import (
+    JobEnd,
+    JobKind,
+    JobState,
+    StageMeasure,
+    StageRun,
+    StepPreview,
+    TileCut,
+    VersionCollection,
+)
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.runs import RunOutcome
 from bookreviver.domain.stages import Stage
@@ -93,7 +102,8 @@ class ProcessingJobs:
         :type measure: BookMeasure
         :param starter: Putter of new jobs on the queue of a book, which queues the collection after a run.
         :type starter: JobStarter
-        :param pages: The page service, which queues the detection of the content of the pages a split made.
+        :param pages: The page service, which queues the detection of the content of the pages a split made and draws
+                      the leaves of the book again on the sheet a run placed the pages on.
         :type pages: PageService
         """
         self._runs = runs
@@ -123,13 +133,34 @@ class ProcessingJobs:
         if failed and not done:
             return JobEnd(state=JobState.FAILED, error=NO_PAGE_PROCESSED)
 
-        # The collection is put behind this job, so the book is never free between the two
+        # The collection is put at the end of the queue, so the book is never free between this job and it
         self._starter.queue_collection(book)
         if done and job.stage is Stage.PAGE_SPLIT:
             self._pages.detect_new_pages(book)
         if done and job.stage is Leaves.SHEET_STAGE:
-            await self._pages.follow_sheet(book)
+            await self._redraw_leaves(book, job.stage)
         return JobEnd(state=JobState.SUCCEEDED)
+
+    async def _redraw_leaves(self, book: Book, stage: Stage) -> None:
+        """Draw the leaves of the book again on the sheet the run placed its pages on, and run the stage over them.
+
+        A leaf passes every step, so the result of the stage keeps the leaf it read until the stage passes the new one.
+        Both jobs follow from the running one, and a job put next up goes right after the running job, ahead of the
+        one put next up before it, so the run of the leaves is put first and the drawing of the leaves goes ahead of
+        it. The run finds every leaf of the sheet then, so it redraws none.
+
+        :param book: The open book.
+        :type book: Book
+        :param stage: The stage the run went over.
+        :type stage: Stage
+        """
+        if not (redrawn := await self._pages.follow_sheet(book)):
+            return
+
+        await self._starter.enqueue(
+            book, JobKind.RUN_STAGE, StageRun(stage=stage, page_ids=tuple(redrawn)), next_up=True
+        )
+        self._pages.prepare_next(book)
 
     async def preview_step(self, book: Book, job: Job, control: JobControl) -> JobEnd:
         """Run a ``preview-step`` job: the steps of a form on the previews of a page, up to one of them.

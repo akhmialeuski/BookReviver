@@ -11,7 +11,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.jobs import JobState, StageRun
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.pages import BlankFill, ContentType, PageKind, RecipeKind
-from bookreviver.domain.stages import Stage
+from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData
 from tests.harness.builders.domain import PAGES_BLANK, open_for
@@ -251,7 +251,7 @@ class TestLeavesFollowTheSheet:
     async def test_a_leaf_is_drawn_again_on_the_sheet_the_run_placed_the_pages_on(
         self, fx_cv_kit: ProcessingKit
     ) -> None:
-        """Verify a leaf drawn of the median size of the scans takes the sheet of the pages once the run ends.
+        """Verify a leaf drawn of the median size of the scans takes the sheet, and its Geometry passes it, fresh.
 
         :param fx_cv_kit: Real OpenCV services.
         :type fx_cv_kit: ProcessingKit
@@ -270,9 +270,15 @@ class TestLeavesFollowTheSheet:
 
         placed = await head_of(kit, book_id, text, Stage.GEOMETRY)
         leaf = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+        passed = await head_of(kit, book_id, blank, Stage.GEOMETRY)
+        record = await kit.databases.open(book_id).read(
+            lambda repos: repos.page_stages.get(PageStageKey(blank.id, Stage.GEOMETRY))
+        )
         sheet_of_book = (placed.data[VersionData.WIDTH_PX], placed.data[VersionData.HEIGHT_PX])
 
         expect((drawn.data[VersionData.WIDTH_PX], drawn.data[VersionData.HEIGHT_PX]) != sheet_of_book)
         expect((leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(leaf.processor == PAGES_BLANK)
+        expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
+        expect(record.state is StageState.FRESH)
         assert_expectations()
