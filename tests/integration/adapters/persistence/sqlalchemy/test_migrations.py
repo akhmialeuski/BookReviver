@@ -47,11 +47,13 @@ from bookreviver.app.main import create_app
 from bookreviver.app.providers.database import MIGRATE_COMMAND, MIGRATE_DOWNGRADE_COMMAND, RUN, SCHEMA_AT
 from bookreviver.domain.history import ChangeSource, PageHistoryEntry
 from bookreviver.domain.ids import BookId, ChangeBatchId, PageHistoryEntryId, PageId, PageVersionId, RecipeId
+from bookreviver.domain.keys import KeySegment
 from bookreviver.domain.page_steps import StepLayer
 from bookreviver.domain.spans import BlockKind
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
+from tests.harness.adapters.database import copy_schema_template
 from tests.harness.builders.domain import (
     DESKEW,
     EPOCH,
@@ -188,6 +190,9 @@ RETYPE_A_COLUMN: str = """    with op.batch_alter_table({table!r}) as batch_op:
         batch_op.alter_column({column!r}, type_=sa.{new_type}())"""
 # Changes nothing, standing for a revision of a branch that the checked-out code does not ship
 NO_CHANGE: str = ''
+
+# Directory of the file of a book the migrations of this module bring to the head revision once
+TEMPLATE_DIRECTORY: str = 'migrated'
 # The book whose directory holds the database of a book of a test, which a downgrade reads the identifier from
 BOOK_ID: BookId = BookId(UUID('0b00c000-0000-4000-8000-000000000001'))
 # The tables holding the rows of a book that the test writes
@@ -208,18 +213,43 @@ async def fx_bare_container(fx_settings: Settings) -> AsyncIterator[AsyncContain
     await container.close()
 
 
-@pytest.fixture
-async def fx_empty_book(tmp_path: Path) -> AsyncIterator[SqlDatabase]:
-    """Open the database of a book with no table, in a directory of the test named by ``BOOK_ID``.
+@pytest.fixture(scope='module')
+def fx_migrated_book_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Bring a new file of a book to the head revision with the shipped migrations, once for the tests of this module.
 
+    A test that starts from a book at the head revision copies this file instead of running every revision. Unlike
+    ``fx_book_template`` of the harness, which creates the tables from the models, the file is what the migrations
+    build, so a test still downgrades the schema the revisions made.
+
+    :param tmp_path_factory: Factory of the temporary directories that outlive one test.
+    :type tmp_path_factory: pytest.TempPathFactory
+    :returns: The file of a book with no row at the head revision.
+    :rtype: Path
+    """
+    path = tmp_path_factory.mktemp(TEMPLATE_DIRECTORY) / KeySegment.DATABASE
+    database = SqlDatabase(f'sqlite:///{path}', schema=Schema.BOOK, tracer=NullTracer())
+    try:
+        database.migrations.upgrade(HEAD)
+    finally:
+        database.engine.dispose()
+        database.read_engine.dispose()
+    return path
+
+
+@pytest.fixture
+async def fx_migrated_book(fx_migrated_book_template: Path, tmp_path: Path) -> AsyncIterator[SqlDatabase]:
+    """Open a copy of the book the shipped migrations brought to the head revision, in a directory named by ``BOOK_ID``.
+
+    :param fx_migrated_book_template: File of a book at the head revision, built by the migrations.
+    :type fx_migrated_book_template: Path
     :param tmp_path: Temporary directory of the test.
     :type tmp_path: Path
     :returns: Iterator yielding the database and disposing of its engine afterwards.
     :rtype: AsyncIterator[SqlDatabase]
     """
-    directory = tmp_path / str(BOOK_ID)
-    directory.mkdir()
-    database = SqlDatabase(f'sqlite:///{directory / "book.db"}', schema=Schema.BOOK, tracer=NullTracer())
+    path = tmp_path / str(BOOK_ID) / KeySegment.DATABASE
+    await copy_schema_template(fx_migrated_book_template, path)
+    database = SqlDatabase(f'sqlite:///{path}', schema=Schema.BOOK, tracer=NullTracer())
     yield database
     await database.dispose()
 
@@ -537,24 +567,23 @@ class TestChecksRevision:
     """Tests for the revisions that check the values of the enums and the provider accounts."""
 
     async def test_a_book_holding_a_value_outside_its_enum_stops_the_revision_before_any_change(
-        self, fx_empty_book: SqlDatabase
+        self, fx_migrated_book: SqlDatabase
     ) -> None:
         """Verify a value no enum has, written by plain SQL at the baseline, stops the revision and changes nothing.
 
         The book is written at the head, whose tables the ORM describes, and brought down to the baseline, so the rows
         do not depend on how the tables looked then.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BOOK_BASELINE)
-        with _session(fx_empty_book) as session, session.begin():
+        await _commit_book(fx_migrated_book)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BOOK_BASELINE)
+        with _session(fx_migrated_book) as session, session.begin():
             session.execute(text(f"UPDATE pages SET kind = '{UNKNOWN_VALUE}'"))
         with pytest.raises(RuntimeError, match='ck_pages_pagekind'):
-            await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        assert await fx_empty_book.current_revisions() == (BOOK_BASELINE,)
+            await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        assert await fx_migrated_book.current_revisions() == (BOOK_BASELINE,)
 
     async def test_a_provider_account_linked_twice_stops_the_revision(self, fx_empty_catalogue: SqlDatabase) -> None:
         """Verify a provider account linked to two rows at the baseline stops the revision that makes it unique.
@@ -571,17 +600,16 @@ class TestChecksRevision:
         assert await fx_empty_catalogue.current_revisions() == (CATALOGUE_BASELINE,)
 
     async def test_the_database_refuses_a_value_outside_the_enum_after_the_revision(
-        self, fx_empty_book: SqlDatabase
+        self, fx_migrated_book: SqlDatabase
     ) -> None:
         """Verify plain SQL cannot write a value no enum has once the checks are in place.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
+        await _commit_book(fx_migrated_book)
         # SQLite checks the row as the statement writes it, before any commit
-        with _session(fx_empty_book) as session, pytest.raises(IntegrityError, match='CHECK constraint failed'):
+        with _session(fx_migrated_book) as session, pytest.raises(IntegrityError, match='CHECK constraint failed'):
             session.execute(text(f"UPDATE pages SET kind = '{UNKNOWN_VALUE}'"))
 
 
@@ -597,12 +625,12 @@ class TestLabelsRevision:
         ],
     )
     async def test_the_revision_keeps_only_the_manual_label_of_a_page(
-        self, fx_empty_book: SqlDatabase, label: str, manual_label: str | None, *, label_manual: bool
+        self, fx_migrated_book: SqlDatabase, label: str, manual_label: str | None, *, label_manual: bool
     ) -> None:
         """Verify the label of a page survives the revision only when it was written by hand and is not empty.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         :param label: Label the page holds before the revision.
         :type label: str
         :param label_manual: Whether the label was written by hand.
@@ -610,16 +638,15 @@ class TestLabelsRevision:
         :param manual_label: Manual label the page has to hold after the revision.
         :type manual_label: str | None
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_MANUAL_LABELS)
-        with _session(fx_empty_book) as session, session.begin():
+        await _commit_book(fx_migrated_book)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_MANUAL_LABELS)
+        with _session(fx_migrated_book) as session, session.begin():
             session.execute(
                 text('UPDATE pages SET label = :label, label_manual = :label_manual'),
                 {'label': label, 'label_manual': label_manual},
             )
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             assert session.scalar(select(PageRow.manual_label)) == manual_label
 
     @pytest.mark.parametrize(
@@ -630,12 +657,12 @@ class TestLabelsRevision:
         ],
     )
     async def test_the_downgrade_puts_the_manual_label_back_into_the_label(
-        self, fx_empty_book: SqlDatabase, manual_label: str | None, label: str, *, label_manual: bool
+        self, fx_migrated_book: SqlDatabase, manual_label: str | None, label: str, *, label_manual: bool
     ) -> None:
         """Verify the downgrade writes a manual label back as a label written by hand, and leaves the others empty.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         :param manual_label: Manual label the page holds at the head.
         :type manual_label: str | None
         :param label: Label the page has to hold after the downgrade.
@@ -643,38 +670,37 @@ class TestLabelsRevision:
         :param label_manual: Whether the label has to be marked as written by hand.
         :type label_manual: bool
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        with _session(fx_empty_book) as session, session.begin():
+        await _commit_book(fx_migrated_book)
+        with _session(fx_migrated_book) as session, session.begin():
             session.execute(update(PageRow).values(manual_label=manual_label))
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_MANUAL_LABELS)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_MANUAL_LABELS)
+        with _session(fx_migrated_book) as session:
             assert session.execute(text('SELECT label, label_manual FROM pages')).one() == (label, label_manual)
 
-    async def test_the_database_refuses_an_empty_manual_label(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_the_database_refuses_an_empty_manual_label(self, fx_migrated_book: SqlDatabase) -> None:
         """Verify plain SQL cannot write an empty manual label, which would hide the number of the sections.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        with _session(fx_empty_book) as session, pytest.raises(IntegrityError, match='CHECK constraint failed'):
+        await _commit_book(fx_migrated_book)
+        with _session(fx_migrated_book) as session, pytest.raises(IntegrityError, match='CHECK constraint failed'):
             session.execute(text("UPDATE pages SET manual_label = ''"))
 
 
 class TestBookKeyRevision:
     """Tests for the revision that keeps no book key in the tables of a book."""
 
-    async def test_the_rows_stay_and_the_downgrade_gives_every_row_its_book(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_the_rows_stay_and_the_downgrade_gives_every_row_its_book(
+        self, fx_migrated_book: SqlDatabase
+    ) -> None:
         """Verify the rows outlive the revision both ways, the place is keyed 1, and the downgrade names the book.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        await fx_empty_book.write(
+        await _commit_book(fx_migrated_book)
+        await fx_migrated_book.write(
             lambda session: SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys()).book_places.save(
                 make_book_place()
             ),
@@ -682,27 +708,26 @@ class TestBookKeyRevision:
             book=directory_of(BOOK_ID),
             wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS,
         )
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_BOOK_KEYS)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_BOOK_KEYS)
+        with _session(fx_migrated_book) as session:
             for table in BOOK_KEYED:
                 named = session.scalars(text(f'SELECT DISTINCT project_id FROM "{table}"')).all()
                 expect(named == [BOOK_ID.bytes], table)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             for row_table in BOOK_TABLES:
                 expect(session.scalar(select(func.count()).select_from(row_table)) == 1, row_table.__tablename__)
             expect(session.scalars(text('SELECT id FROM book_places')).all() == [1])
         assert_expectations()
 
-    async def test_the_database_refuses_a_second_place(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_the_database_refuses_a_second_place(self, fx_migrated_book: SqlDatabase) -> None:
         """Verify the place of a book is one row, which plain SQL cannot add to.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        await fx_empty_book.write(
+        await _commit_book(fx_migrated_book)
+        await fx_migrated_book.write(
             lambda session: SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys()).book_places.save(
                 make_book_place()
             ),
@@ -710,23 +735,24 @@ class TestBookKeyRevision:
             book=directory_of(BOOK_ID),
             wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS,
         )
-        with _session(fx_empty_book) as session, pytest.raises(IntegrityError, match='CHECK constraint failed'):
+        with _session(fx_migrated_book) as session, pytest.raises(IntegrityError, match='CHECK constraint failed'):
             session.execute(text('UPDATE book_places SET id = 2'))
 
 
 class TestScanCountRevision:
     """Tests for the revision that counts the scans of a source when it is read."""
 
-    async def test_the_downgrade_writes_the_number_of_scans_of_every_source(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_the_downgrade_writes_the_number_of_scans_of_every_source(
+        self, fx_migrated_book: SqlDatabase
+    ) -> None:
         """Verify the column comes back holding the count of the scans of its source, which the head never stores.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_SCAN_COUNT)
-        with _session(fx_empty_book) as session:
+        await _commit_book(fx_migrated_book)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_SCAN_COUNT)
+        with _session(fx_migrated_book) as session:
             assert session.scalars(text('SELECT scan_count FROM sources')).all() == [1]
 
 
@@ -734,7 +760,7 @@ class TestBasisRevision:
     """Tests for the revision that keeps what the result of a stage was accepted under."""
 
     async def test_the_records_get_the_basis_of_their_state_and_the_book_is_checked_again(
-        self, fx_empty_book: SqlDatabase
+        self, fx_migrated_book: SqlDatabase
     ) -> None:
         """Verify a fresh record of a recipe gets its version as its basis, a stale one the empty basis, another none.
 
@@ -743,12 +769,11 @@ class TestBasisRevision:
         its inputs no longer give its version, the record no recipe made takes its basis, and no inputs give the empty
         basis of the stale one.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        with _session(fx_empty_book) as session:
+        await _commit_book(fx_migrated_book)
+        with _session(fx_migrated_book) as session:
             page_id = PageId(session.scalars(select(PageRow.id)).one())
             version_id = PageVersionId(session.scalars(select(PageVersionRow.id)).one())
             recipe_id = RecipeId(session.scalars(select(RecipeRow.id)).one())
@@ -771,13 +796,13 @@ class TestBasisRevision:
             )
             repos.book_record.update(evolve(repos.book_record.get(), checked_processors=frozenset({DESKEW})))
 
-        await fx_empty_book.write(
+        await fx_migrated_book.write(
             store_records, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
         )
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_BASIS)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_BASIS)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
 
-        with _session(fx_empty_book) as session:
+        with _session(fx_migrated_book) as session:
             rows = session.execute(
                 select(PageStageRow.stage, PageStageRow.basis_id, PageStageRow.stale_reason, PageStageRow.judged_id)
             ).all()
@@ -792,18 +817,17 @@ class TestBasisRevision:
 class TestHistoryRevision:
     """Tests for the revision that calls the history of the changes of a page page_history."""
 
-    async def test_the_history_of_a_page_keeps_its_rows_both_ways(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_the_history_of_a_page_keeps_its_rows_both_ways(self, fx_migrated_book: SqlDatabase) -> None:
         """Verify the change of a page is in page_step_changes after the downgrade and in page_history after the upgrade.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        with _session(fx_empty_book) as session:
+        await _commit_book(fx_migrated_book)
+        with _session(fx_migrated_book) as session:
             page_id = PageId(session.scalars(select(PageRow.id)).one())
         entry = make_page_history_entry(page_id=page_id)
-        await fx_empty_book.write(
+        await fx_migrated_book.write(
             lambda session: SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys()).page_history.add(
                 entry
             ),
@@ -811,11 +835,11 @@ class TestHistoryRevision:
             book=directory_of(BOOK_ID),
             wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS,
         )
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_HISTORY)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_HISTORY)
+        with _session(fx_migrated_book) as session:
             expect(session.scalar(text('SELECT count(*) FROM page_step_changes')) == 1)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             expect(session.scalars(select(PageHistoryRow.change_id)).all() == [entry.id])
         assert_expectations()
 
@@ -827,12 +851,11 @@ class TestGroupsRevision:
     async def _grouped_book(database: SqlDatabase) -> PageId:
         """Store a book at the head revision whose page, values and a change of them name one group.
 
-        :param database: Database of a book with no table.
+        :param database: Database of a book the migrations brought to the head revision.
         :type database: SqlDatabase
         :returns: The page of the book.
         :rtype: PageId
         """
-        await _migrate(database, database.migrations.upgrade, HEAD)
         await _commit_book(database)
         with _session(database) as session:
             page_id = PageId(session.scalars(select(PageRow.id)).one())
@@ -857,23 +880,23 @@ class TestGroupsRevision:
         )
         return page_id
 
-    async def test_a_group_keeps_its_page_values_and_changes_both_ways(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_a_group_keeps_its_page_values_and_changes_both_ways(self, fx_migrated_book: SqlDatabase) -> None:
         """Verify the group is a label in every row after the downgrade, and one row they name after the upgrade.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        page_id = await self._grouped_book(fx_empty_book)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_GROUPS)
-        with _session(fx_empty_book) as session:
+        page_id = await self._grouped_book(fx_migrated_book)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_GROUPS)
+        with _session(fx_migrated_book) as session:
             expect(session.scalars(text('SELECT group_label FROM pages')).all() == [GROUP])
             expect(session.scalars(text('SELECT group_label FROM page_history')).all() == [GROUP])
             expect(
                 session.execute(text('SELECT scope, group_label FROM step_values ORDER BY scope')).all()
                 == [('group', GROUP), ('odd', '')]
             )
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
             expect(session.scalars(text('SELECT label FROM page_groups')).all() == [GROUP])
             expect(repos.pages.get(page_id).group_label == GROUP)
@@ -884,20 +907,20 @@ class TestGroupsRevision:
             )
         assert_expectations()
 
-    async def test_a_change_of_a_group_without_a_label_stops_the_revision(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_a_change_of_a_group_without_a_label_stops_the_revision(self, fx_migrated_book: SqlDatabase) -> None:
         """Verify a change of a group with no label stops the upgrade before it changes anything.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await self._grouped_book(fx_empty_book)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_GROUPS)
-        with _session(fx_empty_book) as session:
+        await self._grouped_book(fx_migrated_book)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_GROUPS)
+        with _session(fx_migrated_book) as session:
             session.execute(text("UPDATE page_history SET group_label = ''"))
             session.commit()
         with pytest.raises(RuntimeError, match='against their scope'):
-            await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        expect(await fx_empty_book.current_revisions() == (BEFORE_GROUPS,))
+            await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        expect(await fx_migrated_book.current_revisions() == (BEFORE_GROUPS,))
         assert_expectations()
 
 
@@ -905,20 +928,19 @@ class TestChangesRevision:
     """Tests for the revision that keeps each change of a step once."""
 
     async def test_a_change_of_two_pages_and_its_undo_keep_their_pages_both_ways(
-        self, fx_empty_book: SqlDatabase
+        self, fx_migrated_book: SqlDatabase
     ) -> None:
         """Verify a change of values on two pages and its undo are an entry for each page down, and one change up.
 
         Down, each page has an entry of the change and an entry of the undo naming it, the first page keeping the
         identifier of the change. Up, the change and the undo are one row each, which the two histories name.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
+        await _commit_book(fx_migrated_book)
         second = make_page(order_key=SECOND_ORDER_KEY)
-        with _session(fx_empty_book) as session:
+        with _session(fx_migrated_book) as session:
             pages = sorted([PageId(session.scalars(select(PageRow.id)).one()), second.id])
         values = make_step_values(scope=ValueScope.ODD)
         batch, undo_batch, undo_id = ChangeBatchId(uuid4()), ChangeBatchId(uuid4()), PageHistoryEntryId(uuid4())
@@ -936,19 +958,19 @@ class TestChangesRevision:
             repos.pages.add(second)
             repos.page_history.add_many([*change, *undo])
 
-        await fx_empty_book.write(
+        await fx_migrated_book.write(
             record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
         )
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_CHANGES)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_CHANGES)
+        with _session(fx_migrated_book) as session:
             rows = session.execute(text('SELECT id, page_id, undoes_id FROM page_history')).all()
         entries = {UUID(bytes=row.page_id): UUID(bytes=row.id) for row in rows if row.undoes_id is None}
         undoing = {UUID(bytes=row.page_id): UUID(bytes=row.undoes_id) for row in rows if row.undoes_id is not None}
         expect(len({row.id for row in rows}) == len(rows) == 2 * len(pages))
         expect(entries[pages[0]] == change[0].id)
         expect(undoing == entries)
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
             expect(session.scalar(text('SELECT count(*) FROM step_changes')) == 2)
             histories = [repos.page_history.list_for_page(page) for page in pages]
@@ -963,28 +985,27 @@ class TestStoredKeysRevision:
     """Tests for the revision that names the stored files of a book from its own directory."""
 
     async def test_a_stored_key_gets_the_directory_of_its_book_back_and_loses_it_again(
-        self, fx_empty_book: SqlDatabase
+        self, fx_migrated_book: SqlDatabase
     ) -> None:
         """Verify the downgrade puts ``projects/<id>/`` in front of the key of a mesh, and the upgrade takes it off.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
+        await _commit_book(fx_migrated_book)
         read_key = text('SELECT json_extract(transform, :path) FROM page_versions')
-        with _session(fx_empty_book) as session:
+        with _session(fx_migrated_book) as session:
             session.execute(
                 text('UPDATE page_versions SET transform = json_set(transform, :path, :key)'),
                 {'path': MESH_PATH, 'key': MESH_KEY},
             )
             session.commit()
 
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_RELATIVE_KEYS)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_RELATIVE_KEYS)
+        with _session(fx_migrated_book) as session:
             downgraded = session.scalars(read_key, {'path': MESH_PATH}).all()
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             upgraded = session.scalars(read_key, {'path': MESH_PATH}).all()
 
         expect(downgraded == [f'projects/{BOOK_ID}/{MESH_KEY}'])
@@ -996,21 +1017,20 @@ class TestRecordKeyRevision:
     """Tests for the revision that keeps no identifier of the book in its own file."""
 
     async def test_the_record_gets_the_book_of_its_directory_back_and_loses_it_again(
-        self, fx_empty_book: SqlDatabase
+        self, fx_migrated_book: SqlDatabase
     ) -> None:
         """Verify the downgrade keys the record by the identifier its directory is named by, and the upgrade by 1.
 
-        :param fx_empty_book: Database of a book with no table, in the directory of ``BOOK_ID``.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision, in the directory of ``BOOK_ID``.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
+        await _commit_book(fx_migrated_book)
 
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_RECORD_KEY)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_RECORD_KEY)
+        with _session(fx_migrated_book) as session:
             downgraded = session.scalars(text('SELECT id FROM projects')).all()
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             upgraded = session.scalars(text(f'SELECT id FROM {RECORDS_TABLE}')).all()
 
         expect(downgraded == [BOOK_ID.bytes])
@@ -1113,12 +1133,11 @@ async def _listed_book(database: SqlDatabase) -> StepsBook:
     of the geometry recipe in the layout. It has a setting of the shared step in both stages, one of a step no recipe
     holds, and a change of the shared step of the cleanup in its history.
 
-    :param database: Database of a book with no table.
+    :param database: Database of a book the migrations brought to the head revision.
     :type database: SqlDatabase
     :returns: The identifiers of the rows.
     :rtype: StepsBook
     """
-    await _migrate(database, database.migrations.upgrade, HEAD)
     await _commit_book(database)
     await _migrate(database, database.migrations.downgrade, BEFORE_STEPS)
     with _session(database) as session:
@@ -1165,7 +1184,7 @@ class TestStepsRevision:
     """Tests for the revision that keeps the steps of the recipes as rows."""
 
     async def test_the_steps_become_rows_and_the_lists_come_back_in_order(
-        self, fx_empty_book: SqlDatabase, caplog: pytest.LogCaptureFixture
+        self, fx_migrated_book: SqlDatabase, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Verify the steps, their order and the stops of the pages survive both ways, the shared step renamed once.
 
@@ -1174,17 +1193,17 @@ class TestStepsRevision:
         record names the step it stopped at, or none when its index pointed past its recipe. Down, the lists and the
         indexes are written back.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         :param caplog: The records the revision logs.
         :type caplog: pytest.LogCaptureFixture
         """
-        book = await _listed_book(fx_empty_book)
+        book = await _listed_book(fx_migrated_book)
         caplog.set_level(logging.WARNING)
         caplog.clear()
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
         upgrade_log = [record.getMessage() for record in caplog.records]
-        with _session(fx_empty_book) as session:
+        with _session(fx_migrated_book) as session:
             places = {
                 (UUID(bytes=row.recipe_id), UUID(bytes=row.step_id)): row.enabled
                 for row in session.execute(
@@ -1228,8 +1247,8 @@ class TestStepsRevision:
             ]
         )
         caplog.clear()
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_STEPS)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_STEPS)
+        with _session(fx_migrated_book) as session:
             lists = {
                 UUID(bytes=row.id): json.loads(row.steps)
                 for row in session.execute(text('SELECT id, steps FROM recipes'))
@@ -1267,12 +1286,11 @@ async def _typed_book(database: SqlDatabase) -> PageId:
     The page keeps a setting, the even pages a value and the history a change of the deskew type, and then, under the
     crop type, the page keeps a setting of its own and the history the change of the type.
 
-    :param database: Database of a book with no table.
+    :param database: Database of a book the migrations brought to the head revision.
     :type database: SqlDatabase
     :returns: The page of the book.
     :rtype: PageId
     """
-    await _migrate(database, database.migrations.upgrade, HEAD)
     await _commit_book(database)
     with _session(database) as session, session.begin():
         page = PageId(UUID(bytes=session.scalars(text('SELECT id FROM pages')).one()))
@@ -1298,32 +1316,32 @@ class TestTypesRevision:
     """Tests for the revision that keeps what the pages hold for a step under its type."""
 
     async def test_the_downgrade_keeps_the_active_type_and_the_upgrade_types_every_row(
-        self, fx_empty_book: SqlDatabase, caplog: pytest.LogCaptureFixture
+        self, fx_migrated_book: SqlDatabase, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Verify the rows of the earlier type and the change of the type go down, and the rest comes back typed.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         :param caplog: The records the revision logs.
         :type caplog: pytest.LogCaptureFixture
         """
-        page = await _typed_book(fx_empty_book)
-        with _session(fx_empty_book) as session:
+        page = await _typed_book(fx_migrated_book)
+        with _session(fx_migrated_book) as session:
             typed = sorted(tuple(row) for row in session.execute(text('SELECT type_key, params FROM page_step_states')))
             shown = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys()).page_history.list_for_page(
                 page
             )
         caplog.set_level(logging.WARNING)
         caplog.clear()
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_TYPES)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_TYPES)
+        with _session(fx_migrated_book) as session:
             kept: list[str] = list(session.execute(text('SELECT params FROM page_step_states')).scalars())
             values = session.scalar(text('SELECT count(*) FROM step_values'))
             changes = session.scalar(text('SELECT count(*) FROM step_changes'))
             links = session.scalar(text('SELECT count(*) FROM page_history'))
         downgrade_log = [record.getMessage() for record in caplog.records]
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             upgraded = [tuple(row) for row in session.execute(text('SELECT type_key, params FROM page_step_states'))]
 
         expect(typed == [(CROP_KEY, '{"margin": 4}'), (DESKEW.key, '{"max_angle_deg": 2}')])
@@ -1338,26 +1356,25 @@ class TestTypesRevision:
 class TestRecordsTableRevision:
     """Tests for the revision that names the table of the record of a book book_records."""
 
-    async def test_the_record_keeps_its_row_and_its_checks_both_ways(self, fx_empty_book: SqlDatabase) -> None:
+    async def test_the_record_keeps_its_row_and_its_checks_both_ways(self, fx_migrated_book: SqlDatabase) -> None:
         """Verify the row is the same under both names, and the checks of the new table are named after it.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        with _session(fx_empty_book) as session:
+        await _commit_book(fx_migrated_book)
+        with _session(fx_migrated_book) as session:
             committed = [tuple(row) for row in session.execute(text(f'SELECT * FROM {RECORDS_TABLE}'))]
-        with fx_empty_book.engine.connect() as connection:
+        with fx_migrated_book.engine.connect() as connection:
             checks = {check['name'] for check in inspect(connection).get_check_constraints(RECORDS_TABLE)}
 
-        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_RECORDS_TABLE)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_RECORDS_TABLE)
+        with _session(fx_migrated_book) as session:
             downgraded = [tuple(row) for row in session.execute(text(f'SELECT * FROM {OLD_RECORDS_TABLE}'))]
-        with fx_empty_book.engine.connect() as connection:
+        with fx_migrated_book.engine.connect() as connection:
             tables = set(inspect(connection).get_table_names())
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             upgraded = [tuple(row) for row in session.execute(text(f'SELECT * FROM {RECORDS_TABLE}'))]
 
         expect(len(committed) == 1)
@@ -1567,55 +1584,53 @@ class TestEnv:
     """Tests for the environment, which runs a migration on SQLite with foreign keys off and checks them afterwards."""
 
     async def test_batch_rebuild_of_pages_keeps_the_rows_of_the_book(
-        self, fx_empty_book: SqlDatabase, tmp_path: Path
+        self, fx_migrated_book: SqlDatabase, tmp_path: Path
     ) -> None:
         """Verify a revision rebuilding pages in batch mode leaves every row of the book and every check of the table.
 
         With foreign keys on, dropping the old pages table would cascade to the versions of the pages, and a rebuild
         that did not carry the checks over would leave the values of the table unchecked.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         :param tmp_path: Temporary directory of the test, holding the copied migrations.
         :type tmp_path: Path
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        checks = _checks(fx_empty_book)[PageRow.__tablename__]
-        migrations = _migrations_with_revision(fx_empty_book, tmp_path / COPIED_MIGRATIONS, REBUILD_PAGES)
-        await _migrate(fx_empty_book, migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+        await _commit_book(fx_migrated_book)
+        checks = _checks(fx_migrated_book)[PageRow.__tablename__]
+        migrations = _migrations_with_revision(fx_migrated_book, tmp_path / COPIED_MIGRATIONS, REBUILD_PAGES)
+        await _migrate(fx_migrated_book, migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             for table in BOOK_TABLES:
                 expect(session.scalar(select(func.count()).select_from(table)) == 1, table.__tablename__)
-        expect(checks and _checks(fx_empty_book)[PageRow.__tablename__] == checks)
+        expect(checks and _checks(fx_migrated_book)[PageRow.__tablename__] == checks)
         assert_expectations()
 
     async def test_rows_left_without_their_page_roll_the_migration_back(
-        self, fx_empty_book: SqlDatabase, tmp_path: Path
+        self, fx_migrated_book: SqlDatabase, tmp_path: Path
     ) -> None:
         """Verify a revision orphaning the rows of a book fails, and leaves the schema, rows and revision it found.
 
         The revision rebuilds pages and then deletes them, so both its schema change and its row change have to be
         undone, and the file must stay at the revision it was at.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         :param tmp_path: Temporary directory of the test, holding the copied migrations.
         :type tmp_path: Path
         """
-        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
-        await _commit_book(fx_empty_book)
-        baseline = await fx_empty_book.current_revisions()
-        migrations = _migrations_with_revision(fx_empty_book, tmp_path / COPIED_MIGRATIONS, ORPHAN_THE_VERSIONS)
+        await _commit_book(fx_migrated_book)
+        baseline = await fx_migrated_book.current_revisions()
+        migrations = _migrations_with_revision(fx_migrated_book, tmp_path / COPIED_MIGRATIONS, ORPHAN_THE_VERSIONS)
         with pytest.raises(RuntimeError, match='foreign key to no row'):
-            await _migrate(fx_empty_book, migrations.upgrade, HEAD)
-        with _session(fx_empty_book) as session:
+            await _migrate(fx_migrated_book, migrations.upgrade, HEAD)
+        with _session(fx_migrated_book) as session:
             for table in BOOK_TABLES:
                 expect(session.scalar(select(func.count()).select_from(table)) == 1, table.__tablename__)
-        with fx_empty_book.engine.connect() as connection:
+        with fx_migrated_book.engine.connect() as connection:
             columns = inspect(connection).get_columns(PageRow.__tablename__)
         expect(REBUILT_COLUMN not in {column['name'] for column in columns})
-        expect(await fx_empty_book.current_revisions() == baseline)
+        expect(await fx_migrated_book.current_revisions() == baseline)
         assert_expectations()
 
     @pytest.mark.parametrize(
@@ -1626,14 +1641,14 @@ class TestEnv:
         ],
     )
     async def test_check_notices_a_column_whose_type_differs_from_the_tables(
-        self, fx_empty_book: SqlDatabase, tmp_path: Path, table: str, column: str, new_type: str
+        self, fx_migrated_book: SqlDatabase, tmp_path: Path, table: str, column: str, new_type: str
     ) -> None:
         """Verify ``alembic check`` fails on a column of another type, so autogenerate writes type changes too.
 
         ``book_records.title`` has a type SQLite reflects by name, and ``pages.scan_id`` a ``GUID`` it reflects by affinity.
 
-        :param fx_empty_book: Database of a book with no table.
-        :type fx_empty_book: SqlDatabase
+        :param fx_migrated_book: Database of a book the migrations brought to the head revision.
+        :type fx_migrated_book: SqlDatabase
         :param tmp_path: Temporary directory of the test, holding the copied migrations.
         :type tmp_path: Path
         :param table: Table whose column the revision changes.
@@ -1644,7 +1659,7 @@ class TestEnv:
         :type new_type: str
         """
         retype = RETYPE_A_COLUMN.format(table=table, column=column, new_type=new_type)
-        migrations = _migrations_with_revision(fx_empty_book, tmp_path / COPIED_MIGRATIONS, retype)
-        await _migrate(fx_empty_book, migrations.upgrade, HEAD)
+        migrations = _migrations_with_revision(fx_migrated_book, tmp_path / COPIED_MIGRATIONS, retype)
+        await _migrate(fx_migrated_book, migrations.upgrade, HEAD)
         with pytest.raises(AutogenerateDiffsDetected, match='modify_type'):
-            await _migrate(fx_empty_book, migrations.check)
+            await _migrate(fx_migrated_book, migrations.check)

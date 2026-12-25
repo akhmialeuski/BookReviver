@@ -331,7 +331,7 @@ def database_file(settings: Settings) -> Path:
 async def copy_schema_template(template: Path, target: Path) -> None:
     """Copy the schema template to the place a test opens its database at, and create the directory that holds it.
 
-    :param template: File ``create_schema_template`` made.
+    :param template: File holding every table of a schema, such as one ``create_schema_template`` made.
     :type template: Path
     :param target: Where the database of the test is to be, such as ``database_file(fx_settings)``.
     :type target: Path
