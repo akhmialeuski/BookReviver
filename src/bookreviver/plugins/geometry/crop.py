@@ -11,7 +11,7 @@ The page is shrunk and made black and white, by the method of Otsu or by a thres
 neighbourhood. The specks of the ink are cleaned away, and so are the lines that touch the edge of the sheet, which are
 the edge of the paper and not its content. Then the ink is smeared with a rectangle whose sides are shares of the page,
 so the step behaves the same at any resolution of the scan, and the dense blocks that come of it are joined into the
-frame. A block is kept by the ink it holds and by how full it is, never by where it lies, so no glyph is cut.
+frame. A block is kept by the ink it holds and by how full it is, and a glyph is never cut.
 
 A side of the sheet that lies on the edge of the scan, which ``geometry.perspective`` records in ``cut_edges``, may hold
 text that the scanner cut, so the lines that touch it are kept, and a frame that comes to such a side is marked for
@@ -19,8 +19,12 @@ review, because the margin on that side is not known. Even there, ink that is no
 along the side for many lines of text, or is a large dark area, is a border or a shadow of the scan. After the smear, a
 narrow tall strip in the outer margin at the left or the right of the page and a small stain in a corner are dropped as
 well, while the text lies elsewhere. How tall a line of text is, the page tells by its own glyphs, so the cleaning
-follows the size of the print. A page with no ink to speak of is left as it is and marked for review. A frame the user
-gave as a ``rect`` edit replaces the search.
+follows the size of the print.
+
+A mark that a reader or the years left in a side margin is dropped too: a speck or a cross beside the lines of text,
+and a stroke of a pen that runs from the text out into the margin, which ``text_column`` tells by their shape. Such a
+mark may be a note written by hand, so a page that loses one is marked for review. A page with no ink to speak of is
+left as it is and marked for review. A frame the user gave as a ``rect`` edit replaces the search.
 
 The step also measures the distance between the lines of text of the frame, from the profile of its ink along the rows,
 and records it as the line height of the page for ``geometry.normalize`` and for the measuring of the book.
@@ -44,6 +48,7 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_measures import StepMeasure
 from bookreviver.domain.step_settings import Binarization, CropMethod
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.text_column import Smear, TextColumn
 from bookreviver.plugins.kit.base import METHOD_TITLE, ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
@@ -68,6 +73,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.plugins.geometry.text_column import InkBlocks
     from bookreviver.plugins.kit.cv_image import Indices, Samples
     from bookreviver.plugins.kit.heron import Block
     from bookreviver.ports.processing import StepInput
@@ -76,10 +82,6 @@ if TYPE_CHECKING:
 LEGACY_MARGIN_PARAM: str = 'margin_percent'
 # The longer side in pixels the page is shrunk to for the search of the frame, since the blocks of text show at it
 SEARCH_LONG_SIDE_PX: int = 1_000
-# Size of the rectangle that smears the ink into blocks, as shares of the width and of the height of the page
-SMEAR_WIDTH_SHARE: float = 0.015
-SMEAR_HEIGHT_SHARE: float = 0.006
-SMEAR_ITERATIONS: int = 2
 # The least ink a block holds to be kept, as a share of the area of the page, and the least share of the smeared block
 # that the ink fills, which drop the specks and the sparse bands the smear makes of them
 MIN_BLOCK_INK_SHARE: float = 0.0001
@@ -217,6 +219,8 @@ class FrameSearch:
         self._split = OtsuSplit.of(self._gray)
         self._ink = self._binarize()
 
+        self._smear = Smear.of(self._ink.shape)
+
     def find(self, regions: tuple[Block, ...] = ()) -> Frame | None:
         """Search the frame.
 
@@ -251,22 +255,16 @@ class FrameSearch:
         :param regions: Layout detections used to check isolated side marks.
         :type regions: tuple[Block, ...]
         :returns: The statistics of the kept blocks, one row each as OpenCV gives them, and the share of the ink of the
-                  page that the kept blocks hold, and whether layout excluded a mark. None when no block is kept.
+                  page that the kept blocks hold, and whether a mark was left out. None when no block is kept.
         :rtype: tuple[Indices, float, bool] | None
         """
-        ink = self._cleaned()
+        ink, column, struck = self._without_strokes()
 
-        height, width = ink.shape
-        kernel = cv2.getStructuringElement(
-            cv2.MORPH_RECT, (odd_size(SMEAR_WIDTH_SHARE * width), odd_size(SMEAR_HEIGHT_SHARE * height))
-        )
-
-        smeared = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel, iterations=SMEAR_ITERATIONS)
-        _, found, stats, _ = cv2.connectedComponentsWithStats(smeared, connectivity=8)
-        labels = np.asarray(found, dtype=np.intp)
+        blocks = self._smear.blocks(ink)
+        labels, stats = blocks.labels, blocks.stats
 
         ink_per_block = np.bincount(labels.ravel(), weights=(ink > 0).ravel(), minlength=len(stats))
-        kept = (ink_per_block >= MIN_BLOCK_INK_SHARE * width * height) & (
+        kept = (ink_per_block >= MIN_BLOCK_INK_SHARE * ink.size) & (
             ink_per_block >= MIN_BLOCK_FILL * stats[:, cv2.CC_STAT_AREA]
         )
         kept[0] = False  # Label 0 is the background
@@ -274,28 +272,60 @@ class FrameSearch:
         if not kept.any():
             return None
 
-        strays = self._strays(np.asarray(stats, dtype=np.int_)) & kept
-        if (kept & ~strays).any():  # A stray block is dropped only while the text lies elsewhere
-            kept &= ~strays
+        kept, marked = self._without_marks(kept=kept, blocks=blocks, column=column, regions=regions)
 
-        excluded = False
+        # A mark left out might be a note written by hand, so every one of them asks for review
+        excluded = struck or marked
         if regions:
-            supported = self._supported(stats=np.asarray(stats, dtype=np.int_), regions=regions)
+            supported = self._supported(stats=stats, regions=regions)
             if (kept & supported).any():
                 # An unlabeled component might be handwritten marginalia. Ask for review
                 # on every exclusion, irrespective of its area or confidence score.
-                excluded = bool((kept & ~supported).any())
+                excluded |= bool((kept & ~supported).any())
                 kept &= supported
 
             bands = self._separate_margins(ink=np.where(kept[labels], ink, 0), regions=regions)
             if bands is not None:
                 return bands, float(bands[:, cv2.CC_STAT_AREA].sum()) / np.count_nonzero(ink), True
 
-        return (
-            np.asarray(stats[kept], dtype=np.int_),
-            float(ink_per_block[kept].sum()) / np.count_nonzero(ink),
-            excluded,
-        )
+        return stats[kept], float(ink_per_block[kept].sum()) / np.count_nonzero(ink), excluded
+
+    def _without_marks(
+        self,
+        kept: NDArray[np.bool_],
+        blocks: InkBlocks,
+        column: TextColumn | None,
+        regions: tuple[Block, ...],
+    ) -> tuple[NDArray[np.bool_], bool]:
+        """Drop the strays of the edge of the sheet and the marks in a margin, while the text lies elsewhere.
+
+        :param kept: Which blocks hold enough ink to be kept.
+        :type kept: NDArray[np.bool_]
+        :param blocks: The smeared blocks of the page.
+        :type blocks: InkBlocks
+        :param column: The lines of text of the page, or None when its glyphs could not be measured.
+        :type column: TextColumn | None
+        :param regions: Layout detections, whose region vouches for the ink it covers.
+        :type regions: tuple[Block, ...]
+        :returns: The blocks still kept, and whether a mark was dropped.
+        :rtype: tuple[NDArray[np.bool_], bool]
+        """
+        without_strays = kept & ~self._strays(blocks.stats)
+        if without_strays.any():
+            kept = without_strays
+
+        if column is None:
+            return kept, False
+
+        # A layout region vouches for the ink it covers, so a mark it holds stays
+        marks = column.marks(blocks) & kept
+        if regions:
+            marks &= ~self._covered(stats=blocks.stats, regions=regions)
+
+        without_marks = kept & ~marks
+        if not without_marks.any():
+            return kept, False
+        return without_marks, bool(marks.any())
 
     def _separate_margins(self, ink: Samples, regions: tuple[Block, ...]) -> Indices | None:
         """Split accidental bridges made by closing, without cutting through a column of original ink.
@@ -327,6 +357,23 @@ class FrameSearch:
             return None
         return stats[kept[0] : kept[-1] + 1]
 
+    def _without_strokes(self) -> tuple[Samples, TextColumn | None, bool]:
+        """Clean the ink, find the lines of text in it, and take out the strokes of a pen that reach into a margin.
+
+        :returns: The ink as 255 on 0, the lines of text or None when the glyphs of the page could not be measured, and
+                  whether a stroke was taken out.
+        :rtype: tuple[Samples, TextColumn | None, bool]
+        """
+        ink, glyph_height = self._cleaned()
+        if glyph_height is None:
+            return ink, None, False
+
+        column = TextColumn(ink=ink, glyph_height=glyph_height, smear=self._smear)
+        strokes = column.strokes()
+        if not strokes.any():
+            return ink, column, False
+        return column.without(strokes), column, True
+
     def _supported(self, stats: Indices, regions: tuple[Block, ...]) -> NDArray[np.bool_]:
         """Test lateral isolation by intersecting ink boxes with layout regions on the original scan.
 
@@ -339,8 +386,6 @@ class FrameSearch:
         """
         # Keep whole ink components, since a detector rectangle may stop inside the last glyph.
         # Only reject side marks alongside body text. Unclassified headers and footers remain eligible.
-        left = stats[:, cv2.CC_STAT_LEFT] * self._to_page[0]
-        right = left + stats[:, cv2.CC_STAT_WIDTH] * self._to_page[0]
         top = stats[:, cv2.CC_STAT_TOP] * self._to_page[1]
         bottom = top + stats[:, cv2.CC_STAT_HEIGHT] * self._to_page[1]
 
@@ -354,16 +399,33 @@ class FrameSearch:
             end = max(item.rect.top + item.rect.height for item in band)
             beside |= (top >= band[0].rect.top) & (bottom <= end)
 
-        supported = np.zeros_like(beside)
+        return ~beside | self._covered(stats=stats, regions=regions)
+
+    def _covered(self, stats: Indices, regions: tuple[Block, ...]) -> NDArray[np.bool_]:
+        """Tell which blocks of ink a layout region overlaps.
+
+        :param stats: Connected components in the reduced image.
+        :type stats: Indices
+        :param regions: Classified regions in input pixels.
+        :type regions: tuple[Block, ...]
+        :returns: One flag for each block, set for one that overlaps a region.
+        :rtype: NDArray[np.bool_]
+        """
+        left = stats[:, cv2.CC_STAT_LEFT] * self._to_page[0]
+        right = left + stats[:, cv2.CC_STAT_WIDTH] * self._to_page[0]
+        top = stats[:, cv2.CC_STAT_TOP] * self._to_page[1]
+        bottom = top + stats[:, cv2.CC_STAT_HEIGHT] * self._to_page[1]
+
+        covered = np.zeros(len(stats), dtype=np.bool_)
         for region in regions:
             box = region.rect
             # Positive intersection of half-open rectangles requires overlap on
             # both axes. A wide header must not protect a gutter stain below it.
             horizontal = (right > box.left) & (left < box.left + box.width)
             vertical = (bottom > box.top) & (top < box.top + box.height)
-            supported |= horizontal & vertical
+            covered |= horizontal & vertical
 
-        return ~beside | supported
+        return covered
 
     def _strays(self, stats: Indices) -> NDArray[np.bool_]:
         """Tell which blocks are the shadow, the border or the stain of the edge of the sheet and not text.
@@ -408,28 +470,46 @@ class FrameSearch:
         return np.asarray(ink, dtype=np.uint8)
 
     @staticmethod
-    def _borders(stats: Indices, touches: dict[SheetEdge, NDArray[np.bool_]]) -> NDArray[np.bool_]:
+    def _glyph_height(stats: Indices, on_edge: NDArray[np.bool_]) -> float | None:
+        """Measure how tall a glyph of the page is, as the median height of the pieces of ink clear of every side.
+
+        :param stats: The statistics of every piece of ink, one row each as OpenCV gives them.
+        :type stats: Indices
+        :param on_edge: Which pieces touch a side of the page.
+        :type on_edge: NDArray[np.bool_]
+        :returns: The height in pixels of the shrunk page, or None when no piece lies clear of the sides.
+        :rtype: float | None
+        """
+        glyphs = ~on_edge & (stats[:, cv2.CC_STAT_AREA] >= GLYPH_MIN_AREA_PX)
+        glyphs[0] = False  # Label 0 is the background
+        if not glyphs.any():
+            return None
+        return float(np.median(stats[glyphs, cv2.CC_STAT_HEIGHT]))
+
+    @staticmethod
+    def _borders(
+        stats: Indices, touches: dict[SheetEdge, NDArray[np.bool_]], glyph_height: float | None
+    ) -> NDArray[np.bool_]:
         """Tell which pieces of ink that touch a side of the page are a border or a shadow of the scan and not text.
 
         A line of text that the scanner cut is a few glyphs long and one glyph high. A piece that runs along the side
-        for many glyph heights, or measures several of them on both its sides, is no line of text. The height of a glyph
-        is the median of the pieces that lie clear of every side, so where there is none nothing is told.
+        for many glyph heights, or measures several of them on both its sides, is no line of text. Where the height of a
+        glyph is not known nothing is told.
 
         :param stats: The statistics of every piece of ink, one row each as OpenCV gives them.
         :type stats: Indices
         :param touches: For each side of the page, which pieces touch it.
         :type touches: dict[SheetEdge, NDArray[np.bool_]]
+        :param glyph_height: How tall a glyph is in pixels of the shrunk page, or None when it is not known.
+        :type glyph_height: float | None
         :returns: One flag for each piece, set for one that is a border or a shadow.
         :rtype: NDArray[np.bool_]
         """
-        wide, tall = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
-        on_edge = np.logical_or.reduce(list(touches.values()))
-        glyphs = ~on_edge & (stats[:, cv2.CC_STAT_AREA] >= GLYPH_MIN_AREA_PX)
-        glyphs[0] = False  # Label 0 is the background
-        if not glyphs.any():
+        if glyph_height is None:
             return np.zeros(len(stats), dtype=np.bool_)
 
-        glyph_height = float(np.median(tall[glyphs]))
+        wide, tall = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
+        on_edge = np.logical_or.reduce(list(touches.values()))
         run, blob = EDGE_RUN_HEIGHTS * glyph_height, EDGE_BLOB_HEIGHTS * glyph_height
         along_side = ((touches[SheetEdge.LEFT] | touches[SheetEdge.RIGHT]) & (tall > run)) | (
             (touches[SheetEdge.TOP] | touches[SheetEdge.BOTTOM]) & (wide > run)
@@ -437,16 +517,17 @@ class FrameSearch:
 
         return on_edge & (along_side | ((wide > blob) & (tall > blob)))
 
-    def _cleaned(self) -> Samples:
-        """Clean the ink of specks and of the lines that lie on the edge of the sheet.
+    def _cleaned(self) -> tuple[Samples, float | None]:
+        """Clean the ink of specks and of the lines that lie on the edge of the sheet, and measure its glyphs.
 
         A piece of ink that touches a side of the page is the edge of the paper, unless the scanner cut the paper at
         that side, where it may be text and is kept. Even there it is cleaned when it is no text: when it runs along the
         side for many glyph heights, or measures many of them on both its sides, the page is showing a border or a
         shadow. The height of a glyph is the median of the pieces of ink that lie clear of every side.
 
-        :returns: The ink as 255 on 0, without what was cleaned.
-        :rtype: Samples
+        :returns: The ink as 255 on 0, without what was cleaned, and how tall a glyph is in pixels of the shrunk page,
+                  or None when no piece of ink lies clear of the sides.
+        :rtype: tuple[Samples, float | None]
         """
         height, width = self._ink.shape
         _, found, measured, _ = cv2.connectedComponentsWithStats(self._ink, connectivity=8)
@@ -466,12 +547,13 @@ class FrameSearch:
             if edge not in self._cut_edges:
                 remove |= touching
 
-        remove |= self._borders(stats, touches)
+        glyph_height = self._glyph_height(stats, np.logical_or.reduce(list(touches.values())))
+        remove |= self._borders(stats, touches, glyph_height)
         remove[0] = False  # Label 0 is the background
 
         cleaned = self._ink.copy()
         cleaned[remove[labels]] = 0
-        return cleaned
+        return cleaned, glyph_height
 
 
 class Crop(ModelProcessor, ModelUser):
@@ -480,7 +562,7 @@ class Crop(ModelProcessor, ModelUser):
     params_model = CropParams
     spec = ProcessorSpec(
         key='geometry.crop',
-        version='7',
+        version='8',
         title='Select content',
         summary='Finds the borders of the content and leaves the page as it is',
         stage=Stage.GEOMETRY,
