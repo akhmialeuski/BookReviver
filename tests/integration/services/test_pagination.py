@@ -15,7 +15,7 @@ from bookreviver.domain.pages import NewPage, NewPageOrigin, PageAnchor, PageKin
 from bookreviver.domain.pagination import NumberDisplay, NumberedPage, PageNumbering, PaginationSectionDraft
 from bookreviver.domain.sides import Side
 from bookreviver.services.page_labels import PageLabels
-from tests.harness.adapters.imports import stored_sections
+from tests.harness.adapters.imports import stored_book, stored_sections
 from tests.harness.builders.domain import new_account_id
 from tests.harness.builders.pagination import FIRST_NUMBER, HAND_WRITTEN, LAYOUT, PLATES
 from tests.harness.builders.seeding import BookLayout, ensure_account, seed_book
@@ -49,6 +49,10 @@ NOTES: str = 'Library stamp'
 PLATE_PREFIX: str = 'Plate '
 FIRST_PLATE: str = 'Plate 1'
 TEXT: PageKind = PageKind.TEXT
+# The ways a page is moved, alone or as a group of one
+MOVE_ARGUMENT: str = 'how'
+ONE_PAGE: str = 'one-page'
+GROUP: str = 'group'
 
 
 async def _labels_on_read(book_id: BookId, pages: list[Page], *, databases: LocatedBookDatabases) -> list[str]:
@@ -902,6 +906,56 @@ class TestRecomputeInPageUseCases:
             ROMAN_3,
             '1',
         ]
+
+    @pytest.mark.parametrize(MOVE_ARGUMENT, [ONE_PAGE, GROUP])
+    async def test_a_move_that_numbers_past_the_roman_limit_conflicts_and_moves_nothing(
+        self,
+        fx_service: Callable[[], PageService],
+        fx_pagination: Callable[[], PaginationService],
+        fx_actor: Actor,
+        fx_open_book: BookOpener,
+        how: str,
+    ) -> None:
+        """Verify a move is checked against the sections it gives more pages to, and refused whole when one cannot count.
+
+        The Roman section starts one short of its limit at the third of four pages, so the first page moved to the end
+        would take the number past it.
+
+        :param fx_service: Function building the page service for one request.
+        :type fx_service: Callable[[], PageService]
+        :param fx_pagination: Function building the pagination service for one request.
+        :type fx_pagination: Callable[[], PaginationService]
+        :param fx_actor: Account the services act for.
+        :type fx_actor: Actor
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        :param how: Whether the page is moved alone or as a group.
+        :type how: str
+        """
+        seeded = await seed_book(
+            fx_open_book.catalogue(),
+            BookLayout.of_placeholders(4),
+            owner=fx_actor.account_id,
+            databases=fx_open_book.databases,
+        )
+        book_id, pages = seeded.book_id, seeded.pages
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), _draft(pages[2], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX - 1)
+        )
+        book, anchor = fx_open_book(fx_actor, book_id), PageAnchor(page_id=pages[3].id, side=Side.AFTER)
+
+        service = fx_service()
+        asked = (
+            service.move(book, pages[0].id, anchor)
+            if how == ONE_PAGE
+            else service.move_group(book, [pages[0].id], anchor)
+        )
+
+        with pytest.raises(ConflictError, match=str(ROMAN_MAX + 1)):
+            await asked
+
+        stored = await stored_book(book_id, databases=fx_open_book.databases)
+        assert [page.id for page in stored.pages] == [page.id for page in pages]
 
     async def test_a_page_of_a_kind_a_series_takes_follows_the_series_once_its_kind_changes(
         self,

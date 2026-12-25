@@ -21,6 +21,7 @@ from unittest.mock import Mock, create_autospec
 from bookreviver.core.book import Book
 from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.ids import BookDirectoryName
+from bookreviver.domain.sides import Side
 from bookreviver.ports.persistence import BookRepositories
 from bookreviver.ports.runtime import BookEvents, BookJobs
 from bookreviver.ports.storage import AssetStore, SourceStore
@@ -118,7 +119,25 @@ class MockedBook:
                 found(by_id, page_id)
             return [page for page in pages if page.id in page_ids]
 
+        def neighbour(key: str, side: Side, *, excluding: Collection[PageId] = ()) -> str | None:
+            """Answer the key of the nearest page on one side of a key, some pages left out.
+
+            :param key: The order key to look beside.
+            :type key: str
+            :param side: The side to look on.
+            :type side: Side
+            :param excluding: Pages that do not count as neighbours.
+            :type excluding: Collection[PageId]
+            :returns: The nearest key on that side, or None at the start or the end of the book.
+            :rtype: str | None
+            """
+            keys = [page.order_key for page in pages if page.id not in excluding]
+            if side is Side.BEFORE:
+                return max((other for other in keys if other < key), default=None)
+            return min((other for other in keys if other > key), default=None)
+
         self.mocks.pages.list_all.return_value = list(pages)
+        self.mocks.pages.neighbour_key.side_effect = neighbour
         self.mocks.pages.list_by_ids.side_effect = by_ids
         self.mocks.pages.get.side_effect = partial(found, by_id)
 

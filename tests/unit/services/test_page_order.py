@@ -6,6 +6,7 @@ after a move, a key another page holds and a page of another book are scenarios 
 ``tests/integration/services/test_page_order.py``.
 """
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
 from unittest.mock import Mock, call, create_autospec
 
@@ -36,29 +37,31 @@ pytestmark = pytest.mark.anyio
 CASE_ARG: str = 'case'
 # The order keys of the five pages of the book, first page first
 KEYS: tuple[str, ...] = ('a0', 'a1', 'a2', 'a3', 'a4')
-# The key the store answers for the page next to the anchor
-NEIGHBOUR: str = 'a1'
-# The keys the builder gives the moved pages
+PAGES: tuple[Page, ...] = tuple(make_page(order_key=key) for key in KEYS)
+# The keys the builder gives the moved pages, the first ones for a run of fewer
 NEW_KEYS: tuple[str, ...] = ('a05', 'a06', 'a07')
 # The position the store answers for a page that moved
 POSITION: int = 1
+# The writes of the page port, as MockedBook names them
 UPDATE: str = 'pages.update'
 UPDATE_MANY: str = 'pages.update_many'
-PAGES: list[Page] = [make_page(order_key=key) for key in KEYS]
+# The pages of the source, the first ones of the book
 SOURCE_PAGES: int = 3
 
 
 class SideCase(NamedTuple):
-    """One side of the anchor a page is put on, and the bounds the new key lies between.
+    """One move of a page next to an anchor, and the bounds its new key is asked between.
 
+    :ivar moved: Index of the moved page in book order.
+    :ivar anchor: Index of the anchor page in book order.
     :ivar side: Side of the anchor page.
-    :ivar neighbour: The key of the page next to the anchor on that side, None at the start or the end of the book.
     :ivar lower: The lower bound the key is asked between.
-    :ivar upper: The upper bound the key is asked between.
+    :ivar upper: The upper bound the key is asked between, None at the end of the book.
     """
 
+    moved: int
+    anchor: int
     side: Side
-    neighbour: str | None
     lower: str | None
     upper: str | None
 
@@ -67,7 +70,7 @@ class Moves:
     """The page service under test, over a mocked book holding the five pages and a mocked builder of order keys.
 
     :ivar mocked: The book, whose stubs answer the reads of a move and of the overview of a page.
-    :ivar keys: The builder of order keys, which answers the first of ``NEW_KEYS`` for each page asked for.
+    :ivar keys: The builder of order keys, which answers as many of ``NEW_KEYS`` as it is asked for.
     :ivar service: The service, whose other collaborators are autospec mocks a move never calls.
     """
 
@@ -76,7 +79,6 @@ class Moves:
         self.mocked = MockedBook()
         self.mocked.hold_pages(PAGES)
         stubs = self.mocked.mocks
-        stubs.pages.neighbour_key.return_value = NEIGHBOUR
         stubs.pages.count_before.return_value = POSITION
         stubs.pagination_sections.list_all.return_value = []
         stubs.page_versions.list_base_versions.return_value = []
@@ -95,16 +97,34 @@ class Moves:
             )
         )
 
+    def pages_written(self) -> list[Page]:
+        """Read the pages the writes of the page port were given.
+
+        :returns: The pages written, in the order given.
+        :rtype: list[Page]
+        """
+        stubs = self.mocked.mocks.pages
+        one = [made.args[0] for made in stubs.update.call_args_list]
+        many = [page for made in stubs.update_many.call_args_list for page in made.args[0]]
+        return [*one, *many]
+
     def written(self) -> list[tuple[PageId, str]]:
         """Read the pages the writes of the page port were given, as identifiers and order keys.
 
         :returns: The pages written, each as its identifier and its new order key, in the order given.
         :rtype: list[tuple[PageId, str]]
         """
-        stubs = self.mocked.mocks.pages
-        one = [made.args[0] for made in stubs.update.call_args_list]
-        many = [page for made in stubs.update_many.call_args_list for page in made.args[0]]
-        return [(page.id, page.order_key) for page in [*one, *many]]
+        return [(page.id, page.order_key) for page in self.pages_written()]
+
+    def written_after(self, moment: datetime) -> bool:
+        """Say whether every page the writes of the page port were given carries an update time from a moment on.
+
+        :param moment: The moment the move was asked for.
+        :type moment: datetime
+        :returns: Whether each page written was updated at the moment or later.
+        :rtype: bool
+        """
+        return all(page.updated_at >= moment for page in self.pages_written())
 
 
 def _new_keys(*, lower: str | None, upper: str | None, count: int) -> list[str]:
@@ -142,27 +162,28 @@ class TestMove:
     @pytest.mark.parametrize(
         CASE_ARG,
         [
-            SideCase(side=Side.AFTER, neighbour=NEIGHBOUR, lower=KEYS[0], upper=NEIGHBOUR),
-            SideCase(side=Side.BEFORE, neighbour=NEIGHBOUR, lower=NEIGHBOUR, upper=KEYS[0]),
-            SideCase(side=Side.BEFORE, neighbour=None, lower=None, upper=KEYS[0]),
+            SideCase(moved=4, anchor=2, side=Side.AFTER, lower=KEYS[2], upper=KEYS[3]),
+            SideCase(moved=4, anchor=2, side=Side.BEFORE, lower=KEYS[1], upper=KEYS[2]),
+            SideCase(moved=3, anchor=2, side=Side.AFTER, lower=KEYS[2], upper=KEYS[4]),
+            SideCase(moved=4, anchor=0, side=Side.BEFORE, lower=None, upper=KEYS[0]),
         ],
-        ids=['after', 'before', 'before-the-first-page'],
+        ids=['after', 'before', 'beside-itself', 'before-the-first-page'],
     )
     async def test_the_key_lies_between_the_anchor_and_its_neighbour(self, case: SideCase) -> None:
         """Verify the page gets a key between the anchor and the page beside it, the moved page left out of the count.
 
-        :param case: The side of the anchor and the bounds of the key.
+        :param case: The move and the bounds of its key.
         :type case: SideCase
         """
         moves = Moves()
-        moves.mocked.mocks.pages.neighbour_key.return_value = case.neighbour
+        before = datetime.now(UTC)
 
-        moved = await moves.service.move(moves.mocked.book, PAGES[4].id, _anchor(0, case.side))
+        moved = await moves.service.move(moves.mocked.book, PAGES[case.moved].id, _anchor(case.anchor, case.side))
 
-        expect(moves.mocked.mocks.pages.neighbour_key.mock_calls == [call(KEYS[0], case.side, excluding={PAGES[4].id})])
         expect(moves.keys.spread.mock_calls == [call(lower=case.lower, upper=case.upper, count=1)])
         expect(moves.mocked.writes() == [UPDATE])
-        expect(moves.written() == [(PAGES[4].id, NEW_KEYS[0])])
+        expect(moves.written() == [(PAGES[case.moved].id, NEW_KEYS[0])])
+        expect(moves.written_after(before))
         expect((moved.page.order_key, moved.position) == (NEW_KEYS[0], POSITION))
         assert_expectations()
 
@@ -182,12 +203,14 @@ class TestMoveGroup:
     async def test_the_group_keeps_its_book_order_in_one_run(self) -> None:
         """Verify pages named out of book order get the keys of one run in the order the book has them."""
         moves = Moves()
+        before = datetime.now(UTC)
 
         await moves.service.move_group(moves.mocked.book, [PAGES[3].id, PAGES[1].id], _anchor(4))
 
-        expect(moves.keys.spread.mock_calls == [call(lower=KEYS[4], upper=NEIGHBOUR, count=2)])
+        expect(moves.keys.spread.mock_calls == [call(lower=KEYS[4], upper=None, count=2)])
         expect(moves.mocked.writes() == [UPDATE_MANY])
         expect(moves.written() == [(PAGES[1].id, NEW_KEYS[0]), (PAGES[3].id, NEW_KEYS[1])])
+        expect(moves.written_after(before))
         assert_expectations()
 
     async def test_an_anchor_inside_the_group_conflicts_and_writes_nothing(self) -> None:
@@ -226,8 +249,8 @@ class TestMoveSource:
 
         await moves.service.move_source(moves.mocked.book, source_id, _anchor(4))
 
-        expect(moves.keys.spread.mock_calls == [call(lower=KEYS[4], upper=NEIGHBOUR, count=SOURCE_PAGES)])
-        expect(moves.written() == list(zip((page.id for page in PAGES), NEW_KEYS, strict=False)))
+        expect(moves.keys.spread.mock_calls == [call(lower=KEYS[4], upper=None, count=SOURCE_PAGES)])
+        expect(moves.written() == list(zip((page.id for page in PAGES[:SOURCE_PAGES]), NEW_KEYS, strict=True)))
         assert_expectations()
 
     async def test_a_source_without_pages_writes_nothing(self) -> None:

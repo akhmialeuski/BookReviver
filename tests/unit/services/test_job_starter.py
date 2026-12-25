@@ -7,7 +7,7 @@ preview are scenarios of the queue and stay in ``tests/integration/services/test
 
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
-from unittest.mock import ANY, call
+from unittest.mock import call
 
 import pytest
 from delayed_assert import assert_expectations, expect
@@ -106,7 +106,7 @@ class TestEnqueue:
 
     @pytest.mark.parametrize('kind', [JobKind.CUT_TILES, JobKind.COLLECT_VERSIONS], ids=str)
     async def test_housekeeping_cancels_no_preview(self, kind: JobKind) -> None:
-        """Verify a tile cutting and a collection wait their turn behind a preview.
+        """Verify a tile cutting and a collection put through ``enqueue`` wait their turn behind a preview.
 
         :param kind: A kind of job the application queues for itself.
         :type kind: JobKind
@@ -153,9 +153,9 @@ class TestCollections:
 
         assert before - RETENTION <= collection.previews_older_than <= datetime.now(UTC) - RETENTION
 
-    def test_a_free_book_gets_a_new_collection(self) -> None:
-        """Verify a collection is put behind the jobs of the book when none is queued."""
-        mocked = _queue_holding([])
+    def test_a_book_without_a_queued_collection_gets_a_new_one(self) -> None:
+        """Verify a collection is put behind the jobs of the book when none is queued, whatever else is."""
+        mocked = _queue_holding([make_job(kind=JobKind.RUN_STAGE)])
 
         job = _starter().queue_collection(mocked.book)
 
@@ -179,9 +179,10 @@ class TestCollections:
         """Verify a collection that runs has chosen what it deletes, so a new one is put."""
         mocked = _queue_holding([make_job(kind=JobKind.COLLECT_VERSIONS, state=JobState.RUNNING)])
 
-        _starter().queue_collection(mocked.book)
+        job = _starter().queue_collection(mocked.book)
 
-        mocked.jobs.put.assert_called_once_with(ANY)
+        mocked.jobs.put.assert_called_once_with(job)
+        assert job.kind is JobKind.COLLECT_VERSIONS
 
     async def test_a_collection_the_user_asks_for_cancels_the_previews(self) -> None:
         """Verify the collection the user asks for gives up the previews of the book once it is put."""
@@ -191,6 +192,17 @@ class TestCollections:
         job = await _starter().enqueue_collection(mocked.book)
 
         assert _changes(mocked) == [call.put(job), call.cancel(preview.id)]
+
+    async def test_a_collection_the_user_asks_for_while_one_is_queued_still_cancels_the_previews(self) -> None:
+        """Verify the queued collection is the answer, and the previews of the book are given up all the same."""
+        preview, queued = make_job(kind=JobKind.PREVIEW_STEP), make_job(kind=JobKind.COLLECT_VERSIONS)
+        mocked = _queue_holding([preview, queued])
+
+        job = await _starter().enqueue_collection(mocked.book)
+
+        expect(job == queued)
+        expect(_changes(mocked) == [call.cancel(preview.id)])
+        assert_expectations()
 
 
 class TestTiles:
