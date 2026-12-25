@@ -14,7 +14,7 @@ from bookreviver.api.schemas.stage_order import StageOrderForm, StageOrderSchema
 from bookreviver.domain.ids import BookId
 from bookreviver.services.stage_order import StageOrdering
 
-router = APIRouter(prefix='/books', tags=['stages'], route_class=DishkaRoute)
+router = APIRouter(prefix='/books', tags=['stage-order'], route_class=DishkaRoute)
 
 
 @router.get('/{book_id}/stage-order')

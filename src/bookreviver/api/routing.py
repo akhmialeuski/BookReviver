@@ -1,29 +1,29 @@
-"""The routers of every feature, in the order the application includes them, and where they are mounted."""
+"""The routers of every object of the book, in the order the application includes them, and where they are mounted."""
 
 from fastapi import APIRouter, Depends, FastAPI
 
 from bookreviver.api.access import access
 from bookreviver.api.routers import (
     books,
-    catalogue,
-    edits,
     iiif,
-    imports,
     jobs,
-    page_history,
-    page_settings,
+    page_stages,
+    page_steps,
     pages,
     pagination,
     places,
-    processing,
+    processors,
     profiles,
-    result_marks,
+    recipes,
     sources,
     stage_order,
     stages,
+    steps,
+    versions,
 )
 
-# Every one of these is mounted under the guard that refuses a request without a session
+# Every one of these is mounted under the guard that refuses a request without a session. Each router is one object of
+# the tree of the book, and its routes are the actions on that object
 GUARDED_ROUTERS = (
     books.router,
     sources.router,
@@ -32,14 +32,13 @@ GUARDED_ROUTERS = (
     stages.router,
     stage_order.router,
     places.router,
-    processing.router,
+    recipes.router,
+    steps.router,
+    page_stages.router,
+    page_steps.router,
+    versions.router,
     profiles.router,
-    edits.router,
-    page_settings.router,
-    page_history.router,
-    result_marks.router,
-    catalogue.router,
-    imports.router,
+    processors.router,
     jobs.router,
 )
 # Served to anyone who holds the address

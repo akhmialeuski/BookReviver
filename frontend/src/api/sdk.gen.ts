@@ -467,6 +467,74 @@ export const listStagesApiV1BooksBookIdStagesGet = <ThrowOnError extends boolean
 export const listStagePagesApiV1BooksBookIdStagesStagePagesGet = <ThrowOnError extends boolean = false>(options: Options<ListStagePagesApiV1BooksBookIdStagesStagePagesGetData, ThrowOnError>): RequestResult<ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses, ListStagePagesApiV1BooksBookIdStagesStagePagesGetErrors, ThrowOnError> => (options.client ?? client).get<ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses, ListStagePagesApiV1BooksBookIdStagesStagePagesGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/stages/{stage}/pages', ...options });
 
 /**
+ * Run Stage
+ *
+ * Run a stage over some pages, each by the recipe of its kind, in the background, and answer with the queued job.
+ *
+ * The job makes a version for every step on every page and reports one step of progress for each page. A book runs
+ * one job at a time in the order they were asked for, so a run asked for while another is queued or running waits
+ * behind it and reads what it made. A preview of the book is cancelled. A run keeps the settings the pages
+ * changed for its steps and the manual edits they read. A mode that takes the edits or the settings away answers 409
+ * until the body confirms it, when it would take them from any page.
+ */
+export const runStageApiV1BooksBookIdStagesStageRunPost = <ThrowOnError extends boolean = false>(options: Options<RunStageApiV1BooksBookIdStagesStageRunPostData, ThrowOnError>): RequestResult<RunStageApiV1BooksBookIdStagesStageRunPostResponses, RunStageApiV1BooksBookIdStagesStageRunPostErrors, ThrowOnError> => (options.client ?? client).post<RunStageApiV1BooksBookIdStagesStageRunPostResponses, RunStageApiV1BooksBookIdStagesStageRunPostErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/stages/{stage}/run',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Run Impact
+ *
+ * Count the pages a run would take work from, so the user can confirm the run before it is sent.
+ *
+ * The body is the one of the run. A run that keeps the settings and edits of the pages takes work from none. A run
+ * that drops the work of the pages takes the manual edits of the steps it goes over and the fields the pages changed
+ * for them. Nothing is written and nothing is queued.
+ */
+export const runImpactApiV1BooksBookIdStagesStageRunImpactPost = <ThrowOnError extends boolean = false>(options: Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData, ThrowOnError>): RequestResult<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponses, RunImpactApiV1BooksBookIdStagesStageRunImpactPostErrors, ThrowOnError> => (options.client ?? client).post<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponses, RunImpactApiV1BooksBookIdStagesStageRunImpactPostErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/stages/{stage}/run-impact',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Preview Step
+ *
+ * Preview the steps of a form on one page, in the background, and answer with the queued job.
+ *
+ * The result is a version of the preview scale, announced as ``page-version-ready``, which never becomes the current
+ * version of the stage.
+ */
+export const previewStepApiV1BooksBookIdStagesStagePreviewPost = <ThrowOnError extends boolean = false>(options: Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData, ThrowOnError>): RequestResult<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses, PreviewStepApiV1BooksBookIdStagesStagePreviewPostErrors, ThrowOnError> => (options.client ?? client).post<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses, PreviewStepApiV1BooksBookIdStagesStagePreviewPostErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/stages/{stage}/preview',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Measure Book
+ *
+ * Measure the book for a stage in the background, and answer with the queued job.
+ *
+ * The job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and
+ * writes the answer into the parameters of that step in every recipe of the stage, which marks the pages of those
+ * recipes stale. On Geometry that is the median line height and a page size of the median block with its margins,
+ * written into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job
+ * of the book that is queued or running.
+ */
+export const measureBookApiV1BooksBookIdStagesStageMeasurePost = <ThrowOnError extends boolean = false>(options: Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData, ThrowOnError>): RequestResult<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses, MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors, ThrowOnError> => (options.client ?? client).post<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses, MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/stages/{stage}/measure', ...options });
+
+/**
  * Get Stage Order
  *
  * Return the order of the stages of a book, with the steps of its recipes that read a stage it puts later.
@@ -540,6 +608,33 @@ export const putRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPut = <ThrowOnEr
 });
 
 /**
+ * Reset Recipe
+ *
+ * Put the steps a stage starts with back into a recipe, which marks the pages it processed stale.
+ *
+ * The steps are those of the built-in template of the kind. The recipe keeps its identifier and its kind, and every
+ * step in it is new. The answer is 404 for a stage that has no steps by default.
+ */
+export const resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPost = <ThrowOnError extends boolean = false>(options: Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData, ThrowOnError>): RequestResult<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponses, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostErrors, ThrowOnError> => (options.client ?? client).post<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponses, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/reset', ...options });
+
+/**
+ * Put Recipe Profile
+ *
+ * Record which profile a recipe of a book was made from, so the book can tell how its steps differ from it.
+ *
+ * The steps do not change and no page goes stale. A profile the book does not have answers 404, and so does a recipe
+ * the book does not have, and a profile of another stage answers 422.
+ */
+export const putRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePut = <ThrowOnError extends boolean = false>(options: Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData, ThrowOnError>): RequestResult<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponses, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutErrors, ThrowOnError> => (options.client ?? client).put<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponses, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/profile',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Replace Step Type
  *
  * Give a step another type, in every recipe of its stage that holds the step.
@@ -564,82 +659,34 @@ export const replaceStepTypeApiV1BooksBookIdStepsStepIdTypePut = <ThrowOnError e
 });
 
 /**
- * Reset Recipe
+ * Delete Value
  *
- * Put the steps a stage starts with back into a recipe, which marks the pages it processed stale.
+ * Take a field back from the pages, so they take it from the next part, and mark their stages stale.
  *
- * The steps are those of the built-in template of the kind. The recipe keeps its identifier and its kind, and every
- * step in it is new. The answer is 404 for a stage that has no steps by default.
+ * The answer is 404 when none of the pages has a value of its own for the field, or the book has no such step, or
+ * no recipe of its stage holds it.
  */
-export const resetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPost = <ThrowOnError extends boolean = false>(options: Options<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData, ThrowOnError>): RequestResult<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponses, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostErrors, ThrowOnError> => (options.client ?? client).post<ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostResponses, ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/reset', ...options });
+export const deleteValueApiV1BooksBookIdStepsStepIdValuesNameDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData, ThrowOnError>): RequestResult<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponses, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponses, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/steps/{step_id}/values/{name}', ...options });
 
 /**
- * Run Stage
+ * Put Value
  *
- * Run a stage over some pages, each by the recipe of its kind, in the background, and answer with the queued job.
+ * Set the value pages use for one field of a step, and mark the stage of each page whose parameters change stale.
  *
- * The job makes a version for every step on every page and reports one step of progress for each page. A book runs
- * one job at a time in the order they were asked for, so a run asked for while another is queued or running waits
- * behind it and reads what it made. A preview of the book is cancelled. A run keeps the settings the pages
- * changed for its steps and the manual edits they read. A mode that takes the edits or the settings away answers 409
- * until the body confirms it, when it would take them from any page.
+ * The pages are the open page or the pages the user selected, the odd pages, the even pages, or the pages of a group.
+ * The other pages keep what they had, and so do these pages for every other field. A page that takes the field from
+ * a stronger part, which is its own value or its group, is left as it is. The answer is 422 for a field the processor
+ * of the step does not have and for a value out of its range, and 404 for a step no recipe of its stage holds, and
+ * nothing is processed by this request.
  */
-export const runStageApiV1BooksBookIdStagesStageRunPost = <ThrowOnError extends boolean = false>(options: Options<RunStageApiV1BooksBookIdStagesStageRunPostData, ThrowOnError>): RequestResult<RunStageApiV1BooksBookIdStagesStageRunPostResponses, RunStageApiV1BooksBookIdStagesStageRunPostErrors, ThrowOnError> => (options.client ?? client).post<RunStageApiV1BooksBookIdStagesStageRunPostResponses, RunStageApiV1BooksBookIdStagesStageRunPostErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/stages/{stage}/run',
+export const putValueApiV1BooksBookIdStepsStepIdValuesNamePut = <ThrowOnError extends boolean = false>(options: Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData, ThrowOnError>): RequestResult<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponses, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutErrors, ThrowOnError> => (options.client ?? client).put<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponses, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/steps/{step_id}/values/{name}',
     ...options,
     headers: {
         'Content-Type': 'application/json',
         ...options.headers
     }
 });
-
-/**
- * Run Impact
- *
- * Count the pages a run would take work from, so the user can confirm the run before it is sent.
- *
- * The body is the one of the run. A run that keeps the settings and edits of the pages takes work from none. A run
- * that drops the work of the pages takes the manual edits of the steps it goes over and the fields the pages changed
- * for them. Nothing is written and nothing is queued.
- */
-export const runImpactApiV1BooksBookIdStagesStageRunImpactPost = <ThrowOnError extends boolean = false>(options: Options<RunImpactApiV1BooksBookIdStagesStageRunImpactPostData, ThrowOnError>): RequestResult<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponses, RunImpactApiV1BooksBookIdStagesStageRunImpactPostErrors, ThrowOnError> => (options.client ?? client).post<RunImpactApiV1BooksBookIdStagesStageRunImpactPostResponses, RunImpactApiV1BooksBookIdStagesStageRunImpactPostErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/stages/{stage}/run-impact',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Preview Step
- *
- * Preview the steps of a form on one page, in the background, and answer with the queued job.
- *
- * The result is a version of the preview scale, announced as ``page-version-ready``, which never becomes the current
- * version of the stage.
- */
-export const previewStepApiV1BooksBookIdStagesStagePreviewPost = <ThrowOnError extends boolean = false>(options: Options<PreviewStepApiV1BooksBookIdStagesStagePreviewPostData, ThrowOnError>): RequestResult<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses, PreviewStepApiV1BooksBookIdStagesStagePreviewPostErrors, ThrowOnError> => (options.client ?? client).post<PreviewStepApiV1BooksBookIdStagesStagePreviewPostResponses, PreviewStepApiV1BooksBookIdStagesStagePreviewPostErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/stages/{stage}/preview',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Measure Book
- *
- * Measure the book for a stage in the background, and answer with the queued job.
- *
- * The job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and
- * writes the answer into the parameters of that step in every recipe of the stage, which marks the pages of those
- * recipes stale. On Geometry that is the median line height and a page size of the median block with its margins,
- * written into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job
- * of the book that is queued or running.
- */
-export const measureBookApiV1BooksBookIdStagesStageMeasurePost = <ThrowOnError extends boolean = false>(options: Options<MeasureBookApiV1BooksBookIdStagesStageMeasurePostData, ThrowOnError>): RequestResult<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses, MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors, ThrowOnError> => (options.client ?? client).post<MeasureBookApiV1BooksBookIdStagesStageMeasurePostResponses, MeasureBookApiV1BooksBookIdStagesStageMeasurePostErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/stages/{stage}/measure', ...options });
 
 /**
  * List Page Stages
@@ -661,6 +708,109 @@ export const listPageStagesApiV1BooksBookIdPagesPageIdStagesGet = <ThrowOnError 
  */
 export const chooseVersionApiV1BooksBookIdPagesPageIdStagesStagePut = <ThrowOnError extends boolean = false>(options: Options<ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutData, ThrowOnError>): RequestResult<ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutResponses, ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutErrors, ThrowOnError> => (options.client ?? client).put<ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutResponses, ChooseVersionApiV1BooksBookIdPagesPageIdStagesStagePutErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Edits
+ *
+ * List the manual edits of one stage of a page, by processor.
+ */
+export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet = <ThrowOnError extends boolean = false>(options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData, ThrowOnError>): RequestResult<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponses, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetErrors, ThrowOnError> => (options.client ?? client).get<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponses, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/edits', ...options });
+
+/**
+ * List Settings
+ *
+ * List the steps of one stage of a page that have values of the page or of a part of the pages.
+ *
+ * Each step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and
+ * the groups for the step, and with the parameters the step runs with on the page.
+ */
+export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet = <ThrowOnError extends boolean = false>(options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData, ThrowOnError>): RequestResult<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponses, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetErrors, ThrowOnError> => (options.client ?? client).get<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponses, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/settings', ...options });
+
+/**
+ * Delete Edit
+ *
+ * Delete the edit a step of a recipe reads, and mark the stage of the page stale.
+ */
+export const deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData, ThrowOnError>): RequestResult<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponses, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponses, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit', ...options });
+
+/**
+ * Put Edit
+ *
+ * Save the edit a step of a recipe reads, replacing the one it had, and mark the stage of the page stale.
+ *
+ * The form carries the editor that drew the edit, its shape as JSON text, and the mask as a file for a brush edit. The
+ * answer is 422 for an edit the processor of the step does not read, and nothing is processed by this request.
+ */
+export const putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPut = <ThrowOnError extends boolean = false>(options: Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData, ThrowOnError>): RequestResult<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponses, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutErrors, ThrowOnError> => (options.client ?? client).put<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponses, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutErrors, ThrowOnError>({
+    ...formDataBodySerializer,
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit',
+    ...options,
+    headers: {
+        'Content-Type': null,
+        ...options.headers
+    }
+});
+
+/**
+ * Carry Over Edit
+ *
+ * Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.
+ *
+ * The pages are the following ones, the selected ones, or every page of the kind of the step. The whole shape is
+ * carried and not a part of it, and the settings of each page stay as they are. A page that has a shape of its own set
+ * by hand is left as it is and listed as skipped, unless the form asks to write over it, and a page that has the same
+ * shape is neither written nor listed. The changes share a batch, so one undo takes the shape back from every page.
+ * The answer is 404 when this page has no shape set by hand for the step, and 422 for an edit that is a mask, which
+ * belongs to one page, and for a carry-over to the selected pages that names none.
+ */
+export const carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPost = <ThrowOnError extends boolean = false>(options: Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData, ThrowOnError>): RequestResult<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponses, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostErrors, ThrowOnError> => (options.client ?? client).post<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponses, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Clear History
+ *
+ * Return a step to its initial state on a page in the background, and answer with the queued job.
+ *
+ * The job deletes the history of the step on the page, its settings, its edit and its results: the versions the step
+ * made on the page and the versions that read them, with their files and their marks. The stage of the page stands
+ * on the version the step read, marked stale, and has no current version when the step is the first of its recipe.
+ * The clear writes nothing to the history, so nothing of it can be undone. The changes of a batch on other pages
+ * stay. A book runs one job at a time in the order they were asked for, so a clear asked for while a run, a measure
+ * of the book, a tile cutting or a collection is queued or running waits behind it. A preview of the book is
+ * cancelled. The answer is 404 when no recipe of the stage of the step holds it, and nothing is queued then.
+ */
+export const clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDelete = <ThrowOnError extends boolean = false>(options: Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData, ThrowOnError>): RequestResult<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponses, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteErrors, ThrowOnError> => (options.client ?? client).delete<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponses, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history', ...options });
+
+/**
+ * List History
+ *
+ * List the changes of a step on a page, the newest first, with which of them were taken back.
+ */
+export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet = <ThrowOnError extends boolean = false>(options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData, ThrowOnError>): RequestResult<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponses, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetErrors, ThrowOnError> => (options.client ?? client).get<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponses, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history', ...options });
+
+/**
+ * Undo Change
+ *
+ * Take back the newest change of a step on a page, or every change back to a chosen one, and mark the stage stale.
+ *
+ * A change of a batch is taken back with the rest of its batch, on every page the batch reached. The answer is 409
+ * when a layer changed after the change that is taken back, and 200 with no changes when there is nothing to take
+ * back.
+ */
+export const undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPost = <ThrowOnError extends boolean = false>(options: Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData, ThrowOnError>): RequestResult<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponses, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostErrors, ThrowOnError> => (options.client ?? client).post<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponses, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history/undo',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -691,6 +841,23 @@ export const getVersionApiV1BooksBookIdPagesPageIdVersionsVersionIdGet = <ThrowO
  * Cut the tile pyramid of a version in the background, which a viewer asks for when a version has none.
  */
 export const cutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPost = <ThrowOnError extends boolean = false>(options: Options<CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostData, ThrowOnError>): RequestResult<CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostResponses, CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostErrors, ThrowOnError> => (options.client ?? client).post<CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostResponses, CutVersionTilesApiV1BooksBookIdPagesPageIdVersionsVersionIdTilesPostErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/versions/{version_id}/tiles', ...options });
+
+/**
+ * Put Mark
+ *
+ * Replace the mark and the comment of a result.
+ *
+ * Both are replaced together, so a body without a mark takes the mark off and an empty comment takes the comment off.
+ * A body equal to what is stored writes nothing. The answer is 409 for a preview.
+ */
+export const putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPut = <ThrowOnError extends boolean = false>(options: Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData, ThrowOnError>): RequestResult<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponses, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutErrors, ThrowOnError> => (options.client ?? client).put<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponses, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutErrors, ThrowOnError>({
+    url: '/api/v1/books/{book_id}/pages/{page_id}/versions/{version_id}/mark',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Collectable Versions
@@ -822,173 +989,6 @@ export const putProfileApiV1BooksBookIdRecipeProfilesProfileIdPut = <ThrowOnErro
  */
 export const applyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPost = <ThrowOnError extends boolean = false>(options: Options<ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostData, ThrowOnError>): RequestResult<ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostResponses, ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostErrors, ThrowOnError> => (options.client ?? client).post<ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostResponses, ApplyProfileApiV1BooksBookIdRecipeProfilesProfileIdApplyPostErrors, ThrowOnError>({
     url: '/api/v1/books/{book_id}/recipe-profiles/{profile_id}/apply',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Put Recipe Profile
- *
- * Record which profile a recipe of a book was made from, so the book can tell how its steps differ from it.
- *
- * The steps do not change and no page goes stale. A profile the book does not have answers 404, and so does a recipe
- * the book does not have, and a profile of another stage answers 422.
- */
-export const putRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePut = <ThrowOnError extends boolean = false>(options: Options<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutData, ThrowOnError>): RequestResult<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponses, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutErrors, ThrowOnError> => (options.client ?? client).put<PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponses, PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/profile',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * List Edits
- *
- * List the manual edits of one stage of a page, by processor.
- */
-export const listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet = <ThrowOnError extends boolean = false>(options: Options<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData, ThrowOnError>): RequestResult<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponses, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetErrors, ThrowOnError> => (options.client ?? client).get<ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponses, ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/edits', ...options });
-
-/**
- * Delete Edit
- *
- * Delete the edit a step of a recipe reads, and mark the stage of the page stale.
- */
-export const deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData, ThrowOnError>): RequestResult<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponses, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponses, DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit', ...options });
-
-/**
- * Put Edit
- *
- * Save the edit a step of a recipe reads, replacing the one it had, and mark the stage of the page stale.
- *
- * The form carries the editor that drew the edit, its shape as JSON text, and the mask as a file for a brush edit. The
- * answer is 422 for an edit the processor of the step does not read, and nothing is processed by this request.
- */
-export const putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPut = <ThrowOnError extends boolean = false>(options: Options<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData, ThrowOnError>): RequestResult<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponses, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutErrors, ThrowOnError> => (options.client ?? client).put<PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponses, PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutErrors, ThrowOnError>({
-    ...formDataBodySerializer,
-    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit',
-    ...options,
-    headers: {
-        'Content-Type': null,
-        ...options.headers
-    }
-});
-
-/**
- * Carry Over Edit
- *
- * Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.
- *
- * The pages are the following ones, the selected ones, or every page of the kind of the step. The whole shape is
- * carried and not a part of it, and the settings of each page stay as they are. A page that has a shape of its own set
- * by hand is left as it is and listed as skipped, unless the form asks to write over it, and a page that has the same
- * shape is neither written nor listed. The changes share a batch, so one undo takes the shape back from every page.
- * The answer is 404 when this page has no shape set by hand for the step, and 422 for an edit that is a mask, which
- * belongs to one page, and for a carry-over to the selected pages that names none.
- */
-export const carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPost = <ThrowOnError extends boolean = false>(options: Options<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData, ThrowOnError>): RequestResult<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponses, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostErrors, ThrowOnError> => (options.client ?? client).post<CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponses, CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * List Settings
- *
- * List the steps of one stage of a page that have values of the page or of a part of the pages.
- *
- * Each step comes with the fields the page changes for itself, with the values of the odd pages, the even pages and
- * the groups for the step, and with the parameters the step runs with on the page.
- */
-export const listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet = <ThrowOnError extends boolean = false>(options: Options<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData, ThrowOnError>): RequestResult<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponses, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetErrors, ThrowOnError> => (options.client ?? client).get<ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponses, ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/settings', ...options });
-
-/**
- * Delete Value
- *
- * Take a field back from the pages, so they take it from the next part, and mark their stages stale.
- *
- * The answer is 404 when none of the pages has a value of its own for the field, or the book has no such step, or
- * no recipe of its stage holds it.
- */
-export const deleteValueApiV1BooksBookIdStepsStepIdValuesNameDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData, ThrowOnError>): RequestResult<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponses, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponses, DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/steps/{step_id}/values/{name}', ...options });
-
-/**
- * Put Value
- *
- * Set the value pages use for one field of a step, and mark the stage of each page whose parameters change stale.
- *
- * The pages are the open page or the pages the user selected, the odd pages, the even pages, or the pages of a group.
- * The other pages keep what they had, and so do these pages for every other field. A page that takes the field from
- * a stronger part, which is its own value or its group, is left as it is. The answer is 422 for a field the processor
- * of the step does not have and for a value out of its range, and 404 for a step no recipe of its stage holds, and
- * nothing is processed by this request.
- */
-export const putValueApiV1BooksBookIdStepsStepIdValuesNamePut = <ThrowOnError extends boolean = false>(options: Options<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData, ThrowOnError>): RequestResult<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponses, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutErrors, ThrowOnError> => (options.client ?? client).put<PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponses, PutValueApiV1BooksBookIdStepsStepIdValuesNamePutErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/steps/{step_id}/values/{name}',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Clear History
- *
- * Return a step to its initial state on a page in the background, and answer with the queued job.
- *
- * The job deletes the history of the step on the page, its settings, its edit and its results: the versions the step
- * made on the page and the versions that read them, with their files and their marks. The stage of the page stands
- * on the version the step read, marked stale, and has no current version when the step is the first of its recipe.
- * The clear writes nothing to the history, so nothing of it can be undone. The changes of a batch on other pages
- * stay. A book runs one job at a time in the order they were asked for, so a clear asked for while a run, a measure
- * of the book, a tile cutting or a collection is queued or running waits behind it. A preview of the book is
- * cancelled. The answer is 404 when no recipe of the stage of the step holds it, and nothing is queued then.
- */
-export const clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDelete = <ThrowOnError extends boolean = false>(options: Options<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData, ThrowOnError>): RequestResult<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponses, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteErrors, ThrowOnError> => (options.client ?? client).delete<ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponses, ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history', ...options });
-
-/**
- * List History
- *
- * List the changes of a step on a page, the newest first, with which of them were taken back.
- */
-export const listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet = <ThrowOnError extends boolean = false>(options: Options<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData, ThrowOnError>): RequestResult<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponses, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetErrors, ThrowOnError> => (options.client ?? client).get<ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponses, ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history', ...options });
-
-/**
- * Undo Change
- *
- * Take back the newest change of a step on a page, or every change back to a chosen one, and mark the stage stale.
- *
- * A change of a batch is taken back with the rest of its batch, on every page the batch reached. The answer is 409
- * when a layer changed after the change that is taken back, and 200 with no changes when there is nothing to take
- * back.
- */
-export const undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPost = <ThrowOnError extends boolean = false>(options: Options<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData, ThrowOnError>): RequestResult<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponses, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostErrors, ThrowOnError> => (options.client ?? client).post<UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponses, UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history/undo',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Put Mark
- *
- * Replace the mark and the comment of a result.
- *
- * Both are replaced together, so a body without a mark takes the mark off and an empty comment takes the comment off.
- * A body equal to what is stored writes nothing. The answer is 409 for a preview.
- */
-export const putMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPut = <ThrowOnError extends boolean = false>(options: Options<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData, ThrowOnError>): RequestResult<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponses, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutErrors, ThrowOnError> => (options.client ?? client).put<PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutResponses, PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutErrors, ThrowOnError>({
-    url: '/api/v1/books/{book_id}/pages/{page_id}/versions/{version_id}/mark',
     ...options,
     headers: {
         'Content-Type': 'application/json',

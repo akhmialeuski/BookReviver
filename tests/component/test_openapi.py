@@ -1,13 +1,17 @@
 """Tests for the OpenAPI schema the application publishes, across every router."""
 
 import json
+from importlib import import_module
 from pathlib import Path
+from pkgutil import walk_packages
 from typing import TYPE_CHECKING
 
 import anyio
 import pytest
 from delayed_assert import assert_expectations, expect
+from fastapi import APIRouter
 
+from bookreviver.api import routers
 from bookreviver.app.openapi import SCHEMA_PATH, main
 
 if TYPE_CHECKING:
@@ -25,6 +29,46 @@ STAGE_SEGMENT: str = '{stage}'
 STEP_SEGMENT: str = '{step_id}'
 # The committed schema, found from the repository root as the command writes it
 SCHEMA_FILE: Path = Path(__file__).parents[2] / SCHEMA_PATH
+# The name every module of the routers gives the router of its object
+ROUTER_ATTRIBUTE: str = 'router'
+# The address of the books and of one book, below which lie the objects of its tree
+BOOKS_PATH: str = '/api/v1/books'
+BOOK_PATH: str = BOOKS_PATH + '/{book_id}'
+# The tree of the book: each object by the tag of its router, with the addresses its routes lie below. A path belongs
+# to the object of the longest address it lies below
+BOOK_TREE: dict[str, tuple[str, ...]] = {
+    'books': (BOOKS_PATH,),
+    'sources': (BOOK_PATH + '/sources', BOOK_PATH + '/scans'),
+    'pages': (BOOK_PATH + '/pages',),
+    'pagination': (BOOK_PATH + '/pagination-sections',),
+    'stages': (BOOK_PATH + '/stages',),
+    'stage-order': (BOOK_PATH + '/stage-order',),
+    'places': (BOOK_PATH + '/place',),
+    'recipes': (BOOK_PATH + '/stages/{stage}/recipes',),
+    'steps': (BOOK_PATH + '/steps',),
+    'page-stages': (BOOK_PATH + '/pages/{page_id}/stages',),
+    'page-steps': (BOOK_PATH + '/pages/{page_id}/steps',),
+    'versions': (BOOK_PATH + '/pages/{page_id}/versions', BOOK_PATH + '/versions'),
+    'profiles': (BOOK_PATH + '/recipe-profiles',),
+    'jobs': (BOOK_PATH + '/jobs', BOOK_PATH + '/events'),
+}
+
+
+def object_of(path: str) -> str:
+    """Name the object of the tree of the book whose routes a path belongs to.
+
+    :param path: A path of the API below the books.
+    :type path: str
+    :returns: The tag of the object with the longest address the path lies below.
+    :rtype: str
+    """
+    below = [
+        (len(address), tag)
+        for tag, addresses in BOOK_TREE.items()
+        for address in addresses
+        if path == address or path.startswith(address + '/')
+    ]
+    return max(below)[1]
 
 
 class TestOperationDescriptions:
@@ -64,6 +108,40 @@ class TestPathsOfTheBook:
 
         expect(any(STEP_SEGMENT in path for path in paths))
         expect(repeating == [])
+        assert_expectations()
+
+    async def test_every_route_of_a_book_is_one_action_of_the_object_its_path_addresses(self, fx_app: FastAPI) -> None:
+        """Verify each route below the books has one tag, that of the object of the tree its path lies below.
+
+        The tag is the name of the router, so a route that lies in the router of another object fails here.
+
+        :param fx_app: The running application with every router included.
+        :type fx_app: FastAPI
+        """
+        operations = [
+            (f'{method.upper()} {path}', operation['tags'], object_of(path))
+            for path, item in fx_app.openapi()['paths'].items()
+            if path.startswith(BOOKS_PATH)
+            for method, operation in item.items()
+        ]
+        misplaced = [(operation, tags, [owner]) for operation, tags, owner in operations if tags != [owner]]
+
+        expect({owner for _, _, owner in operations} == set(BOOK_TREE))
+        expect(misplaced == [])
+        assert_expectations()
+
+    async def test_every_router_is_named_by_its_object(self) -> None:
+        """Verify the router of each module of the routers is tagged with the name of its module, its object."""
+        modules = [import_module(module.name) for module in walk_packages(routers.__path__, routers.__name__ + '.')]
+        tagged = [module for module in modules if isinstance(getattr(module, ROUTER_ATTRIBUTE, None), APIRouter)]
+        misnamed = [
+            (module.__name__, module.router.tags)
+            for module in tagged
+            if module.router.tags != [module.__name__.rpartition('.')[2].replace('_', '-')]
+        ]
+
+        expect(len(tagged) > len(BOOK_TREE))
+        expect(misnamed == [])
         assert_expectations()
 
 

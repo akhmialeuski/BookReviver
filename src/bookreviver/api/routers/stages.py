@@ -1,7 +1,9 @@
-"""The stages of a book as a whole: the summary every stage bar draws from, and the pages of one stage for its strip.
+"""The stages of a book as a whole: their summary, the pages of one stage, and the runs, previews and measures of one.
 
-The recipes, the runs and the previews of a stage live in the processing router. These two routes only read, and each
-answers for the whole book in one request, so the interface never asks page by page.
+The summary is what every stage bar draws from, and the pages of a stage are its strip. These two only read, and each
+answers for the whole book in one request, so the interface never asks page by page. A run, a preview and a measure are
+jobs: the route records the job and answers 202 with it, and the result reaches the browser as events, since a request
+handler never blocks on CPU-bound work.
 """
 
 from dataclasses import dataclass
@@ -9,17 +11,39 @@ from functools import partial
 from typing import Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request, status
 from fastapi_pagination import Page, Params
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import ManifestPage, ManifestParams, Pager
-from bookreviver.api.routers.processing import StagePath
+from bookreviver.api.schemas.jobs import JobSchema
+from bookreviver.api.schemas.processing import (
+    RunImpactSchema,
+    StageRunBody,
+    StepPreviewBody,
+)
 from bookreviver.api.schemas.stages import StagePageSchema, StageSummarySchema
 from bookreviver.domain.ids import BookId, StepId
 from bookreviver.domain.stage_summaries import StageRow, StageSummary
+from bookreviver.domain.stages import Stage
+from bookreviver.services.processing import ProcessingService
+from bookreviver.services.run_plans import RunImpactService
 from bookreviver.services.stage_summaries import StageSummaries
+
+STAGE_DESCRIPTION: str = 'Stage of the pipeline'
+
+
+@dataclass(frozen=True)
+class StagePath:
+    """The identifiers in the address of one stage of a book, read together so a route keeps to a few parameters.
+
+    :ivar book_id: Identifier of the book.
+    :ivar stage: The stage.
+    """
+
+    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
+    stage: Annotated[Stage, Path(description=STAGE_DESCRIPTION)]
 
 
 @dataclass(frozen=True)
@@ -101,3 +125,118 @@ async def list_stage_pages(
     to_schema = partial(StagePageSchema.of, book_id=address.book_id, request=address.request)
     pager = Pager[StageRow, StagePageSchema](params, to_schema)
     return pager.page(await stages.rows(book, address.stage, pager.request, step))
+
+
+@router.post('/{book_id}/stages/{stage}/run', status_code=status.HTTP_202_ACCEPTED)
+async def run_stage(
+    access: AccessDep,
+    address: Annotated[StagePath, Depends()],
+    body: StageRunBody,
+    processing: FromDishka[ProcessingService],
+) -> JobSchema:
+    """Run a stage over some pages, each by the recipe of its kind, in the background, and answer with the queued job.
+
+    The job makes a version for every step on every page and reports one step of progress for each page. A book runs
+    one job at a time in the order they were asked for, so a run asked for while another is queued or running waits
+    behind it and reads what it made. A preview of the book is cancelled. A run keeps the settings the pages
+    changed for its steps and the manual edits they read. A mode that takes the edits or the settings away answers 409
+    until the body confirms it, when it would take them from any page.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param address: Identifiers of the book and the stage.
+    :type address: StagePath
+    :param body: The pages, or every page with an image, and the mode.
+    :type body: StageRunBody
+    :param processing: Processing service of the request.
+    :type processing: ProcessingService
+    :returns: The queued job.
+    :rtype: JobSchema
+    """
+    book = await access.book(address.book_id)
+    return JobSchema.model_validate(await processing.start_run(book, address.stage, body.to_run(address.stage)))
+
+
+@router.post('/{book_id}/stages/{stage}/run-impact')
+async def run_impact(
+    access: AccessDep,
+    address: Annotated[StagePath, Depends()],
+    body: StageRunBody,
+    impact: FromDishka[RunImpactService],
+) -> RunImpactSchema:
+    """Count the pages a run would take work from, so the user can confirm the run before it is sent.
+
+    The body is the one of the run. A run that keeps the settings and edits of the pages takes work from none. A run
+    that drops the work of the pages takes the manual edits of the steps it goes over and the fields the pages changed
+    for them. Nothing is written and nothing is queued.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param address: Identifiers of the book and the stage.
+    :type address: StagePath
+    :param body: The run, with its mode.
+    :type body: StageRunBody
+    :param impact: Run impact service of the request.
+    :type impact: RunImpactService
+    :returns: The pages the run goes over and the pages that lose work to its mode.
+    :rtype: RunImpactSchema
+    """
+    book = await access.book(address.book_id)
+    counted = await impact.impact(book, body.to_run(address.stage))
+    return RunImpactSchema.model_validate(counted)
+
+
+@router.post('/{book_id}/stages/{stage}/preview', status_code=status.HTTP_202_ACCEPTED)
+async def preview_step(
+    access: AccessDep,
+    address: Annotated[StagePath, Depends()],
+    body: StepPreviewBody,
+    processing: FromDishka[ProcessingService],
+) -> JobSchema:
+    """Preview the steps of a form on one page, in the background, and answer with the queued job.
+
+    The result is a version of the preview scale, announced as ``page-version-ready``, which never becomes the current
+    version of the stage.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param address: Identifiers of the book and the stage.
+    :type address: StagePath
+    :param body: The page, the steps as the form has them, and the step whose result is wanted.
+    :type body: StepPreviewBody
+    :param processing: Processing service of the request.
+    :type processing: ProcessingService
+    :returns: The queued job.
+    :rtype: JobSchema
+    """
+    book = await access.book(address.book_id)
+    return JobSchema.model_validate(await processing.start_preview(book, body.to_preview(address.stage)))
+
+
+@router.post('/{book_id}/stages/{stage}/measure', status_code=status.HTTP_202_ACCEPTED)
+async def measure_book(
+    access: AccessDep, address: Annotated[StagePath, Depends()], processing: FromDishka[ProcessingService]
+) -> JobSchema:
+    """Measure the book for a stage in the background, and answer with the queued job.
+
+    The job asks each step of the stage whose plugin reads the whole book what the pages of the stage give it, and
+    writes the answer into the parameters of that step in every recipe of the stage, which marks the pages of those
+    recipes stale. On Geometry that is the median line height and a page size of the median block with its margins,
+    written into the ``geometry.normalize`` step. A preview of the book is cancelled, and the measure waits behind a job
+    of the book that is queued or running.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param address: Identifiers of the book and the stage.
+    :type address: StagePath
+    :param processing: Processing service of the request.
+    :type processing: ProcessingService
+    :returns: The queued job.
+    :rtype: JobSchema
+    """
+    book = await access.book(address.book_id)
+    return JobSchema.model_validate(await processing.start_measure(book, address.stage))
