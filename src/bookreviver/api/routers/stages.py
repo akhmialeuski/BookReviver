@@ -1,7 +1,8 @@
 """The stages of a book as a whole: their summary, the pages of one stage, and the runs, previews and measures of one.
 
 The summary is what every stage bar draws from, and the pages of a stage are its strip. These two only read, and each
-answers for the whole book in one request, so the interface never asks page by page. A run, a preview and a measure are
+answers for the whole book in one request, so the interface never asks page by page. The impact of a run only reads as
+well: it counts the pages a run would take work from before it is sent. A run, a preview and a measure are
 jobs: the route records the job and answers 202 with it, and the result reaches the browser as events, since a request
 handler never blocks on CPU-bound work.
 """

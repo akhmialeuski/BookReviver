@@ -6,6 +6,7 @@ import re
 from importlib import import_module
 from pathlib import Path
 from pkgutil import walk_packages
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 import anyio
@@ -36,13 +37,19 @@ SCHEMA_FILE: Path = Path(__file__).parents[2] / SCHEMA_PATH
 SCHEMA_SUFFIX: str = 'Schema'
 # A collection of the API answers with one page of its items, whose schema the name of the items is wrapped in
 PAGED_SCHEMA = re.compile(r'^(?:Manifest)?Page_(?P<item>\w+)_$')
-REFERENCE = re.compile(r'#/components/schemas/(?P<name>\w+)')
+# A reference of a schema to another, by which an answer names the schema it is
+REFERENCE: re.Pattern[str] = re.compile(r'#/components/schemas/(?P<name>\w+)')
 # The answers of routes of the book that are the outcome of an action and no object of the book: the recipe a profile
 # was applied to with the processors it lacked, the file a profile is exported as, and the undos a step was given
 ANSWERS: frozenset[str] = frozenset({'AppliedProfileSchema', 'ProfileFileSchema', 'UndoneSchema'})
 # The packages of the objects of the book, whose names the schemas take
-OBJECT_PACKAGES = (domain, core)
+OBJECT_PACKAGES: tuple[ModuleType, ...] = (domain, core)
 SUCCESS_PREFIX: str = '2'
+# The separators of a path, of the name of a module, and of the words of a module name and of a tag
+PATH_SEPARATOR: str = '/'
+MODULE_SEPARATOR: str = '.'
+MODULE_WORDS: str = '_'
+TAG_WORDS: str = '-'
 # The name every module of the routers gives the router of its object
 ROUTER_ATTRIBUTE: str = 'router'
 # The address of the books and of one book, below which lie the objects of its tree
@@ -80,9 +87,10 @@ def object_of(path: str) -> str:
         (len(address), tag)
         for tag, addresses in BOOK_TREE.items()
         for address in addresses
-        if path == address or path.startswith(address + '/')
+        if path == address or path.startswith(address + PATH_SEPARATOR)
     ]
-    return max(below)[1]
+    _, owner = max(below)
+    return owner
 
 
 class TestOperationDescriptions:
@@ -144,14 +152,17 @@ class TestPathsOfTheBook:
         expect(misplaced == [])
         assert_expectations()
 
-    async def test_every_router_is_named_by_its_object(self) -> None:
+    def test_every_router_is_named_by_its_object(self) -> None:
         """Verify the router of each module of the routers is tagged with the name of its module, its object."""
-        modules = [import_module(module.name) for module in walk_packages(routers.__path__, routers.__name__ + '.')]
+        modules = [
+            import_module(module.name)
+            for module in walk_packages(routers.__path__, routers.__name__ + MODULE_SEPARATOR)
+        ]
         tagged = [module for module in modules if isinstance(getattr(module, ROUTER_ATTRIBUTE, None), APIRouter)]
         misnamed = [
             (module.__name__, module.router.tags)
             for module in tagged
-            if module.router.tags != [module.__name__.rpartition('.')[2].replace('_', '-')]
+            if module.router.tags != [module.__name__.rpartition(MODULE_SEPARATOR)[2].replace(MODULE_WORDS, TAG_WORDS)]
         ]
 
         expect(len(tagged) > len(BOOK_TREE))
@@ -168,9 +179,14 @@ def object_names() -> set[str]:
     modules = [
         import_module(module.name)
         for package in OBJECT_PACKAGES
-        for module in walk_packages(package.__path__, package.__name__ + '.')
+        for module in walk_packages(package.__path__, package.__name__ + MODULE_SEPARATOR)
     ]
-    return {name for module in modules for name, _ in inspect.getmembers(module, inspect.isclass)}
+    return {
+        name
+        for module in modules
+        for name, found in inspect.getmembers(module, inspect.isclass)
+        if found.__module__ == module.__name__
+    }
 
 
 class TestSchemasOfTheBook:

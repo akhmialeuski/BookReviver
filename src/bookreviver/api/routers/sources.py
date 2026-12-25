@@ -1,4 +1,4 @@
-"""The sources a book was assembled from and their scans, which are read-only records of where the book came from.
+"""The sources a book was assembled from and their scans, the records of where the book came from that an upload makes.
 
 ``POST /books/{book_id}/sources`` takes any number of files, whether chosen one by one or as a whole directory,
 puts an import job on the board and answers 202 with it at once. The files are imported in the background, and the job
