@@ -31,7 +31,7 @@ from bookreviver.domain.text import PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, source_size_data
-from bookreviver.plugins.proofreading.spelling import guarded
+from bookreviver.plugins.proofreading.spelling import SpellingGuard
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -215,6 +215,7 @@ class _Suggesting:
         self._page = page
         self._params = params
         self._scale = scale
+        self._guard = SpellingGuard()
         self.text = text
         self.modernised = 0
         self.unlike = 0
@@ -266,7 +267,7 @@ class _Suggesting:
         if SequenceMatcher(a=line.text, b=answer, autojunk=False).ratio() < MIN_LIKENESS:
             self.unlike += 1
             return line
-        kept = guarded(line.text, answer)
+        kept = self._guard.guarded(line.text, answer)
         self.modernised += kept.modernised
         return line if kept.text == line.text else evolve(line, suggestion=kept.text)
 
