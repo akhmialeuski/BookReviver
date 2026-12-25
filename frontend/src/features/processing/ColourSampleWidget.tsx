@@ -1,4 +1,5 @@
 import { getTemplate, type WidgetProps } from '@rjsf/utils';
+import { MESSAGES } from '@/shared/messages';
 import { Input } from '@/shared/ui/input';
 
 /** The browser picker and the exact hex input share the form value, including in page overrides. */
@@ -13,7 +14,7 @@ export function ColourSampleWidget(props: WidgetProps): React.JSX.Element {
       <Input
         type="color"
         className="w-12 shrink-0 cursor-pointer p-1"
-        aria-label={`${label} (RGB)`}
+        aria-label={MESSAGES.processing.steps.colourPicker(label)}
         disabled={disabled || readonly}
         value={valid ? value : typeof schema.default === 'string' ? schema.default : undefined}
         onChange={(event) => onChange(event.target.value)}

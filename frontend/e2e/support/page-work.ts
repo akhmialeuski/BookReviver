@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '../../src/shared/http/csrf';
 import { openBookId, waitForIdleJobs } from './account';
 
@@ -6,6 +7,9 @@ import { openBookId, waitForIdleJobs } from './account';
  * What a scenario sets up and reads back through the API for the work of the pages of the Geometry stage: the settings a
  * page changes for a step, the manual edits, and the history of a step on a page.
  */
+
+/** Why the server refuses a move of pages in the scenarios that answer for it, as the detail of its problem. */
+export const MOVE_TAKEN = 'Another move took that place first.';
 
 const FIELD = 'max_angle';
 const ANGLE_OF_THE_EDIT = 1.5;
@@ -302,7 +306,9 @@ export async function selectPagesInGrid(page: Page, positions: readonly number[]
   for (const [order, position] of positions.entries()) {
     await tiles.nth(position).click({ modifiers: order === 0 ? [] : ['ControlOrMeta'] });
   }
-  await expect(page.getByTestId('grid-selection')).toHaveText(`${positions.length} pages selected`);
+  await expect(page.getByTestId('grid-selection')).toHaveText(
+    MESSAGES.workspace.grid.selected(positions.length),
+  );
   await page.getByTestId('strip-view-switch').click();
   await expect(page).not.toHaveURL(/view=grid/);
 }

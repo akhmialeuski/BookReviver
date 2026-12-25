@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -14,6 +15,8 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
+import { STEP_TITLES, TEXT_CLEANUP_TITLES } from './support/steps';
+import { withAnyNumber } from './support/texts';
 
 /**
  * The step bar and the workspace of a step in Cleanup, which are the ones Geometry has: the bar stands above the canvas
@@ -26,7 +29,10 @@ const PAGES = 3;
 const SCENARIO_TIMEOUT_MS = 300_000;
 const THICKNESS = 'cleanup.thickness';
 const THICKNESS_INDEX = 2;
-const STEP_TITLES = ['Binarization', 'Despeckle', 'Thickness', 'Fill zones'];
+// The titles the plugin gives the step and its setting, which the server sends
+const THICKNESS_TITLE = STEP_TITLES.thickness;
+const AMOUNT_TITLE = 'Amount';
+const flags = MESSAGES.workspace.strip.flag;
 const RECIPE_AMOUNT = '1';
 const PAGE_AMOUNT = '2';
 const STEP_ADDRESS = /\/stages\/cleanup\/steps\/[0-9a-f-]{36}(\?|$)/;
@@ -73,11 +79,11 @@ test('the steps of Cleanup have a bar and a workspace each, Thickness is set and
 
   await test.step('the bar of Cleanup shows its four steps in order, and nothing of the screen is gone', async () => {
     await page.goto(`${bookPath}/stages/cleanup`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Cleanup');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.cleanup);
     await expect(strip).toHaveCount(PAGES);
     await expect(bar).toBeVisible();
-    await expect(barSteps).toHaveCount(STEP_TITLES.length);
-    for (const [index, title] of STEP_TITLES.entries()) {
+    await expect(barSteps).toHaveCount(TEXT_CLEANUP_TITLES.length);
+    for (const [index, title] of TEXT_CLEANUP_TITLES.entries()) {
       await expect(barSteps.nth(index)).toContainText(title);
     }
     for (const id of [
@@ -99,18 +105,18 @@ test('the steps of Cleanup have a bar and a workspace each, Thickness is set and
     await barSteps.nth(THICKNESS_INDEX).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(page).toHaveURL(new RegExp(`/steps/${stepId}`));
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Thickness');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(THICKNESS_TITLE);
     await expect(barSteps.nth(THICKNESS_INDEX)).toHaveAttribute('aria-current', 'step');
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     await expect(
-      page.getByTestId('panel-settings').getByRole('spinbutton', { name: 'Amount' }),
+      page.getByTestId('panel-settings').getByRole('spinbutton', { name: AMOUNT_TITLE }),
     ).toHaveValue('0');
   });
 
   await test.step('the amount is changed in the settings of the step, saved, and the recipe is run on the open page', async () => {
     await page
       .getByTestId('panel-settings')
-      .getByRole('spinbutton', { name: 'Amount' })
+      .getByRole('spinbutton', { name: AMOUNT_TITLE })
       .fill(RECIPE_AMOUNT);
     await page.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
@@ -121,11 +127,11 @@ test('the steps of Cleanup have a bar and a workspace each, Thickness is set and
   await test.step('the strip offers the reasons a page asks for a look, and no page is set by hand yet', async () => {
     await expect(flagFilter).toBeVisible();
     await expect(flagFilter.locator('option')).toHaveText([
-      'Any page',
-      /^Step unsure · \d+$/,
-      /^Differs from the book · \d+$/,
-      'Set by hand · 0',
-      /^Skipped: a leaf the program drew · \d+$/,
+      flags.all,
+      withAnyNumber((pages) => flags.option('unsure', pages)),
+      withAnyNumber((pages) => flags.option('unusual', pages)),
+      flags.option('by-hand', 0),
+      withAnyNumber((pages) => flags.option('skipped', pages)),
     ]);
     await flagFilter.selectOption('by-hand');
     await expect(strip).toHaveCount(0);
@@ -140,7 +146,7 @@ test('the steps of Cleanup have a bar and a workspace each, Thickness is set and
     await expect(amount.getByTestId('value-chip-edit')).toHaveAttribute('aria-expanded', 'true');
     await amount.getByRole('spinbutton').fill(PAGE_AMOUNT);
     await expect(amount.getByTestId('value-chip')).toBeVisible();
-    await expect(flagFilter.locator('option').nth(3)).toHaveText('Set by hand · 1');
+    await expect(flagFilter.locator('option').nth(3)).toHaveText(flags.option('by-hand', 1));
     expect((await flagsAt(page, stepId)).filter((flags) => flags.includes('by-hand'))).toHaveLength(
       1,
     );
@@ -154,10 +160,10 @@ test('the steps of Cleanup have a bar and a workspace each, Thickness is set and
     await expect(strip).toHaveCount(PAGES);
     await strip.nth(1).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Thickness');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(THICKNESS_TITLE);
     await barSteps.nth(THICKNESS_INDEX).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Thickness');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(THICKNESS_TITLE);
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });

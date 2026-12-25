@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -19,6 +20,8 @@ import {
   readStageRows,
   runPages,
 } from './support/page-work';
+import { SETTING_TITLES, STEP_TITLES } from './support/steps';
+import { withAnyText } from './support/texts';
 
 /**
  * The results a page keeps while its old results are collected: the collection that a run queues when it ends deletes the
@@ -86,10 +89,10 @@ test('a collection deletes the results a run replaced and keeps the good and the
 
   /** Change the top margin of the recipe, save it, and run the stage. */
   const runWithTopMargin = async (millimetres: string, ...retained: string[]): Promise<string> => {
-    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }).click();
     await page
       .getByTestId('panel-settings')
-      .getByRole('spinbutton', { name: 'Top margin, mm', exact: true })
+      .getByRole('spinbutton', { name: SETTING_TITLES.topMargin, exact: true })
       .fill(millimetres);
     await page.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
@@ -106,7 +109,7 @@ test('a collection deletes the results a run replaced and keeps the good and the
   /** Open the dialog of "Clear old results" in the About tab of the book. */
   const openClearing = async (): Promise<void> => {
     await page.goto(`/books/${bookId}/about`);
-    await page.getByRole('button', { name: 'Clear old results' }).click();
+    await page.getByRole('button', { name: MESSAGES.about.clearResults.open }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
   };
 
@@ -132,9 +135,12 @@ test('a collection deletes the results a run replaced and keeps the good and the
     // The import leaves jobs behind it, and a run asked for while they last is refused
     await waitForIdleJobs(page, bookId);
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
 
     await page.getByTestId('strip-page').first().click();
     // The results are in the history that ends the panel, which is collapsed until it is opened
@@ -157,7 +163,10 @@ test('a collection deletes the results a run replaced and keeps the good and the
 
   await test.step('a commented result stays when the next run replaces it', async () => {
     await entries.first().getByTestId('result-comment-edit').click();
-    await entries.first().getByRole('textbox', { name: 'Comment' }).fill(COMMENT);
+    await entries
+      .first()
+      .getByRole('textbox', { name: MESSAGES.processing.history.comment.label })
+      .fill(COMMENT);
     await entries.first().getByTestId('result-comment-save').click();
     await expect(entries.first().getByTestId('result-comment')).toHaveText(COMMENT);
     latest = await runWithTopMargin(TOP_MARGINS[2], commented, good);
@@ -176,9 +185,9 @@ test('a collection deletes the results a run replaced and keeps the good and the
     expect(report.size_bytes).toBeGreaterThan(0);
 
     await openClearing();
-    const noun = report.versions === 1 ? 'result' : 'results';
-    await expect(page.getByRole('dialog')).toContainText(`${report.versions} old ${noun}`);
-    await expect(page.getByRole('dialog')).toContainText('which frees');
+    await expect(page.getByRole('dialog')).toContainText(
+      withAnyText((size) => MESSAGES.about.clearResults.description(report.versions, size)),
+    );
     await snap(page, 'clear-old-results');
   });
 
@@ -197,7 +206,7 @@ test('a collection deletes the results a run replaced and keeps the good and the
 
   await test.step('the dialog then says there is nothing to clear, and offers no deletion', async () => {
     await openClearing();
-    await expect(page.getByRole('dialog')).toContainText('The book has no old results to clear.');
+    await expect(page.getByRole('dialog')).toContainText(MESSAGES.about.clearResults.nothing);
     await expect(page.getByTestId('clear-old-results-submit')).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);

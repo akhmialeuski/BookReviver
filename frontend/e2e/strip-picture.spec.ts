@@ -13,7 +13,7 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
-import { versionIdOf } from './support/steps';
+import { STEP_TITLES, versionIdOf } from './support/steps';
 
 /**
  * The strip of pages and the canvas show one picture of a page on every stage and at every step of it: the picture the
@@ -36,8 +36,12 @@ const STEP_ADDRESS = /\/stages\/[a-z-]+\/steps\/[0-9a-f-]{36}(\?|$)/;
  * not the result of the stage, so a strip that drew the result there would be caught.
  */
 const BAR_STAGES: readonly { stage: string; picture: string; apart: readonly string[] }[] = [
-  { stage: 'geometry', picture: 'Margins', apart: ['Select content', 'Margins'] },
-  { stage: 'cleanup', picture: 'Binarization', apart: [] },
+  {
+    stage: 'geometry',
+    picture: STEP_TITLES.margins,
+    apart: [STEP_TITLES.selectContent, STEP_TITLES.margins],
+  },
+  { stage: 'cleanup', picture: STEP_TITLES.binarization, apart: [] },
 ];
 
 /** One page version as the rows of a stage list it, with the images the scenario reads. */

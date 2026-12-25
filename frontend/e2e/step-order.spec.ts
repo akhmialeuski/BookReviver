@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
-import { MESSAGES } from '../src/shared/messages';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openLibrary,
@@ -16,6 +16,7 @@ import {
   closeStepsWindow,
   openStepsWindow,
   processorsInWindow,
+  STEP_TITLES,
   stepsWindow,
   windowStepOf,
 } from './support/steps';
@@ -37,6 +38,9 @@ const CROP_PLACE = BUILT_IN.indexOf(CROP);
 const MARGINS_PLACE = BUILT_IN.indexOf(NORMALIZE);
 const TO_CROP = MARGINS_PLACE - CROP_PLACE;
 const drag = MESSAGES.processing.steps.drag;
+// Why the plugin of Margins refuses a place above Select content, which the server sends with the recipe
+const MARGINS_BEFORE_CROP =
+  'Margins places on the page the content box that Select content finds, so it cannot come before Select content.';
 
 // Tall enough for the pictures of the key states to show the window of the steps
 test.use({ viewport: { width: 1280, height: 1000 } });
@@ -55,7 +59,7 @@ test('a step off its usual place is marked and put back, a place where it cannot
     await uploadFolder(page, folder, PAGES);
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('bar-step').first()).toBeVisible();
     // The steps are in the window of the gear only, and the panel of the recipe lists none
     await expect(page.getByTestId('recipe-steps')).toHaveCount(0);
@@ -67,14 +71,14 @@ test('a step off its usual place is marked and put back, a place where it cannot
   await test.step('Select content is dragged above Perspective, which is allowed and marked with the reason', async () => {
     await liftAndMoveUp(page, CROP, CROP_PLACE);
     await page.keyboard.press('Space');
-    await announced(page, drag.dropped('Select content'));
+    await announced(page, drag.dropped(STEP_TITLES.selectContent));
     expect((await processorsInWindow(page))[0]).toBe(CROP);
     const mark = windowStepOf(page, CROP).getByTestId('step-order-mark');
-    await expect(mark).toHaveText('Out of place');
+    await expect(mark).toHaveText(MESSAGES.processing.steps.order.marks.usual);
     await expect(mark).toHaveAttribute('data-kind', 'usual');
     // The first step of the window is open, so its reasons are written out under it
     await expect(windowStepOf(page, CROP).getByTestId('step-order-details')).toContainText(
-      'Select content',
+      STEP_TITLES.selectContent,
     );
     await expect(marks).toHaveCount(1);
     await snap(page, 'step-out-of-its-usual-place');
@@ -82,10 +86,10 @@ test('a step off its usual place is marked and put back, a place where it cannot
   });
 
   await test.step('"Restore the usual order" in the panel of the step puts every step back and changes no setting', async () => {
-    await page.getByTestId('bar-step').filter({ hasText: 'Select content' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.selectContent }).click();
     const details = page.getByTestId('step-order-details');
     await expect(details).toBeVisible();
-    await expect(details).toContainText('Select content');
+    await expect(details).toContainText(STEP_TITLES.selectContent);
     await page.getByTestId('step-restore-order').click();
     await expect(details).toHaveCount(0);
     await openStepsWindow(page);
@@ -96,12 +100,11 @@ test('a step off its usual place is marked and put back, a place where it cannot
   });
 
   await test.step('Margins is dragged above Select content, which is refused with the reason, and the step stays', async () => {
-    await liftAndMoveUp(page, NORMALIZE, TO_CROP, 'This place is not allowed.');
+    await liftAndMoveUp(page, NORMALIZE, TO_CROP, drag.refused(MARGINS_BEFORE_CROP));
 
     const notice = page.getByTestId('order-refusal');
     await expect(notice).toHaveAttribute('data-mode', 'usual');
-    await expect(notice).toContainText('This place is not allowed.');
-    await expect(notice).toContainText('cannot come before Select content');
+    await expect(notice).toContainText(drag.refused(MARGINS_BEFORE_CROP));
     await expect(windowStepOf(page, CROP)).toHaveClass(/border-destructive/);
 
     await snap(page, 'place-refused-with-its-reason');
@@ -119,10 +122,10 @@ test('a step off its usual place is marked and put back, a place where it cannot
 
     const notice = page.getByTestId('order-refusal');
     await expect(notice).toHaveAttribute('data-mode', 'free');
-    await expect(notice).toContainText('Allowed in the free order.');
+    await expect(notice).toContainText(drag.allowedInFree(MARGINS_BEFORE_CROP));
 
     await page.keyboard.press('Space');
-    await announced(page, drag.dropped('Margins'));
+    await announced(page, drag.dropped(STEP_TITLES.margins));
 
     const placed = [...BUILT_IN];
     placed.splice(MARGINS_PLACE, 1);

@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -41,9 +42,12 @@ test('a result is marked and commented, and the notes can be changed later', asy
     // The import leaves jobs behind it, and a run asked for while they last is refused
     await waitForIdleJobs(page, bookId);
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     await page.getByTestId('strip-page').first().click();
     // The results are in the history that ends the panel, which is collapsed until it is opened
     await openTimeline(page);
@@ -54,7 +58,9 @@ test('a result is marked and commented, and the notes can be changed later', asy
     await entry.getByTestId('result-mark-good').click();
     await expect(entry.getByTestId('result-mark-good')).toHaveAttribute('aria-pressed', 'true');
     await entry.getByTestId('result-comment-edit').click();
-    await entry.getByRole('textbox', { name: 'Comment' }).fill(COMMENT);
+    await entry
+      .getByRole('textbox', { name: MESSAGES.processing.history.comment.label })
+      .fill(COMMENT);
     await entry.getByTestId('result-comment-save').click();
     await expect(entry.getByTestId('result-comment')).toHaveText(COMMENT);
     await snap(page, 'result-marked-good-and-commented');

@@ -31,6 +31,7 @@
   // the import as written, so code outside tests reaches another directory only through the @/ alias. Every override
   // repeats that pattern, because a later override replaces the options of an earlier one rather than adding to them.
   "overrides": [
+    { "includes": ["e2e/**"], "plugins": ["./e2e/interface-texts.grit"] },
     {
       "includes": ["src/features/auth/**", "!src/features/auth/**/*.test.*"],
       "linter": {

@@ -209,4 +209,11 @@ npm --prefix frontend run e2e -- --only-changed  # the specs changed since HEAD 
   with `// @vitest-environment jsdom` or `node`.
 - The frontend client in `frontend/src/api/` is generated from the committed OpenAPI schema and never edited by hand.
   Every text the interface shows is in `frontend/src/shared/messages.ts`, and TypeScript runs without `any` or
-  suppressions.
+  suppressions. A text made of parts, such as a count with its noun or a title with its value, is a function there,
+  never a template in a component. `messages.ts` imports values only from modules that import nothing, since the
+  scenarios of Playwright load it outside the browser.
+- An end-to-end scenario takes every text of the interface from `MESSAGES`, and every text the server sends (the
+  titles a plugin gives its steps and settings, a reason it gives) or the scenario writes (names of files, books and
+  sections) from one named constant, so that a changed text of the interface changes no scenario. `e2e/support/texts.ts`
+  turns a message into a pattern where the scenario cannot know a value it takes. The GritQL plugin
+  `frontend/e2e/interface-texts.grit` of Biome refuses a text written in place where a spec reads what the page shows.

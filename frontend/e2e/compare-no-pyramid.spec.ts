@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -12,6 +13,7 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { changeHeaders, pageIds, runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The canvas of a page whose result has no tile pyramid yet: the picture cannot be read, so the canvas says it failed
@@ -74,7 +76,7 @@ test('a page whose result has no pyramid says the picture failed, and draws it o
   test.setTimeout(SCENARIO_TIMEOUT_MS);
   const folder = await writePagesFolder(PAGES);
   const canvas = page.getByTestId('viewer-canvas');
-  const failure = page.getByText('The image of this page could not be loaded');
+  const failure = page.getByText(MESSAGES.viewer.loadFailed);
   let tilesCut = true;
   let here = '';
 
@@ -87,7 +89,7 @@ test('a page whose result has no pyramid says the picture failed, and draws it o
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
     await runPages(page);
     // The picture after is what the open step made, so the last step has the result of the stage on the canvas
-    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }).click();
     await page.getByTestId('compare-menu').click();
     await page.getByTestId('compare-swipe').click();
     await expect(canvas).toHaveAttribute('data-state', 'ready');

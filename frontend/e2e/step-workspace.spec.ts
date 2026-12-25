@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -15,6 +16,7 @@ import {
 import { test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
 import { countRunJobs, readStageRows, runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The step bar and the workspace of a step in Geometry: the bar stands above the canvas with the buttons of the strip and
@@ -37,6 +39,8 @@ const FIRST_DESKEW_INDEX = 1;
 // A step added from the catalogue stands where its processor usually does, which is right after the first one
 const SECOND_DESKEW_INDEX = 2;
 const STEP_ADDRESS = /\/stages\/geometry\/steps\/[0-9a-f-]{36}(\?|$)/;
+const recipeOption = MESSAGES.processing.recipe.option;
+const kinds = MESSAGES.processing.recipe.kinds;
 
 // Tall enough for the pictures of the key states to show the bar, the canvas and the section of the step in the panel
 test.use({ viewport: { width: 1280, height: 1000 } });
@@ -59,14 +63,14 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await setKind(page, PLATE_POSITION, 'plate');
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('page-strip').getByTestId('strip-page')).toHaveCount(PAGES);
     await expect(barSteps.first()).toBeVisible();
     stepCount = await barSteps.count();
 
     await expect(bar).toBeVisible();
     await expect(barSteps).toHaveCount(stepCount);
-    await expect(barSteps.nth(0)).toContainText('Perspective');
+    await expect(barSteps.nth(0)).toContainText(STEP_TITLES.perspective);
     // A stage with a bar always has a step open: the last one, since no run has brought a page of the recipe further
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(panel).toHaveCount(1);
@@ -106,7 +110,7 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await page.getByTestId('step-catalogue').click();
     await page.getByTestId('step-catalogue-list').locator(`[data-processor="${DESKEW}"]`).click();
     await expect(barSteps).toHaveCount(stepCount + 1);
-    await expect(barSteps.nth(SECOND_DESKEW_INDEX)).toContainText('Deskew');
+    await expect(barSteps.nth(SECOND_DESKEW_INDEX)).toContainText(STEP_TITLES.deskew);
     // A stage with a bar has a step open all the time, so the added one is open once the address names it
     await expect(barSteps.nth(SECOND_DESKEW_INDEX)).toHaveAttribute('data-open', 'true');
     await expect(page).toHaveURL(STEP_ADDRESS);
@@ -119,7 +123,7 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await waitForIdleJobs(page, openBookId(page));
     await barSteps.nth(SECOND_DESKEW_INDEX).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Deskew');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(STEP_TITLES.deskew);
     await expect(barSteps.nth(SECOND_DESKEW_INDEX)).toHaveAttribute('aria-current', 'step');
     await runPages(page, { throughOpenStep: true });
   });
@@ -128,7 +132,7 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     const [firstId] = await stepIdsOf(page, 'geometry', DESKEW);
     await barSteps.nth(FIRST_DESKEW_INDEX).click();
     await expect(page).toHaveURL(new RegExp(`/steps/${firstId}`));
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Deskew');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(STEP_TITLES.deskew);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     await expect(barSteps.nth(FIRST_DESKEW_INDEX)).toHaveAttribute('data-state', 'found');
     // The sections of the panel that were there before the step are under the section of the step
@@ -143,19 +147,19 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await expect(page).toHaveURL(/page=/);
     // The second Deskew was added to the recipe of text, so the recipe of the plate has the steps it had at first
     await expect(barSteps).toHaveCount(PLATE_STEPS.length);
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Deskew');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(STEP_TITLES.deskew);
     await snap(page, 'step-open-on-the-plate');
   });
 
   await test.step('the address of the step opens it again after a reload, and a second press on the open step leaves it open', async () => {
     await page.reload();
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Deskew');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(STEP_TITLES.deskew);
     await expect(barSteps.nth(FIRST_DESKEW_INDEX)).toHaveAttribute('aria-current', 'step');
 
     await barSteps.nth(FIRST_DESKEW_INDEX).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(panel).toHaveCount(1);
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Deskew');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(STEP_TITLES.deskew);
     await expect(page.getByTestId('panel-page')).toBeVisible();
     await expect(barSteps).toHaveCount(PLATE_STEPS.length);
   });
@@ -168,8 +172,8 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
       'true',
     );
     // The plate is a picture by its kind, and the two other pages are text
-    await expect(recipes).toContainText('Text · 2 pages');
-    await expect(recipes).toContainText('Colour picture · 1 page');
+    await expect(recipes).toContainText(recipeOption(kinds.text, 2));
+    await expect(recipes).toContainText(recipeOption(kinds['color-picture'], 1));
     const rowsBefore = await readStageRows(page);
     expect(rowsBefore[TEXT_POSITION]?.status).toBe('fresh');
     await waitForIdleJobs(page, openBookId(page));
@@ -178,13 +182,17 @@ test('the steps of Geometry have a bar and a workspace each, on a link of their 
     await page.getByTestId('content-type-menu').click();
     await page.getByTestId('content-type-color-picture').click();
 
-    await expect(recipes).toContainText('Text · 1 page');
-    await expect(recipes).toContainText('Colour picture · 2 pages');
+    await expect(recipes).toContainText(recipeOption(kinds.text, 1));
+    await expect(recipes).toContainText(recipeOption(kinds['color-picture'], 2));
 
     // The page now stands in the recipe of pictures, which has the steps the plate has
     await expect(barSteps).toHaveCount(PLATE_STEPS.length);
-    await expect(page.getByTestId('strip-page').nth(TEXT_POSITION)).toContainText('Out of date');
-    await expect(page.getByTestId('run-summary')).toContainText('1 page out of date');
+    await expect(page.getByTestId('strip-page').nth(TEXT_POSITION)).toContainText(
+      MESSAGES.stages.pageStatus.stale,
+    );
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.outOfDate(1),
+    );
 
     const rowsAfter = await readStageRows(page);
     expect(rowsAfter[TEXT_POSITION]?.status).toBe('stale');

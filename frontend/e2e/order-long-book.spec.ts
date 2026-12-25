@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import { addPlaceholderPages, createBook, openLibrary } from './support/account';
 import { test } from './support/fixtures';
 
@@ -21,6 +22,7 @@ const DRAG_START_PX = 12;
 const EDGE_MARGIN_PX = 8;
 // How far the grid must have scrolled by itself for the held page to be far from where it was lifted
 const SCROLLED_FAR_PX = 1500;
+const positionText = MESSAGES.order.tile.position;
 
 /** The position `#n` a tile of the grid shows, or 0 when it shows none. */
 function positionOf(text: string | null): number {
@@ -45,7 +47,7 @@ test.describe('a book of a thousand pages in the Order grid', () => {
     await openLongBook(page);
 
     await test.step('the grid draws only the start of the book', async () => {
-      await expect(tiles.first()).toContainText('#1');
+      await expect(tiles.first()).toContainText(positionText(1));
       expect(await tiles.count()).toBeLessThanOrEqual(MOST_TILES_IN_DOCUMENT);
     });
 
@@ -57,7 +59,7 @@ test.describe('a book of a thousand pages in the Order grid', () => {
         await expect(tiles.last()).toBeVisible();
         expect(await tiles.count()).toBeLessThanOrEqual(MOST_TILES_IN_DOCUMENT);
       }
-      await expect(tiles.last()).toContainText(`#${LONG_BOOK_PAGES}`);
+      await expect(tiles.last()).toContainText(positionText(LONG_BOOK_PAGES));
     });
   });
 
@@ -65,7 +67,7 @@ test.describe('a book of a thousand pages in the Order grid', () => {
     const tiles = page.getByTestId('order-tile');
     const scroller = page.getByTestId('order-scroll');
     await openLongBook(page);
-    await expect(tiles.first()).toContainText('#1');
+    await expect(tiles.first()).toContainText(positionText(1));
 
     const first = await tiles.first().boundingBox();
     const area = await scroller.boundingBox();
@@ -131,7 +133,7 @@ test.describe('a book of a thousand pages in the Order grid', () => {
     await test.step('the held page stands where the tile it was dropped on stood', async () => {
       const moved = page.locator(`[data-testid="order-tile"][data-page-id="${heldId}"]`);
       await expect(page.getByTestId('order-grid')).toHaveAttribute('aria-busy', 'false');
-      await expect(moved).toContainText(`#${landedAfter}`);
+      await expect(moved).toContainText(positionText(landedAfter));
     });
   });
 
@@ -146,13 +148,13 @@ test.describe('a book of a thousand pages in the Order grid', () => {
       await scroller.evaluate((element) => {
         element.scrollTop = element.scrollHeight;
       });
-      await expect(tiles.last()).toContainText(`#${LONG_BOOK_PAGES}`);
-      await expect(tiles.first()).not.toContainText('#1');
+      await expect(tiles.last()).toContainText(positionText(LONG_BOOK_PAGES));
+      await expect(tiles.first()).not.toContainText(positionText(1));
     });
 
     await test.step('Show brings the first place back into sight though its row left the document', async () => {
       await page.getByTestId('places-to-check').getByRole('button').click();
-      await expect(tiles.first()).toContainText('#1');
+      await expect(tiles.first()).toContainText(positionText(1));
       await expect(tiles.first()).toBeInViewport();
     });
   });

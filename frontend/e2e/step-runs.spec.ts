@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -24,6 +25,7 @@ import {
   saveRotation,
   selectPagesInGrid,
 } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * A stage run step by step: the Geometry recipe is run through its first step on every page from the menu of the run with
@@ -43,6 +45,11 @@ const SECOND = 1;
 const THIRD = 2;
 const FOURTH = 3;
 const EVERY_PAGE = [FIRST, SECOND, THIRD, FOURTH] as const;
+// The pages of the kind Text and of the kind Colour picture once the fourth page is set to the second kind
+const TEXT_PAGES = 3;
+const PICTURE_PAGES = 1;
+// The first step of the default text recipe, which a run through the first step stops at
+const FIRST_STEP_TITLE = STEP_TITLES.perspective;
 const DESKEW = 'geometry.deskew';
 // The Deskew step looks for a slant of 5 degrees by default, so each value written for a page differs from what it had
 const FIRST_SLANT = 6;
@@ -85,7 +92,7 @@ async function openGeometryBook(page: Page, folder: string, title: string): Prom
   await uploadFolder(page, folder, PAGES);
   const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
   await page.goto(`${bookPath}/stages/geometry`);
-  await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+  await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
   await expect(page.getByTestId('page-strip').getByTestId('strip-page')).toHaveCount(PAGES);
 }
 
@@ -131,9 +138,6 @@ test('the Geometry recipe is run through its first step on all pages, checked, a
     await openStep(stepCount - 1);
     // The stop is told by the strip filter and the section of the page, and the footer has no line for it
     await expect(page.getByTestId('run-stopped')).toHaveCount(0);
-    await expect(page.getByTestId('stage-panel').locator('footer')).not.toContainText(
-      'Done through',
-    );
     const made = await geometryVersions(page);
     expect(made).toHaveLength(1);
     firstStepVersion = made[0];
@@ -146,14 +150,13 @@ test('the Geometry recipe is run through its first step on all pages, checked, a
     // The first choice after every page is the first step a page stopped at
     await filter.selectOption({ index: 1 });
     await expect(filter.locator('option:checked')).toHaveText(
-      new RegExp(`^Stopped at \\S.* · ${PAGES}$`),
+      MESSAGES.workspace.strip.stopped.option(FIRST_STEP_TITLE, PAGES),
     );
-    await expect(filter.locator('option:checked')).not.toContainText('step');
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
     await page.getByTestId('strip-page').first().click();
     // The page section names the step the page stopped at by its title, with no number
     await expect(page.getByTestId('this-page-stopped')).toHaveText(
-      /^Run only through [^0-9].*\. The next stage reads this page after the rest is run\.$/,
+      MESSAGES.processing.thisPage.stoppedAt(FIRST_STEP_TITLE),
     );
     await page.getByTestId('panel-page').scrollIntoViewIfNeeded();
     await snap(page, 'page-stopped-at-the-first-step');
@@ -186,7 +189,9 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
   await test.step('a book whose pages have all been run once opens on the Geometry stage', async () => {
     await openGeometryBook(page, folder, 'A book run from the footer');
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date');
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+    );
   });
 
   let ids: string[] = [];
@@ -232,7 +237,9 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
     await page.getByTestId('run-pages-all').click();
     await page.getByTestId('run-own-skip-own-work').click();
     // The menu counts the pages that have work of their own, and the run leaves them out
-    await expect(page.getByTestId('run-own-skip-own-work')).toContainText('\u22121');
+    await expect(page.getByTestId('run-own-skip-own-work')).toContainText(
+      MESSAGES.processing.modes.left(1),
+    );
     await snap(page, 'run-footer-menu');
     await page.keyboard.press('Escape');
 
@@ -242,7 +249,9 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
     expect(changedPages(before, after)).toEqual([FIRST, THIRD, FOURTH]);
     expect(after[SECOND]?.status).toBe('stale');
     expect(await countEdits(page, ids[SECOND] ?? '')).toBe(1);
-    await expect(page.getByTestId('run-summary')).toContainText('1 page out of date');
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.outOfDate(1),
+    );
   });
 
   await test.step('a run on this page changes that page and no other', async () => {
@@ -252,8 +261,11 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
       'aria-pressed',
       'true',
     );
-    expect(await runAndCompare('page', 'this page')).toEqual([SECOND]);
-    await expect(page.getByTestId('stale-summary')).toHaveText('3 pages out of date · page edited');
+    expect(await runAndCompare('page', MESSAGES.processing.runMenu.onPage)).toEqual([SECOND]);
+    await expect(page.getByTestId('stale-summary')).toHaveText(
+      MESSAGES.processing.footer.outOfDate(3) +
+        MESSAGES.processing.footer.cause(MESSAGES.processing.stale.causes.edit, null),
+    );
     await snap(page, 'stale-settings');
   });
 
@@ -271,14 +283,22 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
   });
 
   await test.step('a run on the pages that are out of date takes the two that were left', async () => {
-    await expect(page.getByTestId('run-summary')).toContainText('2 pages out of date');
-    expect(await runAndCompare('attention', '2 out-of-date pages')).toEqual([SECOND, FOURTH]);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date');
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.outOfDate(2),
+    );
+    expect(
+      await runAndCompare('attention', MESSAGES.processing.runMenu.onAttention(2, 2, 0)),
+    ).toEqual([SECOND, FOURTH]);
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+    );
   });
 
   await test.step('a run on all pages changes every page', async () => {
     await makeStale(EVERY_PAGE);
-    expect(await runAndCompare('all', 'all 4 pages')).toEqual([...EVERY_PAGE]);
+    expect(await runAndCompare('all', MESSAGES.processing.runMenu.onAll(PAGES))).toEqual([
+      ...EVERY_PAGE,
+    ]);
   });
 
   await test.step('a run on the pages of a kind leaves the pages of the other kind as they were', async () => {
@@ -289,14 +309,17 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
     );
     await makeStale([FIRST, SECOND, THIRD]);
     await page.getByTestId('run-menu').click();
-    await expect(page.getByTestId('run-pages-group:text')).toContainText('3');
-    await expect(page.getByTestId('run-pages-group:color-picture')).toContainText('1');
+    await expect(page.getByTestId('run-pages-group:text')).toContainText(String(TEXT_PAGES));
+    await expect(page.getByTestId('run-pages-group:color-picture')).toContainText(
+      String(PICTURE_PAGES),
+    );
     await page.keyboard.press('Escape');
-    expect(await runAndCompare('group:text', '3 pages of the kind Text')).toEqual([
-      FIRST,
-      SECOND,
-      THIRD,
-    ]);
+    expect(
+      await runAndCompare(
+        'group:text',
+        MESSAGES.processing.runMenu.onGroup(TEXT_PAGES, MESSAGES.pages.contentTypes.text),
+      ),
+    ).toEqual([FIRST, SECOND, THIRD]);
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });

@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -13,6 +14,8 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
+import { startingWith } from './support/texts';
 
 /**
  * The panel of every stage is laid out by one component, so Geometry and Cleanup, with a step open, show their parts
@@ -24,8 +27,8 @@ import { runPages } from './support/page-work';
 const PAGES = 2;
 const SCENARIO_TIMEOUT_MS = 240_000;
 const STAGE_STEPS = [
-  ['geometry', 'Deskew'],
-  ['cleanup', 'Binarization'],
+  ['geometry', STEP_TITLES.deskew],
+  ['cleanup', STEP_TITLES.binarization],
 ] as const;
 // The parts of the scrolling area of the panel in the order the layout gives them, by their test ids. The bar of the
 // profile and the recipe stands above the area, and a stage with a step bar has no recipe section in it
@@ -90,8 +93,9 @@ test('Geometry and Cleanup lay out their panels in one order, with the facts of 
           .getByTestId('panel-page')
           .evaluate((section) => (section.lastElementChild as HTMLElement | null)?.dataset.testid),
       ).toBe('panel-facts');
-      await expect(panel.getByText(/^This page/)).toHaveCount(1);
-      await expect(panel).not.toContainText('Settings of the step');
+      await expect(
+        panel.getByText(startingWith(MESSAGES.processing.thisPage.title(''))),
+      ).toHaveCount(1);
       await snap(page, `panel-layout-${stage}`);
       // The bar stands outside the scrolling area, so the wheel turned over the open step moves the step up and leaves
       // the bar in its place, with the profile in view

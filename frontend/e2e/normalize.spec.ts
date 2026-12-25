@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -13,7 +14,8 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
-import { toggleStepInWindow } from './support/steps';
+import { STEP_TITLES, toggleStepInWindow } from './support/steps';
+import { withAnyNumber } from './support/texts';
 
 /**
  * Making the pages of a book alike: the book is measured and the Geometry stage puts the content box of every page on a page of
@@ -38,7 +40,7 @@ const HAND_MARGIN_GROWTH_MM = 10;
 const NOMINAL_BLOCK_MM = 100;
 // How far the height of the page may be from what the grown margin makes it, in pixels
 const HEIGHT_TOLERANCE_PX = 2;
-const NORMALIZE_TITLE = 'Margins';
+const NORMALIZE_TITLE = STEP_TITLES.margins;
 
 /** What the server holds about the current result of the Geometry stage of one page. */
 interface Result {
@@ -51,7 +53,7 @@ interface Result {
 /** Run the stage on all pages and wait until every page is up to date. */
 async function runAll(page: Page): Promise<void> {
   await runPages(page);
-  await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
+  await expect(page.getByTestId('run-summary')).toContainText(MESSAGES.processing.footer.allClear, {
     timeout: RUN_TIMEOUT_MS,
   });
 }
@@ -137,7 +139,9 @@ test('the book is measured and its pages come out of one size with the lines at 
     expect(pageHeight).toBeGreaterThan(pageWidth);
     expect(lineHeight).toBeGreaterThan(0);
     // The recipe changed, so the pages made by the old settings are out of date
-    await expect(page.getByTestId('run-summary')).toContainText('out of date');
+    await expect(page.getByTestId('run-summary')).toContainText(
+      withAnyNumber(MESSAGES.processing.footer.outOfDate),
+    );
     await snap(page, 'normalize-measured-settings');
   });
 
