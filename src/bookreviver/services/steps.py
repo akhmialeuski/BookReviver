@@ -55,6 +55,7 @@ class StepRun:
     :ivar processor_key: Key of the processor to run.
     :ivar params: Parameters of the step after ``validate_params``.
     :ivar image: Key of the image the step reads, or None for a step that reads none.
+    :ivar text: Key of the text the input version keeps, or None when it keeps none.
     :ivar input_data: ``data`` of the input version, or the facts of the scan for a step that splits one.
     :ivar edit: Manual edit the step reads, or None.
     :ivar scale: Whether the step runs on the full image or on the preview.
@@ -69,6 +70,7 @@ class StepRun:
     params: MetadataMap
     input_data: MetadataMap
     image: StorageKey | None = None
+    text: StorageKey | None = None
     edit: PageEdit | None = None
     scale: VersionScale = VersionScale.FULL
     ratio: float = 1.0
@@ -126,6 +128,7 @@ class StepRunner:
             if run.edit is not None and run.edit.mask_key is not None:
                 mask = await stack.enter_async_context(book.assets.readable(run.edit.mask_key))
             references = [await stack.enter_async_context(book.assets.readable(key)) for key in run.references]
+            text = None if run.text is None else await stack.enter_async_context(book.assets.readable(run.text))
             workdir = stack.enter_context(tempfile.TemporaryDirectory())
             step_input = StepInput(
                 image=image,
@@ -136,6 +139,7 @@ class StepRunner:
                 input_data=run.input_data,
                 side=run.side,
                 references=references,
+                text=text,
                 workdir=Path(workdir),
             )
             yield await self._executor.run(processor_key=run.processor_key, scale=run.scale, step_input=step_input)

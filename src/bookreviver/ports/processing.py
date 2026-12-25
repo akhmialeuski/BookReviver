@@ -54,6 +54,8 @@ class StepInput:
     :ivar side: Side of the book the page lies on, given only to a step whose spec says ``by_page_side``.
     :ivar references: ``full`` images of other pages that the step looks at without processing them, such as the
                       neighbours a blank leaf takes the colour of its paper from, or none.
+    :ivar text: File holding the text an earlier step read on the page, as ``PageText.to_data`` writes it, when the
+                input version keeps one, or None.
     :ivar workdir: Empty directory the step writes its output files into.
     """
 
@@ -65,6 +67,7 @@ class StepInput:
     input_data: MetadataMap = field(factory=dict)
     side: PageSide | None = None
     references: Sequence[Path] = ()
+    text: Path | None = None
     workdir: Path
 
 
@@ -84,6 +87,9 @@ class StepOutput:
     :ivar text: File in ``workdir`` holding the text the step read, as ``PageText.to_data`` writes it, or None for a
                 step that reads no text. The runner stores it with the version, and the data of the version keeps only
                 counts.
+    :ivar setting: File in ``workdir`` holding the page as the step set it in type, as ``PageSetting.to_data`` writes
+                   it, or None for a step that sets no type.
+    :ivar document: File in ``workdir`` holding the page as the step set it in type, as a PDF of one page, or None.
     """
 
     image: Path | None = None
@@ -94,14 +100,22 @@ class StepOutput:
     mask: Path | None = None
     mesh: Path | None = None
     text: Path | None = None
+    setting: Path | None = None
+    document: Path | None = None
 
     def files(self) -> list[tuple[Path, Rendition]]:
         """List the files besides the image that the step made, each with the rendition the version keeps it as.
 
-        :returns: The mask, the mesh and the text the step made, those it made only.
+        :returns: The mask, the mesh, the text, the setting and the document the step made, those it made only.
         :rtype: list[tuple[Path, Rendition]]
         """
-        made = ((self.mask, Rendition.MASK), (self.mesh, Rendition.MESH), (self.text, Rendition.TEXT))
+        made = (
+            (self.mask, Rendition.MASK),
+            (self.mesh, Rendition.MESH),
+            (self.text, Rendition.TEXT),
+            (self.setting, Rendition.SETTING),
+            (self.document, Rendition.DOCUMENT),
+        )
         return [(path, rendition) for path, rendition in made if path is not None]
 
 

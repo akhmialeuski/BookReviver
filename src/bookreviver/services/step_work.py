@@ -90,7 +90,7 @@ class StepChain:
             await self.page_work.work.control.task_done()
             if version.state is not VersionState.READY:
                 return version
-            source = source.after(version)
+            source = source.after(version, keeps_text=self.page_work.work.engine.keeps_text(version))
         return version
 
     async def measure(self, source: StepSource) -> PageVersion | None:
@@ -213,6 +213,7 @@ class StepWork:
                 params=inputs.params,
                 input_data=self.source.data,
                 image=self.source.image,
+                text=self.source.text,
                 edit=edit,
                 scale=self.source.scale,
                 ratio=self.source.ratio,

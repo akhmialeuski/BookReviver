@@ -49,6 +49,8 @@ dependencies = [
     "sqlalchemy==2.1.4",
     "starlette==1.7.0",
     "tesserocr==2.13.0",
+    # Sets the pages of the Typesetting stage anew in type and writes each as a PDF and an image
+    "typst==0.15.2",
     # Sends the blocks of a page to a vision model of Google, Anthropic or OpenAI for the step recognition.cloud
     "pydantic-ai-slim[anthropic,google,openai]==2.84.0",
     # Talks to the Ollama server that runs and downloads the local vision models of the step recognition.local
@@ -88,6 +90,7 @@ bookreviver-models = "bookreviver.app.models:main"
 "recognition.tesseract" = "bookreviver.plugins.recognition.tesseract:TesseractReading"
 "recognition.cloud" = "bookreviver.plugins.recognition.cloud:CloudReading"
 "recognition.local" = "bookreviver.plugins.recognition.local:LocalReading"
+"typesetting.page" = "bookreviver.plugins.typesetting.page:TypesetPage"
 
 # What develops and checks the project, which uv installs with the project and leaves out of the package. The build
 # backend uv_build is no dependency at all: [build-system] names it, and the build installs it on its own
@@ -199,6 +202,7 @@ ancestors = [
     "bookreviver.plugins.pages",
     "bookreviver.plugins.recognition",
     "bookreviver.plugins.split",
+    "bookreviver.plugins.typesetting",
 ]
 
 [[tool.importlinter.contracts]]

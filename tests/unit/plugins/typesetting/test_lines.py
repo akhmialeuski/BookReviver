@@ -1,0 +1,117 @@
+"""Tests for PageSetter, which chooses the alignment and the size of each line of a page from its frame."""
+
+import pytest
+
+from bookreviver.domain.geometry import Rect
+from bookreviver.domain.text import ReadLine, ReadWord, WordDoubt
+from bookreviver.domain.typesetting import LineAlign
+from bookreviver.plugins.typesetting.lines import PageSetter
+
+# A point a pixel, so the size a line fits is the width of its frame over its width at one point
+POINT: float = 1.0
+LEFT_EDGE: int = 100
+RIGHT_EDGE: int = 500
+LINE_HEIGHT: int = 20
+# Every line is 40 points wide at one point, so a frame as wide as the block fits 10 points
+WIDTH_AT_ONE_POINT: float = 40.0
+BODY: float = 10.0
+
+
+def _line(left: int, right: int, top: int, *, block: int = 0, words: int = 4) -> ReadLine:
+    """Build a read line of some words in a frame.
+
+    :param left: Left edge of the frame.
+    :type left: int
+    :param right: Right edge of the frame.
+    :type right: int
+    :param top: Top of the frame.
+    :type top: int
+    :param block: Block of the line.
+    :type block: int
+    :param words: How many words the line has.
+    :type words: int
+    :returns: The line.
+    :rtype: ReadLine
+    """
+    read = [ReadWord(text='слово', confidence=1.0, doubt=WordDoubt.SURE) for _ in range(words)]
+    return ReadLine(block=block, box=Rect(left=left, top=top, width=right - left, height=LINE_HEIGHT), words=read)
+
+
+def _setter(lines: list[ReadLine], widths: list[float] | None = None) -> PageSetter:
+    """Build the setter of some lines, each as wide as ``WIDTH_AT_ONE_POINT`` unless told.
+
+    :param lines: The lines.
+    :type lines: list[ReadLine]
+    :param widths: The width of each line at one point.
+    :type widths: list[float] | None
+    :returns: The setter.
+    :rtype: PageSetter
+    """
+    return PageSetter(lines, widths=widths or [WIDTH_AT_ONE_POINT] * len(lines), points_per_pixel=POINT)
+
+
+class TestPageSetter:
+    """Tests for PageSetter.body_size and PageSetter.set."""
+
+    def test_a_paragraph_is_justified_and_its_last_line_set_left(self) -> None:
+        """Justify the lines that reach the right edge of the block and set flush left the one that stops short."""
+        lines = [
+            _line(LEFT_EDGE, RIGHT_EDGE, 0),
+            _line(LEFT_EDGE, RIGHT_EDGE, 30),
+            _line(LEFT_EDGE, 300, 60),
+        ]
+
+        set_lines = _setter(lines, [WIDTH_AT_ONE_POINT, WIDTH_AT_ONE_POINT, 20.0]).set(BODY)
+
+        assert [line.align for line in set_lines.lines] == [LineAlign.JUSTIFY, LineAlign.JUSTIFY, LineAlign.LEFT]
+        assert [line.size for line in set_lines.lines] == [BODY, BODY, BODY]
+        assert set_lines.loose == 0
+
+    def test_a_heading_and_a_line_amid_its_block_are_centred(self) -> None:
+        """Centre a line alone in its block and a line as far from both edges of its block."""
+        lines = [
+            _line(250, 350, 0, block=0, words=1),
+            _line(LEFT_EDGE, RIGHT_EDGE, 30, block=1),
+            _line(200, 400, 60, block=1),
+        ]
+
+        set_lines = _setter(lines, [10.0, WIDTH_AT_ONE_POINT, 20.0]).set(BODY)
+
+        assert [line.align for line in set_lines.lines] == [LineAlign.CENTRE, LineAlign.JUSTIFY, LineAlign.CENTRE]
+
+    def test_the_body_is_the_size_most_lines_fit(self) -> None:
+        """Measure the body type from the lines of a few words, leaving out a short one."""
+        lines = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30, 60)] + [_line(LEFT_EDGE, 200, 90, words=1)]
+
+        assert _setter(lines).body_size() == pytest.approx(BODY)
+
+    def test_a_page_without_a_line_of_a_few_words_measures_nothing(self) -> None:
+        """Measure no body type on a page whose lines have a word or two."""
+        assert _setter([_line(LEFT_EDGE, RIGHT_EDGE, 0, words=2)]).body_size() is None
+
+    def test_notes_keep_their_smaller_type(self) -> None:
+        """Set a block whose lines fit a size far below the body type in that size."""
+        lines = [_line(LEFT_EDGE, RIGHT_EDGE, 0, block=0), _line(LEFT_EDGE, RIGHT_EDGE, 30, block=0)]
+        notes = [_line(LEFT_EDGE, 340, 60, block=1), _line(LEFT_EDGE, 340, 90, block=1)]
+
+        set_lines = _setter(lines + notes).set(BODY)
+
+        assert [line.size for line in set_lines.lines] == pytest.approx([BODY, BODY, 6.0, 6.0])
+
+    def test_a_line_far_too_short_for_its_frame_is_set_left_as_loose(self) -> None:
+        """Set flush left, and count, a justified line whose text fills its frame only with wide gaps."""
+        lines = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30, 60)]
+
+        set_lines = _setter(lines, [WIDTH_AT_ONE_POINT, WIDTH_AT_ONE_POINT, 20.0]).set(BODY)
+
+        assert set_lines.lines[2].align is LineAlign.LEFT
+        assert set_lines.lines[2].size == BODY
+        assert set_lines.loose == 1
+
+    def test_a_line_is_never_set_larger_than_its_frame_holds(self) -> None:
+        """Set a line that is wider in the typeface than the body type allows in the size it fits."""
+        lines = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30)]
+
+        set_lines = _setter(lines, [WIDTH_AT_ONE_POINT, 50.0]).set(BODY)
+
+        assert set_lines.lines[1].size == pytest.approx(8.0)

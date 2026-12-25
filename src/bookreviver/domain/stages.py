@@ -217,6 +217,7 @@ class ReviewReason(LabeledStrEnum):
     TEXT_SIZE = 'size-differs', 'The text of this page differs too much in size'
     FEW_LINES = 'few-lines', 'Too few lines of text were found to tell how the page is bent'
     HIGH_RESIDUAL = 'high-residual', 'The lines of the page are still bent after dewarping'
+    LOOSE_LINES = 'loose-lines', 'A set line fills its frame only with wide gaps, so its text may lack words'
 
 
 @frozen(kw_only=True)
