@@ -874,6 +874,198 @@ class TestRemakeOutdatedLeaves:
         assert_expectations()
 
 
+OTHER_SHEET: tuple[int, int] = (280, 400)
+NORMALIZE_REF: ProcessorRef = ProcessorRef(key=NORMALIZE_KEY, version='1')
+
+
+async def place(desk: LeafDesk, book: LeafBook, positions: Sequence[int], size: tuple[int, int]) -> None:
+    """Record pages as placed by the normalize step on a sheet, as a run that left the sheet to the book records them.
+
+    :param desk: What the tests of the choice of leaves share.
+    :type desk: LeafDesk
+    :param book: The book.
+    :type book: LeafBook
+    :param positions: Positions of the pages placed.
+    :type positions: Sequence[int]
+    :param size: The width and the height of the sheet in pixels.
+    :type size: tuple[int, int]
+    """
+    width, height = size
+    versions = [
+        evolve(
+            make_page_version(page_id=book.pages[position].id),
+            stage=Stage.GEOMETRY,
+            processor=NORMALIZE_REF,
+            params={NormalizeParam.PAGE_WIDTH: width, NormalizeParam.PAGE_HEIGHT: height},
+            state=VersionState.READY,
+        )
+        for position in positions
+    ]
+
+    def work(repos: BookRepositories, _book_record: BookRecord) -> None:
+        """Store the versions and the records that name them as current.
+
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        :param _book_record: The record of the book as the change finds it, which the work does not need.
+        :type _book_record: BookRecord
+        """
+        for version in versions:
+            repos.page_versions.add(version)
+            repos.page_stages.save(make_page_stage(page_id=version.page_id, head_version_id=version.id))
+
+    await desk.databases.open(book.book_id).change(work)
+
+
+async def leave_the_sheet_to_the_book(desk: LeafDesk, book: LeafBook) -> None:
+    """Give the book a recipe of blank pages whose normalize step leaves the sheet to the book.
+
+    :param desk: What the tests of the choice of leaves share.
+    :type desk: LeafDesk
+    :param book: The book.
+    :type book: LeafBook
+    """
+    recipe = evolve(make_recipe(kind=RecipeKind.BLANK), steps=(Step(processor_key=NORMALIZE_KEY),))
+    await desk.databases.open(book.book_id).change(lambda repos, _book_record: repos.recipes.add(recipe))
+
+
+class TestFollowSheet:
+    """Tests for the size of a leaf once the book has a sheet, and for PageService.follow_sheet()."""
+
+    async def test_a_leaf_chosen_once_the_book_has_a_sheet_is_drawn_of_the_sheet_most_pages_were_placed_on(
+        self, fx_desk: LeafDesk
+    ) -> None:
+        """Verify a leaf takes the sheet the book left to its pages, and not the median of the scans.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.TEXT, PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await place(fx_desk, book, [0, 1], NORMALIZED_SIZE)
+        await place(fx_desk, book, [2], OTHER_SHEET)
+
+        await fx_desk.choose(book, [3], BlankFill.WHITE)
+
+        [leaf] = await fx_desk.leaves(book.book_id, book.pages[3])
+        assert leaf.params == leaf_params(*NORMALIZED_SIZE)
+
+    async def test_every_leaf_of_another_size_becomes_the_same_leaf_on_the_sheet(self, fx_desk: LeafDesk) -> None:
+        """Verify a chosen leaf and an added one get the sheet and keep their resolution, fill and pages of the paper.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.PAPER)
+        added = (await fx_desk.add_blank_page(book)).page
+        await fx_desk.prepare()
+
+        [chosen_before] = await fx_desk.leaves(book.book_id, book.pages[1])
+        jobs = len(fx_desk.prepare_jobs())
+
+        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        queued = len(fx_desk.prepare_jobs())
+        fx_desk.service().prepare_next(open_for(fx_desk.actor, book.book_id))
+        await fx_desk.prepare()
+
+        chosen = (await fx_desk.leaves(book.book_id, book.pages[1]))[-1]
+        made = (await fx_desk.leaves(book.book_id, added))[-1]
+        heads = [(await fx_desk.heads(book.book_id, page))[Stage.PAGE_ORDER] for page in (book.pages[1], added)]
+
+        expect(sorted(redraw.pages) == sorted([book.pages[1].id, added.id]))
+        expect(redraw.pending)
+        expect(queued == jobs)
+        expect(
+            [(leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) for leaf in (chosen, made)]
+            == [NORMALIZED_SIZE, NORMALIZED_SIZE]
+        )
+        expect([leaf.data[VersionData.DPI] for leaf in (chosen, made)] == [SCAN_DPI, SCAN_DPI])
+        expect([head.head_version_id for head in heads] == [chosen.id, made.id])
+
+        expect(chosen.params[BlankParam.FILL] == PaperFill.PAPER.value)
+        expect(chosen.params[BlankParam.PAPER_FROM] == chosen_before.params[BlankParam.PAPER_FROM])
+        expect(BlankParam.FILL not in made.params)
+        assert_expectations()
+
+    async def test_a_leaf_still_waiting_for_its_job_is_replaced_by_the_leaf_of_the_sheet(
+        self, fx_desk: LeafDesk
+    ) -> None:
+        """Verify a pending leaf of another size is deleted, so the job draws only the leaf of the sheet.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.WHITE)
+        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+
+        leaves = await fx_desk.leaves(book.book_id, book.pages[1])
+        expect(redraw.pages == (book.pages[1].id,))
+        expect([version.state for version in redraw.dropped] == [VersionState.PENDING])
+        expect(
+            [(leaf.state, leaf.params) for leaf in leaves] == [(VersionState.PENDING, leaf_params(*NORMALIZED_SIZE))]
+        )
+        assert_expectations()
+
+    async def test_a_leaf_whose_pages_of_the_paper_are_gone_takes_the_paper_of_the_nearest_pages_again(
+        self, fx_desk: LeafDesk
+    ) -> None:
+        """Verify a leaf of the paper is not drawn white because a collection deleted the versions it took it from.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.PAPER)
+        await fx_desk.prepare()
+
+        [before] = await fx_desk.leaves(book.book_id, book.pages[1])
+        gone = PageVersionId('0123456789abcdef')
+        lost = evolve(before, params={**before.params, BlankParam.PAPER_FROM: [gone]})
+        await fx_desk.databases.open(book.book_id).change(lambda repos, _book_record: repos.page_versions.update(lost))
+
+        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+
+        leaf = (await fx_desk.leaves(book.book_id, book.pages[1]))[-1]
+        assert leaf.params[BlankParam.PAPER_FROM] == before.params[BlankParam.PAPER_FROM]
+
+    @pytest.mark.parametrize(
+        'placed',
+        [
+            pytest.param(False, id='no-page-placed'),
+            pytest.param(True, id='leaf-of-the-sheet'),
+        ],
+    )
+    async def test_a_leaf_stays_while_the_book_has_no_other_sheet(self, fx_desk: LeafDesk, *, placed: bool) -> None:
+        """Verify nothing is drawn before any page is placed, nor for a leaf of the sheet already.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        :param placed: Whether the pages were placed on the sheet of the median size the leaf has.
+        :type placed: bool
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.WHITE)
+        await fx_desk.prepare()
+        if placed:
+            await place(fx_desk, book, [0], (SCAN_WIDTH_PX, SCAN_HEIGHT_PX))
+
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+
+        expect(redraw.pages == ())
+        expect(len(await fx_desk.leaves(book.book_id, book.pages[1])) == 1)
+        assert_expectations()
+
+
 class TestRefusals:
     """Tests for what PageService.set_blank_fill() refuses, which leaves every page as it was."""
 

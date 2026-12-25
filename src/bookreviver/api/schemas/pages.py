@@ -168,7 +168,9 @@ class PageCreate(OptionalAnchor):
     """A page to add without a scan: a placeholder that waits for one, or a generated blank leaf.
 
     The place is the page it lies before or after, and the end of the book when neither is given. A blank leaf has the
-    median size of the book's pages unless its size is given, in which case both sides are, and the resolution may be.
+    sheet of the book, or the median size of its pages while it has none, unless its size is given, in which case both
+    sides are, and the resolution may be. A run of Geometry that places the pages on a sheet of another size draws
+    every leaf again on it.
 
     :ivar origin: Whether the page is a blank leaf or a placeholder; a page from a scan is made by the split and by
                   binding a scan.

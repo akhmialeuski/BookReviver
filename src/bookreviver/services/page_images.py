@@ -86,6 +86,17 @@ class PageJobs:
         """
         return self._put(JobKind.PREPARE_PAGES, None, after=after)
 
+    def prepare_next(self) -> Job:
+        """Put a ``prepare-pages`` job right behind the running job, even when one is queued.
+
+        The running job needs its versions written before the job it puts next up after this one, and a job queued
+        further back would come too late. The job queued already finds nothing left to write when its turn comes.
+
+        :returns: The job as the board holds it, queued.
+        :rtype: Job
+        """
+        return self.book.jobs.put(self._new(JobKind.PREPARE_PAGES, None), next_up=True)
+
     def detect(self, detection: ContentDetection) -> Job | None:
         """Queue a ``detect-content`` job, unless one is active.
 

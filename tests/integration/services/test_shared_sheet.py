@@ -3,17 +3,18 @@
 from typing import TYPE_CHECKING
 
 import pytest
+from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.jobs import JobState, StageRun
 from bookreviver.domain.margins import NormalizeParam
-from bookreviver.domain.pages import ContentType, PageKind, RecipeKind
-from bookreviver.domain.stages import Stage
+from bookreviver.domain.pages import BlankFill, ContentType, PageKind, RecipeKind
+from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData
-from tests.harness.builders.domain import open_for
+from tests.harness.builders.domain import PAGES_BLANK, open_for
 from tests.harness.builders.geometry_books import SHEET_SIZE_PX, TEXT_SIZE, seed_kinds_book, sheet
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.processing import stored_job
@@ -23,6 +24,8 @@ from tests.harness.images.samples import PAPER
 if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.domain.pages import Page
+    from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion
     from tests.harness.builders.processing import ProcessingKit
 
@@ -71,6 +74,22 @@ async def made_by(kit: ProcessingKit, book_id: BookId, version: PageVersion, key
         assert version.input_id is not None
         version = await kit.stored_version(book_id, version.input_id)
     return version
+
+
+async def geometry_record(kit: ProcessingKit, book_id: BookId, page: Page) -> PageStage:
+    """Read the committed record of the Geometry stage of a page.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param book_id: The book.
+    :type book_id: BookId
+    :param page: The page.
+    :type page: Page
+    :returns: The record.
+    :rtype: PageStage
+    """
+    key = PageStageKey(page.id, Stage.GEOMETRY)
+    return await kit.databases.open(book_id).read(lambda repos: repos.page_stages.get(key))
 
 
 def text_and_plate(image: int = FIRST) -> list[tuple[PageKind, Image.Image]]:
@@ -242,3 +261,71 @@ class TestSettleBook:
             for page in pages:
                 version = await head_of(kit, book_id, page, Stage.GEOMETRY)
                 assert (version.data[VersionData.WIDTH_PX], version.data[VersionData.HEIGHT_PX]) == COMMON_SHEET
+
+
+class TestLeavesFollowTheSheet:
+    """Tests for the leaves of a book after a run of Geometry places its pages on a sheet the book chose."""
+
+    async def test_a_leaf_is_drawn_again_on_the_sheet_the_run_placed_the_pages_on(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a leaf drawn of the median size of the scans takes the sheet, and its Geometry passes it, fresh.
+
+        :param fx_cv_kit: Real OpenCV services.
+        :type fx_cv_kit: ProcessingKit
+        """
+        kit = fx_cv_kit
+        scans = [(PageKind.TEXT, sheet(FIRST)), (PageKind.BLANK, Image.new('L', SHEET_SIZE_PX, PAPER))]
+        actor, book_id, (text, blank) = await seed_kinds_book(kit, pages=scans, params={})
+
+        await make_page_service((kit.events, kit.board)).set_blank_fill(
+            open_for(actor, book_id), [blank.id], BlankFill.WHITE
+        )
+        await kit.work_queue()
+        drawn = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+
+        await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        placed = await head_of(kit, book_id, text, Stage.GEOMETRY)
+        leaf = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+        passed = await head_of(kit, book_id, blank, Stage.GEOMETRY)
+        record = await geometry_record(kit, book_id, blank)
+        sheet_of_book = (placed.data[VersionData.WIDTH_PX], placed.data[VersionData.HEIGHT_PX])
+
+        expect((drawn.data[VersionData.WIDTH_PX], drawn.data[VersionData.HEIGHT_PX]) != sheet_of_book)
+        expect((leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) == sheet_of_book)
+        expect(leaf.processor == PAGES_BLANK)
+        expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
+        expect(record.state is StageState.FRESH)
+        assert_expectations()
+
+    async def test_a_leaf_chosen_while_the_run_waits_comes_out_of_it_on_the_sheet(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify the leaves are drawn before the stage passes them, though the choice queued the drawing behind the run.
+
+        :param fx_cv_kit: Real OpenCV services.
+        :type fx_cv_kit: ProcessingKit
+        """
+        kit = fx_cv_kit
+        paper = Image.new('L', SHEET_SIZE_PX, PAPER)
+        scans = [(PageKind.TEXT, sheet(FIRST)), (PageKind.BLANK, paper), (PageKind.BLANK, paper)]
+        actor, book_id, (text, *blanks) = await seed_kinds_book(kit, pages=scans, params={})
+
+        pages = make_page_service((kit.events, kit.board))
+        await pages.set_blank_fill(open_for(actor, book_id), [blanks[0].id], BlankFill.WHITE)
+        await kit.work_queue()
+
+        await kit.service().start_run(open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY))
+        await pages.set_blank_fill(open_for(actor, book_id), [blanks[1].id], BlankFill.WHITE)
+        await kit.work_queue()
+
+        placed = await head_of(kit, book_id, text, Stage.GEOMETRY)
+        sheet_of_book = (placed.data[VersionData.WIDTH_PX], placed.data[VersionData.HEIGHT_PX])
+        for blank in blanks:
+            passed = await head_of(kit, book_id, blank, Stage.GEOMETRY)
+            record = await geometry_record(kit, book_id, blank)
+            expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
+            expect(record.state is StageState.FRESH)
+
+        assert_expectations()

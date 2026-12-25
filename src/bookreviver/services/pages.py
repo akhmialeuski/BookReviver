@@ -18,9 +18,11 @@ the repositories of its transaction, so the events, the files and the queue stay
 change is queued after the transaction of the change.
 
 A page without a scan is added in a place of the book: a placeholder has no image and waits for a scan, and a blank leaf
-gets the base version of a leaf, a white image of the median size of the book's pages. Binding a scan to a placeholder
-makes it a page of that scan with the base version that copies the scan. None of these writes an image in the request:
-the page and its pending base version are committed, and the ``prepare-pages`` job writes the files.
+gets the base version of a leaf, a white image of the sheet of the book, or of the median size of its pages while it
+has no sheet. A run that places the pages on another sheet draws the leaves again on it (``follow_sheet``). Binding a
+scan to a placeholder makes it a page of that scan with the base version that copies the scan. None of these writes an
+image in the request: the page and its pending base version are committed, and the ``prepare-pages`` job writes the
+files.
 """
 
 from datetime import UTC, datetime
@@ -31,6 +33,7 @@ from attrs import evolve
 
 from bookreviver.domain.errors import ConflictError, NotAPlaceholderError, NotFoundError, ScanAlreadyInBookError
 from bookreviver.domain.jobs import ContentDetection
+from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.pages import BlankFill, NewPageOrigin, Page, PageKind, PageOrigin
 from bookreviver.domain.slices import Slice
 from bookreviver.domain.stages import PageStageKey, Stage, StaleReason
@@ -49,6 +52,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.slices import SliceRequest
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
+    from bookreviver.services.leaves import LeafRedraw
     from bookreviver.services.pages_work import PageKeeping, PagesWork
 
 NOT_A_CUT_PAGE: str = 'The page {page_id} is not cut from a scan, so it has no scan to keep or to replace.'
@@ -229,8 +233,8 @@ class PageService:
         stale where a side has values.
 
         A placeholder has no image. A blank leaf gets the pending base version ``pages.blank``, of the size given or of
-        the median of the pages of the book, whose white image the ``prepare-pages`` job writes. The request makes no
-        image itself.
+        the size of the leaves of the book (``Leaves.size``), whose white image the ``prepare-pages`` job writes. The
+        request makes no image itself. A given size lasts until a run places the pages on a sheet of another size.
 
         :param book: The open book.
         :type book: Book
@@ -278,8 +282,8 @@ class PageService:
         call of the key builder, in the order listed. The order of the book is read once for all the places before the
         pages are stored, and once for the positions of all the new pages after, so the book is never read for each
         place or each page. Two places that lie in the same gap between neighbours are not told apart, and the second
-        is refused by the unique key of the order. The median size of the book is read once, for all the blank leaves
-        without a size.
+        is refused by the unique key of the order. The size of the leaves of the book is read once, for all the blank
+        leaves without a size.
 
         :param book: The open book.
         :type book: Book
@@ -434,6 +438,44 @@ class PageService:
 
         if page_ids := await book.read(read_pages):
             await book.change(partial(work, page_ids))
+
+    async def follow_sheet(self, book: Book) -> LeafRedraw:
+        """Give the leaves of the book whose size is not the sheet a run placed the pages on the leaf of the sheet.
+
+        The leaves are given their versions in one change, and the files a failed attempt left of a waiting leaf that
+        was deleted are removed after it. No job is queued: the run that calls this queues the drawing of the leaves and
+        the run that passes them through its stage, in the order they have to go.
+
+        :param book: The open book.
+        :type book: Book
+        :returns: What the drawing of the leaves did.
+        :rtype: LeafRedraw
+        """
+
+        def work(repos: BookRepositories, book_record: BookRecord) -> LeafRedraw:
+            """Give every leaf of another size the leaf of the sheet.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param book_record: The record of the book as the change finds it.
+            :type book_record: BookRecord
+            :returns: What the drawing of the leaves did.
+            :rtype: LeafRedraw
+            """
+            return self._leaves(self._pages(repos)).follow_sheet(book_record)
+
+        redraw = await book.change(work)
+        for version in redraw.dropped:
+            await book.assets.delete_prefix(BookKeys.version_directory(version))
+        return redraw
+
+    def prepare_next(self, book: Book) -> None:
+        """Put a ``prepare-pages`` job right behind the running job, which it follows from, whatever is queued.
+
+        :param book: The open book.
+        :type book: Book
+        """
+        PageJobs(book).prepare_next()
 
     async def delete(self, book: Book, page_id: PageId) -> None:
         """Delete a page with its versions, and then its files, leaving its scan and the scan's source.
