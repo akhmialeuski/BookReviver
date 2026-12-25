@@ -42,9 +42,11 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   then established packages. `pyproject.toml` and `frontend/package.json` list what the project already depends on.
 - Write only what is specific to BookReviver. A pull request that re-implements something a dependency offers
   states why the dependency does not fit.
-- FastAPI specifics: `Annotated` dependency aliases, prefix and tags on the `APIRouter`, return types instead of
-  `response_model` where they match, `EventSourceResponse` for SSE, `app.frontend()` for the built frontend,
-  `fastapi dev` and `fastapi run` with the `[tool.fastapi]` entrypoint.
+- FastAPI specifics: `Annotated` dependency aliases, prefix and tags on the `APIRouter` of each resource, return types
+  instead of `response_model` where they match, `EventSourceResponse` for SSE, `app.frontend()` for the built
+  frontend, `fastapi dev` and `fastapi run` with the `[tool.fastapi]` entrypoint. `mount_api` gives the API prefix
+  where it includes the routers that gather the others, since FastAPI analyses every route of a router included
+  without a prefix one more time.
 - A route annotates its parameters in place (`Annotated[BookId, Path()]`, `FromDishka[BooksService]`), with no
   module-level alias made only to keep an import at runtime. `ruff.toml` lists the `fastapi.APIRouter` methods and
   `dishka.integrations.fastapi.inject` under `runtime-evaluated-decorators`, and ruff resolves `@router.get` to
