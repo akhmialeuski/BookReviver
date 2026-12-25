@@ -142,12 +142,12 @@ export function ResultRow({
           </div>
           {parts.length === 0 ? null : (
             <span className="min-w-0 break-words" data-testid="page-history-settings">
-              {parts.map((part) => `${part.label} ${part.value}`).join(' · ')}
+              {parts.map((part) => labels.fact(part.label, part.value)).join(' · ')}
             </span>
           )}
           {facts.length === 0 ? null : (
             <span className="min-w-0 break-words" data-testid="page-history-found">
-              {facts.map((fact) => `${fact.label} ${fact.value}`).join(' · ')}
+              {facts.map((fact) => labels.fact(fact.label, fact.value)).join(' · ')}
             </span>
           )}
         </div>
