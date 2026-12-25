@@ -102,9 +102,17 @@ The taller selections retained about 79.47% of their size with no note reserve.
 
 ## When a spot pulls the frame into the gutter
 
-In Geometry, open **Select content** and choose **By the blocks of ink and Docling Heron**.
-Run it on a sample page, then on the book before measuring the common sheet. Existing manual
-frames take precedence. The ink-only method keeps its previous behaviour.
+Both methods of **Select content** leave a mark in a side margin out of the frame. A lone speck
+or pencil cross beside the lines of text is no text. A word or a note printed in the margin is
+wider, numbers printed in a series down the margin share an edge, and a large initial is taller,
+so all of them stay. A pen stroke that starts on a line of text and runs out into the margin is
+dropped too, with the glyph it touches, unless it encloses other print as a printed frame does.
+The page is marked for review whenever a mark is dropped, because a note written by hand can look
+the same.
+
+For a spot the closing joins to a word, in Geometry open **Select content** and choose **By the
+blocks of ink and Docling Heron**. Run it on a sample page, then on the book before measuring the
+common sheet. Existing manual frames take precedence.
 
 To group words into lines, the detector closes narrow gaps in the ink mask. This can join
 a stain to the first or last word. With Heron enabled, Select content checks the original

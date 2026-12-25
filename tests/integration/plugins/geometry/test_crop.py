@@ -92,6 +92,20 @@ LAYOUT_SCAN = (800, 900)
 LAYOUT_DETECT = 'bookreviver.plugins.geometry.crop.detect'
 HEADER = (350, 30, 420, 48)
 FOOTNOTE = (160, 835, 550, 848)
+# A stroke of a pen that starts on the first word of a line of the body, loops out into the left margin and ends short
+# of the edge of the page, as a reader marks a number they corrected
+STROKE_POINTS: tuple[tuple[int, int], ...] = ((158, 407), (100, 420), (40, 470), (60, 520), (3, 560))
+STROKE_WIDTH_PX: int = 2
+# A cross a reader drew in the left margin beside the body, taller than a speck and as tall as two lines
+PENCIL_CROSS = Rect(left=50, top=300, width=40, height=48)
+PENCIL_WIDTH_PX: int = 1
+# How many glyphs a word printed in a margin has
+WORD_GLYPHS: int = 3
+# A note printed in the left margin, two words one under the other
+MARGIN_NOTE: tuple[Rect, ...] = (
+    Rect(left=60, top=300, width=60, height=12),
+    Rect(left=60, top=328, width=60, height=12),
+)
 
 
 def ink_count(path: Path, inset: int = 0, frame: Rect | None = None) -> int:
@@ -217,6 +231,38 @@ def fx_frame_search() -> Callable[..., FrameSearch]:
         return FrameSearch(image, CropParams(), cut_edges)
 
     return build
+
+
+def draw_word(pen: ImageDraw.ImageDraw, box: Rect) -> None:
+    """Draw a short word of separate glyphs that fills a box, as a word printed in a margin is.
+
+    :param pen: The pen of the page.
+    :type pen: ImageDraw.ImageDraw
+    :param box: Where the word lies.
+    :type box: Rect
+    """
+    pitch = box.width / (2 * WORD_GLYPHS - 1)
+    for glyph in range(WORD_GLYPHS):
+        left = box.left + 2 * glyph * pitch
+        pen.rectangle((left, box.top, left + pitch - 1, box.top + box.height - 1), fill=INK)
+
+
+def body_page() -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    """Draw lines of separate words in the body box of a page of the size of the layout scans.
+
+    :returns: The page and the pen that drew it, for the marks a test adds.
+    :rtype: tuple[Image.Image, ImageDraw.ImageDraw]
+    """
+    page = Image.new('L', LAYOUT_SCAN, PAPER)
+    pen = ImageDraw.Draw(page)
+    right = BODY_BOX.left + BODY_BOX.width
+    for line, top in enumerate(range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX)):
+        left, word = BODY_BOX.left, line
+        while left < right:
+            end = min(left + WORD_WIDTHS_PX[word % len(WORD_WIDTHS_PX)], right)
+            pen.rectangle((left, top, end, top + WORD_HEIGHT_PX), fill=INK)
+            left, word = end + WORD_GAP_PX, word + 1
+    return page, pen
 
 
 def box_of(frame: Rect) -> tuple[float, float, float, float]:
@@ -651,7 +697,7 @@ class TestCrop:
         )
         expect((spec.key, spec.stage, spec.scope) == ('geometry.crop', Stage.GEOMETRY, ProcessorScope.PAGE))
         expect(spec.editor is EditorKind.RECT)
-        expect(spec.version == '7')
+        expect(spec.version == '8')
         assert_expectations()
 
     def test_parameters_stored_before_the_methods_existed_keep_the_blocks_of_ink(self, fx_crop: Processor) -> None:
@@ -729,6 +775,88 @@ class TestCropLineHeight:
         assert_expectations()
 
 
+class TestCropMarksInTheMargins:
+    """Tests for the marks in a side margin that Crop leaves out of the frame by the ink alone."""
+
+    def test_a_speck_beside_the_lines_is_left_out_and_marked(self, fx_crop: Processor, tmp_path: Path) -> None:
+        """Verify a speck in the margin beside the body gives the frame of the clean page and asks for review.
+
+        :param fx_crop: The processor under test.
+        :type fx_crop: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        page, pen = body_page()
+        clean = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+        pen.rectangle(SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN), fill=INK)
+        marked = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        assert clean.review is None
+        assert marked.data[VersionData.FRAME] == clean.data[VersionData.FRAME]
+        assert marked.review == ReviewReason.LOW_CONFIDENCE
+
+    def test_a_stroke_from_a_word_out_into_the_margin_is_left_out_and_marked(
+        self, fx_crop: Processor, tmp_path: Path
+    ) -> None:
+        """Verify a pen stroke joined to a word of the body and running to the edge of the page does not widen the frame.
+
+        :param fx_crop: The processor under test.
+        :type fx_crop: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        page, pen = body_page()
+        clean = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+        pen.line(STROKE_POINTS, fill=INK, width=STROKE_WIDTH_PX)
+        marked = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        frame = Rect.from_data(marked.data[VersionData.FRAME])
+        expect(frame == Rect.from_data(clean.data[VersionData.FRAME]))
+        expect(frame.left == pytest.approx(BODY_BOX.left, abs=FRAME_SLACK_PX))
+        expect(marked.review == ReviewReason.LOW_CONFIDENCE)
+        assert_expectations()
+
+    def test_a_cross_drawn_in_the_margin_is_left_out_and_marked(self, fx_crop: Processor, tmp_path: Path) -> None:
+        """Verify a thin cross taller than a speck, drawn beside the body, gives the frame of the clean page.
+
+        :param fx_crop: The processor under test.
+        :type fx_crop: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        page, pen = body_page()
+        clean = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        left, top = PENCIL_CROSS.left, PENCIL_CROSS.top
+        right, bottom = left + PENCIL_CROSS.width, top + PENCIL_CROSS.height
+        pen.line(((left, top), (right, bottom)), fill=INK, width=PENCIL_WIDTH_PX)
+        pen.line(((left, bottom), (right, top)), fill=INK, width=PENCIL_WIDTH_PX)
+
+        marked = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        expect(marked.data[VersionData.FRAME] == clean.data[VersionData.FRAME])
+        expect(marked.review == ReviewReason.LOW_CONFIDENCE)
+        assert_expectations()
+
+    def test_a_note_printed_in_the_margin_stays_in_the_frame(self, fx_crop: Processor, tmp_path: Path) -> None:
+        """Verify words printed in the margin beside the body are text, which the frame holds without a review.
+
+        :param fx_crop: The processor under test.
+        :type fx_crop: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        page, pen = body_page()
+        for word in MARGIN_NOTE:
+            draw_word(pen, word)
+        result = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        frame = Rect.from_data(result.data[VersionData.FRAME])
+        expect(frame.left <= min(word.left for word in MARGIN_NOTE))
+        expect(result.review is None)
+        assert_expectations()
+
+
 class TestCropByLayout:
     """Tests for Crop.run with the method that reads the regions of the Layout stage."""
 
@@ -737,6 +865,8 @@ class TestCropByLayout:
         self, fx_crop: Processor, tmp_path: Path, separation: float
     ) -> None:
         """Distinguish continuous body coverage from an actual gap between detected paragraphs.
+
+        The ink beside the paragraphs is a short printed word, which the ink alone keeps as text, so the layout decides.
 
         :param fx_crop: Content frame processor.
         :type fx_crop: Processor
@@ -749,7 +879,7 @@ class TestCropByLayout:
         pen = ImageDraw.Draw(page)
         for y in range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX):
             pen.rectangle((BODY_BOX.left, y, BODY_BOX.left + BODY_BOX.width, y + WORD_HEIGHT_PX), fill=INK)
-        pen.rectangle(SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN), fill=INK)
+        draw_word(pen, SIDE_STAIN)
 
         scan = save(image=page, path=tmp_path / PAGE_NAME)
 
@@ -770,6 +900,35 @@ class TestCropByLayout:
         else:
             assert SIDE_STAIN.left + SIDE_STAIN.width < frame.left <= BODY_BOX.left
             assert result.review == ReviewReason.LOW_CONFIDENCE
+
+    def test_a_lone_speck_in_a_gap_between_paragraphs_is_left_out_by_the_ink(
+        self, fx_crop: Processor, tmp_path: Path
+    ) -> None:
+        """Verify a speck that no region covers is a mark of the ink even where the layout leaves a gap round it.
+
+        :param fx_crop: Content frame processor.
+        :type fx_crop: Processor
+        :param tmp_path: Directory for the generated scan.
+        :type tmp_path: Path
+        """
+        page, pen = body_page()
+        pen.rectangle(SIDE_STAIN.pixel_bounds(*LAYOUT_SCAN), fill=INK)
+        scan = save(image=page, path=tmp_path / PAGE_NAME)
+
+        upper = Rect(
+            left=BODY_BOX.left, top=BODY_BOX.top, width=BODY_BOX.width, height=SIDE_STAIN.top - 1 - BODY_BOX.top
+        )
+        start = SIDE_STAIN.top + SIDE_STAIN.height + 1
+        lower = Rect(left=BODY_BOX.left, top=start, width=BODY_BOX.width, height=BODY_BOX.top + BODY_BOX.height - start)
+        regions = [Block(BlockKind.TEXT, upper, None), Block(BlockKind.TEXT, lower, None)]
+
+        with patch(LAYOUT_DETECT, return_value=regions):
+            result = run_on(fx_crop, scan, tmp_path, {METHOD: CropMethod.LAYOUT})
+
+        frame = Rect.from_data(result.data[VersionData.FRAME])
+        expect(SIDE_STAIN.left + SIDE_STAIN.width < frame.left <= BODY_BOX.left)
+        expect(result.review == ReviewReason.LOW_CONFIDENCE)
+        assert_expectations()
 
     def test_layout_checks_side_ink_without_clipping_the_print(self, fx_crop: Processor, tmp_path: Path) -> None:
         """Check the actual morphology and the layout decision independently of model installation.
@@ -806,20 +965,21 @@ class TestCropByLayout:
             run_on(fx_crop, scan, tmp_path, params, edit=BODY_BOX)
             assert detector.call_count == len(results)
 
+        # With no region at all the ink decides alone, and a lone stain beside the lines is a mark it drops
         assert [result.review for result in results] == [
             ReviewReason.LOW_CONFIDENCE,
             None,
-            None,
+            ReviewReason.LOW_CONFIDENCE,
             ReviewReason.LOW_CONFIDENCE,
         ]
 
-        cleaned, protected, uncertain, disjoint = (Rect.from_data(result.data[VersionData.FRAME]) for result in results)
+        cleaned, protected, unvouched, disjoint = (Rect.from_data(result.data[VersionData.FRAME]) for result in results)
         assert disjoint == cleaned
+        assert unvouched == cleaned
         assert SIDE_STAIN.left + SIDE_STAIN.width < cleaned.left <= BODY_BOX.left
         assert cleaned.top <= HEADER[1]
         assert cleaned.top + cleaned.height >= FOOTNOTE[-1]
 
-        assert protected == uncertain
         assert protected.left <= SIDE_STAIN.left
 
     @pytest.mark.parametrize('side', [SheetEdge.LEFT, SheetEdge.RIGHT])
