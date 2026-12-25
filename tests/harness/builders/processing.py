@@ -42,9 +42,11 @@ from bookreviver.services.page_history import PageHistoryService
 from bookreviver.services.page_settings import PageSettingsService
 from bookreviver.services.processing import ProcessingService
 from bookreviver.services.processing_jobs import ProcessingJobs
+from bookreviver.services.provider_keys import ProviderKeysService
 from bookreviver.services.recipe_order import RecipeOrder
 from bookreviver.services.recipe_profiles import RecipeProfiles
 from bookreviver.services.recipes import DefaultRecipes, RecipeBook, RecipeTemplate
+from bookreviver.services.run_follow_ups import RunFollowUps
 from bookreviver.services.stage_order import StageOrdering
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.stage_runs import StageRuns
@@ -224,8 +226,16 @@ class ProcessingKit:
             recipes=self.recipes,
             records=self.records,
             starter=self.starter,
-            models=ModelInstalls(processors=self.processors, starter=self.starter),
+            models=ModelInstalls(processors=self.processors, starter=self.starter, keys=self._keys()),
         )
+
+    def _keys(self) -> ProviderKeysService:
+        """Build the service of the keys of the cloud providers over a new catalogue database.
+
+        :returns: The service.
+        :rtype: ProviderKeysService
+        """
+        return ProviderKeysService(catalogue=self._new_catalogue())
 
     def profiles(self) -> RecipeProfiles:
         """Build the service of the recipe profiles.
@@ -307,8 +317,8 @@ class ProcessingKit:
             runs=StageRuns(engine=engine, recipes=self.recipes, records=self.records, order_keys=FractionalOrderKeys()),
             detector=ContentDetector(runner=self._runner, processors=self.processors),
             measure=BookMeasure(recipes=self.recipes),
-            starter=self.starter,
-            pages=self._pages(),
+            follow_ups=RunFollowUps(starter=self.starter, pages=self._pages()),
+            keys=self._keys(),
         )
 
     def _config(self) -> ProcessingConfig:

@@ -11,6 +11,7 @@ from bookreviver.domain.geometry import EditorKind
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import (
     ModelChoice,
+    ModelProvider,
     ModelState,
     OrderRule,
     ProcessorRole,
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import ContentType
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.ports.processing import StepInput
 
 # The marker a fake processor writes into the data of its output, so a test can tell which step ran
@@ -65,10 +67,12 @@ class FakeProcessor(Processor):
 
         :ivar runs: Steps run, by the full run.
         :ivar previews: Steps run by a preview.
+        :ivar keys: The keys of the cloud providers each step was given, a run or a preview, in the order they ran.
         :ivar entered: Set by the thread of a step when it begins held, which is how a test tells that it is inside.
         """
         self.runs = 0
         self.previews = 0
+        self.keys: list[ProviderKeys] = []
         self.entered = threading.Event()
         self._release: threading.Event | None = None
         self._passing = 0
@@ -123,6 +127,7 @@ class FakeProcessor(Processor):
         """
         self._begin()
         self.runs += 1
+        self.keys.append(step_input.keys)
         return self._result(step_input)
 
     @override
@@ -137,6 +142,7 @@ class FakeProcessor(Processor):
         """
         self._begin()
         self.previews += 1
+        self.keys.append(step_input.keys)
         return self._result(step_input)
 
     @staticmethod
@@ -394,6 +400,9 @@ CHOOSING_KEY: str = 'geometry.choosing'
 MODEL_PARAMETER: str = 'model'
 READY_MODEL: str = 'ready-model'
 MISSING_MODEL: str = 'missing-model'
+# A model of the choosing processor that runs at a cloud provider, ready once the asking account saved the key of it
+KEYED_MODEL: str = 'keyed-model'
+KEYED_PROVIDER: ModelProvider = ModelProvider.ANTHROPIC
 # How many parts the install of a model reports, each of the same size
 INSTALL_PARTS: int = 4
 # The size a download tells before it knows it
@@ -401,7 +410,9 @@ UNKNOWN_SIZE: int = 0
 
 
 class ChoosingProcessor(FakeProcessor, ModelChooser):
-    """A processor of the geometry stage whose step reads with one of two models, the missing one of which it installs.
+    """A processor of the geometry stage whose step reads with one of three models, the missing one of which it installs.
+
+    The third model runs at a cloud provider, so it is ready for an account that saved the key of the provider.
 
     :ivar installed: The models installed through it, in the order asked.
     """
@@ -439,15 +450,24 @@ class ChoosingProcessor(FakeProcessor, ModelChooser):
         return str(self.validate_params(params)[MODEL_PARAMETER])
 
     @override
-    def models(self) -> Sequence[ModelChoice]:
-        """List the two models, the missing one ready once installed.
+    def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
+        """List the three models, the missing one ready once installed, and the keyed one ready once its key is saved.
 
+        :param keyed: The providers the asking account saved a key for.
+        :type keyed: frozenset[ModelProvider]
         :returns: The models.
         :rtype: Sequence[ModelChoice]
         """
         return [
-            ModelChoice(name=name, title=name, state=ModelState.READY if ready else ModelState.MISSING)
-            for name, ready in ((READY_MODEL, True), (MISSING_MODEL, MISSING_MODEL in self.installed))
+            *(
+                ModelChoice(name=name, title=name, state=ModelState.READY if ready else ModelState.MISSING)
+                for name, ready in ((READY_MODEL, True), (MISSING_MODEL, MISSING_MODEL in self.installed))
+            ),
+            ModelChoice(
+                name=KEYED_MODEL,
+                title=KEYED_MODEL,
+                state=ModelState.READY if KEYED_PROVIDER in keyed else ModelState.NEEDS_KEY,
+            ),
         ]
 
     @override

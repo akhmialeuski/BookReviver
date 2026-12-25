@@ -2,7 +2,7 @@
 
 The runner, the engine that runs the steps of a job, what opens the work of a run, the detector of the content of pages
 and the measure of a book keep no state of a job, so one of each serves the whole application. The work of the
-processing jobs is built for each job, and works on the book it is given.
+processing jobs and what queues the jobs that follow from a run are built for each job, and work on the book given.
 """
 
 from dishka import Provider, Scope, provide
@@ -17,7 +17,9 @@ from bookreviver.services.content_detection import ContentDetector
 from bookreviver.services.job_starter import JobStarter, ProcessingConfig
 from bookreviver.services.pages import PageService
 from bookreviver.services.processing_jobs import ProcessingJobs
+from bookreviver.services.provider_keys import ProviderKeysService
 from bookreviver.services.recipes import RecipeBook
+from bookreviver.services.run_follow_ups import RunFollowUps
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.stage_runs import StageRuns
 from bookreviver.services.stage_work import StageEngine
@@ -105,13 +107,26 @@ class RunsProvider(Provider):
         return BookMeasure(recipes=recipes)
 
     @provide(scope=Scope.REQUEST)
+    def run_follow_ups(self, starter: JobStarter, pages: PageService) -> RunFollowUps:
+        """Build what queues the jobs that follow from a run that ended well.
+
+        :param starter: Putter of new jobs, which queues the collection and the run of the leaves after a run.
+        :type starter: JobStarter
+        :param pages: The page service of the job, which queues the detection of the content of the pages a split made.
+        :type pages: PageService
+        :returns: The follow-ups of the runs.
+        :rtype: RunFollowUps
+        """
+        return RunFollowUps(starter=starter, pages=pages)
+
+    @provide(scope=Scope.REQUEST)
     def processing_jobs(
         self,
         runs: StageRuns,
         detector: ContentDetector,
         measure: BookMeasure,
-        starter: JobStarter,
-        pages: PageService,
+        follow_ups: RunFollowUps,
+        keys: ProviderKeysService,
     ) -> ProcessingJobs:
         """Build the work of the processing jobs.
 
@@ -121,11 +136,11 @@ class RunsProvider(Provider):
         :type detector: ContentDetector
         :param measure: The measure of a book.
         :type measure: BookMeasure
-        :param starter: Putter of new jobs, which queues the collection after a run.
-        :type starter: JobStarter
-        :param pages: The page service of the job, which queues the detection of the content of the pages a split made.
-        :type pages: PageService
+        :param follow_ups: What queues the jobs that follow from a run.
+        :type follow_ups: RunFollowUps
+        :param keys: The keys of the cloud providers, of which a run and a preview read those of the owner of the job.
+        :type keys: ProviderKeysService
         :returns: The jobs.
         :rtype: ProcessingJobs
         """
-        return ProcessingJobs(runs=runs, detector=detector, measure=measure, starter=starter, pages=pages)
+        return ProcessingJobs(runs=runs, detector=detector, measure=measure, follow_ups=follow_ups, keys=keys)

@@ -539,7 +539,7 @@ class TestStartRun:
         actor, book_id = await fx_kit.seed_book()
         page, _ = await fx_kit.seed_scan_page(book_id)
         run = StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,))
-        job = await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run)
+        job = await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
         held = fx_kit.board.get(job.id)
         expect((held.kind, held.state) == (JobKind.RUN_STAGE, JobState.QUEUED))
         expect(held.asked(StageRun) == run)
@@ -559,7 +559,7 @@ class TestStartRun:
         actor, book_id = await fx_kit.seed_book()
         collection = await fx_kit.service().start_collection(fx_open_book(actor, book_id))
         run = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         expect(run.state is JobState.QUEUED)
         expect(fx_kit.board.put_jobs == [collection, run])
@@ -576,7 +576,9 @@ class TestStartRun:
         :type fx_open_book: BookOpener
         """
         actor, book_id = await fx_kit.seed_book()
-        await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY))
+        await fx_kit.service().start_run(
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
+        )
         starter = fx_kit.starter
         collection = starter.queue_collection(await open_book(fx_kit, book_id))
         expect(collection.state is JobState.QUEUED)
@@ -594,7 +596,7 @@ class TestStartRun:
         actor, book_id = await fx_kit.seed_book()
         run = StageRun(stage=Stage.GEOMETRY, page_ids=(PageId(book_id),))
         with pytest.raises(NotFoundError):
-            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run)
+            await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
 
 
 class ReadGate:

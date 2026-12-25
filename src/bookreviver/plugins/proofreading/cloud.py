@@ -26,7 +26,8 @@ from bookreviver.plugins.proofreading.suggestion import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from bookreviver.domain.processors import ModelChoice
+    from bookreviver.domain.processors import ModelChoice, ModelProvider
+    from bookreviver.domain.provider_keys import ProviderKeys
 
 CLOUD_KEY: str = 'proofreading.cloud'
 
@@ -41,7 +42,7 @@ class CloudSuggestionParams(SuggestionParams):
         default=CloudModel.GEMINI_FLASH,
         title='Model',
         description='The lines are sent to the provider with the part of the page they cover. Needs the key of the '
-        'provider in the settings.',
+        'provider in the settings of the account.',
     )
 
 
@@ -62,7 +63,7 @@ class CloudSuggestion(LineSuggester, CloudModels):
     )
 
     @override
-    def propose(self, block: bytes, numbered: str, params: SuggestionParams) -> Proposal:
+    def propose(self, block: bytes, numbered: str, params: SuggestionParams, keys: ProviderKeys) -> Proposal:
         """Ask the model of the step about a block.
 
         :param block: The part of the page the lines cover, as a PNG image.
@@ -71,23 +72,27 @@ class CloudSuggestion(LineSuggester, CloudModels):
         :type numbered: str
         :param params: Parameters of the step.
         :type params: SuggestionParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: The line the model gives each number, and the tokens of the run.
         :rtype: Proposal
-        :raises ConflictError: If the provider has no key in the settings, or refuses or fails the request.
+        :raises ConflictError: If the account has no key of the provider, or the provider refuses or fails the request.
         """
         choice = CloudSuggestionParams.model_validate(params.model_dump()).model
         image = BinaryContent(data=block, media_type=BLOCK_MEDIA_TYPE)
-        answer, tokens = self.ask_cloud(choice, PROOF_PROMPT, [image, numbered], ProofAnswer)
+        answer, tokens = self.ask_cloud(choice, keys, PROOF_PROMPT, [image, numbered], ProofAnswer)
         return Proposal(lines={line.number: line.text for line in answer.lines}, tokens=tokens)
 
     @override
-    def models(self) -> Sequence[ModelChoice]:
-        """List the models a step can choose, ready when the settings hold the key of their provider.
+    def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
+        """List the models a step can choose, ready when the account saved the key of their provider.
 
+        :param keyed: The providers the asking account saved a key for.
+        :type keyed: frozenset[ModelProvider]
         :returns: One model for each choice of the parameters.
         :rtype: Sequence[ModelChoice]
         """
-        return self.cloud_models()
+        return self.cloud_models(keyed)
 
     @override
     def install_model(self, name: str, progress: Callable[[int, int], None]) -> None:

@@ -19,6 +19,7 @@ from attrs import field, frozen
 
 from bookreviver.domain.geometry import Transform
 from bookreviver.domain.images import Rendition
+from bookreviver.domain.provider_keys import ProviderKeys
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -27,7 +28,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.images import ColorMode
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageEdit
-    from bookreviver.domain.processors import ModelProvider
     from bookreviver.domain.sides import PageSide
     from bookreviver.domain.stages import ReviewReason
     from bookreviver.domain.versions import VersionScale
@@ -56,6 +56,9 @@ class StepInput:
                       neighbours a blank leaf takes the colour of its paper from, or none.
     :ivar text: File holding the text an earlier step read on the page, as ``PageText.to_data`` writes it, when the
                 input version keeps one, or None.
+    :ivar keys: The keys of the cloud providers of the account that asked for the job, which a step that asks a cloud
+                model sends, none for a job no account asked for. They are kept out of the representation, so no log
+                or traceback shows them, and pickle with the input into the process of the step.
     :ivar workdir: Empty directory the step writes its output files into.
     """
 
@@ -68,6 +71,7 @@ class StepInput:
     side: PageSide | None = None
     references: Sequence[Path] = ()
     text: Path | None = None
+    keys: ProviderKeys = field(factory=ProviderKeys, repr=False)
     workdir: Path
 
 
@@ -137,16 +141,11 @@ class ProcessorSettings:
                       first time it needs it.
     :ivar model_batch: How many patches of a page a neural model reads in one call, which uses more memory and gives the
                        same pixels.
-    :ivar provider_keys: The key of each cloud provider of models the settings give, by provider. A step that reads
-                         with a model of a provider without a key refuses to run. The keys are kept out of the
-                         representation, so no log or traceback shows them, and the mapping is a plain dictionary, which
-                         the settings are pickled with into every process of the steps.
     :ivar local_models_url: Address of the server that runs local models, an Ollama server on the machine by default.
     """
 
     models_dir: Path
     model_batch: int = ONE_PATCH_PER_CALL
-    provider_keys: dict[ModelProvider, str] = field(factory=dict, repr=False, hash=False)
     local_models_url: str = LOCAL_MODELS_URL
 
 

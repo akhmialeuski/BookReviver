@@ -1,8 +1,8 @@
 """Persistence ports: repositories per aggregate and the catalogue database that runs a use case's work on them.
 
 The data lives in two kinds of store. The catalogue is one for the application and holds what belongs to the
-accounts: the library, which says which account owns which book, and the recipe profiles that are still to move into
-the books. Each book has a store of its own that holds everything of the book, its recipe profiles included, and nothing
+accounts: the library, which says which account owns which book, and the keys of the cloud providers each account
+saved. Each book has a store of its own that holds everything of the book, its recipe profiles included, and nothing
 of any account, so a book moves between instances as it is. Nothing refers across two stores by a key the store checks,
 and every list of books goes through the library.
 
@@ -35,6 +35,7 @@ from bookreviver.ports.persistence.databases import (
 )
 from bookreviver.ports.persistence.library import LibraryRepository
 from bookreviver.ports.persistence.pages import PageRepository, PaginationSectionRepository
+from bookreviver.ports.persistence.provider_keys import ProviderKeyRepository
 from bookreviver.ports.persistence.recipes import RecipeProfileRepository, RecipeRepository
 from bookreviver.ports.persistence.sources import ScanRepository, SourceRepository
 from bookreviver.ports.persistence.stages import PageStageRepository
@@ -64,6 +65,7 @@ __all__ = [
     'PageStepStateRepository',
     'PageVersionRepository',
     'PaginationSectionRepository',
+    'ProviderKeyRepository',
     'RecipeProfileRepository',
     'RecipeRepository',
     'Repository',

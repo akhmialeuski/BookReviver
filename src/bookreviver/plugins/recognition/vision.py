@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from PIL import Image
 
     from bookreviver.domain.geometry import Rect
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.plugins.recognition.blocks import SeenPage
     from bookreviver.plugins.recognition.seen import SeenLine
 
@@ -90,20 +91,22 @@ class VisionReader(TextReader, ABC):
     """A step that asks a vision model for the text of each block of the page, of Layout or else of Tesseract."""
 
     @abstractmethod
-    def transcribe(self, block: bytes, params: ReadingParams) -> Transcript:
+    def transcribe(self, block: bytes, params: ReadingParams, keys: ProviderKeys) -> Transcript:
         """Ask the model of the step for the text of a block.
 
         :param block: The block as a PNG image.
         :type block: bytes
         :param params: Parameters of the step, which choose the model.
         :type params: ReadingParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: What the model read.
         :rtype: Transcript
         :raises ConflictError: If the model cannot be asked, with the reason the person can act on.
         """
 
     @override
-    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams) -> Reading:
+    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams, keys: ProviderKeys) -> Reading:
         """Ask the model for each block and put its words on the lines of Tesseract.
 
         :param page: The page in shades of gray.
@@ -112,6 +115,8 @@ class VisionReader(TextReader, ABC):
         :type seen: SeenPage
         :param params: Parameters of the step.
         :type params: ReadingParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: The words of the model on each line, with the share of each Tesseract read the same, and the words of
                   Tesseract the model left out.
         :rtype: Reading
@@ -122,7 +127,7 @@ class VisionReader(TextReader, ABC):
         left_out = 0
         for number, members in groupby(seen.lines, key=lambda line: line.block):
             block = list(members)
-            transcript = self.transcribe(_cropped(page, block, seen.frames.get(number)), params)
+            transcript = self.transcribe(_cropped(page, block, seen.frames.get(number)), params, keys)
             agreement = Agreement([line.text for line in block], transcript.text)
             lines.extend([(word.text, word.confidence) for word in words] for words in agreement.lines())
             left_out += agreement.left_out

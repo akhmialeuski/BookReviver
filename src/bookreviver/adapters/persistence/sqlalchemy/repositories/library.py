@@ -7,6 +7,7 @@ from advanced_alchemy.filters import LimitOffset
 from bookreviver.adapters.persistence.sqlalchemy.catalogue import LibraryRow
 from bookreviver.adapters.persistence.sqlalchemy.catalogue_mappers import LibraryEntryMapper
 from bookreviver.adapters.persistence.sqlalchemy.repositories.base import SqlAlchemyRepository
+from bookreviver.adapters.persistence.sqlalchemy.repositories.provider_keys import SqlAlchemyProviderKeyRepository
 from bookreviver.adapters.persistence.sqlalchemy.rows import LibraryRows
 from bookreviver.domain.ids import BookId
 from bookreviver.domain.library import LibraryEntry
@@ -19,6 +20,7 @@ from bookreviver.ports.persistence import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from bookreviver.adapters.persistence.sqlalchemy.vault import KeyVault
     from bookreviver.domain.ids import AccountId
     from bookreviver.domain.slices import SliceRequest
 
@@ -63,12 +65,16 @@ class SqlAlchemyCatalogueRepositories(CatalogueRepositories):
     session, and with it the transaction, and are dropped with it.
 
     :ivar library: Library repository bound to the session.
+    :ivar provider_keys: Repository of the keys of the providers bound to the session, which seals them with the vault.
     """
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, vault: KeyVault) -> None:
         """Bind every repository of the catalogue to ``session``.
 
         :param session: Session of the transaction, owned and closed by the database that runs the work.
         :type session: Session
+        :param vault: The vault the keys of the providers are sealed and opened with.
+        :type vault: KeyVault
         """
         self.library = SqlAlchemyLibraryRepository(session)
+        self.provider_keys = SqlAlchemyProviderKeyRepository(session, vault)

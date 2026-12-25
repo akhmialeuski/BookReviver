@@ -7,6 +7,7 @@ from bookreviver.ports.book_parts import BookPart
 from bookreviver.ports.persistence.book import BookPlaceRepository, BookRecordRepository
 from bookreviver.ports.persistence.library import LibraryRepository
 from bookreviver.ports.persistence.pages import PageRepository, PaginationSectionRepository
+from bookreviver.ports.persistence.provider_keys import ProviderKeyRepository
 from bookreviver.ports.persistence.recipes import RecipeProfileRepository, RecipeRepository
 from bookreviver.ports.persistence.sources import ScanRepository, SourceRepository
 from bookreviver.ports.persistence.stages import PageStageRepository
@@ -52,9 +53,11 @@ class CatalogueRepositories(ABC):
     """Every repository of one transaction of the catalogue, which the work of ``read`` and ``change`` receives.
 
     :ivar library: Repository of the library, which account owns which book, of this transaction.
+    :ivar provider_keys: Repository of the keys of the cloud providers the accounts saved, of this transaction.
     """
 
     library: LibraryRepository
+    provider_keys: ProviderKeyRepository
 
 
 class BookRepositories(ABC):

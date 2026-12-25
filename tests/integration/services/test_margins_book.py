@@ -256,7 +256,7 @@ class TestOnePageSizeForTheBook:
         fx_cv_kit.tracer.finished.clear()
 
         job = await fx_cv_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
         await fx_cv_kit.work_queue()
 
@@ -609,7 +609,9 @@ class TestPlatesBesideText:
                     draft = typed_margins(margins=choice if recipe_kind is RecipeKind.COLOR_PICTURE else None)
                 await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
 
-            job = await fx_cv_kit.service().start_run(fx_open_book(actor, book_id), stage, StageRun(stage=stage))
+            job = await fx_cv_kit.service().start_run(
+                fx_open_book(actor, book_id), stage, StageRun(stage=stage), asker=actor
+            )
             await fx_cv_kit.work_queue()
             assert not stored_job(fx_cv_kit, job.id).error
 

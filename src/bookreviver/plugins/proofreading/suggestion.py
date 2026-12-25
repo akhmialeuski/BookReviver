@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.domain.text import ReadLine
     from bookreviver.ports.processing import StepInput
 
@@ -123,7 +124,7 @@ class LineSuggester(ModelProcessor, ModelChooser, ABC):
     params_model: ClassVar[type[SuggestionParams]]
 
     @abstractmethod
-    def propose(self, block: bytes, numbered: str, params: SuggestionParams) -> Proposal:
+    def propose(self, block: bytes, numbered: str, params: SuggestionParams, keys: ProviderKeys) -> Proposal:
         """Ask the model of the step about a block.
 
         :param block: The part of the page the lines cover, as a PNG image.
@@ -132,6 +133,8 @@ class LineSuggester(ModelProcessor, ModelChooser, ABC):
         :type numbered: str
         :param params: Parameters of the step, which choose the model.
         :type params: SuggestionParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: What the model answered.
         :rtype: Proposal
         :raises ConflictError: If the model cannot be asked or answers out of shape.
@@ -169,7 +172,7 @@ class LineSuggester(ModelProcessor, ModelChooser, ABC):
         with Image.open(step_input.image) as image:
             samples = np.asarray(image)
             page = image.convert()
-        suggested = _Suggesting(self, page, text, params, step_input.scale)
+        suggested = _Suggesting(self, page, text, params, step_input)
         suggested.ask()
 
         target = step_input.workdir / TEXT_FILE
@@ -196,7 +199,7 @@ class _Suggesting:
     """
 
     def __init__(
-        self, step: LineSuggester, page: Image.Image, text: PageText, params: SuggestionParams, scale: float
+        self, step: LineSuggester, page: Image.Image, text: PageText, params: SuggestionParams, step_input: StepInput
     ) -> None:
         """Keep what the asking reads.
 
@@ -208,13 +211,14 @@ class _Suggesting:
         :type text: PageText
         :param params: Parameters of the step.
         :type params: SuggestionParams
-        :param scale: Size of the image read over the size of the full image.
-        :type scale: float
+        :param step_input: What the step reads, of which the scale of the image and the keys of the providers are kept.
+        :type step_input: StepInput
         """
         self._step = step
         self._page = page
         self._params = params
-        self._scale = scale
+        self._scale = step_input.scale
+        self._keys = step_input.keys
         self.text = text
         self.modernised = 0
         self.unlike = 0
@@ -233,7 +237,9 @@ class _Suggesting:
                 NUMBERED_LINE.format(number=number, text=lines[index].text)
                 for number, index in enumerate(indices, start=1)
             )
-            proposal = self._step.propose(self._cropped([lines[index] for index in indices]), numbered, self._params)
+            proposal = self._step.propose(
+                self._cropped([lines[index] for index in indices]), numbered, self._params, self._keys
+            )
             self.tokens += proposal.tokens
             for number, index in enumerate(indices, start=1):
                 lines[index] = self._suggested(lines[index], proposal.lines.get(number))

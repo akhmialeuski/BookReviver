@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
+    from bookreviver.adapters.persistence.sqlalchemy.vault import KeyVault
     from bookreviver.app.settings import Settings
     from tests.harness.adapters.database import SharedDatabaseProvider
 
@@ -73,13 +74,15 @@ class CountingCatalogueDatabase(SqlAlchemyCatalogueDatabase):
     :ivar blocks: Number of such transactions opened so far.
     """
 
-    def __init__(self, database: SqlDatabase) -> None:
+    def __init__(self, database: SqlDatabase, vault: KeyVault) -> None:
         """Run the transactions of ``database`` and start counting.
 
         :param database: Catalogue of the test.
         :type database: SqlDatabase
+        :param vault: The vault of the keys of the providers of the test.
+        :type vault: KeyVault
         """
-        super().__init__(database)
+        super().__init__(database, vault=vault)
         self.blocks = 0
 
     @override
@@ -115,15 +118,17 @@ async def fx_container(
 
 
 @pytest.fixture
-def fx_counting_catalogue(fx_database: SqlDatabase) -> CountingCatalogueDatabase:
+def fx_counting_catalogue(fx_database: SqlDatabase, fx_vault: KeyVault) -> CountingCatalogueDatabase:
     """Build the catalogue database of the request.
 
     :param fx_database: Catalogue with every table created.
     :type fx_database: SqlDatabase
+    :param fx_vault: The vault of the keys of the providers of the test.
+    :type fx_vault: KeyVault
     :returns: The catalogue database, counting the transactions that write.
     :rtype: CountingCatalogueDatabase
     """
-    return CountingCatalogueDatabase(fx_database)
+    return CountingCatalogueDatabase(fx_database, fx_vault)
 
 
 @pytest.fixture

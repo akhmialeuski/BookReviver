@@ -1,7 +1,7 @@
 """Read the text of a page with a vision model of a cloud provider, through pydantic-ai.
 
 The model reads the page block by block, as ``vision`` says, and ``CloudModels`` of the kit asks it, with the key of
-its provider from the settings of the application.
+its provider that the account that asked for the job saved.
 """
 
 from typing import TYPE_CHECKING, Annotated, override
@@ -25,7 +25,8 @@ from bookreviver.plugins.recognition.vision import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from bookreviver.domain.processors import ModelChoice
+    from bookreviver.domain.processors import ModelChoice, ModelProvider
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.plugins.recognition.reading import ReadingParams
 
 CLOUD_KEY: str = 'recognition.cloud'
@@ -40,7 +41,10 @@ class CloudParams(VisionParams):
     model: Annotated[CloudModel, labelled(CloudModel)] = Field(
         default=CloudModel.GEMINI_FLASH,
         title='Model',
-        description='The page is sent to the provider block by block. Needs the key of the provider in the settings.',
+        description=(
+            'The page is sent to the provider block by block. Needs the key of the provider in the settings of the '
+            'account.'
+        ),
     )
 
 
@@ -61,30 +65,34 @@ class CloudReading(VisionReader, CloudModels):
     )
 
     @override
-    def transcribe(self, block: bytes, params: ReadingParams) -> Transcript:
+    def transcribe(self, block: bytes, params: ReadingParams, keys: ProviderKeys) -> Transcript:
         """Ask the model of the step for the text of a block.
 
         :param block: The block as a PNG image.
         :type block: bytes
         :param params: Parameters of the step.
         :type params: ReadingParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: The text and the tokens of the run.
         :rtype: Transcript
-        :raises ConflictError: If the provider has no key in the settings, or refuses or fails the request.
+        :raises ConflictError: If the account has no key of the provider, or the provider refuses or fails the request.
         """
         choice = CloudParams.model_validate(params.model_dump()).model
         block_image = BinaryContent(data=block, media_type=BLOCK_MEDIA_TYPE)
-        text, tokens = self.ask_cloud(choice, TRANSCRIPTION_PROMPT, [block_image], str)
+        text, tokens = self.ask_cloud(choice, keys, TRANSCRIPTION_PROMPT, [block_image], str)
         return Transcript(text=text, tokens=tokens)
 
     @override
-    def models(self) -> Sequence[ModelChoice]:
-        """List the models a step can choose, ready when the settings hold the key of their provider.
+    def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
+        """List the models a step can choose, ready when the account saved the key of their provider.
 
+        :param keyed: The providers the asking account saved a key for.
+        :type keyed: frozenset[ModelProvider]
         :returns: One model for each choice of the parameters.
         :rtype: Sequence[ModelChoice]
         """
-        return self.cloud_models()
+        return self.cloud_models(keyed)
 
     @override
     def install_model(self, name: str, progress: Callable[[int, int], None]) -> None:

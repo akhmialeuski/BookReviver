@@ -9,7 +9,7 @@ from typing import Self
 from pydantic import BaseModel, Field, PositiveFloat, PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from bookreviver.domain.processors import ModelProvider, WorkerPool
+from bookreviver.domain.processors import WorkerPool
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
 from bookreviver.ports.processing import LOCAL_MODELS_URL, ONE_PATCH_PER_CALL, ProcessorSettings
 
@@ -53,7 +53,8 @@ class OAuthClient(BaseModel):
 class AuthSettings(BaseModel):
     """Accounts, sessions and social sign-in.
 
-    :ivar secret: Key signing verification and reset tokens and the CSRF cookie; required.
+    :ivar secret: Key signing verification and reset tokens and the CSRF cookie, and encrypting the keys of the cloud
+                  providers the accounts save, which a new secret leaves unreadable; required.
     :ivar session_lifetime_seconds: How long a sign-in lasts, 30 days by default.
     :ivar session_cleanup_interval_seconds: How often the sessions that outlived their lifetime are deleted, daily by
                                             default.
@@ -65,7 +66,9 @@ class AuthSettings(BaseModel):
     :ivar facebook: OAuth application for Facebook sign-in.
     """
 
-    secret: SecretStr = Field(description='Signs verification and reset tokens, and the CSRF cookie')
+    secret: SecretStr = Field(
+        description='Signs verification and reset tokens and the CSRF cookie, and encrypts the saved provider keys'
+    )
     session_lifetime_seconds: PositiveInt = 30 * 24 * 60 * 60
     session_cleanup_interval_seconds: PositiveInt = 24 * 60 * 60
     cookie_secure: bool = True
@@ -140,8 +143,6 @@ class ProcessingSettings(BaseModel):
                        the machine and gives the same pixels, so it is a setting of the machine and not of a recipe.
     :ivar recipes_file: JSON file of the recipes every stage of a new book starts with, the file packaged with the
                         application by default. A file of your own replaces it as a whole.
-    :ivar provider_keys: Key of the API of each provider of cloud models, which a step of Recognition sends the images
-                         of a page to. A provider without a key offers its models as needing one.
     :ivar local_models_url: Address of the Ollama server that runs the local models of Recognition and downloads them.
     """
 
@@ -152,19 +153,17 @@ class ProcessingSettings(BaseModel):
     preview_step_processes: PositiveInt = 1
     model_batch: PositiveInt = ONE_PATCH_PER_CALL
     recipes_file: Path = Path(__file__).with_name('recipes.json')
-    provider_keys: dict[ModelProvider, SecretStr] = Field(default_factory=dict)
     local_models_url: str = LOCAL_MODELS_URL
 
     def processor_settings(self) -> ProcessorSettings:
         """Give the processors what they read of these settings, the same in every process of the steps.
 
-        :returns: The settings of the processors, with the keys of the providers in plain text.
+        :returns: The settings of the processors.
         :rtype: ProcessorSettings
         """
         return ProcessorSettings(
             models_dir=self.models_dir.resolve(),
             model_batch=self.model_batch,
-            provider_keys={provider: key.get_secret_value() for provider, key in self.provider_keys.items()},
             local_models_url=self.local_models_url,
         )
 

@@ -42,7 +42,9 @@ Run these once on a new machine, in this order, from the root of the repository.
    uv sync
    ```
 
-3. **Settings.** The secret signs the confirmation and reset tokens and the CSRF cookie, so it has to be set.
+3. **Settings.** The secret signs the confirmation and reset tokens and the CSRF cookie, and encrypts the keys of the
+   cloud providers each account saves in the settings of its account, so it has to be set. A new secret leaves the
+   saved keys unreadable, and each account enters them again.
 
    ```bash
    cp .env.example .env

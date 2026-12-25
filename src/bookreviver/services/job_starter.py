@@ -9,7 +9,9 @@ A job is what was asked for: a step or a stage, the pages it goes over, and its 
 put: first in, first out. A run of the geometry followed by a run of the cleanup is two jobs, and the second starts when
 the first has ended, so it reads what the first made. Nothing is refused because the book is busy. A job that follows
 from the one that is running, such as the split of the pages an import made, is put next up, ahead of the queued jobs,
-so that what the user asked for meanwhile works on what the follow-up made.
+so that what the user asked for meanwhile works on what the follow-up made. A job records the account that asked for
+it, whose keys of the cloud providers its steps send, and a job that follows from the running one is put with the owner
+of that job.
 
 A preview is the one job that is dropped for another. It is a look at one page that changes nothing that is current,
 so a run, a measure of the book, a collection, a clear of a step on a page and a choice of a version the user asks for
@@ -37,7 +39,7 @@ if TYPE_CHECKING:
     from datetime import timedelta
 
     from bookreviver.core.book import Book
-    from bookreviver.domain.ids import PageVersionId
+    from bookreviver.domain.ids import AccountId, PageVersionId
     from bookreviver.domain.jobs import JobWork
 
 
@@ -66,7 +68,15 @@ class JobStarter:
         """
         self._config = config
 
-    async def enqueue(self, book: Book, kind: JobKind, work: JobWork | None = None, *, next_up: bool = False) -> Job:
+    async def enqueue(
+        self,
+        book: Book,
+        kind: JobKind,
+        work: JobWork | None = None,
+        *,
+        next_up: bool = False,
+        owner: AccountId | None = None,
+    ) -> Job:
         """Put a job on the queue of the book, behind the jobs the book has, and drop the previews it replaces.
 
         The job starts when every job put before it has ended, so two jobs of a book never overlap and a later one
@@ -85,11 +95,14 @@ class JobStarter:
         :param next_up: Whether the job follows from the one that is running, so it runs before the jobs that are
                         queued already.
         :type next_up: bool
+        :param owner: The account that asked for the job, whose keys of the cloud providers its steps send, or None for
+                      a job whose steps send none.
+        :type owner: AccountId | None
         :returns: The job as the queue holds it, queued.
         :rtype: Job
         """
         previews = self._active(book)[0] if kind in JobKind.replacing_previews() else []
-        job = book.jobs.put(self._new_job(kind, work), next_up=next_up)
+        job = book.jobs.put(self._new_job(kind, work, owner), next_up=next_up)
         await self._cancel(book, previews)
         return job
 
@@ -175,14 +188,16 @@ class JobStarter:
                 await book.jobs.cancel(job.id)
 
     @staticmethod
-    def _new_job(kind: JobKind, work: JobWork | None) -> Job:
+    def _new_job(kind: JobKind, work: JobWork | None, owner: AccountId | None = None) -> Job:
         """Build a queued job.
 
         :param kind: What the job does.
         :type kind: JobKind
         :param work: What the job was asked to do, or None for a job that takes nothing.
         :type work: JobWork | None
+        :param owner: The account that asked for the job, or None for a job no account asked for.
+        :type owner: AccountId | None
         :returns: The job, queued as of now.
         :rtype: Job
         """
-        return Job(id=JobId(uuid4()), kind=kind, work=work, created_at=datetime.now(UTC))
+        return Job(id=JobId(uuid4()), kind=kind, work=work, owner=owner, created_at=datetime.now(UTC))

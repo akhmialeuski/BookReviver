@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { DownloadIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ProcessorSchema } from '@/api';
@@ -19,6 +20,9 @@ import { Progress } from '@/shared/ui/progress';
  * The models the open step can read with, in the panel of a step whose processor names a `model_parameter` in its spec: each
  * with whether it is ready on this machine, the one the settings choose marked, and a button that installs that one
  * when the server can.
+ *
+ * A cloud model is ready once the signed-in account saved the key of its provider, so a list with a model that needs
+ * one links to the settings of the account, where the key is saved.
  *
  * The job installs the model the saved recipe chooses, so the button waits for the draft to be saved. Its progress is
  * read from the job, which the events of the book keep current, and the end of the job reads the list again through the
@@ -87,6 +91,14 @@ export function ModelChoice({
           ))}
         </ul>
       )}
+      {list.some((model) => model.state === 'needs-key') ? (
+        <p className="text-xs text-muted-foreground" data-testid="model-needs-key">
+          {labels.addKey}{' '}
+          <Link to="/settings" className="underline underline-offset-2">
+            {labels.openSettings}
+          </Link>
+        </p>
+      ) : null}
       {chosen?.installable === true || installing ? (
         <div className="grid gap-1.5">
           <Button

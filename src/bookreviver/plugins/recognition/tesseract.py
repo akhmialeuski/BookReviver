@@ -20,7 +20,8 @@ if TYPE_CHECKING:
 
     from PIL import Image
 
-    from bookreviver.domain.processors import ModelChoice
+    from bookreviver.domain.processors import ModelChoice, ModelProvider
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.plugins.recognition.blocks import SeenPage
 
 TESSERACT_KEY: str = 'recognition.tesseract'
@@ -69,7 +70,7 @@ class TesseractReading(TextReader):
     )
 
     @override
-    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams) -> Reading:
+    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams, keys: ProviderKeys) -> Reading:
         """Keep the words Tesseract read.
 
         :param page: The page, which Tesseract has read already.
@@ -78,15 +79,19 @@ class TesseractReading(TextReader):
         :type seen: SeenPage
         :param params: Parameters of the step.
         :type params: ReadingParams
+        :param keys: Not read, since Tesseract asks no provider.
+        :type keys: ProviderKeys
         :returns: The words of Tesseract with its confidence.
         :rtype: Reading
         """
         return Reading(lines=[[(word.text, word.confidence) for word in line.words] for line in seen.lines])
 
     @override
-    def models(self) -> Sequence[ModelChoice]:
+    def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
         """List the trained data of every language, ready when its files are in the models directory.
 
+        :param keyed: Not read, since the trained data needs no key.
+        :type keyed: frozenset[ModelProvider]
         :returns: One model for each language of the pages.
         :rtype: Sequence[ModelChoice]
         """

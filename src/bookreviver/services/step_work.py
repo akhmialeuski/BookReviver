@@ -219,6 +219,7 @@ class StepWork:
                 ratio=self.source.ratio,
                 side=inputs.side,
                 skipped=self.skipped,
+                keys=work.keys,
             )
             return await self._store(await self._attempt(version, run), span)
 

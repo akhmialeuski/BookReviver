@@ -9,11 +9,10 @@ and never inside one. The parameters of a job are read into the value of its kin
 valid ends as failed with the reason. An error nobody expected passes to the board, which logs it and fails the job.
 
 A run of a stage is the work of ``StageRunJob`` of ``services/stage_jobs.py``. A page that fails is recorded as
-failed and the job goes on to the next, and the job succeeds when it processed at least one page. When it ends well it
-queues a collection of the book's versions that are no longer current, behind itself, so their files go as soon as the
-run has replaced them, without the user asking. A run of the page split that made pages is followed by the detection
-of the content of the pages that have none, and a run of the stage that places the pages on the sheet of the book by
-the drawing of the leaves of another size and a run of the stage over them.
+failed and the job goes on to the next, and the job succeeds when it processed at least one page. What follows from a
+run that ended well, such as a collection of the versions it replaced, is queued by ``RunFollowUps`` of
+``services/run_follow_ups.py``. A run and a preview read the keys of the cloud providers of the account that asked for
+the job once, and their steps send them.
 
 A measure of the book asks the plugins that read the whole book what their steps found on every page, and writes it
 into the parameters of those steps in every recipe that has one, which leaves the pages of those recipes stale.
@@ -35,7 +34,6 @@ from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.images import Rendition
 from bookreviver.domain.jobs import (
     JobEnd,
-    JobKind,
     JobState,
     StageMeasure,
     StageRun,
@@ -45,10 +43,8 @@ from bookreviver.domain.jobs import (
 )
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.runs import RunOutcome
-from bookreviver.domain.stages import Stage
 from bookreviver.domain.version_chains import readers_first
 from bookreviver.domain.versions import VersionState
-from bookreviver.services.leaves import Leaves
 from bookreviver.services.stage_jobs import StageRunJob
 from bookreviver.services.version_clearing import VersionClearing
 
@@ -62,8 +58,8 @@ if TYPE_CHECKING:
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.book_measure import BookMeasure
     from bookreviver.services.content_detection import ContentDetector
-    from bookreviver.services.job_starter import JobStarter
-    from bookreviver.services.pages import PageService
+    from bookreviver.services.provider_keys import ProviderKeysService
+    from bookreviver.services.run_follow_ups import RunFollowUps
     from bookreviver.services.stage_runs import StageRuns
 
 NO_PAGE_PROCESSED: str = 'No page could be processed. The state of the stage of each page says why.'
@@ -89,8 +85,8 @@ class ProcessingJobs:
         runs: StageRuns,
         detector: ContentDetector,
         measure: BookMeasure,
-        starter: JobStarter,
-        pages: PageService,
+        follow_ups: RunFollowUps,
+        keys: ProviderKeysService,
     ) -> None:
         """Work on the book of each job.
 
@@ -100,18 +96,17 @@ class ProcessingJobs:
         :type detector: ContentDetector
         :param measure: What measures the book and writes the measure into its recipes.
         :type measure: BookMeasure
-        :param starter: Putter of new jobs on the queue of a book, which queues the collection after a run and the run
-                        that passes the leaves drawn again through its stage.
-        :type starter: JobStarter
-        :param pages: The page service, which queues the detection of the content of the pages a split made and draws
-                      the leaves of the book again on the sheet a run placed the pages on.
-        :type pages: PageService
+        :param follow_ups: What queues the jobs that follow from a run that ended well.
+        :type follow_ups: RunFollowUps
+        :param keys: The keys of the cloud providers of the accounts, of which a run and a preview read those of the
+                     owner of the job once, for every step of the job.
+        :type keys: ProviderKeysService
         """
         self._runs = runs
         self._detector = detector
         self._measure = measure
-        self._starter = starter
-        self._pages = pages
+        self._follow_ups = follow_ups
+        self._keys = keys
 
     async def run_stage(self, book: Book, job: Job, control: JobControl) -> JobEnd:
         """Run a ``run-stage`` job: the recipe over the pages, one page after the other.
@@ -127,42 +122,16 @@ class ProcessingJobs:
         :raises JobCancelledError: If the job was cancelled, which stops it between two tasks.
         """
         try:
-            outcomes = await StageRunJob(self._runs, book, job.asked(StageRun)).outcomes(control)
+            keys = await self._keys.keys_of(job.owner)
+            outcomes = await StageRunJob(self._runs, book, job.asked(StageRun), keys).outcomes(control)
         except DomainError as error:
             return JobEnd(state=JobState.FAILED, error=str(error))
         done, failed = outcomes.count(RunOutcome.DONE), outcomes.count(RunOutcome.FAILED)
         if failed and not done:
             return JobEnd(state=JobState.FAILED, error=NO_PAGE_PROCESSED)
 
-        # The collection is put at the end of the queue, so the book is never free between this job and it
-        self._starter.queue_collection(book)
-        if done and job.stage is Stage.PAGE_SPLIT:
-            self._pages.detect_new_pages(book)
-        if done and job.stage is Leaves.SHEET_STAGE:
-            await self._redraw_leaves(book, job.asked(StageRun))
+        await self._follow_ups.follow(book, job, done=bool(done))
         return JobEnd(state=JobState.SUCCEEDED)
-
-    async def _redraw_leaves(self, book: Book, run: StageRun) -> None:
-        """Draw the leaves of the book again on the sheet the run placed its pages on, and run the stage over them.
-
-        A leaf passes every step, so the result of the stage keeps the leaf it read until the stage passes the new one.
-        Both jobs follow from the running one, and a job put next up goes right after the running job, ahead of the
-        one put next up before it, so the run of the leaves is put first and the drawing of the leaves goes ahead of
-        it. The run of the leaves goes as far as the run did, and finds every leaf of the sheet, so it redraws none.
-
-        :param book: The open book.
-        :type book: Book
-        :param run: What the run that ended went over.
-        :type run: StageRun
-        """
-        redraw = await self._pages.follow_sheet(book)
-        if not redraw.pages:
-            return
-
-        leaves = StageRun(stage=run.stage, page_ids=redraw.pages, through_step_id=run.through_step_id)
-        await self._starter.enqueue(book, JobKind.RUN_STAGE, leaves, next_up=True)
-        if redraw.pending:
-            self._pages.prepare_next(book)
 
     async def preview_step(self, book: Book, job: Job, control: JobControl) -> JobEnd:
         """Run a ``preview-step`` job: the steps of a form on the previews of a page, up to one of them.
@@ -284,7 +253,7 @@ class ProcessingJobs:
         :raises DomainError: If the parameters are not valid, the page is gone, or a step fails.
         :raises JobCancelledError: If the job was cancelled, which stops it between two tasks.
         """
-        await self._runs.preview(book, job.asked(StepPreview), control)
+        await self._runs.preview(book, job.asked(StepPreview), control, await self._keys.keys_of(job.owner))
 
     async def _cut_version(self, book: Book, version_id: PageVersionId) -> None:
         """Cut the pyramid of one version, and mark the version as cut when it is still as it was read.

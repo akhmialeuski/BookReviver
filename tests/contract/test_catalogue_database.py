@@ -22,6 +22,8 @@ from bookreviver.domain.errors import BookBusyError, DomainError
 from bookreviver.domain.ids import BookId
 from bookreviver.domain.library import LibraryEntry
 from bookreviver.domain.page_steps import PageStepKey
+from bookreviver.domain.processors import ModelProvider
+from bookreviver.domain.provider_keys import ProviderKey
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_values import ValueScope
@@ -78,6 +80,9 @@ CATALOGUE: str = 'catalogue'
 WAITERS: int = 4
 # A window of the library or of a book that holds every row the tests make
 SLICE_ALL: SliceRequest = SliceRequest(limit=100)
+# The keys of a provider the owner of the book saves
+PROVIDER_KEY: str = 'sk-a-key-of-a-test'
+OTHER_PROVIDER_KEY: str = 'sk-another-key-of-a-test'
 KIND_ARG: str = 'kind'
 ERROR_ARG: str = 'error_type'
 # A programming mistake and a rule of the domain, which a change treats alike
@@ -93,6 +98,7 @@ WRITE_METHODS: tuple[str, ...] = (
     'delete_for_step',
     'save',
     'save_many',
+    'remove',
 )
 
 
@@ -267,6 +273,7 @@ WRITES: dict[str, Callable[[Any, Row], object]] = {
     ),
     'save': lambda repository, row: repository.save(row.changed),
     'save_many': lambda repository, row: repository.save_many([row.changed]),
+    'remove': lambda repository, row: repository.remove(row.stored.account_id, row.stored.provider),
 }
 
 
@@ -452,6 +459,9 @@ async def fx_rows(
 ) -> dict[str, Row]:
     """Store one row in every repository of the catalogue too, and build a changed copy and a new row beside each.
 
+    The row of the keys of the providers is a key the owner of the book saved, which a write removes by its account and
+    its provider.
+
     :param fx_catalogue: Function opening a new catalogue database over the catalogue and the books of the test.
     :type fx_catalogue: CatalogueDatabaseFactory
     :param fx_book: Stored book, whose library entry is the row of the library.
@@ -463,6 +473,8 @@ async def fx_rows(
     """
     owner_id = fx_book.owner_id
     entry = await fx_catalogue().read(lambda repos: repos.library.get(fx_book.book_id))
+    key = ProviderKey(account_id=owner_id, provider=ModelProvider.GOOGLE, key=PROVIDER_KEY)
+    await fx_catalogue().change(lambda repos: repos.provider_keys.save(key))
     return {
         **fx_book_rows,
         'library': Row(
@@ -475,6 +487,12 @@ async def fx_rows(
                 added_at=entry.added_at,
             ),
             entry.book_id,
+        ),
+        'provider_keys': Row(
+            key,
+            evolve(key, key=OTHER_PROVIDER_KEY),
+            ProviderKey(account_id=owner_id, provider=ModelProvider.OPENAI, key=PROVIDER_KEY),
+            None,
         ),
     }
 

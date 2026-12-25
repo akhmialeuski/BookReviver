@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.jobs import StepPreview
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepState
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.domain.recipes import Recipe, Step
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.ordering import OrderKeys
@@ -396,7 +397,9 @@ class RecipeRun(StageWork):
                  out.
     """
 
-    def __init__(self, runs: StageRuns, *, book: Book, book_record: BookRecord, control: JobControl) -> None:
+    def __init__(
+        self, runs: StageRuns, *, book: Book, book_record: BookRecord, control: JobControl, keys: ProviderKeys
+    ) -> None:
         """Work over the ports of one job.
 
         :param runs: What opened the work, which holds the recipes of the book, by which an earlier stage that is stale
@@ -409,8 +412,10 @@ class RecipeRun(StageWork):
         :type book_record: BookRecord
         :param control: What the job reports through: every step of a page is a task, and the job stops between two.
         :type control: JobControl
+        :param keys: The keys of the cloud providers of the owner of the job, which its steps send.
+        :type keys: ProviderKeys
         """
-        super().__init__(engine=runs.engine, book=book, book_record=book_record, control=control)
+        super().__init__(engine=runs.engine, book=book, book_record=book_record, control=control, keys=keys)
         self.runs = runs
         self.splits = runs.splits(self)
         self.books: dict[RecipeId, dict[StepId, MetadataMap]] = {}
@@ -691,7 +696,7 @@ class StageRuns:
         self.order_keys = order_keys
         self.freshness = StageFreshness(processors=engine.processors)
 
-    def recipe_run(self, book: Book, book_record: BookRecord, control: JobControl) -> RecipeRun:
+    def recipe_run(self, book: Book, book_record: BookRecord, control: JobControl, keys: ProviderKeys) -> RecipeRun:
         """Open the work of a ``run-stage`` job on a book.
 
         :param book: The open book of the job.
@@ -700,12 +705,14 @@ class StageRuns:
         :type book_record: BookRecord
         :param control: What the job reports through.
         :type control: JobControl
+        :param keys: The keys of the cloud providers of the owner of the job.
+        :type keys: ProviderKeys
         :returns: The work, which runs the pages of the job by their recipes.
         :rtype: RecipeRun
         """
-        return RecipeRun(self, book=book, book_record=book_record, control=control)
+        return RecipeRun(self, book=book, book_record=book_record, control=control, keys=keys)
 
-    async def preview(self, book: Book, preview: StepPreview, control: JobControl) -> PageVersion:
+    async def preview(self, book: Book, preview: StepPreview, control: JobControl, keys: ProviderKeys) -> PageVersion:
         """Run a ``preview-step`` job: the steps of a form on the previews of a page, up to one of them.
 
         :param book: The open book of the job.
@@ -714,6 +721,8 @@ class StageRuns:
         :type preview: StepPreview
         :param control: What the job reports through.
         :type control: JobControl
+        :param keys: The keys of the cloud providers of the owner of the job.
+        :type keys: ProviderKeys
         :returns: The preview version of the last step that is on.
         :rtype: PageVersion
         :raises NotFoundError: If the page is gone, before or while the steps ran.
@@ -721,7 +730,7 @@ class StageRuns:
                                failed.
         """
         book_record, page = await book.read(lambda repos: (repos.book_record.get(), repos.pages.get(preview.page_id)))
-        work = PreviewRun(engine=self.engine, book=book, book_record=book_record, control=control)
+        work = PreviewRun(engine=self.engine, book=book, book_record=book_record, control=control, keys=keys)
         return await work.run(page, preview.stage, preview.steps, preview.step_index)
 
     def splits(self, work: StageWork) -> SpreadSplit:

@@ -1,4 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterContextProvider,
+} from '@tanstack/react-router';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +20,8 @@ import type { StepDraft } from '@/features/processing/recipe';
  * has come.
  *
  * The generated client is replaced by functions the test reads, so what the panel sends is seen as the server gets it.
+ * The link to the settings of the account needs a router, so the panel is drawn in the context of a small one that has
+ * the settings route and nothing else.
  */
 
 const sdk = vi.hoisted(() => ({ models: vi.fn(), install: vi.fn(), job: vi.fn() }));
@@ -25,6 +34,7 @@ vi.mock('@/api/sdk.gen', async (importOriginal) => ({
 }));
 
 const BUTTON = '[data-testid="model-install"]';
+const NEEDS_KEY = '[data-testid="model-needs-key"]';
 const READER = processor('reader.key', {
   stage: 'recognition',
   outputs: ['text'],
@@ -65,10 +75,19 @@ describe('ModelChoice', () => {
       params,
       enabled: true,
     };
+    const rootRoute = createRootRoute();
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        createRoute({ getParentRoute: () => rootRoute, path: '/settings' }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    });
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <ModelChoice processing={processing({ dirty })} step={step} processor={READER} />
+          <RouterContextProvider router={router}>
+            <ModelChoice processing={processing({ dirty })} step={step} processor={READER} />
+          </RouterContextProvider>
         </QueryClientProvider>,
       ),
     );
@@ -108,8 +127,25 @@ describe('ModelChoice', () => {
     expect(rows().map((row) => row.dataset.chosen)).toEqual(['true', 'false', 'false', 'false']);
     expect(container.textContent).toContain('Not installed');
     expect(container.textContent).toContain('Ready');
-    expect(container.textContent).toContain('BOOKREVIVER_PROCESSING__PROVIDER_KEYS__');
+    expect(container.textContent).toContain('Needs the key of its provider');
     expect(container.textContent).toContain('The local model server does not answer');
+  });
+
+  it('links a list with a model that needs a key to the settings of the account', async () => {
+    render({ language: 'far' });
+
+    await vi.waitFor(() => expect(container.querySelector(NEEDS_KEY)).not.toBeNull());
+    expect(container.querySelector<HTMLAnchorElement>(`${NEEDS_KEY} a`)?.getAttribute('href')).toBe(
+      '/settings',
+    );
+  });
+
+  it('shows no link to the settings when no model needs a key', async () => {
+    sdk.models.mockResolvedValue({ data: MODELS.filter((model) => model.state !== 'needs-key') });
+    render({ language: 'new' });
+
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(container.querySelector(NEEDS_KEY)).toBeNull();
   });
 
   it('offers no install for a chosen model that is ready or that the server cannot install', async () => {

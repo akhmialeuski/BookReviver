@@ -129,6 +129,7 @@ async def previewed(
     preview = await kit.service().start_preview(
         open_for(actor, book_id),
         StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=steps, step_index=0),
+        asker=actor,
     )
     if state is JobState.RUNNING:
         async with steps_held(kit):
