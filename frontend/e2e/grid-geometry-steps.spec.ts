@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -15,6 +16,7 @@ import { test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, pairOf } from './support/layer';
 import { runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The grid over the page on every step of Geometry and on the result of the stage.
@@ -35,11 +37,11 @@ const CORNER_DRAG = { x: -12, y: -9 };
 // The steps of the default recipe in the order of the bar, with the name their picture is saved under
 // Text size measures the scan and has no geometry editor.
 const EDITORS = [
-  { title: 'Perspective', picture: 'perspective' },
-  { title: 'Deskew', picture: 'deskew' },
-  { title: 'Dewarp', picture: 'dewarp' },
-  { title: 'Select content', picture: 'select-content' },
-  { title: 'Margins', picture: 'margins' },
+  { title: STEP_TITLES.perspective, picture: 'perspective' },
+  { title: STEP_TITLES.deskew, picture: 'deskew' },
+  { title: STEP_TITLES.dewarp, picture: 'dewarp' },
+  { title: STEP_TITLES.selectContent, picture: 'select-content' },
+  { title: STEP_TITLES.margins, picture: 'margins' },
 ] as const;
 
 // Tall enough for the pictures to show the bar, the canvas and the panel
@@ -69,9 +71,12 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
     await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
 
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
   });
 
   await test.step('with no choice made the grid is off on every step', async () => {
@@ -138,8 +143,8 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
   });
 
   await test.step('a corner under the grid is still dragged', async () => {
-    await stepOf('Perspective').click();
-    await expect(layer).toHaveAttribute('aria-label', 'Corners of the sheet');
+    await stepOf(STEP_TITLES.perspective).click();
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.quad.name);
     await expect(grid).toBeVisible();
     const corner = await pairOf(layer, 'data-corner-top-left');
     await dragFrom(page, layer, await pairOf(layer, 'data-handle-top-left'), CORNER_DRAG);
@@ -152,7 +157,7 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
     await gridButton.click();
     await expect(grid).toHaveCount(0);
     await expect(gridButton).toHaveAttribute('aria-pressed', 'false');
-    await stepOf('Select content').click();
+    await stepOf(STEP_TITLES.selectContent).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(layer).toBeVisible();
     await expect(grid).toHaveCount(0);
@@ -176,9 +181,9 @@ test('the grid is off until chosen, then shown over the editor of every Geometry
   await test.step('the grid is shown over the result of the stage too, with the editor shut, and the key G switches it off there', async () => {
     // The address of a stage with a step bar always opens a step, and the compare draws the picture the open step makes,
     // so the result of the stage is the picture of the last step with the editor shut
-    await stepOf('Margins').click();
+    await stepOf(STEP_TITLES.margins).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
-    await expect(page.getByTestId('step-panel-title')).toHaveText(/Margins/);
+    await expect(page.getByTestId('step-panel-title')).toContainText(STEP_TITLES.margins);
     await page.getByTestId('compare-menu').click();
     await page.getByTestId('compare-swipe').click();
     await expect(layer).toHaveCount(0);

@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -16,7 +17,8 @@ import {
 import { test } from './support/fixtures';
 import { dragFrom } from './support/layer';
 import { runPages } from './support/page-work';
-import { waitForStepPicture } from './support/steps';
+import { STEP_TITLES, TEXT_CLEANUP_TITLES, waitForStepPicture } from './support/steps';
+import { textOf, withAnyNumber } from './support/texts';
 
 /**
  * The Cleanup stage on scans of a sheet of paper: the default recipe of a new book has four steps in the bar and one
@@ -29,7 +31,16 @@ const PAGES = 3;
 const SCAN_SCALE = 2;
 const DUST_SPECKS = 6;
 const PLATE_POSITION = 2;
-const STEP_TITLES = ['Binarization', 'Despeckle', 'Thickness', 'Fill zones'];
+// The titles the plugins give the step and their settings, which the server sends
+const BINARIZATION_TITLE = STEP_TITLES.binarization;
+const WINDOW_TITLE = 'Window, px';
+const COEFFICIENT_TITLE = 'Coefficient k';
+const STROKE_TITLE = 'Stroke thickness';
+const STRENGTH_TITLE = 'Strength';
+const INK_TITLE = 'Ink colour';
+const STAIN_TITLE = 'Stain colour';
+// A setting the panel never shows, by the key the plugin gives it
+const OUTPUT_DPI = 'output_dpi';
 const BINARIZE_INDEX = 0;
 const DESPECKLE_INDEX = 1;
 const SCENARIO_TIMEOUT_MS = 300_000;
@@ -49,7 +60,7 @@ const METHODS = [
 ];
 
 const ERASER_INDEX = 3;
-const ZONES = 'Picture zones';
+const ZONES = MESSAGES.editors.regions.name;
 
 // Tall enough for the pictures of the key states to show the form and the page together
 test.use({ viewport: { width: 1280, height: 1000 } });
@@ -113,9 +124,12 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
   };
   const runAll = async (): Promise<void> => {
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
   };
 
   const saves: string[] = [];
@@ -143,39 +157,40 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
 
   await test.step('the Cleanup stage starts with four steps in the order binarize, despeckle, thickness, eraser', async () => {
     await page.goto(`${bookPath}/stages/cleanup`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Cleanup');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.cleanup);
     await expect(strip).toHaveCount(PAGES);
-    await expect(page.getByTestId('recipe-select')).toContainText('Text');
+    await expect(page.getByTestId('recipe-select')).toContainText(
+      MESSAGES.processing.recipe.kinds.text,
+    );
     // The steps are in the bar only, and the panel of the recipe lists none
     await expect(page.getByTestId('recipe-steps')).toHaveCount(0);
-    await expect(barSteps).toHaveCount(STEP_TITLES.length);
-    for (const [index, title] of STEP_TITLES.entries()) {
+    await expect(barSteps).toHaveCount(TEXT_CLEANUP_TITLES.length);
+    for (const [index, title] of TEXT_CLEANUP_TITLES.entries()) {
       await expect(barSteps.nth(index)).toContainText(title);
     }
     const kinds = await page.getByTestId('recipe-select').locator('option').allTextContents();
     // The options name the kinds of page and say how many pages of the book are of each
-    expect(kinds.map((name) => name.split(' · ')[0]?.trim()).sort()).toEqual([
-      'Black-and-white picture',
-      'Blank page',
-      'Colour picture',
-      'Text',
-    ]);
+    expect(kinds.map((name) => name.split(' · ')[0]?.trim()).sort()).toEqual(
+      Object.values(MESSAGES.processing.recipe.kinds).sort(),
+    );
   });
 
   await test.step('the form of the binarization offers the methods and shows only the fields of the one that is chosen', async () => {
     await barSteps.nth(BINARIZE_INDEX).click();
-    await expect(page.getByTestId('step-panel-title')).toHaveText('Binarization');
-    await expect(page.getByRole('slider', { name: 'Window, px' })).toBeVisible();
-    await expect(page.getByRole('slider', { name: 'Coefficient k' })).toBeVisible();
-    await expect(page.getByTestId('stage-panel')).not.toContainText('output_dpi');
+    await expect(page.getByTestId('step-panel-title')).toHaveText(BINARIZATION_TITLE);
+    await expect(page.getByRole('slider', { name: WINDOW_TITLE })).toBeVisible();
+    await expect(page.getByRole('slider', { name: COEFFICIENT_TITLE })).toBeVisible();
+    await expect(page.getByTestId('stage-panel')).not.toContainText(OUTPUT_DPI);
 
     const method = page
       .getByTestId('panel-settings')
       .locator('button[aria-haspopup="listbox"]')
       .first();
-    const ink = page.getByRole('textbox', { name: 'Ink colour', exact: true });
-    const stain = page.getByRole('textbox', { name: 'Stain colour', exact: true });
-    const swatch = page.getByLabel('Ink colour (RGB)', { exact: true });
+    const ink = page.getByRole('textbox', { name: INK_TITLE, exact: true });
+    const stain = page.getByRole('textbox', { name: STAIN_TITLE, exact: true });
+    const swatch = page.getByLabel(MESSAGES.processing.steps.colourPicker(INK_TITLE), {
+      exact: true,
+    });
     await expect(ink).toHaveValue('#000000');
     await expect(stain).toHaveValue('#BB5D38');
 
@@ -189,8 +204,8 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await expect(ink).toHaveValue('#000000');
     await stain.fill('#BB5D38');
 
-    await expect(method).toHaveText('Sauvola');
-    await page.getByRole('slider', { name: 'Coefficient k' }).scrollIntoViewIfNeeded();
+    await expect(method).toHaveText(textOf(MESSAGES.processing.thisPage.methods, 'sauvola'));
+    await page.getByRole('slider', { name: COEFFICIENT_TITLE }).scrollIntoViewIfNeeded();
     await snap(page, 'cleanup-method-form');
 
     await method.click();
@@ -198,25 +213,40 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     expect(offered.map((name) => name.trim())).toEqual(METHODS);
     await snap(page, 'cleanup-neural-choice');
 
-    await page.getByRole('option', { name: 'Su', exact: true }).click();
-    await expect(page.getByRole('slider', { name: 'Window, px' })).toBeVisible();
-    await expect(page.getByRole('slider', { name: 'Coefficient k' })).toHaveCount(0);
+    await page
+      .getByRole('option', {
+        name: textOf(MESSAGES.processing.thisPage.methods, 'su'),
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole('slider', { name: WINDOW_TITLE })).toBeVisible();
+    await expect(page.getByRole('slider', { name: COEFFICIENT_TITLE })).toHaveCount(0);
 
     await method.click();
-    await page.getByRole('option', { name: 'Otsu', exact: true }).click();
-    await expect(page.getByRole('slider', { name: 'Window, px' })).toHaveCount(0);
-    await expect(page.getByRole('slider', { name: 'Stroke thickness' })).toBeVisible();
+    await page
+      .getByRole('option', {
+        name: textOf(MESSAGES.processing.thisPage.methods, 'otsu'),
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole('slider', { name: WINDOW_TITLE })).toHaveCount(0);
+    await expect(page.getByRole('slider', { name: STROKE_TITLE })).toBeVisible();
     await snap(page, 'cleanup-method-form-otsu');
 
     await method.click();
-    await page.getByRole('option', { name: 'Sauvola', exact: true }).click();
+    await page
+      .getByRole('option', {
+        name: textOf(MESSAGES.processing.thisPage.methods, 'sauvola'),
+        exact: true,
+      })
+      .click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
   });
 
   await test.step('the despeckling is made stronger in the recipe, which the dust on the scans needs', async () => {
     await barSteps.nth(DESPECKLE_INDEX).click();
     const strength = page.getByTestId('panel-settings').getByRole('spinbutton', {
-      name: 'Strength',
+      name: STRENGTH_TITLE,
     });
     await expect(strength).toHaveValue('2');
     await strength.fill('3');
@@ -233,15 +263,20 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await expect(
       page.locator('[data-testid="strip-content"][data-content="bw-picture"]'),
     ).toHaveCount(1);
-    await expect(page.getByTestId('recipe-select')).toContainText(`Text · ${PAGES - 1} pages`);
     await expect(page.getByTestId('recipe-select')).toContainText(
-      'Black-and-white picture · 1 page',
+      MESSAGES.processing.recipe.option(MESSAGES.processing.recipe.kinds.text, PAGES - 1),
+    );
+    await expect(page.getByTestId('recipe-select')).toContainText(
+      MESSAGES.processing.recipe.option(MESSAGES.processing.recipe.kinds['bw-picture'], 1),
     );
     await strip.first().click();
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(page.getByTestId('this-page-facts')).toContainText('Sauvola', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('this-page-facts')).toContainText(
+      textOf(MESSAGES.processing.thisPage.methods, 'sauvola'),
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     await snap(page, 'cleanup-binarized');
   });
 
@@ -267,7 +302,9 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await expect(layer).toHaveAttribute('data-zones', '0');
     await page.getByTestId('regions-add').click();
     await expect(layer).toHaveAttribute('data-zones', '1');
-    await expect(page.getByTestId('regions-list')).toContainText('Picture 1');
+    await expect(page.getByTestId('regions-list')).toContainText(
+      MESSAGES.editors.regions.zoneName('add', 1),
+    );
     await expect.poll(() => saves.length).toBe(1);
     expect(saves[0]).toBe((await stepIdsOf(page, 'cleanup', 'cleanup.binarize'))[0]);
     await settled();
@@ -278,9 +315,11 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
 
   await test.step('the brush paints a stroke over the page, which is saved with its mask and runs the stage again', async () => {
     await barSteps.nth(ERASER_INDEX).click();
-    await expect(layer).toHaveAttribute('aria-label', 'Eraser brush');
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.brush.name);
     await expect(layer).toHaveAttribute('data-strokes', '0');
-    await expect(page.getByTestId('brush-size')).toContainText('% of the page width');
+    await expect(page.getByTestId('brush-size')).toContainText(
+      withAnyNumber(MESSAGES.editors.brush.sizeValue),
+    );
     // The canvas swaps to the picture of the step after the editor opens, and the editor is mounted again with it
     await waitForStepPicture(page, RUN_TIMEOUT_MS);
     await snap(page, 'cleanup-despeckled');

@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openImportStage,
@@ -10,6 +11,7 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { pageIds } from './support/page-work';
+import { withAnyText } from './support/texts';
 
 /**
  * The Import stage of a book with files: the list with its counts, the panel of the chosen file, a scan opened large
@@ -17,6 +19,10 @@ import { pageIds } from './support/page-work';
  */
 
 const FILES = 4;
+// The files of the folder the scenario uploads, by the names the writer of the folder gives them
+const FIRST_FILE = 'book/page-01.png';
+const THIRD_FILE = 'book/page-03.png';
+const FILE_NAMES = [FIRST_FILE, 'book/page-02.png', THIRD_FILE, 'book/page-04.png'];
 
 test('the Import stage lists the files, opens their scans and leads on to Order', async ({
   page,
@@ -32,23 +38,20 @@ test('the Import stage lists the files, opens their scans and leads on to Order'
   });
 
   await test.step('the list counts the files and their scans', async () => {
-    await expect(page.getByTestId('files-summary')).toContainText('4 files · 4 scans');
-    await expect(page.getByTestId('source-name')).toHaveText([
-      'book/page-01.png',
-      'book/page-02.png',
-      'book/page-03.png',
-      'book/page-04.png',
-    ]);
+    await expect(page.getByTestId('files-summary')).toContainText(
+      withAnyText((size) => MESSAGES.import.files.summary(FILES, FILES, size)),
+    );
+    await expect(page.getByTestId('source-name')).toHaveText(FILE_NAMES);
   });
 
   await test.step('the first file is chosen, and its panel states what it is', async () => {
     const panel = page.getByTestId('stage-panel');
     await expect(page.getByTestId('source-row').first()).toHaveAttribute('aria-pressed', 'true');
-    await expect(panel).toContainText('book/page-01.png');
-    await expect(panel).toContainText('PNG image');
-    await expect(panel).toContainText('Imported');
+    await expect(panel).toContainText(FIRST_FILE);
+    await expect(panel).toContainText(MESSAGES.import.files.kinds.png);
+    await expect(panel).toContainText(MESSAGES.import.panel.imported);
     await expect(page.getByTestId('file-pages')).toContainText(
-      'Its 1 scan became page 1 of the book.',
+      MESSAGES.import.panel.becamePages(1, 1, '1'),
     );
     await expect(page.getByTestId('scan-tile')).toHaveCount(1);
   });
@@ -56,11 +59,11 @@ test('the Import stage lists the files, opens their scans and leads on to Order'
   await test.step('choosing a file is in the address and survives a reload', async () => {
     await page.getByTestId('source-row').nth(2).click();
     await expect(page).toHaveURL(/[?&]source=/);
-    await expect(page.getByTestId('stage-panel')).toContainText('book/page-03.png');
+    await expect(page.getByTestId('stage-panel')).toContainText(THIRD_FILE);
 
     await page.reload();
     await expect(page.getByTestId('source-row').nth(2)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('stage-panel')).toContainText('book/page-03.png');
+    await expect(page.getByTestId('stage-panel')).toContainText(THIRD_FILE);
   });
 
   await test.step('a scan opens large on the canvas and the way back keeps the file', async () => {
@@ -68,9 +71,9 @@ test('the Import stage lists the files, opens their scans and leads on to Order'
     await expect(page).toHaveURL(/[?&]scan=/);
     await expect(page.getByTestId('scan-viewer')).toBeVisible();
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(page.getByTestId('scan-caption')).toHaveText('Scan 1 of 1');
+    await expect(page.getByTestId('scan-caption')).toHaveText(MESSAGES.import.viewer.caption(1, 1));
     // The panel of the file stays beside the large scan
-    await expect(page.getByTestId('stage-panel')).toContainText('book/page-03.png');
+    await expect(page.getByTestId('stage-panel')).toContainText(THIRD_FILE);
 
     await page.getByTestId('scan-back').click();
     await expect(page).not.toHaveURL(/[?&]scan=/);
@@ -82,31 +85,35 @@ test('the Import stage lists the files, opens their scans and leads on to Order'
     const sourceId = new URL(page.url()).searchParams.get('source');
     expect(sourceId).not.toBeNull();
 
-    await page.getByRole('link', { name: 'Show its pages in Order' }).click();
+    await page.getByRole('link', { name: MESSAGES.import.panel.showInOrder }).click();
     await expect(page).toHaveURL(new RegExp(`/stages/page-order\\?source=${sourceId}$`));
-    await expect(page.getByTestId('stage-title')).toHaveText('Order');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names['page-order']);
 
     await page.goto(importPath);
     await openImportStage(page);
     await page.getByTestId('source-row').nth(1).click();
-    await page.getByRole('link', { name: 'Put its pages somewhere else…' }).click();
+    await page.getByRole('link', { name: MESSAGES.import.panel.moveElsewhere }).click();
     await expect(page).toHaveURL(/\/stages\/page-order\?source=/);
   });
 
   await test.step('a file is deleted only after the question, which says what becomes of its pages', async () => {
     await openImportStage(page);
     await page.getByTestId('source-row').nth(3).click();
-    await page.getByRole('button', { name: 'Delete this file…' }).click();
+    await page.getByRole('button', { name: MESSAGES.book.sources.remove }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText('The pages cut from it stay in the book with their images');
+    await expect(dialog).toContainText(
+      withAnyText((name) => MESSAGES.book.sources.removeDescription(name, 1)),
+    );
 
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: MESSAGES.common.cancel }).click();
     await expect(page.getByTestId('source-name')).toHaveCount(FILES);
 
-    await page.getByRole('button', { name: 'Delete this file…' }).click();
-    await page.getByRole('button', { name: 'Delete file' }).click();
+    await page.getByRole('button', { name: MESSAGES.book.sources.remove }).click();
+    await page.getByRole('button', { name: MESSAGES.book.sources.removeSubmit }).click();
     await expect(page.getByTestId('source-name')).toHaveCount(FILES - 1);
-    await expect(page.getByTestId('files-summary')).toContainText('3 files · 3 scans');
+    await expect(page.getByTestId('files-summary')).toContainText(
+      withAnyText((size) => MESSAGES.import.files.summary(FILES - 1, FILES - 1, size)),
+    );
     // The pages cut from the file stay in the book
     expect(await pageIds(page)).toHaveLength(FILES);
   });

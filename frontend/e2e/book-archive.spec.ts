@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -37,7 +38,9 @@ test('a downloaded book is imported by another account and opens where it was le
     await page.goto(`/books/${bookId}/stages/geometry`);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     await page.getByTestId('strip-page').nth(2).click();
-    await expect(page.getByTestId('canvas-caption')).toContainText('3 of 6');
+    await expect(page.getByTestId('canvas-caption')).toContainText(
+      MESSAGES.viewer.caption('', 3, PAGES),
+    );
     await expect
       .poll(async () => (await readPlace(page, bookId)).place)
       .toMatchObject({ mode: 'workspace', stage: 'geometry' });
@@ -45,7 +48,7 @@ test('a downloaded book is imported by another account and opens where it was le
 
   await test.step('the book is downloaded from its About tab as one archive named after it', async () => {
     await page.goto(`/books/${bookId}/about`);
-    const link = page.getByRole('link', { name: 'Download the book' });
+    const link = page.getByRole('link', { name: MESSAGES.about.download });
     await expect(link).toBeVisible();
     await snap(page, 'book-archive-download');
     const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
@@ -58,8 +61,8 @@ test('a downloaded book is imported by another account and opens where it was le
     const other = await browser.newContext();
     const reader = await other.newPage();
     await registerAndSignIn(reader);
-    await expect(reader.getByRole('heading', { name: 'Your books' })).toBeVisible();
-    await expect(reader.getByRole('button', { name: 'Import a book' })).toBeVisible();
+    await expect(reader.getByRole('heading', { name: MESSAGES.books.title })).toBeVisible();
+    await expect(reader.getByRole('button', { name: MESSAGES.books.import.open })).toBeVisible();
     await snap(reader, 'book-archive-import');
     // Every picture of the copy is asked for at the address of the copy, which the pyramids of the archive never name
     const failed: string[] = [];
@@ -77,7 +80,7 @@ test('a downloaded book is imported by another account and opens where it was le
       (response) =>
         response.url().endsWith('/api/v1/books/archive') && response.request().method() === 'POST',
     );
-    await reader.getByLabel('Archive of a book').setInputFiles(archive);
+    await reader.getByLabel(MESSAGES.books.import.label).setInputFiles(archive);
     const answeredId: unknown = await (await imported).json();
 
     await expect(reader).toHaveURL(/\/stages\/geometry/);
@@ -85,13 +88,17 @@ test('a downloaded book is imported by another account and opens where it was le
     expect(copyId).not.toBe(bookId);
     expect(copyId).toBe(answeredId);
     await expect(reader.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(reader.getByTestId('canvas-caption')).toContainText('3 of 6');
+    await expect(reader.getByTestId('canvas-caption')).toContainText(
+      MESSAGES.viewer.caption('', 3, PAGES),
+    );
     await expect(reader.getByTestId('strip-page').nth(2).locator('img')).toBeVisible();
     await tile;
     expect(failed).toEqual([]);
     await snap(reader, 'book-archive-imported');
 
-    await reader.getByRole('link', { name: 'Library', exact: true }).click();
+    await reader
+      .getByRole('link', { name: MESSAGES.workspace.header.library, exact: true })
+      .click();
     await expect(reader.getByTestId('book-card')).toHaveCount(1);
     await expect(reader.getByTestId('book-card')).toContainText(title);
     await other.close();

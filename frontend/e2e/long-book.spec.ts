@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   addPlaceholderPages,
   createBook,
@@ -14,6 +15,7 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
+import { withAnyNumber } from './support/texts';
 
 /**
  * A long book and a long job: the strip of a book of a thousand pages keeps only the pages in sight in the document
@@ -27,6 +29,7 @@ import { TEXT_GEOMETRY } from './support/geometry';
 const LONG_BOOK_PAGES = 1000;
 // Far more than a strip shows at once, and far fewer than the book has
 const MOST_TILES_IN_DOCUMENT = 40;
+const FIRST_POSITION = 1;
 const SCROLL_STEPS = 10;
 const LONG_BOOK_TIMEOUT_MS = 180_000;
 // Enough files that their import is still running when the reader reaches the Stop button
@@ -38,6 +41,7 @@ const RELOADED_RUN_PAGES = 12;
 const MEASUREMENT_STEPS =
   TEXT_GEOMETRY.findIndex((step) => step.processor === 'geometry.normalize') + 1;
 const RELOADED_RUN_TASKS = RELOADED_RUN_PAGES * (MEASUREMENT_STEPS + TEXT_GEOMETRY.length);
+const geometryRun = MESSAGES.activity.stageRun(MESSAGES.stages.names.geometry);
 
 test('the strip of a book of a thousand pages keeps only the pages in sight', async ({ page }) => {
   test.setTimeout(LONG_BOOK_TIMEOUT_MS);
@@ -52,7 +56,7 @@ test('the strip of a book of a thousand pages keeps only the pages in sight', as
 
   await test.step('the strip of a stage lists the whole book and draws only its start', async () => {
     await expect(page.getByTestId('stage-screen')).toHaveAttribute('data-stage', 'geometry');
-    await expect(tiles.first()).toContainText('1');
+    await expect(tiles.first()).toContainText(String(FIRST_POSITION));
     expect(await tiles.count()).toBeLessThanOrEqual(MOST_TILES_IN_DOCUMENT);
     await snap(page, 'strip-first-page');
   });
@@ -74,7 +78,10 @@ test('the activity of a book stops an import that is still running', async ({ pa
   test.setTimeout(LONG_BOOK_TIMEOUT_MS);
   const folder = await writePagesFolder(STOPPED_IMPORT_FILES);
   const chip = page.getByTestId('activity-chip');
-  const importJob = page.getByTestId('activity-job').filter({ hasText: 'Import' }).first();
+  const importJob = page
+    .getByTestId('activity-job')
+    .filter({ hasText: MESSAGES.activity.kinds['import-source'] })
+    .first();
 
   try {
     await test.step('a large folder starts an import that the chip shows with its progress', async () => {
@@ -83,12 +90,12 @@ test('the activity of a book stops an import that is still running', async ({ pa
       await openImportStage(page);
       await page.getByTestId('folder-input').setInputFiles(folder);
       await expect(chip).toHaveAttribute('data-busy', 'true', { timeout: LONG_BOOK_TIMEOUT_MS });
-      await expect(chip).toContainText('Import');
+      await expect(chip).toContainText(MESSAGES.activity.kinds['import-source']);
     });
 
     await test.step('Stop in the list of jobs cancels the import', async () => {
       await chip.click();
-      await importJob.getByRole('button', { name: 'Stop' }).click();
+      await importJob.getByRole('button', { name: MESSAGES.activity.stop }).click();
       await expect(importJob).toHaveAttribute('data-state', 'cancelled');
       await expect(chip).toHaveAttribute('data-busy', 'false');
     });
@@ -108,7 +115,10 @@ test('a reload of the page in the middle of a run shows the same run, which goes
   test.setTimeout(LONG_BOOK_TIMEOUT_MS);
   const folder = await writePagesFolder(RELOADED_RUN_PAGES);
   const chip = page.getByTestId('activity-chip');
-  const runJob = page.getByTestId('activity-job').filter({ hasText: 'Geometry' }).first();
+  const runJob = page
+    .getByTestId('activity-job')
+    .filter({ hasText: MESSAGES.stages.names.geometry })
+    .first();
 
   try {
     await test.step('a run of Geometry over the whole book starts, and the chip shows it', async () => {
@@ -118,7 +128,7 @@ test('a reload of the page in the middle of a run shows the same run, which goes
       const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
       await page.goto(`${bookPath}/stages/geometry`);
       // The strip keeps only the pages in sight, so the stage is told open by its title and not by its pages
-      await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+      await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
       // The editor of the step opens with a preview of its own, which is over before the run is asked for
       await waitForIdleJobs(page, openBookId(page));
       await page.getByTestId('run-menu').click();
@@ -126,14 +136,18 @@ test('a reload of the page in the middle of a run shows the same run, which goes
       await page.keyboard.press('Escape');
       await page.getByTestId('run-start').click();
       await expect(chip).toHaveAttribute('data-busy', 'true');
-      await expect(chip).toContainText('Geometry');
+      await expect(chip).toContainText(MESSAGES.stages.names.geometry);
     });
 
     await test.step('the chip alone counts the tasks of the run, and the foot of the panel names the run', async () => {
-      await expect(chip).toContainText(new RegExp(`Geometry run · \\d+ of ${RELOADED_RUN_TASKS}`));
+      await expect(chip).toContainText(
+        withAnyNumber((done) =>
+          MESSAGES.activity.chip(geometryRun, { done, total: RELOADED_RUN_TASKS }),
+        ),
+      );
       const held = page.getByTestId('run-held');
-      await expect(held).toContainText('Geometry run is still going');
-      await expect(held).not.toContainText(` of ${RELOADED_RUN_TASKS}`);
+      // The foot names the run and no count, which the chip alone shows
+      await expect(held).toHaveText(MESSAGES.processing.footer.busy(geometryRun));
       await expect(page.getByTestId('run-start')).toBeDisabled();
     });
 

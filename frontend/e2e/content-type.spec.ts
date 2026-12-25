@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -27,6 +28,8 @@ const TEXT_POSITION = 0;
 const COLOUR_POSITION = 1;
 const BW_POSITION = 2;
 const LAST_POSITION = 3;
+// The pages that the scenario selects in the grid at once
+const SELECTED_PAGES = 2;
 
 // Tall enough for the pictures of the key states to show the marks of the strip and the section of the panel
 test.use({ viewport: { width: 1280, height: 1000 } });
@@ -71,16 +74,23 @@ test('the program finds what each page shows, the strip marks it, and the select
   await test.step('the strip of the Geometry stage marks each page with what it shows', async () => {
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(marks).toHaveCount(PAGES);
     await expect(marks.nth(TEXT_POSITION)).toHaveAttribute('data-content', 'text');
     await expect(marks.nth(COLOUR_POSITION)).toHaveAttribute('data-content', 'color-picture');
     await expect(marks.nth(BW_POSITION)).toHaveAttribute('data-content', 'bw-picture');
-    await expect(marks.nth(COLOUR_POSITION)).toContainText('Colour');
-    await expect(marks.nth(BW_POSITION)).toContainText('B/W');
+    await expect(marks.nth(COLOUR_POSITION)).toContainText(
+      MESSAGES.workspace.strip.content.short['color-picture'],
+    );
+    await expect(marks.nth(BW_POSITION)).toContainText(
+      MESSAGES.workspace.strip.content.short['bw-picture'],
+    );
     await expect(marks.nth(BW_POSITION)).toHaveAttribute(
       'title',
-      'Black-and-white picture · Found by the program',
+      MESSAGES.workspace.strip.content.mark(
+        MESSAGES.pages.contentTypes['bw-picture'],
+        MESSAGES.pages.contentSources.detected,
+      ),
     );
     await snap(page, 'content-type-marks-in-the-strip');
   });
@@ -99,7 +109,7 @@ test('the program finds what each page shows, the strip marks it, and the select
     // The selection stays as the strip comes back, and the menu of the canvas toolbar reaches the selected pages
     await selectPagesInGrid(page, [COLOUR_POSITION, BW_POSITION]);
     await menu.click();
-    await expect(selectedScope).toContainText('2');
+    await expect(selectedScope).toContainText(String(SELECTED_PAGES));
     await selectedScope.click();
     await expect(selectedScope).toHaveAttribute('aria-checked', 'true');
     await snap(page, 'content-type-two-pages-selected');
@@ -133,7 +143,7 @@ test('the program finds what each page shows, the strip marks it, and the select
     await expect(pencil(TEXT_POSITION)).toHaveCount(0);
     await expect(pencil(LAST_POSITION)).toHaveCount(0);
     await menu.click();
-    await expect(selectedScope).toContainText('2');
+    await expect(selectedScope).toContainText(String(SELECTED_PAGES));
     await selectedScope.click();
     await page.getByTestId('content-type-color-picture').click();
     await expect
@@ -147,7 +157,7 @@ test('the program finds what each page shows, the strip marks it, and the select
     for (const position of [TEXT_POSITION, LAST_POSITION]) {
       await expect(marks.nth(position)).toHaveAttribute('data-content', 'color-picture');
       await expect(pencil(position)).toBeVisible();
-      await expect(tiles.nth(position)).toContainText('Out of date');
+      await expect(tiles.nth(position)).toContainText(MESSAGES.stages.pageStatus.stale);
     }
     // The pages that were not changed have no pencil
     await expect(pencil(COLOUR_POSITION)).toHaveCount(0);
@@ -175,7 +185,7 @@ test('the program finds what each page shows, the strip marks it, and the select
   await test.step('a single open page is changed without a selection', async () => {
     await page.getByTestId('strip-view-switch').click();
     await expect(page).toHaveURL(/view=grid/);
-    await page.getByRole('button', { name: 'Clear the selection' }).click();
+    await page.getByRole('button', { name: MESSAGES.workspace.grid.clear }).click();
     await page.getByTestId('strip-page').nth(LAST_POSITION).dblclick();
     await expect(page).not.toHaveURL(/view=grid/);
     await expect(menu).toHaveAttribute('data-content', 'text');

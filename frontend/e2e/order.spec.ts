@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openLibrary,
@@ -10,6 +11,7 @@ import {
 } from './support/account';
 import { liftWithKeyboard } from './support/drag';
 import { test } from './support/fixtures';
+import { withAnyText } from './support/texts';
 
 /**
  * The Order stage: a grid of the pages of the book that is selected with the click, Shift and Ctrl, rearranged by
@@ -20,6 +22,12 @@ import { test } from './support/fixtures';
 const PAGES = 6;
 const SCENARIO_TIMEOUT_MS = 180_000;
 const SAME_PLACE = 5;
+// The numbers that numbering from 10 gives the pages, and the reason the server gives for a move it refused
+const NEW_NUMBERS = ['10', '11', '12', '13', '14'];
+const TAKEN = 'Another move took that place first.';
+const tileTexts = MESSAGES.order.tile;
+const panelTexts = MESSAGES.order.panel;
+const dragTexts = MESSAGES.order.drag;
 
 /** The ids of the tiles of the grid in the order they stand, which is the order of the book. */
 async function tileIds(page: Page): Promise<string[]> {
@@ -53,11 +61,7 @@ async function settled(page: Page): Promise<void> {
  * over itself, which is no place. Then the page sets the key listeners of the drag before the next key.
  */
 async function pickUp(page: Page): Promise<void> {
-  await liftWithKeyboard(
-    page,
-    page.locator('[aria-live="assertive"]'),
-    'Over the pages being moved, which is no place.',
-  );
+  await liftWithKeyboard(page, page.locator('[aria-live="assertive"]'), dragTexts.overSelf);
 }
 
 /**
@@ -85,9 +89,11 @@ async function openBook(page: Page, title: string): Promise<string> {
 /** Write the printed number of one page from the panel, which saves when the field is left. */
 async function labelPage(page: Page, id: string, label: string): Promise<void> {
   await tile(page, id).click();
-  await page.getByLabel('Printed number').fill(label);
-  await page.getByLabel('Printed number').blur();
-  await expect(tile(page, id)).toContainText(label === '' ? 'no number' : `p. ${label}`);
+  await page.getByLabel(MESSAGES.order.panel.label).fill(label);
+  await page.getByLabel(MESSAGES.order.panel.label).blur();
+  await expect(tile(page, id)).toContainText(
+    label === '' ? MESSAGES.order.tile.noNumber : MESSAGES.order.tile.printed(label),
+  );
 }
 
 test('a reader selects, shows and drags the pages of a book', async ({ page }) => {
@@ -99,11 +105,11 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
 
   await test.step('the grid shows every page with its place in the book', async () => {
     ids = await tileIds(page);
-    await expect(page.getByTestId('stage-title')).toHaveText('Order');
-    await expect(tiles.nth(0)).toContainText('#1');
-    await expect(tiles.nth(5)).toContainText('#6');
-    await expect(tiles.nth(0)).toContainText('no number');
-    await expect(tiles.nth(0)).toContainText('Text');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names['page-order']);
+    await expect(tiles.nth(0)).toContainText(tileTexts.position(1));
+    await expect(tiles.nth(5)).toContainText(tileTexts.position(PAGES));
+    await expect(tiles.nth(0)).toContainText(MESSAGES.order.tile.noNumber);
+    await expect(tiles.nth(0)).toContainText(MESSAGES.pages.kinds.text);
   });
 
   await test.step('the size slider changes the size of the tiles', async () => {
@@ -117,22 +123,24 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
   await test.step('a click selects a page, Shift a range and Ctrl one more', async () => {
     await tiles.nth(1).click();
     await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true');
-    await expect(selected).toContainText('1 page selected');
+    await expect(selected).toContainText(withAnyText((range) => panelTexts.selected(1, range)));
 
     await tiles.nth(3).click({ modifiers: ['Shift'] });
-    await expect(selected).toContainText('3 pages selected');
-    await expect(selected).toContainText('#2–#4');
+    await expect(selected).toContainText(withAnyText((range) => panelTexts.selected(3, range)));
+    await expect(selected).toContainText(
+      panelTexts.range(tileTexts.position(2), tileTexts.position(4)),
+    );
 
     await tiles.nth(5).click({ modifiers: ['ControlOrMeta'] });
-    await expect(selected).toContainText('4 pages selected');
+    await expect(selected).toContainText(withAnyText((range) => panelTexts.selected(4, range)));
 
-    await page.getByRole('button', { name: 'Clear the selection' }).click();
+    await page.getByRole('button', { name: MESSAGES.workspace.grid.clear }).click();
     await expect(page.getByTestId('selection-panel')).toHaveCount(0);
     await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'false');
   });
 
   await test.step('spreads keep the cover alone on the right and pair the pages after it', async () => {
-    await page.getByRole('button', { name: 'Spreads' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.spreads }).click();
     await expect(page).toHaveURL(/view=spread/);
     const groups = page.getByTestId('order-group');
     await expect(groups).toHaveCount(4);
@@ -143,7 +151,7 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
 
     await page.reload();
     await expect(page.getByTestId('order-group')).toHaveCount(4);
-    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.pages, exact: true }).click();
     await expect(page).not.toHaveURL(/view=spread/);
     await expect(page.getByTestId('order-group')).toHaveCount(PAGES);
   });
@@ -151,8 +159,8 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
   await test.step('the keyboard picks a page up, moves it and drops it', async () => {
     await tiles.nth(0).focus();
     await pickUp(page);
-    await arrowRight(page, 'Over #2.');
-    await arrowRight(page, 'Over #3.');
+    await arrowRight(page, dragTexts.over(tileTexts.position(2)));
+    await arrowRight(page, dragTexts.over(tileTexts.position(3)));
     await page.keyboard.press('Space');
     await expect
       .poll(() => tileIds(page))
@@ -165,21 +173,21 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
     // The book reads 1 2 0 3 4 5, so the group of the first two tiles is ids 1 and 2
     await tiles.nth(0).click();
     await tiles.nth(1).click({ modifiers: ['ControlOrMeta'] });
-    await expect(selected).toContainText('2 pages selected');
+    await expect(selected).toContainText(withAnyText((range) => panelTexts.selected(2, range)));
 
     await tiles.nth(0).focus();
     await pickUp(page);
-    await expect(page.getByTestId('drag-count')).toHaveText('2 pages');
+    await expect(page.getByTestId('drag-count')).toHaveText(MESSAGES.order.drag.stack(2));
     // The second tile is one of the carried pages, which is no place to drop on, and the keyboard says so
-    await arrowRight(page, 'Over the pages being moved, which is no place.');
-    await arrowRight(page, 'Over #3.');
-    await arrowRight(page, 'Over #4.');
+    await arrowRight(page, dragTexts.overSelf);
+    await arrowRight(page, dragTexts.over(tileTexts.position(3)));
+    await arrowRight(page, dragTexts.over(tileTexts.position(4)));
     await page.keyboard.press('Space');
     // The group of ids 1 and 2 lands after the page it was dropped on, and keeps its order
     await expect
       .poll(() => tileIds(page))
       .toEqual([ids[0], ids[3], ids[1], ids[2], ids[4], ids[5]]);
-    await page.getByRole('button', { name: 'Clear the selection' }).click();
+    await page.getByRole('button', { name: MESSAGES.workspace.grid.clear }).click();
   });
 
   await test.step('a drag with the mouse draws the bar and moves the page', async () => {
@@ -217,21 +225,20 @@ test('a reader selects, shows and drags the pages of a book', async ({ page }) =
           type: 'about:blank',
           title: 'Conflict',
           status: 409,
-          detail: 'Another move took that place first.',
+          detail: TAKEN,
         }),
       }),
     );
     await tiles.nth(0).focus();
     await pickUp(page);
-    await arrowRight(page, 'Over #2.');
+    await arrowRight(page, dragTexts.over(tileTexts.position(2)));
     await page.keyboard.press('Space');
 
     const failure = page.getByTestId('move-error');
-    await expect(failure).toContainText('Nothing was changed');
-    await expect(failure).toContainText('Another move took that place first.');
+    await expect(failure).toContainText(MESSAGES.pages.conflict(TAKEN));
     await expect.poll(() => tileIds(page)).toEqual(before);
     await page.unroute('**/api/v1/books/*/pages/move');
-    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.grid.dismiss }).click();
     await expect(failure).toHaveCount(0);
   });
 
@@ -251,49 +258,53 @@ test('a reader numbers pages with a preview and finds the pages that are missing
 
   await test.step('a plate keeps its place and takes no number', async () => {
     await tile(page, ids[1] ?? '').click();
-    await page.getByLabel('What these pages are').selectOption('plate');
-    await expect(tile(page, ids[1] ?? '')).toContainText('Plate');
+    await page.getByLabel(MESSAGES.order.panel.kind).selectOption('plate');
+    await expect(tile(page, ids[1] ?? '')).toContainText(MESSAGES.pages.kinds.plate);
   });
 
   await test.step('the preview shows the new numbers in blue and saves nothing', async () => {
-    await page.getByRole('button', { name: 'Number pages' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.numbering.title }).click();
     await expect(panel).toBeVisible();
-    await page.getByLabel('From', { exact: true }).selectOption(firstId);
-    await page.getByLabel('To', { exact: true }).selectOption(lastId);
-    await page.getByLabel('First number').fill('10');
+    await page.getByLabel(MESSAGES.order.numbering.first, { exact: true }).selectOption(firstId);
+    await page.getByLabel(MESSAGES.order.numbering.last, { exact: true }).selectOption(lastId);
+    await page.getByLabel(MESSAGES.order.numbering.start).fill('10');
 
-    await expect(page.getByTestId('new-number')).toHaveText(['10', '11', '12', '13', '14']);
+    await expect(page.getByTestId('new-number')).toHaveText(NEW_NUMBERS);
     await expect(page.getByTestId('numbering-counts')).toHaveText(
-      '5 pages get a new number · 1 is skipped',
+      MESSAGES.order.numbering.counts(NEW_NUMBERS.length, 1),
     );
-    await expect(page.getByTestId('numbering-preview-note')).toContainText('Nothing is saved');
+    await expect(page.getByTestId('numbering-preview-note')).toContainText(
+      MESSAGES.order.numbering.preview,
+    );
 
     // Nothing was written: the pages still have no number after a reload
     await page.reload();
     await expect(tiles).toHaveCount(PAGES);
     await expect(page.getByTestId('numbering-panel')).toHaveCount(0);
-    await expect(tiles.nth(0)).toContainText('no number');
+    await expect(tiles.nth(0)).toContainText(MESSAGES.order.tile.noNumber);
   });
 
   let shown: string[] = [];
   await test.step('the numbers that are saved are the numbers that were shown', async () => {
-    await page.getByRole('button', { name: 'Number pages' }).click();
-    await page.getByLabel('From', { exact: true }).selectOption(firstId);
-    await page.getByLabel('First number').fill('10');
+    await page.getByRole('button', { name: MESSAGES.order.numbering.title }).click();
+    await page.getByLabel(MESSAGES.order.numbering.first, { exact: true }).selectOption(firstId);
+    await page.getByLabel(MESSAGES.order.numbering.start).fill('10');
     // Until the server has answered for this number, the grid still shows the numbers of the one before it
     await settled(page);
     await expect(page.getByTestId('new-number')).toHaveCount(5);
     shown = await page.getByTestId('new-number').allTextContents();
 
-    await page.getByRole('button', { name: 'Apply numbers' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.numbering.apply }).click();
     await expect(page.getByTestId('numbering-panel')).toHaveCount(0);
     await expect(page.getByTestId('new-number')).toHaveCount(0);
     // The plate is the second page and keeps no number, and the others carry the numbers that were shown
     const numbered = [0, 2, 3, 4, 5];
     for (const [index, number] of shown.entries()) {
-      await expect(tiles.nth(numbered[index] ?? 0)).toContainText(`p. ${number}`);
+      await expect(tiles.nth(numbered[index] ?? 0)).toContainText(
+        MESSAGES.order.tile.printed(number),
+      );
     }
-    await expect(tiles.nth(1)).toContainText('no number');
+    await expect(tiles.nth(1)).toContainText(MESSAGES.order.tile.noNumber);
   });
 
   await test.step('numbers written by hand leave a jump that shows as a card', async () => {
@@ -304,46 +315,52 @@ test('a reader numbers pages with a preview and finds the pages that are missing
     // The plate of the second page took a number by hand, so every page now has one
     const card = page.getByTestId('gap-card');
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText('p. 3–4 missing?');
-    await expect(card).toContainText('The numbers jump from 2 to 5');
-    await expect(page.getByTestId('places-to-check')).toContainText('1 place to check.');
-    await page.getByRole('button', { name: 'Clear the selection' }).click();
+    await expect(card).toContainText(MESSAGES.order.gap.title('3', '4', 2));
+    await expect(card).toContainText(MESSAGES.order.gap.jump('2', '5'));
+    await expect(page.getByTestId('places-to-check')).toContainText(
+      MESSAGES.order.panel.places.title(1),
+    );
+    await page.getByRole('button', { name: MESSAGES.workspace.grid.clear }).click();
   });
 
   await test.step('numbering straight through would hide the gap, and says so', async () => {
-    await page.getByRole('button', { name: 'Number pages' }).click();
-    await page.getByLabel('From', { exact: true }).selectOption(firstId);
-    await page.getByLabel('To', { exact: true }).selectOption(lastId);
-    await page.getByLabel('First number').fill('1');
+    await page.getByRole('button', { name: MESSAGES.order.numbering.title }).click();
+    await page.getByLabel(MESSAGES.order.numbering.first, { exact: true }).selectOption(firstId);
+    await page.getByLabel(MESSAGES.order.numbering.last, { exact: true }).selectOption(lastId);
+    await page.getByLabel(MESSAGES.order.numbering.start).fill('1');
     // Every kind is counted, so the plate of the second page takes its number too
-    await page.getByRole('checkbox', { name: 'Plate' }).uncheck();
+    await page.getByRole('checkbox', { name: MESSAGES.pages.kinds.plate }).uncheck();
 
     const warning = page.getByTestId('hides-gap');
-    await expect(warning).toContainText('This hides a gap.');
-    await expect(warning).toContainText('The printed numbers jump from 2 to 5');
+    await expect(warning).toContainText(MESSAGES.order.numbering.hides.title);
+    await expect(warning).toContainText(MESSAGES.order.numbering.hides.text('2', '5'));
 
     // Two runs stop the first run before the gap, which leaves the gap where it is
-    await page.getByRole('button', { name: 'Number in two runs' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.numbering.hides.twoRuns }).click();
     await expect(page.getByTestId('hides-gap')).toHaveCount(0);
 
-    await page.getByLabel('To', { exact: true }).selectOption(lastId);
+    await page.getByLabel(MESSAGES.order.numbering.last, { exact: true }).selectOption(lastId);
     await expect(warning).toBeVisible();
     // The warning of the numbering before is still shown until the server has answered for this one
     await settled(page);
     await expect(warning).toBeVisible();
-    await page.getByRole('button', { name: 'Add the missing pages first' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.numbering.hides.addFirst }).click();
     await expect(tiles).toHaveCount(PAGES + 2);
     await expect(page.getByTestId('hides-gap')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: MESSAGES.common.cancel }).click();
   });
 
   await test.step('the pages that were added stand for the missing numbers', async () => {
     await expect(page.getByTestId('gap-card')).toHaveCount(0);
-    await expect(tiles.nth(2)).toContainText('p. 3');
-    await expect(tiles.nth(2)).toContainText('Missing page');
-    await expect(tiles.nth(3)).toContainText('p. 4');
-    await expect(page.getByTestId('places-to-check')).toContainText('2 places to check.');
-    await expect(page.getByTestId('places-to-check')).toContainText('2 pages have no scan yet.');
+    await expect(tiles.nth(2)).toContainText(MESSAGES.order.tile.printed('3'));
+    await expect(tiles.nth(2)).toContainText(MESSAGES.order.tile.missing);
+    await expect(tiles.nth(3)).toContainText(MESSAGES.order.tile.printed('4'));
+    await expect(page.getByTestId('places-to-check')).toContainText(
+      MESSAGES.order.panel.places.title(2),
+    );
+    await expect(page.getByTestId('places-to-check')).toContainText(
+      MESSAGES.order.panel.places.waitingMany(2),
+    );
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });
@@ -357,38 +374,38 @@ test('a reader adds and deletes pages, and follows a link from a file', async ({
 
   await test.step('a blank leaf goes before the selected page', async () => {
     await tile(page, ids[2] ?? '').click();
-    await page.getByRole('button', { name: 'Insert', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Blank leaf before' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.insert, exact: true }).click();
+    await page.getByRole('menuitem', { name: MESSAGES.order.insert.blankBefore }).click();
     await expect(tiles).toHaveCount(PAGES + 1);
     await settled(page);
     const order = await tileIds(page);
     expect(order.slice(0, 2)).toEqual(ids.slice(0, 2));
     expect(order.slice(3)).toEqual(ids.slice(2));
-    await expect(tiles.nth(2)).toContainText('Blank');
+    await expect(tiles.nth(2)).toContainText(MESSAGES.pages.kinds.blank);
   });
 
   await test.step('a missing page goes at the end, and a scan is attached to it', async () => {
-    await page.getByRole('button', { name: 'Insert', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Missing page at the end' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.insert, exact: true }).click();
+    await page.getByRole('menuitem', { name: MESSAGES.order.insert.missingEnd }).click();
     await expect(tiles).toHaveCount(PAGES + 2);
     const missing = tiles.last();
-    await expect(missing).toContainText('Missing page');
+    await expect(missing).toContainText(MESSAGES.order.tile.missing);
     await missing.click();
-    await page.getByRole('button', { name: 'Attach a scan…' }).click();
-    await page.getByRole('button', { name: 'Scan 1', exact: true }).click();
-    await page.getByLabel('Take the scan from the page that shows it now').check();
-    await page.getByRole('button', { name: 'Bind scan' }).click();
+    await page.getByRole('button', { name: MESSAGES.order.panel.attach }).click();
+    await page.getByRole('button', { name: MESSAGES.book.scans.label(1), exact: true }).click();
+    await page.getByLabel(MESSAGES.pages.attach.takeOver).check();
+    await page.getByRole('button', { name: MESSAGES.pages.attach.submit }).click();
     // The page that showed the scan is gone, and the missing page became a page of its own
     await expect(tiles).toHaveCount(PAGES + 1);
-    await expect(page.getByText('Missing page', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(MESSAGES.order.tile.missing, { exact: true })).toHaveCount(0);
   });
 
   await test.step('the selected pages are deleted after the confirmation', async () => {
     await tiles.nth(0).click();
     await tiles.nth(1).click({ modifiers: ['Shift'] });
-    await page.getByRole('button', { name: 'Delete 2 pages…' }).click();
-    await expect(page.getByRole('heading', { name: 'Delete 2 pages?' })).toBeVisible();
-    await page.getByRole('button', { name: 'Delete 2 pages', exact: true }).click();
+    await page.getByRole('button', { name: MESSAGES.order.panel.delete(2) }).click();
+    await expect(page.getByRole('heading', { name: MESSAGES.order.remove.title(2) })).toBeVisible();
+    await page.getByRole('button', { name: MESSAGES.order.remove.submit(2), exact: true }).click();
     await expect(tiles).toHaveCount(PAGES - 1);
   });
 
@@ -400,7 +417,9 @@ test('a reader adds and deletes pages, and follows a link from a file', async ({
     expect(wanted).toBeDefined();
 
     await page.goto(`/books/${bookId}/stages/page-order?source=${wanted?.source_id}`);
-    await expect(page.getByTestId('panel-page')).toContainText('1 page selected');
+    await expect(page.getByTestId('panel-page')).toContainText(
+      withAnyText((range) => panelTexts.selected(1, range)),
+    );
     await expect(tile(page, wanted?.id ?? '')).toHaveAttribute('aria-pressed', 'true');
   });
 

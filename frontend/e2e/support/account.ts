@@ -4,6 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import { DEFAULT_LANDING } from '../../src/features/auth/redirect';
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '../../src/shared/http/csrf';
 import { workerServer } from './env';
@@ -72,30 +73,30 @@ export function confirmationLink(email: string): Promise<string> {
 export async function registerAndSignIn(page: Page): Promise<string> {
   const email = `reader-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
   await page.goto('/register');
-  await page.getByLabel('Email address').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByText('Check your mail')).toBeVisible();
+  await page.getByLabel(MESSAGES.auth.fields.email).fill(email);
+  await page.getByLabel(MESSAGES.auth.fields.password).fill(PASSWORD);
+  await page.getByRole('button', { name: MESSAGES.auth.register.submit }).click();
+  await expect(page.getByText(MESSAGES.auth.register.doneTitle)).toBeVisible();
 
   const link = await confirmationLink(email);
   await page.goto(new URL(link).pathname + new URL(link).search);
-  await expect(page.getByText('Your address is confirmed')).toBeVisible();
+  await expect(page.getByText(MESSAGES.auth.verify.done)).toBeVisible();
 
-  await page.getByRole('link', { name: 'Go to sign in' }).click();
-  await page.getByLabel('Email address').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Your books' })).toBeVisible();
+  await page.getByRole('link', { name: MESSAGES.auth.verify.signIn }).click();
+  await page.getByLabel(MESSAGES.auth.fields.email).fill(email);
+  await page.getByLabel(MESSAGES.auth.fields.password).fill(PASSWORD);
+  await page.getByRole('button', { name: MESSAGES.auth.signIn.submit }).click();
+  await expect(page.getByRole('heading', { name: MESSAGES.books.title })).toBeVisible();
   return email;
 }
 
 /** Sign in with an address that was registered earlier, such as from a second browser of the same reader. */
 export async function signIn(page: Page, email: string): Promise<void> {
   await page.goto('/sign-in');
-  await page.getByLabel('Email address').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Your books' })).toBeVisible();
+  await page.getByLabel(MESSAGES.auth.fields.email).fill(email);
+  await page.getByLabel(MESSAGES.auth.fields.password).fill(PASSWORD);
+  await page.getByRole('button', { name: MESSAGES.auth.signIn.submit }).click();
+  await expect(page.getByRole('heading', { name: MESSAGES.books.title })).toBeVisible();
 }
 
 /**
@@ -106,7 +107,7 @@ export async function signIn(page: Page, email: string): Promise<void> {
  */
 export async function openLibrary(page: Page): Promise<void> {
   await page.goto(DEFAULT_LANDING);
-  await expect(page.getByRole('heading', { name: 'Your books' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: MESSAGES.books.title })).toBeVisible();
 }
 
 /**
@@ -135,9 +136,9 @@ export function uniqueTitle(title: string): string {
  */
 export async function createBook(page: Page, title: string): Promise<string> {
   const unique = uniqueTitle(title);
-  await page.getByRole('button', { name: 'New book' }).click();
-  await page.getByLabel('Title', { exact: true }).fill(unique);
-  await page.getByRole('button', { name: 'Create book' }).click();
+  await page.getByRole('button', { name: MESSAGES.books.create.open }).click();
+  await page.getByLabel(MESSAGES.books.create.titleLabel, { exact: true }).fill(unique);
+  await page.getByRole('button', { name: MESSAGES.books.create.submit }).click();
   await expect(page.getByRole('heading', { name: unique, exact: true })).toBeVisible();
   return unique;
 }
@@ -536,7 +537,7 @@ export async function openImportStage(page: Page): Promise<void> {
   await page.getByTestId('stage-import').click();
   await expect(page).toHaveURL(/\/books\/[^/]+\/stages\/import(\?|$)/);
   await expect(page.getByTestId('stage-screen')).toHaveAttribute('data-stage', 'import');
-  await expect(page.getByTestId('stage-title')).toHaveText('Import');
+  await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.import);
 }
 
 /** Open the Order stage of the open book, which shows its pages as a grid. */

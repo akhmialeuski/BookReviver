@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   addPlaceholderPages,
   createBook,
@@ -32,8 +33,8 @@ const MOST_ZOOM_OUT = 0.9;
 
 /** Open the book from the library by its card, the way a reader comes back to it. */
 async function openFromLibrary(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Library', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Your books' })).toBeVisible();
+  await page.getByRole('link', { name: MESSAGES.workspace.header.library, exact: true }).click();
+  await expect(page.getByRole('heading', { name: MESSAGES.books.title })).toBeVisible();
   await page.getByTestId('book-card').first().click();
 }
 
@@ -67,7 +68,7 @@ test('a reader returns to the stage, the page, the layout and the zoom of a book
     await page.goto(`${book}/stages/geometry`);
     await expect(canvas).toHaveAttribute('data-state', 'ready');
     await page.getByTestId('strip-page').nth(2).click();
-    await expect(caption).toContainText('3 of 6');
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 3, PAGES));
     await page.getByTestId('canvas-spread').click();
     await expect(page).toHaveURL(/view=spread/);
     await expect(canvas).toHaveAttribute('data-state', 'ready');
@@ -78,7 +79,7 @@ test('a reader returns to the stage, the page, the layout and the zoom of a book
     // publishes its zoom when it has stopped moving, which a loaded page can be a moment before
     await expect.poll(() => zoomOf(page)).toBeGreaterThan(0);
     const fitted = await zoomOf(page);
-    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await page.getByRole('button', { name: MESSAGES.viewer.toolbar.zoomOut }).click();
     await expect.poll(() => zoomOf(page)).toBeLessThan(fitted * MOST_ZOOM_OUT);
     zoom = await zoomOf(page);
     address = new URL(page.url()).pathname + new URL(page.url()).search;
@@ -100,8 +101,8 @@ test('a reader returns to the stage, the page, the layout and the zoom of a book
     await openFromLibrary(page);
     await expect(page).toHaveURL(new RegExp(`${address.replace('?', '\\?')}$`));
     await expect(canvas).toHaveAttribute('data-state', 'ready');
-    await expect(caption).toContainText('2 of 6');
-    await expect(caption).toContainText('3 of 6');
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 2, PAGES));
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 3, PAGES));
     await expect(page.getByTestId('strip-filter-check')).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => zoomOf(page)).toBeCloseTo(zoom, 1);
   });
@@ -126,9 +127,9 @@ test('a reader returns to the stage, the page, the layout and the zoom of a book
   });
 
   await test.step('a page turned just before the tab closes is not lost', async () => {
-    await page.getByRole('button', { name: 'Next page' }).click();
-    await expect(caption).toContainText('4 of 6');
-    await expect(caption).toContainText('5 of 6');
+    await page.getByRole('button', { name: MESSAGES.viewer.toolbar.next }).click();
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 4, PAGES));
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 5, PAGES));
     const turned = (await canvas.getAttribute('data-page-ids'))?.split(',')[0] ?? NO_ID;
     expect(turned).not.toBe(NO_ID);
     // Leaving at once is before the pause is over, so only the write on hiding the page can save it
@@ -148,7 +149,7 @@ test('a reader returns to the stage, the page, the layout and the zoom of a book
     await expect(page).not.toHaveURL(new RegExp(`page=${open}`));
     await expect(page.getByTestId('stage-screen')).toBeVisible();
     await expect(canvas).toHaveAttribute('data-state', 'ready');
-    await expect(caption).toContainText('1 of 5');
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 1, PAGES - 1));
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });
@@ -169,13 +170,13 @@ test('a book that was closed in the reading mode opens in it on the same page', 
     bookId = openBookId(page);
     await page.goto(`/books/${bookId}/stages/geometry`);
     await expect(page.getByTestId('stage-screen')).toHaveAttribute('data-stage', 'geometry');
-    await page.getByRole('link', { name: 'Read the book' }).click();
+    await page.getByRole('link', { name: MESSAGES.workspace.header.read }).click();
     // The stage screen has a canvas of the same name, so the caption only the reading mode has says it has come up
-    await expect(caption).toContainText('1 of 6');
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 1, PAGES));
     await expect(canvas).toHaveAttribute('data-state', 'ready');
     for (const position of [2, 3, 4]) {
-      await page.getByRole('button', { name: 'Next page' }).click();
-      await expect(caption).toContainText(`${position} of 6`);
+      await page.getByRole('button', { name: MESSAGES.viewer.toolbar.next }).click();
+      await expect(caption).toContainText(MESSAGES.viewer.caption('', position, PAGES));
     }
     await expect
       .poll(async () => (await readPlace(page, bookId)).place)
@@ -183,23 +184,23 @@ test('a book that was closed in the reading mode opens in it on the same page', 
   });
 
   await test.step('the book opens from the library in the reading mode on that page', async () => {
-    await page.getByRole('link', { name: 'Back to the book' }).click();
+    await page.getByRole('link', { name: MESSAGES.viewer.back }).click();
     await expect(page).toHaveURL(/\/stages\/geometry/);
-    await page.getByRole('link', { name: 'Read the book' }).click();
-    await expect(caption).toContainText('1 of 6');
-    await page.getByRole('button', { name: 'Last page' }).click();
-    await expect(caption).toContainText('6 of 6');
+    await page.getByRole('link', { name: MESSAGES.workspace.header.read }).click();
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 1, PAGES));
+    await page.getByRole('button', { name: MESSAGES.viewer.toolbar.last }).click();
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 6, PAGES));
     await expect(canvas).toHaveAttribute('data-state', 'ready');
     const last = (await canvas.getAttribute('data-page-ids')) ?? NO_ID;
     await expect.poll(async () => (await readPlace(page, bookId)).place?.page_id).toBe(last);
     await openFromLibrary(page);
     await expect(page).toHaveURL(new RegExp(`/viewer\\?page=${last}$`));
-    await expect(caption).toContainText('6 of 6');
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 6, PAGES));
     await expect(canvas).toHaveAttribute('data-state', 'ready');
   });
 
   await test.step('the way back from reading leads to the stage the reader came from', async () => {
-    await page.getByRole('link', { name: 'Back to the book' }).click();
+    await page.getByRole('link', { name: MESSAGES.viewer.back }).click();
     await expect(page).toHaveURL(/\/stages\/geometry/);
   });
 
@@ -264,7 +265,7 @@ test('the zoom of the canvas of a processing stage comes back with the book', as
     await expect(canvas).toHaveAttribute('data-state', 'ready');
     await expect.poll(() => zoomOf(page)).toBeGreaterThan(0);
     const fitted = await zoomOf(page);
-    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await page.getByRole('button', { name: MESSAGES.viewer.toolbar.zoomOut }).click();
     await expect.poll(() => zoomOf(page)).toBeLessThan(fitted * MOST_ZOOM_OUT);
     zoom = await zoomOf(page);
     await expect

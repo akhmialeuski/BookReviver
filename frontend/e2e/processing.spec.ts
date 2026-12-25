@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -14,6 +15,7 @@ import {
 import { test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
 import { openTimeline, RESULT_ROWS, runPages } from './support/page-work';
+import { SETTING_TITLES, STEP_TITLES } from './support/steps';
 
 /**
  * The processing workspace on the Geometry stage: the recipe drawn from the schema of its processor, a preview of the
@@ -29,6 +31,9 @@ import { openTimeline, RESULT_ROWS, runPages } from './support/page-work';
 const PAGES = 4;
 const SCENARIO_TIMEOUT_MS = 240_000;
 const RUN_TIMEOUT_MS = 90_000;
+// The keys the plugins give the settings whose titles the form shows in their place
+const SMALLEST_SHEET_KEY = 'min_sheet_fraction';
+const SMALLEST_SPECK_KEY = 'noise_min_area';
 
 test('a reader runs and checks the Geometry stage', async ({ page }) => {
   test.setTimeout(SCENARIO_TIMEOUT_MS);
@@ -48,7 +53,7 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     await uploadFolder(page, folder, PAGES);
     bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
     await expect(canvas).toHaveAttribute('data-state', 'ready');
     // A stage that never ran opens on its last step, whose editor looks at the page by a preview of its own, which the
@@ -59,7 +64,9 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
   });
 
   await test.step('the recipe is drawn from the processor and its schema', async () => {
-    await expect(page.getByTestId('recipe-select')).toContainText('Text');
+    await expect(page.getByTestId('recipe-select')).toContainText(
+      MESSAGES.processing.recipe.kinds.text,
+    );
 
     const barSteps = page.getByTestId('bar-step');
     await expect(barSteps).toHaveCount(TEXT_GEOMETRY.length);
@@ -73,16 +80,18 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     // The settings of a step are in its panel, with the titles of the schema and no name of the code
     await barSteps.nth(0).click();
     await expect(
-      page.getByTestId('panel-settings').getByRole('slider', { name: 'Smallest sheet' }),
+      page
+        .getByTestId('panel-settings')
+        .getByRole('slider', { name: SETTING_TITLES.smallestSheet }),
     ).toBeVisible();
-    await expect(page.getByTestId('stage-panel')).not.toContainText('min_sheet_fraction');
+    await expect(page.getByTestId('stage-panel')).not.toContainText(SMALLEST_SHEET_KEY);
   });
 
   await test.step('the settings of the last step are opened, and a value outside its limits cannot be saved', async () => {
-    await page.getByTestId('bar-step').filter({ hasText: 'Select content' }).click();
-    const speck = page.getByRole('spinbutton', { name: 'Smallest speck' });
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.selectContent }).click();
+    const speck = page.getByRole('spinbutton', { name: SETTING_TITLES.smallestSpeck });
     await expect(speck).toHaveValue('4');
-    await expect(page.getByTestId('stage-panel')).not.toContainText('noise_min_area');
+    await expect(page.getByTestId('stage-panel')).not.toContainText(SMALLEST_SPECK_KEY);
     await speck.fill('99999');
     await expect(speck).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByTestId('recipe-save')).toBeDisabled();
@@ -92,9 +101,12 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
 
   await test.step('a run on all pages goes over every page and the strip follows it', async () => {
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     // Every page has a result now, and the step was unsure of each
     await page.getByTestId('strip-filter-check').click();
     await expect(page).toHaveURL(/filter=check/);
@@ -104,7 +116,7 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
   await test.step('the page before and after is compared by a swipe, side by side and with a key held', async () => {
     // Margins puts the page it reads on a page of the book, so what it reads and what it made differ. The compare is off
     // until the reader asks for one
-    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }).click();
     await expect(canvas).toHaveAttribute('data-mode', 'off');
     await page.getByTestId('compare-menu').click();
     await page.getByTestId('compare-side').click();
@@ -143,23 +155,29 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
   });
 
   await test.step('the Check filter says why under each page and offers the way out on the page', async () => {
-    await expect(page.getByTestId('strip-reason').first()).toContainText('Left as it was');
+    await expect(page.getByTestId('strip-reason').first()).toContainText(
+      MESSAGES.processing.thisPage.left,
+    );
     await expect(page.getByTestId('strip-reason')).toHaveCount(PAGES);
     await page.getByTestId('strip-page').first().click();
-    await expect(page.getByTestId('this-page-review')).toContainText('Left as it was');
-    await expect(page.getByTestId('this-page-facts')).toContainText('Confidence');
+    await expect(page.getByTestId('this-page-review')).toContainText(
+      MESSAGES.processing.thisPage.left,
+    );
+    await expect(page.getByTestId('this-page-facts')).toContainText(
+      MESSAGES.processing.thisPage.confidence,
+    );
     // The way out is in the step the page was left by: its shape stands on the page, ready to be set by hand
-    await expect(page.getByTestId('strip-reason').first()).toContainText('Perspective');
-    await page.getByTestId('bar-step').filter({ hasText: 'Perspective' }).click();
+    await expect(page.getByTestId('strip-reason').first()).toContainText(STEP_TITLES.perspective);
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.perspective }).click();
     await expect(page.getByTestId('editor-layer')).toHaveAttribute(
       'aria-label',
-      'Corners of the sheet',
+      MESSAGES.editors.quad.name,
     );
   });
 
   await test.step('a changed recipe says how many pages it makes out of date and is saved by the button', async () => {
     // The result of the stage is the page the last step made, so its settings are the ones the history tells apart
-    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }).click();
     // The profile stands at the top of the panel, with no row to save while nothing changed. The recipe is chosen in the
     // bar of the steps while a step is open, so the panel does not draw the same choice again
     await expect(page.getByTestId('panel-bar').getByTestId('profile-button')).toBeVisible();
@@ -174,10 +192,10 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
 
     await page
       .getByTestId('panel-settings')
-      .getByRole('spinbutton', { name: 'Top margin, mm', exact: true })
+      .getByRole('spinbutton', { name: SETTING_TITLES.topMargin, exact: true })
       .fill('12');
     await expect(page.getByTestId('recipe-stale-warning')).toContainText(
-      `${PAGES} pages out of date`,
+      MESSAGES.processing.footer.outOfDate(PAGES),
     );
     await expect(page.getByTestId('panel-bar').getByTestId('recipe-save-bar')).toBeVisible();
     await snap(page, 'recipe-bar-unsaved');
@@ -187,14 +205,17 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
     // The foot of the panel counts the pages the saved recipe made out of date, and its button runs them once the pages
     // out of date are chosen again: the button keeps the pages chosen for the run before, which were all of them
     await expect(page.getByTestId('stale-summary')).toHaveText(
-      `${PAGES} pages out of date · recipe changed`,
+      MESSAGES.processing.footer.outOfDate(PAGES) +
+        MESSAGES.processing.footer.cause(MESSAGES.processing.stale.causes.recipe, null),
     );
     await snap(page, 'stale-recipe');
 
     await page.getByTestId('run-menu').click();
     await page.getByTestId('run-pages-attention').click();
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('run-start')).toContainText(`${PAGES} out-of-date pages`);
+    await expect(page.getByTestId('run-start')).toContainText(
+      MESSAGES.processing.runMenu.onAttention(PAGES, PAGES, 0),
+    );
   });
 
   await test.step('the stale pages are run again and the page keeps the result that was marked good beside the new one', async () => {
@@ -206,9 +227,12 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
       'true',
     );
     await page.getByTestId('run-start').click();
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     await expect(page.locator(RESULT_ROWS)).toHaveCount(2, { timeout: RUN_TIMEOUT_MS });
     await expect(page.locator(RESULT_ROWS).first()).toHaveAttribute('data-current', 'true');
   });
@@ -223,7 +247,9 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
       timeout: RUN_TIMEOUT_MS,
     });
     await expect(entries.first()).toHaveAttribute('data-current', 'false');
-    await expect(entries.nth(1)).toContainText('Top margin, mm 10');
+    await expect(entries.nth(1)).toContainText(
+      MESSAGES.processing.timeline.fact(SETTING_TITLES.topMargin, '10'),
+    );
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });
@@ -244,7 +270,7 @@ test('an imported folder of spreads and single pages is split by itself, and the
     await uploadFolder(page, folder, WIDE_SCANS + 1);
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/page-split`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Split');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names['page-split']);
     // Each wide scan is a left page and a right page, and the tall scan stays one page
     await expect(strip).toHaveCount(WIDE_SCANS * 2 + 1, { timeout: RUN_TIMEOUT_MS });
     await expect(page.getByTestId('split-banner')).toHaveCount(0);
@@ -255,14 +281,18 @@ test('an imported folder of spreads and single pages is split by itself, and the
     await expect(page).toHaveURL(/filter=check/);
     await expect(strip).toHaveCount(WIDE_SCANS * 2);
     await expect(page.getByTestId('strip-reason').first()).toContainText(
-      'Gutter not found for certain',
+      MESSAGES.processing.reasons.unsureGutter(null),
     );
     await strip.first().click();
     await expect(page.getByTestId('this-page-review')).toContainText(
-      'The gutter of this spread was not found for certain',
+      MESSAGES.processing.thisPage.reviewTitle['unsure-gutter'],
     );
-    await expect(page.getByTestId('this-page-facts')).toContainText('Split intoTwo pages');
-    await expect(page.getByTestId('this-page-facts')).toContainText('Slant of the cut');
+    await expect(page.getByTestId('this-page-facts')).toContainText(
+      MESSAGES.processing.thisPage.pages + MESSAGES.processing.split.twoPages,
+    );
+    await expect(page.getByTestId('this-page-facts')).toContainText(
+      MESSAGES.processing.thisPage.slant,
+    );
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });
@@ -277,9 +307,12 @@ test('the choice of one page or two is kept through a run on all pages, and Auto
   const strip = page.getByTestId('strip-page');
   const runAll = async (): Promise<void> => {
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
   };
 
   await test.step('the book is split by the import', async () => {
@@ -293,41 +326,55 @@ test('the choice of one page or two is kept through a run on all pages, and Auto
 
   await test.step('two pages for the tall scan cuts it at once, and a run on all pages keeps it cut', async () => {
     await strip.last().click();
-    await expect(page.getByRole('radio', { name: 'One page' })).toBeChecked();
+    await expect(
+      page.getByRole('radio', { name: MESSAGES.processing.split.onePage }),
+    ).toBeChecked();
     await expect(page.getByTestId('split-automatic')).toBeVisible();
-    await page.getByRole('radio', { name: 'Two pages' }).click();
+    await page.getByRole('radio', { name: MESSAGES.processing.split.twoPages }).click();
     await expect(strip).toHaveCount(total + 1, { timeout: RUN_TIMEOUT_MS });
-    await expect(page.getByTestId('split-chosen')).toHaveText('You chose: Two pages.');
+    await expect(page.getByTestId('split-chosen')).toHaveText(
+      MESSAGES.processing.split.chosen(MESSAGES.processing.split.twoPages),
+    );
 
     await runAll();
     await expect(strip).toHaveCount(total + 1);
-    await expect(page.getByRole('radio', { name: 'Two pages' })).toBeChecked();
+    await expect(
+      page.getByRole('radio', { name: MESSAGES.processing.split.twoPages }),
+    ).toBeChecked();
   });
 
   await test.step('one page for a spread asks first, and a run on all pages keeps the scan whole', async () => {
     await strip.first().click();
-    await expect(page.getByRole('radio', { name: 'Two pages' })).toBeChecked();
-    await page.getByRole('radio', { name: 'One page' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Go back to one page?' });
+    await expect(
+      page.getByRole('radio', { name: MESSAGES.processing.split.twoPages }),
+    ).toBeChecked();
+    await page.getByRole('radio', { name: MESSAGES.processing.split.onePage }).click();
+    const dialog = page.getByRole('dialog', { name: MESSAGES.processing.split.confirmOne.title });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Keep two pages' }).click();
+    await dialog.getByRole('button', { name: MESSAGES.processing.split.cancel }).click();
     await expect(strip).toHaveCount(total + 1);
 
-    await page.getByRole('radio', { name: 'One page' }).click();
+    await page.getByRole('radio', { name: MESSAGES.processing.split.onePage }).click();
     await page.getByTestId('unsplit-confirm').click();
     await expect(strip).toHaveCount(total, { timeout: RUN_TIMEOUT_MS });
 
     await runAll();
     await expect(strip).toHaveCount(total);
-    await expect(page.getByRole('radio', { name: 'One page' })).toBeChecked();
+    await expect(
+      page.getByRole('radio', { name: MESSAGES.processing.split.onePage }),
+    ).toBeChecked();
   });
 
   await test.step('Auto deletes the choice, and the automatic split cuts the spread again', async () => {
-    await expect(page.getByTestId('split-chosen')).toHaveText('You chose: One page.');
+    await expect(page.getByTestId('split-chosen')).toHaveText(
+      MESSAGES.processing.split.chosen(MESSAGES.processing.split.onePage),
+    );
     await page.getByTestId('split-auto').click();
     await expect(strip).toHaveCount(total + 1, { timeout: RUN_TIMEOUT_MS });
     await expect(page.getByTestId('split-automatic')).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Two pages' })).toBeChecked();
+    await expect(
+      page.getByRole('radio', { name: MESSAGES.processing.split.twoPages }),
+    ).toBeChecked();
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });

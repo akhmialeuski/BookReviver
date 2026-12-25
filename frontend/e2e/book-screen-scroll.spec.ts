@@ -14,6 +14,7 @@ import {
 } from './support/account';
 import { test } from './support/fixtures';
 import { openTimeline, pageIds, putSetting } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The book screen never scrolls as a whole: the header and the stage bar stay in the window on every stage, and only
@@ -28,13 +29,13 @@ test.use({ viewport: { width: 1280, height: 720 } });
 const PAGES = 3;
 const SCENARIO_TIMEOUT_MS = 180_000;
 const DESKEW = 'geometry.deskew';
-const DESKEW_TITLE = 'Deskew';
+const DESKEW_TITLE = STEP_TITLES.deskew;
 // Enough changes of the first page for its history to make the panel taller than the window
 const SLANTS_OF_THE_PAGE = [1, 2, 3, 4];
 const WHEEL_PX = 5_000;
 const STAGE_STEPS = [
-  ['geometry', 'Deskew'],
-  ['cleanup', 'Binarization'],
+  ['geometry', STEP_TITLES.deskew],
+  ['cleanup', STEP_TITLES.binarization],
 ] as const;
 // The default panel is a quarter of the window, and the narrowest the divider keeps is well under it
 const NARROWEST_PANEL_PX = 250;

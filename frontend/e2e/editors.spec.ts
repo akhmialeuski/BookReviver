@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -14,6 +15,8 @@ import { test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, pairOf } from './support/layer';
 import { runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
+import { withAnyText } from './support/texts';
 
 /**
  * The page editors on the canvas: the rotation handles of the Geometry stage with its field, its wheel, its undo and its
@@ -41,7 +44,7 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
   const canvas = page.getByTestId('viewer-canvas');
   const layer = page.getByTestId('editor-layer');
   const facts = page.getByTestId('this-page-facts');
-  const angle = page.getByRole('textbox', { name: 'Angle in degrees' });
+  const angle = page.getByRole('textbox', { name: MESSAGES.editors.rotation.angle });
   const saves: string[] = [];
   page.on('request', (request) => {
     if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
@@ -62,9 +65,12 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
 
   await test.step('the editors of the sheet and the frame start from what their step found, so the stage runs first', async () => {
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     // A run on all pages takes the book through Margins twice, once to size the pages by the book, so the summary can
     // read up to date while the job still places the pages
     await waitForIdleJobs(page, openBookId(page));
@@ -74,7 +80,7 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
   });
 
   await test.step('picking the angle opens its editor on the page, with the handle, and the compare stays off until it is asked for', async () => {
-    const deskew = page.getByTestId('bar-step').filter({ hasText: 'Deskew' });
+    const deskew = page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.deskew });
     await deskew.click();
     await expect(deskew).toHaveAttribute('data-open', 'true');
     await expect(layer).toBeVisible();
@@ -87,8 +93,10 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
     await angle.fill('2.5');
     await angle.press('Enter');
     await expect(layer).toHaveAttribute('data-degrees', '2.5');
-    await expect(facts).toContainText('2.5°', { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).toContainText('By hand');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.degrees(2.5), {
+      timeout: RUN_TIMEOUT_MS,
+    });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.manual);
     expect(saves).toHaveLength(1);
     await expect(page.getByTestId('canvas-auto')).toBeEnabled();
   });
@@ -100,7 +108,9 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
     await page.mouse.wheel(0, -WHEEL_NOTCH);
     await page.keyboard.up('Alt');
     await expect(layer).toHaveAttribute('data-degrees', '2.7');
-    await expect(facts).toContainText('2.7°', { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.degrees(2.7), {
+      timeout: RUN_TIMEOUT_MS,
+    });
     expect(saves).toHaveLength(2);
   });
 
@@ -109,28 +119,36 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
     await dragFrom(page, layer, handle, { x: 0, y: -DRAG_PX });
     const turned = Number(await layer.getAttribute('data-degrees'));
     expect(turned).toBeGreaterThan(2.7);
-    await expect(facts).toContainText(`${turned.toFixed(1)}°`, { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.degrees(turned), {
+      timeout: RUN_TIMEOUT_MS,
+    });
   });
 
   await test.step('Ctrl+Z puts back the angle before the drag', async () => {
     await layer.focus();
     await page.keyboard.press('Control+z');
     await expect(layer).toHaveAttribute('data-degrees', '2.7');
-    await expect(facts).toContainText('2.7°', { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.degrees(2.7), {
+      timeout: RUN_TIMEOUT_MS,
+    });
   });
 
   await test.step('Auto deletes the edit and the step finds the result by itself again', async () => {
     await page.getByTestId('canvas-auto').click();
-    await expect(facts).toContainText('Automatic', { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).not.toContainText('By hand');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.automatic, {
+      timeout: RUN_TIMEOUT_MS,
+    });
+    await expect(facts).not.toContainText(MESSAGES.processing.thisPage.manual);
     await expect(page.getByTestId('canvas-auto')).toHaveCount(0);
   });
 
   await test.step('Ctrl+Z after Auto brings the angle back', async () => {
     await layer.focus();
     await page.keyboard.press('Control+z');
-    await expect(facts).toContainText('By hand', { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).toContainText('2.7°');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.manual, {
+      timeout: RUN_TIMEOUT_MS,
+    });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.degrees(2.7));
   });
 
   await rm(path.dirname(folder), { recursive: true, force: true });
@@ -165,13 +183,17 @@ test('a reader moves the split line of the automatic split with the keys and the
     await strip.first().click();
     await expect(layer).toBeVisible();
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(facts).toContainText('Automatic');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.automatic);
     found = (await pairOf(layer, 'data-line-start')).x;
   });
 
   await test.step('the halves are labelled above the scan with the pages they become', async () => {
-    await expect(page.getByTestId('line-label-left')).toContainText('Left · becomes');
-    await expect(page.getByTestId('line-label-right')).toContainText('Right · becomes');
+    await expect(page.getByTestId('line-label-left')).toContainText(
+      withAnyText(MESSAGES.editors.line.left),
+    );
+    await expect(page.getByTestId('line-label-right')).toContainText(
+      withAnyText(MESSAGES.editors.line.right),
+    );
     const label = await page.getByTestId('line-label-left').boundingBox();
     const area = await layer.boundingBox();
     const scanTop = Number(await layer.getAttribute('data-scan-top'));
@@ -188,8 +210,10 @@ test('a reader moves the split line of the automatic split with the keys and the
     }
     const moved = found + NUDGES * NUDGE_SHIFT_PX;
     await expect(layer).toHaveAttribute('data-line-start', new RegExp(`^${moved},`));
-    await expect(facts).toContainText(`${moved} px`, { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).toContainText('By hand');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.pixels(moved), {
+      timeout: RUN_TIMEOUT_MS,
+    });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.manual);
     expect(saves).toHaveLength(1);
   });
 
@@ -197,7 +221,9 @@ test('a reader moves the split line of the automatic split with the keys and the
     await page.keyboard.press('ArrowLeft');
     const moved = found + NUDGES * NUDGE_SHIFT_PX - 1;
     await expect(layer).toHaveAttribute('data-line-start', new RegExp(`^${moved},`));
-    await expect(facts).toContainText(`${moved} px`, { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.pixels(moved), {
+      timeout: RUN_TIMEOUT_MS,
+    });
   });
 
   await test.step('dragging the top end moves the cut and saves when it is let go', async () => {
@@ -215,26 +241,33 @@ test('a reader moves the split line of the automatic split with the keys and the
     await page.keyboard.press('Control+z');
     const back = found + NUDGES * NUDGE_SHIFT_PX - 1;
     await expect(layer).toHaveAttribute('data-line-start', new RegExp(`^${back},`));
-    await expect(facts).toContainText(`${back} px`, { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.pixels(back), {
+      timeout: RUN_TIMEOUT_MS,
+    });
   });
 
   await test.step('a run on all pages keeps the line, so the halves are still cut by it', async () => {
     const back = found + NUDGES * NUDGE_SHIFT_PX - 1;
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     // The Wide filter lists the two halves of each wide scan, and a run does not change that
     await expect(strip).toHaveCount(WIDE_SCANS * 2);
     await expect(layer).toHaveAttribute('data-line-start', new RegExp(`^${back},`));
-    await expect(facts).toContainText(`${back} px`);
-    await expect(facts).toContainText('By hand');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.pixels(back));
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.manual);
   });
 
   await test.step('Auto deletes the line and the cut goes back to the one the step found', async () => {
     await page.getByTestId('canvas-auto').click();
-    await expect(facts).toContainText('Automatic', { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).toContainText(`${found} px`);
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.automatic, {
+      timeout: RUN_TIMEOUT_MS,
+    });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.pixels(found));
     await expect(page.getByTestId('canvas-auto')).toHaveCount(0);
   });
 

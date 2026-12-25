@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -14,6 +15,7 @@ import {
 import { test } from './support/fixtures';
 import { dragFrom, numbersOf, pairOf } from './support/layer';
 import { pageIds, runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The borders of the content on the Select content step: they are only placed. The step records the frame of the content
@@ -152,7 +154,9 @@ test('a border of the content is dragged on Select content without the picture l
     await expect(page.getByTestId('run-held')).toHaveCount(0, {
       timeout: RUN_TIMEOUT_MS,
     });
-    await expect(summary).toContainText('Every page is up to date', { timeout: RUN_TIMEOUT_MS });
+    await expect(summary).toContainText(MESSAGES.processing.footer.allClear, {
+      timeout: RUN_TIMEOUT_MS,
+    });
   };
 
   await test.step('the stage runs on a scan and Select content shows the borders it found', async () => {
@@ -167,9 +171,9 @@ test('a border of the content is dragged on Select content without the picture l
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(1);
-    await page.getByTestId('bar-step').filter({ hasText: 'Select content' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.selectContent }).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
-    await expect(layer).toHaveAttribute('aria-label', 'Frame of the content');
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.rect.name);
     // A run of all pages through the open step makes the step find the frame on the page
     await runPages(page, { throughOpenStep: true });
     await expect(layer).not.toHaveAttribute('data-figure', 'by-hand');
@@ -249,8 +253,8 @@ test('a border of the content is dragged on Select content without the picture l
   });
 
   await test.step('Margins places the box the reader set, and cuts the block out of the whole page', async () => {
-    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
-    await expect(layer).toHaveAttribute('aria-label', 'Content box and margins of the page');
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }).click();
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.margins.name);
     await expect(canvas).toHaveAttribute('data-state', 'ready');
     const placed = await numbersOf(layer, 'data-rect');
     for (const [index, value] of placed.entries()) {

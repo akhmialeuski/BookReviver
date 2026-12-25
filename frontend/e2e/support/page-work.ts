@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '../../src/shared/http/csrf';
 import { openBookId, waitForIdleJobs } from './account';
 
@@ -302,7 +303,9 @@ export async function selectPagesInGrid(page: Page, positions: readonly number[]
   for (const [order, position] of positions.entries()) {
     await tiles.nth(position).click({ modifiers: order === 0 ? [] : ['ControlOrMeta'] });
   }
-  await expect(page.getByTestId('grid-selection')).toHaveText(`${positions.length} pages selected`);
+  await expect(page.getByTestId('grid-selection')).toHaveText(
+    MESSAGES.workspace.grid.selected(positions.length),
+  );
   await page.getByTestId('strip-view-switch').click();
   await expect(page).not.toHaveURL(/view=grid/);
 }

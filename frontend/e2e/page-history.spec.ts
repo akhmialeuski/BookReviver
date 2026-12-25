@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '../src/shared/http/csrf';
 import {
   createBook,
@@ -19,6 +20,8 @@ import {
 import { test } from './support/fixtures';
 import { dragFrom, pairOf } from './support/layer';
 import { CHANGE_ROWS, openTimeline, RESULT_ROWS, runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
+import { withAnyNumber } from './support/texts';
 
 /**
  * The history of a page, a collapsible section at the end of the panel of every stage that lists the changes of the open
@@ -35,7 +38,7 @@ import { CHANGE_ROWS, openTimeline, RESULT_ROWS, runPages } from './support/page
 const PAGES = 2;
 const SCENARIO_TIMEOUT_MS = 240_000;
 const DESKEW = 'geometry.deskew';
-const DESKEW_TITLE = 'Deskew';
+const DESKEW_TITLE = STEP_TITLES.deskew;
 const CROP = 'geometry.crop';
 const FIRST_PAGE = 0;
 const ANGLE_OF_THE_EDIT = 1.5;
@@ -55,6 +58,12 @@ const STEP_ADDRESS = /\/stages\/geometry\/steps\/[0-9a-f-]{36}(\?|$)/;
 const COMMENT = 'The frame found is right.';
 const EVENTS_AFTER_THE_EDIT = 3;
 const EVENTS_AFTER_THE_UNDO = 4;
+// The title the plugin of Deskew gives the setting the scenario changes, which the server sends
+const SLANT_TITLE = 'Largest slant';
+// The mark of a change written out as the server stored it rather than in words
+const RAW_JSON = '{';
+const historyTexts = MESSAGES.workspace.history;
+const timeline = MESSAGES.processing.timeline;
 
 // Tall enough for the pictures of the key states to show the open step with its settings and its history
 test.use({ viewport: { width: 1280, height: 1100 } });
@@ -171,7 +180,7 @@ test('a reader sees what changed on a page, takes the last change back with the 
     await waitForIdleJobs(page, openBookId(page));
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('page-strip').getByTestId('strip-page')).toHaveCount(PAGES);
     await expect(page.getByTestId('bar-step').first()).toBeVisible();
     pageId = await firstPageId(page);
@@ -184,20 +193,20 @@ test('a reader sees what changed on a page, takes the last change back with the 
     await page.getByTestId('bar-step').filter({ hasText: DESKEW_TITLE }).click();
     await expect(step).toBeVisible();
     await expect(history).toBeVisible();
-    await expect(history.getByTestId('page-history-count')).toHaveText('1 event');
+    await expect(history.getByTestId('page-history-count')).toHaveText(historyTexts.count(1));
     await history.getByTestId('page-history-toggle').click();
     // A change reruns the page, and the result it makes joins the timeline whenever the run lands, so the rows read
     // here are the changes alone
     await history.getByTestId('page-history-filter-changes').click();
     await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText('Set by hand');
+    await expect(rows.first()).toContainText(MESSAGES.processing.timeline.layers.hand);
     await slant.getByTestId('value-add').click();
     await page.getByTestId('value-choice-page').click();
     // The value just added opens its field at once
     await expect(slant.getByTestId('value-chip-edit')).toHaveAttribute('aria-expanded', 'true');
     await slant.locator('input[type="number"]').fill(SLANT_OF_THE_PAGE);
     await expect(rows).toHaveCount(CHANGES_WRITTEN);
-    await expect(rows.first()).toContainText('Settings of the page');
+    await expect(rows.first()).toContainText(MESSAGES.processing.timeline.layers.settings);
     await expect(rows.first()).toContainText(SLANT_OF_THE_PAGE);
     await expect(slant.getByTestId('value-chip')).toBeVisible();
     await history.scrollIntoViewIfNeeded();
@@ -207,7 +216,7 @@ test('a reader sees what changed on a page, takes the last change back with the 
   await test.step('the button takes back the newest change, writes the undo and marks the change it took back', async () => {
     await rows.first().getByTestId('page-history-undo-here').click();
     await expect(rows).toHaveCount(ROWS_SHOWN);
-    await expect(rows.nth(0)).toContainText('An undo');
+    await expect(rows.nth(0)).toContainText(MESSAGES.processing.timeline.sources.undo);
     await expect(rows.nth(1)).toHaveAttribute('data-undone', 'true');
     // The value the page was given when it was added is left
     await expect(slant.getByTestId('value-chip')).toContainText(SLANT_OF_THE_RECIPE);
@@ -220,8 +229,8 @@ test('a reader sees what changed on a page, takes the last change back with the 
     await page.keyboard.press('Control+z');
     await expect(slant.getByTestId('value-chip')).toHaveCount(0);
     await page.keyboard.press('Control+z');
-    await expect(rows.first()).toContainText('Set by hand');
-    await expect(rows.first()).toContainText('An undo');
+    await expect(rows.first()).toContainText(MESSAGES.processing.timeline.layers.hand);
+    await expect(rows.first()).toContainText(MESSAGES.processing.timeline.sources.undo);
     await expect(rows).toHaveCount(ROWS_SHOWN);
     await expect(history.getByTestId('page-history-undo-here')).toHaveCount(0);
     const stored = await readHistory(page, pageId, stepId);
@@ -260,7 +269,7 @@ test('a reader reads a long history three changes at a time, undoes back to an o
     await waitForIdleJobs(page, openBookId(page));
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('bar-step').first()).toBeVisible();
     pageId = await firstPageId(page);
     [stepId = ''] = await stepIdsOf(page, 'geometry', DESKEW);
@@ -270,7 +279,7 @@ test('a reader reads a long history three changes at a time, undoes back to an o
     }
     await page.getByTestId('bar-step').filter({ hasText: DESKEW_TITLE }).click();
     await expect(history.getByTestId('page-history-count')).toHaveText(
-      `${SLANTS_OF_THE_PAGE.length} events`,
+      historyTexts.count(SLANTS_OF_THE_PAGE.length),
     );
     await expect(history.getByTestId('page-history-toggle')).toBeEnabled();
     await expect(rows).toHaveCount(0);
@@ -282,7 +291,9 @@ test('a reader reads a long history three changes at a time, undoes back to an o
   await test.step('opened, it lists the newest three, and the button under them loads the one that is left', async () => {
     await history.getByTestId('page-history-toggle').click();
     await expect(rows).toHaveCount(ROWS_SHOWN);
-    await expect(rows.first()).toContainText(`Largest slant: ${SLANTS_OF_THE_PAGE.at(-1)}`);
+    await expect(rows.first()).toContainText(
+      timeline.setting(SLANT_TITLE, String(SLANTS_OF_THE_PAGE.at(-1))),
+    );
     await history.scrollIntoViewIfNeeded();
     await snap(page, 'page-history-three-rows');
     await history.getByTestId('page-history-more').click();
@@ -292,11 +303,11 @@ test('a reader reads a long history three changes at a time, undoes back to an o
 
   await test.step('an undo to an older row asks first, and takes back that change and the ones after it', async () => {
     await rows.nth(THIRD_ROW).getByTestId('page-history-undo-here').click();
-    await expect(dialog).toContainText(`Undo ${CHANGES_TAKEN_BACK} changes?`);
+    await expect(dialog).toContainText(timeline.confirmUndo.title(CHANGES_TAKEN_BACK));
     await dialog.getByTestId('page-history-confirm').click();
     await expect(dialog).toHaveCount(0);
     await expect(history.getByTestId('page-history-count')).toHaveText(
-      `${CHANGES_AFTER_THE_UNDO_BACK} events`,
+      historyTexts.count(CHANGES_AFTER_THE_UNDO_BACK),
     );
     expect(await readSettings(page, pageId)).toEqual([{ max_angle: OLDEST_SLANT }]);
   });
@@ -305,14 +316,14 @@ test('a reader reads a long history three changes at a time, undoes back to an o
     // The undo changed the settings, so the editor of the step asks for a preview of the page, which the clear cancels;
     // the clear is a job of the book, and the section turns grey when the job has deleted the history
     await history.getByTestId('page-history-clear').click();
-    await expect(dialog).toContainText('cannot be undone');
+    await expect(dialog).toContainText(timeline.confirmClear.body);
     await history.scrollIntoViewIfNeeded();
     await snap(page, 'page-history-clear-confirmation');
     await dialog.getByTestId('page-history-confirm').click();
     await expect(dialog).toHaveCount(0);
     await expect(history).toHaveAttribute('aria-disabled', 'true', { timeout: RUN_TIMEOUT_MS });
     await expect(history.getByTestId('page-history-toggle')).toBeDisabled();
-    await expect(history.getByTestId('page-history-reason')).toContainText('Nothing has happened');
+    await expect(history.getByTestId('page-history-reason')).toContainText(timeline.nothingYet);
     await expect(rows).toHaveCount(0);
     expect(await readHistory(page, pageId, stepId)).toEqual([]);
     expect(await readSettings(page, pageId)).toEqual([]);
@@ -361,14 +372,14 @@ test('a reader reads the changes and the results of a step in one timeline that 
     bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(1);
-    await page.getByTestId('bar-step').filter({ hasText: 'Select content' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.selectContent }).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
-    await expect(layer).toHaveAttribute('aria-label', 'Frame of the content');
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.rect.name);
     // The page has no result yet, so the section is grey and says so
     await expect(history).toHaveAttribute('aria-disabled', 'true');
-    await expect(history.getByTestId('page-history-reason')).toContainText('Nothing has happened');
+    await expect(history.getByTestId('page-history-reason')).toContainText(timeline.nothingYet);
     await runPages(page, { throughOpenStep: true });
-    await expect(history.getByTestId('page-history-count')).toHaveText('1 event');
+    await expect(history.getByTestId('page-history-count')).toHaveText(historyTexts.count(1));
     await expect(history).toHaveAttribute('aria-disabled', 'false');
     await expect(history.getByTestId('page-history-toggle')).toHaveAttribute(
       'data-state',
@@ -384,16 +395,21 @@ test('a reader reads the changes and the results of a step in one timeline that 
     await expect(rows).toHaveCount(1);
     await expect(results).toHaveCount(1);
     await expect(changes).toHaveCount(0);
-    await expect(results.first()).toContainText('Result');
-    await expect(results.first()).toContainText('Current');
-    await expect(results.first().getByTestId('page-history-origin')).toHaveText('Made by the step');
+    await expect(results.first()).toContainText(MESSAGES.processing.timeline.chips.result);
+    await expect(results.first()).toContainText(MESSAGES.processing.history.current);
+    await expect(results.first().getByTestId('page-history-origin')).toHaveText(
+      MESSAGES.processing.history.origin.auto,
+    );
     await results.first().getByTestId('result-mark-good').click();
     await expect(results.first().getByTestId('result-mark-good')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     await results.first().getByTestId('result-comment-edit').click();
-    await results.first().getByRole('textbox', { name: 'Comment' }).fill(COMMENT);
+    await results
+      .first()
+      .getByRole('textbox', { name: MESSAGES.processing.history.comment.label })
+      .fill(COMMENT);
     await results.first().getByTestId('result-comment-save').click();
     await expect(results.first().getByTestId('result-comment')).toHaveText(COMMENT);
 
@@ -415,17 +431,19 @@ test('a reader reads the changes and the results of a step in one timeline that 
     await expect(layer).toHaveAttribute('data-figure', 'by-hand', { timeout: RUN_TIMEOUT_MS });
     await settled();
     await expect(history.getByTestId('page-history-count')).toHaveText(
-      `${EVENTS_AFTER_THE_EDIT} events`,
+      historyTexts.count(EVENTS_AFTER_THE_EDIT),
       { timeout: RUN_TIMEOUT_MS },
     );
     await expect(rows).toHaveCount(EVENTS_AFTER_THE_EDIT);
     await expect(rows.nth(0)).toHaveAttribute('data-kind', 'result');
     await expect(rows.nth(1)).toHaveAttribute('data-kind', 'change');
     await expect(rows.nth(2)).toHaveAttribute('data-kind', 'result');
-    await expect(rows.nth(0).getByTestId('page-history-origin')).toHaveText('Set by hand');
-    await expect(rows.nth(1)).toContainText('Set by hand');
-    await expect(rows.nth(1)).toContainText('Frame: left');
-    await expect(rows.nth(1)).not.toContainText('{');
+    await expect(rows.nth(0).getByTestId('page-history-origin')).toHaveText(
+      MESSAGES.processing.timeline.layers.hand,
+    );
+    await expect(rows.nth(1)).toContainText(MESSAGES.processing.timeline.layers.hand);
+    await expect(rows.nth(1)).toContainText(withAnyNumber(timeline.hand.frame));
+    await expect(rows.nth(1)).not.toContainText(RAW_JSON);
     await expect.poll(() => fitsTheWidth(area)).toBe(true);
     await expect.poll(() => fitsTheWidth(history)).toBe(true);
     await history.scrollIntoViewIfNeeded();
@@ -451,13 +469,13 @@ test('a reader reads the changes and the results of a step in one timeline that 
   await test.step('"Undo to here" takes back the change, and the fourth row waits behind "Show 1 more"', async () => {
     await changes.first().getByTestId('page-history-undo-here').click();
     await expect(history.getByTestId('page-history-count')).toHaveText(
-      `${EVENTS_AFTER_THE_UNDO} events`,
+      historyTexts.count(EVENTS_AFTER_THE_UNDO),
     );
     await expect(changes).toHaveCount(2);
-    await expect(changes.first()).toContainText('An undo');
+    await expect(changes.first()).toContainText(MESSAGES.processing.timeline.sources.undo);
     await expect(changes.nth(1)).toHaveAttribute('data-undone', 'true');
     await expect(rows).toHaveCount(EVENTS_AFTER_THE_EDIT);
-    await expect(history.getByTestId('page-history-more')).toHaveText('Show 1 more');
+    await expect(history.getByTestId('page-history-more')).toHaveText(timeline.showMore(1));
     await history.getByTestId('page-history-more').click();
     await expect(rows).toHaveCount(EVENTS_AFTER_THE_UNDO);
     await expect.poll(() => fitsTheWidth(area)).toBe(true);
@@ -471,12 +489,12 @@ test('a reader reads the changes and the results of a step in one timeline that 
     expect(started.ok()).toBe(true);
     await waitForIdleJobs(page, bookId);
     await page.goto(`${bookPath}/stages/cleanup`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Cleanup');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.cleanup);
     await expect(page.getByTestId('strip-page')).toHaveCount(1);
     await expect(page).toHaveURL(/\/stages\/cleanup\/steps\//);
     await expect(page.getByTestId('panel-step')).toHaveCount(1);
     await expect(history).toHaveAttribute('aria-disabled', 'false');
-    await expect(history.getByTestId('page-history-count')).toHaveText('1 event', {
+    await expect(history.getByTestId('page-history-count')).toHaveText(historyTexts.count(1), {
       timeout: RUN_TIMEOUT_MS,
     });
     await openTimeline(page);
@@ -489,12 +507,10 @@ test('a reader reads the changes and the results of a step in one timeline that 
 
   await test.step('a stage that cannot be worked in yet shows the section grey, with the reason', async () => {
     await page.goto(`${bookPath}/stages/recognition`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Recognition');
-    await expect(page.getByTestId('stage-panel')).toContainText('Soon');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.recognition);
+    await expect(page.getByTestId('stage-panel')).toContainText(MESSAGES.processing.soon.label);
     await expect(history).toHaveAttribute('aria-disabled', 'true');
-    await expect(history.getByTestId('page-history-reason')).toContainText(
-      'keeps no history of its pages',
-    );
+    await expect(history.getByTestId('page-history-reason')).toContainText(historyTexts.noHistory);
     await expect(area.locator(':scope > *').last()).toHaveAttribute('data-testid', 'page-history');
   });
 
@@ -502,24 +518,20 @@ test('a reader reads the changes and the results of a step in one timeline that 
     await openImportStage(page);
     await expect(history).toHaveAttribute('aria-disabled', 'true');
     await expect(history.getByTestId('page-history-toggle')).toBeDisabled();
-    await expect(history.getByTestId('page-history-reason')).toContainText(
-      'keeps no history of its pages',
-    );
+    await expect(history.getByTestId('page-history-reason')).toContainText(historyTexts.noHistory);
     await history.scrollIntoViewIfNeeded();
     await snap(page, 'timeline-import-disabled');
 
     await openOrderStage(page);
     const order = page.getByTestId('page-history').first();
     await expect(order).toHaveAttribute('aria-disabled', 'true');
-    await expect(order.getByTestId('page-history-reason')).toContainText(
-      'keeps no history of its pages',
-    );
+    await expect(order.getByTestId('page-history-reason')).toContainText(historyTexts.noHistory);
   });
 
   await test.step('clearing the history asks first, deletes the changes and the results, and takes the step back to where it was before it ran on the page', async () => {
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(1);
-    await page.getByTestId('bar-step').filter({ hasText: 'Select content' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.selectContent }).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     const pageId = await firstPageId(page);
     const [stepId = ''] = await stepIdsOf(page, 'geometry', CROP);
@@ -527,7 +539,7 @@ test('a reader reads the changes and the results of a step in one timeline that 
     expect(before.step.version).not.toBeNull();
     expect(before.step.input_version).not.toBeNull();
     await history.getByTestId('page-history-clear').click();
-    await expect(dialog).toContainText('the results of the later steps of the stage on this page');
+    await expect(dialog).toContainText(timeline.confirmClear.body);
     await dialog.getByTestId('page-history-confirm').click();
     await expect(dialog).toHaveCount(0);
 
@@ -536,7 +548,7 @@ test('a reader reads the changes and the results of a step in one timeline that 
     const cleared = async (): Promise<void> => {
       await expect(history).toHaveAttribute('aria-disabled', 'true', { timeout: RUN_TIMEOUT_MS });
       await expect(history.getByTestId('page-history-reason')).toContainText(
-        'Nothing has happened on this page yet.',
+        MESSAGES.processing.timeline.nothingYet,
       );
       await expect(history.getByTestId('page-history-count')).toHaveCount(0);
       await expect(layer).toHaveAttribute('data-figure', 'default');
@@ -550,7 +562,8 @@ test('a reader reads the changes and the results of a step in one timeline that 
       expect(row.stale_reason).toBe('clear');
 
       await expect(page.getByTestId('stale-summary')).toHaveText(
-        '1 page out of date · history cleared',
+        MESSAGES.processing.footer.outOfDate(1) +
+          MESSAGES.processing.footer.cause(MESSAGES.processing.stale.causes.clear, null),
       );
 
       expect(row.version?.id).toBe(before.step.input_version?.id);

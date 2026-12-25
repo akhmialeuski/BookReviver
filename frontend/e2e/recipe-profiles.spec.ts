@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { MESSAGES } from '../src/shared/messages';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   registerAndSignIn,
@@ -9,7 +9,7 @@ import {
 } from './support/account';
 import { ownAccountTest as test } from './support/fixtures';
 import { announced, liftAndMoveUp, TEXT_GEOMETRY } from './support/geometry';
-import { closeStepsWindow, openStepsWindow, windowStepOf } from './support/steps';
+import { closeStepsWindow, openStepsWindow, STEP_TITLES, windowStepOf } from './support/steps';
 
 /**
  * A recipe set up in a book is kept as a profile of the book: the steps are put in another order and one is switched off,
@@ -58,7 +58,7 @@ async function stepsOnScreen(page: Page): Promise<ScreenStep[]> {
 /** Open the Geometry stage of the open book, whose bar lists the steps. */
 async function openGeometry(page: Page, bookPath: string): Promise<void> {
   await page.goto(`${bookPath}/stages/geometry`);
-  await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+  await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
   await expect(page.getByTestId('bar-step').first()).toBeVisible();
 }
 
@@ -85,7 +85,7 @@ test('a recipe is saved as a profile and the profile is renamed in the library o
     await openStepsWindow(page);
     await liftAndMoveUp(page, CROP, BUILT_IN.indexOf(CROP));
     await page.keyboard.press('Space');
-    await announced(page, MESSAGES.processing.steps.drag.dropped('Select content'));
+    await announced(page, MESSAGES.processing.steps.drag.dropped(STEP_TITLES.selectContent));
     await snap(page, 'profile-reordered');
 
     const reordered = [CROP, ...BUILT_IN.filter((key) => key !== CROP)];
@@ -103,8 +103,8 @@ test('a recipe is saved as a profile and the profile is renamed in the library o
   await test.step('the steps on the screen are kept as a profile, which saves the recipe of the book first', async () => {
     await page.getByTestId('profile-button').click();
     await page.getByTestId('profile-save-new').click();
-    await expect(page.getByLabel('Name of the profile')).toBeVisible();
-    await page.getByLabel('Name of the profile').fill(PROFILE_NAME);
+    await expect(page.getByLabel(MESSAGES.profiles.save.nameLabel)).toBeVisible();
+    await page.getByLabel(MESSAGES.profiles.save.nameLabel).fill(PROFILE_NAME);
     await page.getByTestId('profile-save-submit').click();
     await expect(page.getByTestId('profile-saved')).toContainText(PROFILE_NAME);
   });
@@ -115,16 +115,20 @@ test('a recipe is saved as a profile and the profile is renamed in the library o
     await expect(page.getByTestId('profile-library-panel')).toBeVisible();
     const row = page.locator(`[data-testid="profile-row"][data-name="${PROFILE_NAME}"]`);
     await expect(row.getByTestId('profile-steps')).toContainText(
-      'Select content · Perspective (off) · Deskew',
+      MESSAGES.profiles.library.steps.line([
+        STEP_TITLES.selectContent,
+        MESSAGES.profiles.library.steps.titleOff(STEP_TITLES.perspective),
+        STEP_TITLES.deskew,
+      ]),
     );
     await snap(page, 'profile-in-library');
     await row.getByTestId('profile-rename').click();
-    await page.getByLabel('New name').fill(RENAMED);
+    await page.getByLabel(MESSAGES.profiles.page.renameLabel).fill(RENAMED);
     await page.getByTestId('profile-rename-submit').click();
     const renamed = page.locator(`[data-testid="profile-row"][data-name="${RENAMED}"]`);
     await expect(renamed).toHaveCount(1);
     // The picture is taken once the dialog of the name has faded out; the library it opened from is a dialog too, and stays
-    await expect(page.getByLabel('New name')).toHaveCount(0);
+    await expect(page.getByLabel(MESSAGES.profiles.page.renameLabel)).toHaveCount(0);
     await snap(page, 'profile-renamed');
   });
 });

@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   registerAndSignIn,
@@ -7,7 +8,7 @@ import {
   writePagesFolder,
 } from './support/account';
 import { ownAccountTest as test } from './support/fixtures';
-import { isStepOn, toggleStepInWindow } from './support/steps';
+import { isStepOn, STEP_TITLES, toggleStepInWindow } from './support/steps';
 
 /**
  * The profile a book was made from is visible where the steps are, in the step bar and its window: a built-in recipe names no profile, the steps are kept
@@ -43,9 +44,9 @@ test('a book shows its profile, marks a change of the steps, and saves or revert
     await uploadFolder(page, folder, PAGES);
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('bar-step').first()).toBeVisible();
-    await expect(page.getByTestId('profile-name')).toHaveText('No profile');
+    await expect(page.getByTestId('profile-name')).toHaveText(MESSAGES.profiles.link.none);
     await expect(page.getByTestId('profile-changed')).toHaveCount(0);
   });
 
@@ -53,7 +54,7 @@ test('a book shows its profile, marks a change of the steps, and saves or revert
     await openMenu(page);
     await expect(page.getByTestId('profile-save')).toBeDisabled();
     await page.getByTestId('profile-save-new').click();
-    await page.getByLabel('Name of the profile').fill(PROFILE_NAME);
+    await page.getByLabel(MESSAGES.profiles.save.nameLabel).fill(PROFILE_NAME);
     await page.getByTestId('profile-save-submit').click();
     await expect(page.getByTestId('profile-saved')).toContainText(PROFILE_NAME);
     await expect(page.getByTestId('profile-name')).toHaveText(PROFILE_NAME);
@@ -65,7 +66,9 @@ test('a book shows its profile, marks a change of the steps, and saves or revert
     await expect(page.getByTestId('profile-changed')).toBeVisible();
     await snap(page, 'profile-changed-mark');
     await openMenu(page);
-    await expect(page.getByTestId('profile-changes')).toContainText('Perspective switched off');
+    await expect(page.getByTestId('profile-changes')).toContainText(
+      MESSAGES.profiles.link.changes.switchedOff(STEP_TITLES.perspective),
+    );
     // Unsaved changes of the recipe do not keep the menu from saving to the profile
     await expect(page.getByTestId('profile-save')).toBeEnabled();
     await snap(page, 'profile-changed-menu');
