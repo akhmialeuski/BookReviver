@@ -26,7 +26,7 @@ from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, Re
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
-from bookreviver.plugins.kit.models import models_dir
+from bookreviver.plugins.kit.models import UNKNOWN_MODEL, models_dir
 from bookreviver.plugins.kit.tess import install_trained, joined_languages, trained_folder
 from bookreviver.plugins.recognition.seen import read_page
 from bookreviver.plugins.recognition.trained import files_of
@@ -45,7 +45,6 @@ TEXT_FILE: str = 'text.json'
 REVIEW_WRONG_SHARE: float = 0.05
 # The colour mode Tesseract and the vision models read a page in
 GRAY_MODE: str = 'L'
-UNKNOWN_MODEL: str = 'The step {key} has no model {name}.'
 LIMITS_OUT_OF_ORDER: str = 'The limit of likely wrong words cannot be above the limit of doubtful ones.'
 
 

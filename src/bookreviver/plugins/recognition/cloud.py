@@ -1,36 +1,19 @@
 """Read the text of a page with a vision model of a cloud provider, through pydantic-ai.
 
-pydantic-ai asks Google, Anthropic and OpenAI through one interface, retries a request the provider throttles as the
-provider asks, and reports the tokens of a run, so the step holds no client of its own. The key of the provider comes
-from the settings of the application, and a step whose provider has none refuses with the setting to fill in.
+The model reads the page block by block, as ``vision`` says, and ``CloudModels`` of the kit asks it, with the key of
+its provider from the settings of the application.
 """
 
 from typing import TYPE_CHECKING, Annotated, override
 
 from pydantic import Field
-from pydantic_ai import Agent, BinaryContent
-from pydantic_ai.exceptions import AgentRunError, UserError
-from pydantic_ai.models.anthropic import AnthropicModel
-from pydantic_ai.models.google import GoogleModel
-from pydantic_ai.models.openai import OpenAIResponsesModel
-from pydantic_ai.providers.anthropic import AnthropicProvider
-from pydantic_ai.providers.google import GoogleProvider
-from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai import BinaryContent
 
-from bookreviver.domain.errors import ConflictError, NotFoundError
-from bookreviver.domain.processors import (
-    ModelChoice,
-    ModelProvider,
-    ModelState,
-    ProcessorSpec,
-    VersionOutput,
-    WorkerPool,
-)
+from bookreviver.domain.processors import ProcessorSpec, VersionOutput, WorkerPool
 from bookreviver.domain.recognition import CloudModel
 from bookreviver.domain.stages import Stage
 from bookreviver.plugins.kit.base import labelled
-from bookreviver.plugins.kit.models import configured
-from bookreviver.plugins.recognition.reading import UNKNOWN_MODEL
+from bookreviver.plugins.kit.cloud import CloudModels
 from bookreviver.plugins.recognition.vision import (
     BLOCK_MEDIA_TYPE,
     TRANSCRIPTION_PROMPT,
@@ -42,17 +25,10 @@ from bookreviver.plugins.recognition.vision import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from pydantic_ai.models import Model
-
+    from bookreviver.domain.processors import ModelChoice
     from bookreviver.plugins.recognition.reading import ReadingParams
 
 CLOUD_KEY: str = 'recognition.cloud'
-NO_KEY: str = (
-    'Reading with {model} needs a key of {provider}. Set BOOKREVIVER_PROCESSING__PROVIDER_KEYS__{setting} in the .env '
-    'file of the server and start it again.'
-)
-NOT_INSTALLABLE: str = 'A model of a cloud provider runs at the provider and is not installed. Set its key instead.'
-REFUSED: str = 'The model {model} could not read the block: {error}'
 
 
 class CloudParams(VisionParams):
@@ -68,7 +44,7 @@ class CloudParams(VisionParams):
     )
 
 
-class CloudReading(VisionReader):
+class CloudReading(VisionReader, CloudModels):
     """Ask a vision model of a cloud provider for the text of every block of the page."""
 
     params_model = CloudParams
@@ -97,12 +73,9 @@ class CloudReading(VisionReader):
         :raises ConflictError: If the provider has no key in the settings, or refuses or fails the request.
         """
         choice = CloudParams.model_validate(params.model_dump()).model
-        agent = Agent(self._model(choice), instructions=TRANSCRIPTION_PROMPT)
-        try:
-            result = agent.run_sync([BinaryContent(data=block, media_type=BLOCK_MEDIA_TYPE)])
-        except (AgentRunError, UserError) as error:
-            raise ConflictError(REFUSED.format(model=choice.label, error=error)) from error
-        return Transcript(text=result.output, tokens=result.usage.total_tokens)
+        block_image = BinaryContent(data=block, media_type=BLOCK_MEDIA_TYPE)
+        text, tokens = self.ask_cloud(choice, TRANSCRIPTION_PROMPT, [block_image], str)
+        return Transcript(text=text, tokens=tokens)
 
     @override
     def models(self) -> Sequence[ModelChoice]:
@@ -111,15 +84,7 @@ class CloudReading(VisionReader):
         :returns: One model for each choice of the parameters.
         :rtype: Sequence[ModelChoice]
         """
-        keys = configured(self.settings).provider_keys
-        return [
-            ModelChoice(
-                name=model.value,
-                title=model.label,
-                state=ModelState.READY if keys.get(model.provider) else ModelState.NEEDS_KEY,
-            )
-            for model in CloudModel
-        ]
+        return self.cloud_models()
 
     @override
     def install_model(self, name: str, progress: Callable[[int, int], None]) -> None:
@@ -132,30 +97,5 @@ class CloudReading(VisionReader):
         :raises NotFoundError: If no model has that name.
         :raises ConflictError: Always for a model that exists, since it needs a key and no installation.
         """
-        if name not in set(CloudModel):
-            raise NotFoundError(UNKNOWN_MODEL.format(key=self.spec.key, name=name))
-        raise ConflictError(NOT_INSTALLABLE)
-
-    def _model(self, choice: CloudModel) -> Model:
-        """Build the model of pydantic-ai with the key of its provider.
-
-        :param choice: The model.
-        :type choice: CloudModel
-        :returns: The model, ready to be asked.
-        :rtype: Model
-        :raises ConflictError: If the settings hold no key of the provider.
-        """
-        key = configured(self.settings).provider_keys.get(choice.provider)
-        if not key:
-            message = NO_KEY.format(model=choice.label, provider=choice.provider.label, setting=choice.provider.name)
-            raise ConflictError(message)
-        builders: dict[ModelProvider, Callable[[str, str], Model]] = {
-            ModelProvider.GOOGLE: lambda name, api_key: GoogleModel(name, provider=GoogleProvider(api_key=api_key)),
-            ModelProvider.ANTHROPIC: lambda name, api_key: AnthropicModel(
-                name, provider=AnthropicProvider(api_key=api_key)
-            ),
-            ModelProvider.OPENAI: lambda name, api_key: OpenAIResponsesModel(
-                name, provider=OpenAIProvider(api_key=api_key)
-            ),
-        }
-        return builders[choice.provider](choice.model_name, key)
+        del progress
+        self.refuse_install(name)
