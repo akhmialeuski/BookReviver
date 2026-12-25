@@ -1718,7 +1718,8 @@ export const MESSAGES = {
             `${zones} ${pluralize(zones, 'region', 'regions')}`,
             ...(strokes > 0 ? [`${strokes} paper ${pluralize(strokes, 'stroke', 'strokes')}`] : []),
           ].join(', '),
-        proof: (lines: number) => `${lines} ${pluralize(lines, 'line', 'lines')} checked by hand`,
+        proof: (corrections: number) =>
+          `${corrections} ${pluralize(corrections, 'line', 'lines')} corrected or confirmed by hand`,
         unknown: 'Set by hand',
       },
       failed: 'The history of this page could not be read.',
@@ -1947,7 +1948,7 @@ export const MESSAGES = {
       removed: 'Removed from the text',
       text: 'Text of the line',
       textHint:
-        'Type the line as the page prints it, in its own spelling. An empty line is removed from the text.',
+        'Type the line as the page prints it, in its own spelling, and press Enter. The field starts with the suggestion, so Enter accepts it. Alt and an arrow go to the line to check above or below. An empty line is removed from the text.',
       save: 'Save',
       accept: 'Accept the suggestion',
       keep: 'Keep as read',

@@ -15,12 +15,15 @@ import { MESSAGES } from '@/shared/messages';
  *
  * It is open whenever its stage is, since checking the lines is the work of the stage, and it is offered once the step
  * has run on the page, since the lines are those of the text the step read. The edit holds only the lines a person
- * corrected or confirmed, so a line nobody touched keeps the text it was read as.
+ * corrected or confirmed, so a line nobody touched keeps the text it was read as. The edit is about the lines of one
+ * page, so it is never carried over to other pages.
  */
 
 export const proofEditor: EditorDefinition<TextCorrectionsShape> = {
   ...INPUT_EDITOR,
   alwaysOn: true,
+  // A correction names a line of one page by its text, which another page does not print
+  carries: false,
   fallback: () => ({ corrections: [] }),
   read: readTextCorrections,
   write: writeTextCorrections,

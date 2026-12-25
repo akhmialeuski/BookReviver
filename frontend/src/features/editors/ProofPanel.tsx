@@ -1,5 +1,5 @@
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   nextWaiting,
   type ProofLine,
@@ -35,6 +35,9 @@ import { Input } from '@/shared/ui/input';
 
 const labels = MESSAGES.editors.proof;
 
+/** The keys that, with Alt, go to the line that waits above or below. */
+const MOVE_KEYS = { up: 'ArrowUp', down: 'ArrowDown' } as const;
+
 /** How a line of the list is marked by where it stands. */
 const STATE_CLASS: Readonly<Record<ProofState, string>> = {
   checked: 'text-muted-foreground',
@@ -44,15 +47,26 @@ const STATE_CLASS: Readonly<Record<ProofState, string>> = {
 
 function LineCheck({
   line,
+  focused,
   onGive,
   onTakeBack,
+  onMove,
 }: {
   line: ProofLine;
+  /** Whether the field of the text takes the focus, which it does once the person picked or saved a line. */
+  focused: boolean;
   onGive: (text: string) => void;
   onTakeBack: () => void;
+  onMove: (step: 1 | -1) => void;
 }): React.JSX.Element {
   const { suggestion } = line.line;
   const [value, setValue] = useState(line.correction?.text ?? suggestion ?? line.read);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focused) {
+      field.current?.focus();
+    }
+  }, [focused]);
 
   return (
     <section
@@ -116,12 +130,20 @@ function LineCheck({
         }}
       >
         <Input
+          ref={field}
           className="font-serif"
           value={value}
           aria-label={labels.text}
           title={labels.textHint}
           data-testid="proof-text"
           onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            // Alt and an arrow go to the line that waits above or below, as the buttons of the panel do
+            if (event.altKey && (event.key === MOVE_KEYS.up || event.key === MOVE_KEYS.down)) {
+              event.preventDefault();
+              onMove(event.key === MOVE_KEYS.up ? -1 : 1);
+            }
+          }}
         />
         <Button type="submit" size="sm" data-testid="proof-save">
           {labels.save}
@@ -157,7 +179,10 @@ export function ProofPanel({
   onCommit,
 }: PanelProps<TextCorrectionsShape>): React.JSX.Element {
   const { text } = useInputText(context.bookId, context.made);
-  const [stored, select] = useSelectedLine(selectionKeyOf(context));
+  const [stored, choose] = useSelectedLine(selectionKeyOf(context));
+  // The field of the text takes the focus once the person works in the panel, and not when the stage opens, so the keys
+  // of the page still turn it until then
+  const [working, setWorking] = useState(false);
   if (text.isError) {
     return <ErrorAlert message={labels.failed} />;
   }
@@ -167,13 +192,25 @@ export function ProofPanel({
   const read = text.data;
   const proof = proofTextOf(read, shape);
   const counts = proofCountsOf(proof.lines);
-  const selected = stored ?? nextWaiting(proof.lines, null, 1);
+  // A line selected before the page was read again with fewer lines gives way to the first line that waits
+  const selected =
+    stored !== null && stored < proof.lines.length ? stored : nextWaiting(proof.lines, null, 1);
   const line = selected === null ? undefined : proof.lines[selected];
+  const select = (index: number): void => {
+    setWorking(true);
+    choose(index);
+  };
 
   // The corrections are saved, and the next line that waits is the one to check, or the same line when none waits
-  const commit = (next: TextCorrectionsShape, from: ProofLine): void => {
+  const give = (from: ProofLine, given: string): void => {
+    const next = withCorrection(proof, from, given);
     onCommit(next);
     select(nextWaiting(proofTextOf(read, next).lines, from.index, 1) ?? from.index);
+  };
+  // A line taken back stays selected, so the person can give it another text
+  const takeBack = (from: ProofLine): void => {
+    onCommit(withoutCorrection(proof, from));
+    select(from.index);
   };
   const move = (step: 1 | -1): void => {
     const found = nextWaiting(proof.lines, selected, step);
@@ -214,11 +251,7 @@ export function ProofPanel({
       {proof.stale.length === 0 ? null : (
         <div className="flex items-center justify-between gap-2 text-sm" data-testid="proof-stale">
           <span>{labels.stale(proof.stale.length)}</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onCommit(withoutStale(shape, proof.stale))}
-          >
+          <Button variant="outline" size="sm" onClick={() => onCommit(withoutStale(proof))}>
             {labels.dropStale}
           </Button>
         </div>
@@ -229,10 +262,12 @@ export function ProofPanel({
         </p>
       ) : (
         <LineCheck
-          key={`${line.index}|${line.correction?.text ?? ''}`}
+          key={[line.index, line.read, line.line.suggestion, line.correction?.text].join('|')}
           line={line}
-          onGive={(given) => commit(withCorrection(shape, line, given), line)}
-          onTakeBack={() => commit(withoutCorrection(shape, line), line)}
+          focused={working}
+          onGive={(given) => give(line, given)}
+          onTakeBack={() => takeBack(line)}
+          onMove={move}
         />
       )}
       <ol

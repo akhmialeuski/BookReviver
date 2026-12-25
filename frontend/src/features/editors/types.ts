@@ -100,6 +100,11 @@ export interface EditorDefinition<S> {
   alwaysOn: boolean;
   /** Whether the editor is offered only once its step has run on the page, since it starts from what the step found. */
   needsResult: boolean;
+  /**
+   * Whether an edit can be carried over to other pages; absent for an editor whose shape fits any page of the kind, and
+   * false for one whose edit is about the lines of one page, such as the corrections of Proofreading.
+   */
+  carries?: boolean;
   /** The page the edit belongs to, which is not always the open one. */
   owner: (context: PageContext) => PageSchema;
   /** The size of the picture in the pixels of the edit, or null for the picture's own. */
@@ -161,6 +166,8 @@ export interface RegisteredEditor {
   picture: Picture;
   alwaysOn: boolean;
   needsResult: boolean;
+  /** Whether an edit can be carried over to other pages. */
+  carries: boolean;
   owner: (context: PageContext) => PageSchema;
   size: (context: PageContext) => Size | null;
   runsAfterEdit: (context: PageContext) => boolean;

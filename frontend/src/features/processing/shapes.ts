@@ -177,7 +177,7 @@ export interface LineCorrectionShape {
   text: string;
 }
 
-/** What a person corrected or confirmed in the lines of a page, a line at most once. */
+/** What a person corrected or confirmed in the lines of a page, in the order the corrections take their lines. */
 export interface TextCorrectionsShape {
   corrections: LineCorrectionShape[];
 }
@@ -454,10 +454,7 @@ export function writeBrush(brush: BrushShape): Geometry {
   };
 }
 
-/**
- * Read the corrections of the lines of an edit, or null when the geometry holds no list of them, one that does not fit,
- * or a line corrected twice, which the server refuses too.
- */
+/** Read the corrections of the lines of an edit, or null when the geometry holds no list of them or one that does not fit. */
 export function readTextCorrections(geometry: Geometry | null): TextCorrectionsShape | null {
   const stored = geometry?.corrections;
   if (!Array.isArray(stored)) {
@@ -475,8 +472,7 @@ export function readTextCorrections(geometry: Geometry | null): TextCorrectionsS
       line < 0 ||
       typeof read !== 'string' ||
       read.length === 0 ||
-      typeof text !== 'string' ||
-      corrections.some((taken) => taken.line === line)
+      typeof text !== 'string'
     ) {
       return null;
     }

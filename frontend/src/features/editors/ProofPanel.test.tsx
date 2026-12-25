@@ -131,7 +131,7 @@ describe('ProofPanel', () => {
     });
   });
 
-  it('shows a corrected line as checked with the text the person gave it, which they can take back', async () => {
+  it('shows a corrected line as checked with the text the person gave it, which they can take back and retype', async () => {
     const correction = { line: 1, read: 'городе', text: 'градѣ' };
     render({ corrections: [correction] });
     await vi.waitFor(() => expect(find('proof-line')).not.toBeNull());
@@ -144,6 +144,9 @@ describe('ProofPanel', () => {
     click('proof-take-back');
 
     expect(onCommit).toHaveBeenCalledWith({ corrections: [] });
+    // The line stays selected, so the person can give it another text
+    expect(find('proof-line')?.dataset.index).toBe('1');
+    expect(document.activeElement).toBe(find('proof-text'));
   });
 
   it('offers to drop a correction whose line was read otherwise', async () => {

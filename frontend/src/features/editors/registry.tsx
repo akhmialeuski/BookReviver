@@ -66,6 +66,7 @@ function register<K extends EditableKind>(
     picture: definition.picture,
     alwaysOn: definition.alwaysOn,
     needsResult: definition.needsResult,
+    carries: definition.carries ?? true,
     owner: definition.owner,
     size: definition.size,
     runsAfterEdit: definition.runsAfterEdit,

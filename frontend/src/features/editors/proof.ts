@@ -102,40 +102,47 @@ export function proofCountsOf(lines: readonly ProofLine[]): ProofCounts {
 }
 
 /**
+ * Give the corrections that hold, each under the place its line has now, which keeps the edit in step with the text
+ * after the page was read again with a line more or less.
+ */
+function heldOf(proof: ProofText, except: ProofLine | null): LineCorrectionShape[] {
+  return proof.lines.flatMap((entry) =>
+    entry.correction === null || entry.index === except?.index
+      ? []
+      : [{ line: entry.index, read: entry.read, text: entry.correction.text }],
+  );
+}
+
+/**
  * Give the corrections after a person gives a line its text, which replaces the correction that held for the line.
  *
- * @param shape The corrections before.
+ * @param proof The lines with the corrections before.
  * @param line The line.
  * @param text The text the person gave it: the read text to confirm it, or an empty text to remove the line.
- * @returns The corrections after.
+ * @returns The corrections after, the stale ones kept so the person still sees them.
  */
 export function withCorrection(
-  shape: TextCorrectionsShape,
+  proof: ProofText,
   line: ProofLine,
   text: string,
 ): TextCorrectionsShape {
-  const others = shape.corrections.filter(
-    (correction) => correction !== line.correction && correction.line !== line.index,
-  );
-  return { corrections: [...others, { line: line.index, read: line.read, text }] };
-}
-
-/** Give the corrections after a person takes back the one that held for a line. */
-export function withoutCorrection(
-  shape: TextCorrectionsShape,
-  line: ProofLine,
-): TextCorrectionsShape {
   return {
-    corrections: shape.corrections.filter((correction) => correction !== line.correction),
+    corrections: [
+      ...heldOf(proof, line),
+      ...proof.stale,
+      { line: line.index, read: line.read, text },
+    ],
   };
 }
 
+/** Give the corrections after a person takes back the one that held for a line. */
+export function withoutCorrection(proof: ProofText, line: ProofLine): TextCorrectionsShape {
+  return { corrections: [...heldOf(proof, line), ...proof.stale] };
+}
+
 /** Give the corrections without those that hold for no line. */
-export function withoutStale(
-  shape: TextCorrectionsShape,
-  stale: readonly LineCorrectionShape[],
-): TextCorrectionsShape {
-  return { corrections: shape.corrections.filter((correction) => !stale.includes(correction)) };
+export function withoutStale(proof: ProofText): TextCorrectionsShape {
+  return { corrections: heldOf(proof, null) };
 }
 
 /**

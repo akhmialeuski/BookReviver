@@ -565,6 +565,7 @@ export function useEditorSession({
       setOpened(openKey);
     },
     hasEdit: savedGeometry !== null,
+    carries: editor.carries,
     busy: saving || settingBusy || wanted !== null || run.isPending,
     error,
     open: () => setOpened(openKey),

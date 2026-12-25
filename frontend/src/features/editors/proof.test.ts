@@ -90,20 +90,38 @@ describe('proofCountsOf', () => {
 
 describe('withCorrection', () => {
   it('adds the text a person gave a line under its place and the text it was read as', () => {
-    const [, second] = proofTextOf(TEXT, NONE).lines;
+    const proof = proofTextOf(TEXT, NONE);
+    const second = proof.lines[1];
 
-    expect(second === undefined ? null : withCorrection(NONE, second, 'жилъ-былъ')).toEqual({
+    expect(second === undefined ? null : withCorrection(proof, second, 'жилъ-былъ')).toEqual({
       corrections: [{ line: 1, read: 'жилъ былъ', text: 'жилъ-былъ' }],
     });
   });
 
   it('replaces the correction that held for the line and leaves the others', () => {
     const other = { line: 2, read: 'купецъ', text: 'купецъ.' };
-    const shape = { corrections: [{ line: 1, read: 'жилъ былъ', text: 'жилъ' }, other] };
-    const second = proofTextOf(TEXT, shape).lines[1];
+    const proof = proofTextOf(TEXT, {
+      corrections: [{ line: 1, read: 'жилъ былъ', text: 'жилъ' }, other],
+    });
+    const second = proof.lines[1];
 
-    expect(second === undefined ? null : withCorrection(shape, second, '')).toEqual({
+    expect(second === undefined ? null : withCorrection(proof, second, '')).toEqual({
       corrections: [other, { line: 1, read: 'жилъ былъ', text: '' }],
+    });
+  });
+
+  it('keeps a correction whose line moved, under the place the line has now', () => {
+    // The page was read again with a line more at the top, so the line corrected as the third is the fourth now
+    const moved = { line: 2, read: 'купецъ', text: 'купецъ.' };
+    const reread: PageText = { lines: [line('Глава'), ...TEXT.lines] };
+    const proof = proofTextOf(reread, { corrections: [moved] });
+    const third = proof.lines[2];
+
+    expect(third === undefined ? null : withCorrection(proof, third, 'жилъ-былъ')).toEqual({
+      corrections: [
+        { line: 3, read: 'купецъ', text: 'купецъ.' },
+        { line: 2, read: 'жилъ былъ', text: 'жилъ-былъ' },
+      ],
     });
   });
 });
@@ -112,14 +130,13 @@ describe('withoutCorrection and withoutStale', () => {
   it('takes back the correction of a line, and the corrections that hold for no line', () => {
     const held = { line: 1, read: 'жилъ былъ', text: 'жилъ' };
     const lost = { line: 0, read: 'Во городе', text: 'Въ городѣ' };
-    const shape = { corrections: [held, lost] };
-    const { lines, stale } = proofTextOf(TEXT, shape);
-    const second = lines[1];
+    const proof = proofTextOf(TEXT, { corrections: [held, lost] });
+    const second = proof.lines[1];
 
-    expect(second === undefined ? null : withoutCorrection(shape, second)).toEqual({
+    expect(second === undefined ? null : withoutCorrection(proof, second)).toEqual({
       corrections: [lost],
     });
-    expect(withoutStale(shape, stale)).toEqual({ corrections: [held] });
+    expect(withoutStale(proof)).toEqual({ corrections: [held] });
   });
 });
 

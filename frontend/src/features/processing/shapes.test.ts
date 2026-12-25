@@ -202,7 +202,6 @@ describe('readTextCorrections', () => {
     ['a line between two', { corrections: [{ ...correction, line: 1.5 }] }],
     ['no text read', { corrections: [{ ...correction, read: '' }] }],
     ['no text given', { corrections: [{ line: 2, read: 'городе' }] }],
-    ['a line corrected twice', { corrections: [correction, { ...correction, text: 'градѣ' }] }],
   ])('gives null for %s', (_name, geometry) => {
     expect(readTextCorrections(geometry)).toBeNull();
   });
