@@ -3,6 +3,8 @@
 Every coordinate is in pixels of the image the shape or the transform is defined on, whose origin is its top left
 corner. The edit shapes are what a user draws, a frame, a quadrilateral, a split line or a rotation, and each knows how
 to turn itself into plain JSON data and back, so the persistence adapter and the hash of a manual edit read one format.
+The corrections a person types into the lines of the text of a page are an edit of the same kind, though they hold no
+coordinates, so they stand here beside the shapes and are stored and hashed the same way.
 
 A ``Transform`` maps a point of the input image of a step to the output image and back. The matrix is a 3 by 3 matrix of
 homogeneous coordinates written by the plugin that knows its algorithm, and the domain only applies it, with the
@@ -53,6 +55,7 @@ class EditorKind(LabeledStrEnum):
     BRUSH_MASK = 'brush-mask', 'Brush mask'
     REGIONS = 'regions', 'Regions'
     CONTENT_BOX = 'content-box', 'Content box'
+    PROOF = 'proof', 'Proofreading'
 
 
 class TransformKind(LabeledStrEnum):
@@ -67,6 +70,7 @@ class TransformKind(LabeledStrEnum):
     PLACE = 'place', 'Scaling and placing a block of text on a page'
 
 
+TWICE_CORRECTED: str = 'A line of the text has one correction at most.'
 # The numbers of a 3 by 3 matrix
 MATRIX_SIZE: int = 9
 # A determinant this close to zero has no inverse worth using
@@ -779,10 +783,94 @@ class BrushStrokes:
         return cls(strokes=tuple(Stroke.from_data(stroke) for stroke in data[cls.STROKES_KEY]))
 
 
-type EditGeometry = Rect | Quad | Line | Rotation | SplitChoice | Mesh | Regions | BrushStrokes
+@frozen(kw_only=True)
+class LineCorrection:
+    """The text a person gave one line of the text of a page in Proofreading.
+
+    A rerun of Recognition may read the page into other lines, so a correction names the text it corrected and holds
+    only while a line of the page still reads so. The number of the line chooses between lines that read the same.
+
+    :ivar line: Number of the line in the text of the page, from 0, when the person corrected it.
+    :ivar read: The text of the line as the person found it.
+    :ivar text: The text the person gave the line, the same as ``read`` for a line they confirmed, or an empty string
+                for a line that holds no text of the page, such as a stain read as letters.
+    """
+
+    LINE_KEY: ClassVar[str] = 'line'
+    READ_KEY: ClassVar[str] = 'read'
+    TEXT_KEY: ClassVar[str] = 'text'
+
+    line: int = field(validator=validators.ge(0))
+    read: str = field(validator=validators.min_len(1))
+    text: str
+
+    def to_data(self) -> dict[str, Any]:
+        """Return the correction as JSON data.
+
+        :returns: The number of the line, the text read and the text given.
+        :rtype: dict[str, Any]
+        """
+        return {self.LINE_KEY: self.line, self.READ_KEY: self.read, self.TEXT_KEY: self.text}
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Build a correction from the JSON data ``to_data`` wrote.
+
+        :param data: The number of the line, the text read and the text given.
+        :type data: Mapping[str, Any]
+        :returns: The correction.
+        :rtype: Self
+        """
+        return cls(line=data[cls.LINE_KEY], read=data[cls.READ_KEY], text=data[cls.TEXT_KEY])
+
+
+@frozen(kw_only=True)
+class TextCorrections:
+    """The lines of the text of a page a person corrected or confirmed in Proofreading, one correction to a line.
+
+    :ivar corrections: The corrections, in the order of their lines.
+    """
+
+    CORRECTIONS_KEY: ClassVar[str] = 'corrections'
+
+    editor: ClassVar[EditorKind] = EditorKind.PROOF
+
+    corrections: tuple[LineCorrection, ...] = ()
+
+    def __attrs_post_init__(self) -> None:
+        """Check that no line has two corrections.
+
+        :raises ValueError: If two corrections name one line.
+        """
+        if len({correction.line for correction in self.corrections}) != len(self.corrections):
+            raise ValueError(TWICE_CORRECTED)
+
+    def to_data(self) -> dict[str, Any]:
+        """Return the corrections as JSON data.
+
+        :returns: The corrections as a list.
+        :rtype: dict[str, Any]
+        """
+        return {self.CORRECTIONS_KEY: [correction.to_data() for correction in self.corrections]}
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Self:
+        """Build the corrections from the JSON data ``to_data`` wrote.
+
+        :param data: The corrections as a list.
+        :type data: Mapping[str, Any]
+        :returns: The corrections.
+        :rtype: Self
+        """
+        return cls(corrections=tuple(LineCorrection.from_data(item) for item in data[cls.CORRECTIONS_KEY]))
+
+
+type EditGeometry = Rect | Quad | Line | Rotation | SplitChoice | Mesh | Regions | BrushStrokes | TextCorrections
 
 # The shape each editor draws, which a stored edit is rebuilt by
-EDIT_SHAPES: Mapping[EditorKind, type[Rect | Quad | Line | Rotation | SplitChoice | Mesh | Regions | BrushStrokes]] = {
+EDIT_SHAPES: Mapping[
+    EditorKind, type[Rect | Quad | Line | Rotation | SplitChoice | Mesh | Regions | BrushStrokes | TextCorrections]
+] = {
     EditorKind.RECT: Rect,
     EditorKind.QUAD: Quad,
     EditorKind.LINE: Line,
@@ -792,6 +880,7 @@ EDIT_SHAPES: Mapping[EditorKind, type[Rect | Quad | Line | Rotation | SplitChoic
     EditorKind.REGIONS: Regions,
     EditorKind.BRUSH_MASK: BrushStrokes,
     EditorKind.CONTENT_BOX: ContentBox,
+    EditorKind.PROOF: TextCorrections,
 }
 
 

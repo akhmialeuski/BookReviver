@@ -5,6 +5,7 @@ written by libvips as they are for a user, and a test waits until the jobs a req
 """
 
 import io
+import json
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -58,6 +59,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 BOOKS_PATH: str = '/api/v1/books'
+# What the problem of a form of corrections that do not fit says, which names the editor of the shape
+PROOF_SHAPE: str = 'does not fit the proofreading editor'
 PROCESSORS_PATH: str = '/api/v1/processors'
 MEASURE_SUFFIX: str = '/stages/geometry/measure'
 PROBLEM_MEDIA_TYPE: str = 'application/problem+json'
@@ -827,6 +830,40 @@ class TestEdits:
         served = await fx_client.get(saved.json()['mask'])
         expect(saved.status_code == status.HTTP_200_OK)
         expect((served.status_code, served.content) == (status.HTTP_200_OK, b'mask-bytes'))
+        assert_expectations()
+
+
+class TestProofEdit:
+    """Tests for the form of the corrections of the lines of a page, which the proofreading step reads as its edit."""
+
+    @pytest.mark.parametrize(
+        'corrections',
+        [
+            [{'line': 0, 'read': '', 'text': 'Нынѣшній день.'}],
+            [{'line': -1, 'read': 'Нынѣшній день', 'text': 'Нынѣшній день.'}],
+            [{'line': 0, 'read': 'дѣло', 'text': 'дѣла'}, {'line': 0, 'read': 'мысль', 'text': 'мысли'}],
+        ],
+        ids=['empty-read', 'negative-line', 'line-twice'],
+    )
+    async def test_corrections_that_do_not_fit_are_a_422_before_the_route_runs(
+        self, fx_client: httpx.AsyncClient, fx_book: Book, corrections: list[dict[str, object]]
+    ) -> None:
+        """Verify a correction of no read text, of a line before the first, or a line corrected twice answers 422.
+
+        The form is checked before the route reads the step, so the problem names the shape and not the step.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: Book
+        :param corrections: Corrections under test.
+        :type corrections: list[dict[str, object]]
+        """
+        path = f'{fx_book.page_path}/steps/{await text_step_id(fx_client, fx_book, Stage.GEOMETRY)}/edit'
+        geometry = json.dumps({'corrections': corrections})
+        response = await fx_client.put(path, data={'kind': 'proof', 'geometry': geometry})
+        expect(response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT)
+        expect(PROOF_SHAPE in response.text)
         assert_expectations()
 
 

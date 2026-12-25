@@ -10744,7 +10744,8 @@
           "mesh",
           "brush-mask",
           "regions",
-          "content-box"
+          "content-box",
+          "proof"
         ],
         "title": "EditorKind",
         "description": "The editor a processor offers for the manual edit of its input."
@@ -13665,7 +13666,9 @@
           "size-differs",
           "few-lines",
           "high-residual",
-          "loose-lines"
+          "loose-lines",
+          "unchecked-lines",
+          "stale-corrections"
         ],
         "title": "ReviewReason",
         "description": "Why a processed page is marked for a second look, though its step finished without an error."

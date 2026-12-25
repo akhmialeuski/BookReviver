@@ -115,6 +115,14 @@ class VersionData(LabeledStrEnum):
     LIKELY_WRONG_WORDS = 'likely_wrong_words', 'Number of words of the page the step of Recognition likely misread'
     LEFT_OUT_WORDS = 'left_out_words', 'Number of words Tesseract found on the page that the model of the step left out'
     MODEL_TOKENS = 'model_tokens', 'Tokens the model of the step read and wrote for the page, which its provider bills'
+    SUGGESTED_LINES = 'suggested_lines', 'Number of lines of the page a model of Proofreading suggests another text for'
+    MODERNISED_WORDS = (
+        'modernised_words',
+        'Number of words a model of Proofreading wrote in the modern spelling, which its suggestions left as read',
+    )
+    CHECKED_LINES = 'checked_lines', 'Number of lines of the page a person corrected or confirmed in Proofreading'
+    UNCHECKED_LINES = 'unchecked_lines', 'Number of lines a person has still to check, doubted or with a suggestion'
+    STALE_CORRECTIONS = 'stale_corrections', 'Number of corrections by hand that no line of the page reads as any more'
     BODY_SIZE = 'body_size', 'Size of the body type the page is set in, in points'
     MEASURED_BODY_SIZE = (
         'measured_body_size',

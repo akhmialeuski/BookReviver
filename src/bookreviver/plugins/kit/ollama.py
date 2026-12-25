@@ -8,7 +8,7 @@ server holds the model to as it writes.
 
 from abc import ABC
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from ollama import Client, RequestError, ResponseError
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from ollama import ChatResponse
+    from pydantic.json_schema import JsonSchemaValue
 
     from bookreviver.domain.labels import LabeledStrEnum
 
@@ -94,17 +95,17 @@ class OllamaModels(Processor, ABC):
     def ask_local(
         self,
         model: LabeledStrEnum,
-        messages: Sequence[Mapping[str, object]],
-        answer_schema: Mapping[str, object] | None,
+        messages: Sequence[Mapping[str, Any]],
+        answer_schema: JsonSchemaValue | None,
     ) -> ChatResponse:
         """Send one chat to a model of the server and wait for its answer, which is the same for the same chat.
 
         :param model: The model, by the tag Ollama pulled it by.
         :type model: LabeledStrEnum
         :param messages: The messages of the chat, with the images of the page.
-        :type messages: Sequence[Mapping[str, object]]
+        :type messages: Sequence[Mapping[str, Any]]
         :param answer_schema: The JSON Schema the answer is held to, or None for plain text.
-        :type answer_schema: Mapping[str, object] | None
+        :type answer_schema: JsonSchemaValue | None
         :returns: The answer, with the tokens the model read and wrote.
         :rtype: ChatResponse
         :raises ConflictError: If the server does not answer, has not got the model or cannot answer with it.
