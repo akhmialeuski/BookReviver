@@ -17,6 +17,7 @@ from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.errors import InvalidParametersError, NotFoundError
 from bookreviver.domain.ids import PageId, StepId
 from bookreviver.domain.page_steps import StepLayer
+from bookreviver.domain.pages import PageKind, PageOrigin
 from bookreviver.domain.recipes import Step
 from bookreviver.domain.stages import Stage, StaleReason
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.page_steps import PageEdit, PageStepState
     from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Recipe
+    from bookreviver.domain.sources import Source
     from bookreviver.domain.step_values import StepValues
 
 pytestmark = pytest.mark.anyio
@@ -53,12 +55,16 @@ STRONGER: int = 2
 OWN: int = 4
 UNKNOWN_FIELD: str = 'no_such_field'
 GROUP: str = 'Index'
-SOURCE = make_source()
+SOURCE: Source = make_source()
 # The four pages cut from scans, in book order, so the second and the fourth are the even pages
 PAGES: tuple[Page, ...] = tuple(
     make_page(order_key=f'a{number}', scan=make_scan(source=SOURCE, number=number)) for number in range(1, 5)
 )
 PLACEHOLDER: Page = make_page(order_key='a5')
+# A plate, which no recipe of the text pages processes, in the sixth place, so it is an even page
+PLATE: Page = make_page(order_key='a6', scan=make_scan(source=SOURCE, number=6), kind=PageKind.PLATE)
+# A page the program draws, in the eighth place, which no step processes
+LEAF: Page = evolve(make_page(order_key='a8'), origin=PageOrigin.BLANK)
 RECIPE: Recipe = evolve(
     make_recipe(),
     steps=(Step(processor_key=FakeProcessor.spec.key, params={STRENGTH_PARAMETER: RECIPE_STRENGTH}, step_id=STEP_ID),),
@@ -140,7 +146,7 @@ class Settings:
         :param parts: The values of the odd pages, the even pages and the groups.
         :type parts: Sequence[StepValues]
         """
-        held = (*PAGES, PLACEHOLDER)
+        held = (*PAGES, PLACEHOLDER, PLATE, make_page(order_key='a7'), LEAF)
         self.mocked = MockedBook()
         self.mocked.hold_pages(held)
         mocks = self.mocked.mocks
@@ -305,8 +311,13 @@ class TestValueOfPages:
             pytest.param(
                 strength(ValueTarget(scope=ValueScope.PAGES, page_ids=(PageId(uuid4()),))), id='page-of-another-book'
             ),
+            pytest.param(strength(ValueTarget(scope=ValueScope.PAGES, page_ids=(PLACEHOLDER.id,))), id='placeholder'),
             pytest.param(
-                strength(ValueTarget(scope=ValueScope.PAGES, page_ids=(PLACEHOLDER.id,))), id='page-no-step-processes'
+                strength(ValueTarget(scope=ValueScope.PAGES, page_ids=(PLATE.id,))),
+                id='page-of-a-kind-the-recipe-is-not-for',
+            ),
+            pytest.param(
+                strength(ValueTarget(scope=ValueScope.PAGES, page_ids=(LEAF.id,))), id='page-the-program-draws'
             ),
         ],
     )
@@ -333,6 +344,12 @@ class TestTakingAPageValueBack:
         expect([layers(change) for change in changes.changes] == [({STRENGTH_PARAMETER: STRONGER}, None)])
         expect(settings.caused() == [StaleReason.EDIT])
         assert_expectations()
+
+    async def test_the_other_fields_of_the_page_stay(self) -> None:
+        """Verify taking one field back saves the state with the other field the page changes."""
+        settings = Settings(states=[own(0, {STRENGTH_PARAMETER: STRONGER, FAILING_PARAMETER: True})])
+        await settings.reset(strength(pages(0)))
+        assert [state.params for state in settings.saved_states()] == [{FAILING_PARAMETER: True}]
 
     async def test_the_manual_edit_stays_when_the_last_field_is_taken_back(self) -> None:
         """Verify a state that keeps a manual edit is saved without the settings instead of deleted."""
@@ -365,6 +382,20 @@ class TestValuesForParts:
         expect(reached(changes) == [PAGES[1].id, PAGES[3].id])
         expect(settings.caused() == [StaleReason.EDIT])
         assert_expectations()
+
+    async def test_a_value_joins_the_other_fields_of_the_part(self) -> None:
+        """Verify the values of the part keep the field they had beside the one set."""
+        settings = Settings(parts=[make_step_values(scope=ValueScope.EVEN, params={FAILING_PARAMETER: True})])
+        await settings.change(strength(part(ValueScope.EVEN)), STRONGER)
+        both = {FAILING_PARAMETER: True, STRENGTH_PARAMETER: STRONGER}
+        assert [values.params for values in settings.saved_values()] == [both]
+
+    async def test_taking_one_field_back_from_a_part_keeps_the_other(self) -> None:
+        """Verify the values of the part are saved with the field that stays."""
+        params = {FAILING_PARAMETER: True, STRENGTH_PARAMETER: STRONGER}
+        settings = Settings(parts=[make_step_values(scope=ValueScope.EVEN, params=params)])
+        await settings.reset(strength(part(ValueScope.EVEN)))
+        assert [values.params for values in settings.saved_values()] == [{FAILING_PARAMETER: True}]
 
     async def test_a_page_with_a_value_of_its_own_is_not_reached(self) -> None:
         """Verify an even page whose own value is stronger than the part keeps no change of the part."""
@@ -406,10 +437,28 @@ class TestValuesForParts:
 class TestListing:
     """Tests for PageSettingsService.list() of the steps of a page that have values."""
 
-    async def test_a_page_whose_step_has_no_value_lists_nothing(self) -> None:
-        """Verify a step that neither the page nor any part changes is left out."""
-        settings = Settings()
-        assert await settings.service.list(settings.mocked.book, PAGES[0].id, Stage.GEOMETRY) == []
+    @pytest.mark.parametrize(
+        'page',
+        [pytest.param(PAGES[0], id='step-with-no-value'), pytest.param(PLATE, id='no-recipe-for-the-kind-of-the-page')],
+    )
+    async def test_a_page_with_nothing_to_list_lists_nothing(self, page: Page) -> None:
+        """Verify a step neither the page nor a part changes is left out, and a page no recipe is for lists nothing.
+
+        :param page: The page listed.
+        :type page: Page
+        """
+        even = make_step_values(scope=ValueScope.EVEN, params={STRENGTH_PARAMETER: STRONGER})
+        settings = Settings(parts=[even] if page is PLATE else [])
+        assert await settings.service.list(settings.mocked.book, page.id, Stage.GEOMETRY) == []
+
+    async def test_the_fields_of_the_page_are_listed_with_when_it_changed_them(self) -> None:
+        """Verify the listing gives the fields the page changes and the moment of its state."""
+        state = own(0, {STRENGTH_PARAMETER: OWN})
+        settings = Settings(states=[state])
+        [listed] = await settings.service.list(settings.mocked.book, PAGES[0].id, Stage.GEOMETRY)
+        expect((listed.params, listed.parts) == ({STRENGTH_PARAMETER: OWN}, []))
+        expect((listed.effective[STRENGTH_PARAMETER], listed.updated_at) == (OWN, state.updated_at))
+        assert_expectations()
 
     @pytest.mark.parametrize(
         ('index', 'states', 'expected'),
