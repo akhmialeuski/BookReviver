@@ -4,10 +4,13 @@ The ink of a page is smeared with a small rectangle so the glyphs of a line join
 of text are rows of glyphs, every piece of ink about as tall as a glyph, and their column is where they lie
 (``TextColumn``). Two kinds of ink are no content of the page.
 
-A mark is a lone small block in a side margin beside the lines: a speck of dirt or a pencil cross, one or two pieces of
-ink no larger than a glyph or two. Printed numbers in a margin, as the line numbers of a poem or the page numbers of a
-table of contents, come in a series one above the other, and a word or a note printed in the margin is wider, so both
-stay. A large initial is taller than a mark and stays as well.
+A mark is a lone small block in a side margin beside the lines: a speck of dirt, one or two pieces of ink no larger than
+a glyph or two, or a cross or a tick a reader drew, which spans a line or two and is drawn with a line so thin that its
+ink fills little of its box. A pencil line breaks where the pencil was light, so a drawn mark may come in more pieces
+than a speck, but they follow one another along the line drawn, while a short note printed in the margin sets its glyphs
+side by side on a row. Printed numbers in a margin, as the line numbers of a poem or the page numbers of a table of
+contents, come in a series one above the other, and a word or a note printed in the margin is wider, so both stay. A
+large initial is taller than a speck and printed solid, so it stays as well.
 
 A stroke is a line a reader drew from the text out into a margin: a piece of ink taller than a glyph with an ascender
 and a descender, which starts on a line of text and reaches out of the column, with too little ink to be a picture, and
@@ -41,6 +44,13 @@ SMEAR_ITERATIONS: int = 2
 # measure either way. A letter with an ascender and a descender, as ``ф``, is about twice the median height, while a
 # stroke drawn across lines is many times it
 STROKE_HEIGHTS: float = 2.5
+# The most a mark drawn by a reader may measure either way, in glyph heights: about two lines of text, as a cross or a
+# tick spans
+DRAWN_MARK_HEIGHTS: float = 5.0
+# The largest share of its box the ink of a drawn mark fills. A line of a pen or a pencil leaves most of the box of a
+# cross or a tick empty, a tenth or so, while a glyph of print fills about half of its box and a short printed word
+# with the space between its glyphs a quarter or more
+DRAWN_MARK_MAX_FILL: float = 0.2
 # How many glyph heights wide a joined block is to be a line of text, which a word or two of a margin is not
 LINE_MIN_HEIGHTS: float = 10.0
 # The most ink a stroke holds, as a share of the area of the page, with the glyph it touches. A stroke drawn across a
@@ -59,22 +69,33 @@ class InkBlocks:
 
     :ivar labels: The label of the block of every pixel, 0 for the background.
     :ivar stats: The statistics of every block, one row each as OpenCV gives them, the background first.
+    :ivar ink: How many pixels of ink every block holds, the background first. Without an image of the ink apart the
+               background counts its own area, and counted from the ink it holds none, so only the blocks are read.
     """
 
     labels: NDArray[np.intp]
     stats: Indices
+    ink: Indices
 
     @classmethod
-    def of(cls, ink: Samples) -> InkBlocks:
-        """Label the connected blocks of an image.
+    def of(cls, image: Samples, ink: Samples | None = None) -> InkBlocks:
+        """Label the connected blocks of an image and count the ink each one holds.
 
-        :param ink: The image as 255 on 0.
-        :type ink: Samples
+        :param image: The image as 255 on 0.
+        :type image: Samples
+        :param ink: The ink the image was made of, as 255 on 0, when it is not the image itself.
+        :type ink: Samples | None
         :returns: The blocks.
         :rtype: InkBlocks
         """
-        found, measured = cv2.connectedComponentsWithStats(ink, connectivity=8)[1:3]
-        return cls(labels=np.asarray(found, dtype=np.intp), stats=np.asarray(measured, dtype=np.int_))
+        found, measured = cv2.connectedComponentsWithStats(image, connectivity=8)[1:3]
+        labels = np.asarray(found, dtype=np.intp)
+        stats = np.asarray(measured, dtype=np.int_)
+        if ink is None:
+            return cls(labels=labels, stats=stats, ink=stats[:, cv2.CC_STAT_AREA])
+
+        counted = np.bincount(labels.ravel(), weights=(ink > 0).ravel(), minlength=len(stats))
+        return cls(labels=labels, stats=stats, ink=counted.astype(np.int_))
 
 
 @frozen
@@ -107,7 +128,7 @@ class Smear:
         :rtype: InkBlocks
         """
         smeared = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, self.kernel, iterations=SMEAR_ITERATIONS)
-        return InkBlocks.of(np.asarray(smeared, dtype=np.uint8))
+        return InkBlocks.of(np.asarray(smeared, dtype=np.uint8), ink=ink)
 
 
 class TextColumn:
@@ -179,11 +200,14 @@ class TextColumn:
         """
         return np.where(pieces[self._pieces.labels], 0, self._ink).astype(np.uint8)
 
-    def marks(self, blocks: InkBlocks) -> NDArray[np.bool_]:
-        """Tell which blocks are lone small marks in a side margin beside the lines of text.
+    def marks(self, blocks: InkBlocks, kept: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """Tell which blocks are lone marks in a side margin beside the lines of text.
 
         :param blocks: The smeared blocks of the same image as the ink.
         :type blocks: InkBlocks
+        :param kept: Which blocks hold enough ink to be content at all. A speck too faint for that is no print, so it
+                     forms no series with a mark.
+        :type kept: NDArray[np.bool_]
         :returns: One flag for each block, set for a mark that is no content.
         :rtype: NDArray[np.bool_]
         """
@@ -196,15 +220,33 @@ class TextColumn:
 
         stats = blocks.stats
         start, rise = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
-        end, fall = start + stats[:, cv2.CC_STAT_WIDTH], rise + stats[:, cv2.CC_STAT_HEIGHT]
-        beside = ((end <= left) | (start >= right)) & (fall > top) & (rise < bottom)
+        width, height = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
+        beside = ((start + width <= left) | (start >= right)) & (rise + height > top) & (rise < bottom)
+        candidates = beside & kept
 
-        size = STROKE_HEIGHTS * self._glyph_height
-        small = (stats[:, cv2.CC_STAT_WIDTH] <= size) & (stats[:, cv2.CC_STAT_HEIGHT] <= size)
-        candidates = beside & small & (self._pieces_in(blocks) < MIN_TEXT_PIECES)
+        owners = self._owners(blocks)
+        speck = self._within(stats, STROKE_HEIGHTS) & (np.bincount(owners, minlength=len(stats)) < MIN_TEXT_PIECES)
+        thin = self._within(stats, DRAWN_MARK_HEIGHTS) & (blocks.ink < DRAWN_MARK_MAX_FILL * width * height)
+        thin[0] = False  # Label 0 is the background
+        drawn = thin & ~self._rows_of_text(blocks, owners, candidates & thin)
+
+        candidates &= speck | drawn
         candidates[0] = False  # Label 0 is the background
 
         return candidates & ~self._in_series(stats, candidates)
+
+    def _within(self, stats: Indices, heights: float) -> NDArray[np.bool_]:
+        """Tell which blocks measure no more than some glyph heights either way.
+
+        :param stats: The statistics of every block.
+        :type stats: Indices
+        :param heights: The most glyph heights a block may measure.
+        :type heights: float
+        :returns: One flag for each block, set for one that small.
+        :rtype: NDArray[np.bool_]
+        """
+        size = heights * self._glyph_height
+        return (stats[:, cv2.CC_STAT_WIDTH] <= size) & (stats[:, cv2.CC_STAT_HEIGHT] <= size)
 
     def _column(self) -> tuple[int, int]:
         """Give the first and the last column of pixels the lines of text take.
@@ -246,18 +288,51 @@ class TextColumn:
 
         return bool((holes & (labels > 0)).any())
 
-    def _pieces_in(self, blocks: InkBlocks) -> Indices:
-        """Count the pieces of ink each block holds.
+    def _owners(self, blocks: InkBlocks) -> Indices:
+        """Tell the smeared block each piece of ink lies in.
 
         Every piece lies in one smeared block, which the closing only ever grows, so one pixel of each piece names it.
 
         :param blocks: The smeared blocks.
         :type blocks: InkBlocks
-        :returns: The number of pieces in each block.
+        :returns: The label of the block of every piece, the background left out.
         :rtype: Indices
         """
         firsts = np.unique(self._pieces.labels.ravel(), return_index=True)[1][1:]
-        return np.bincount(blocks.labels.ravel()[firsts], minlength=len(blocks.stats))
+        return blocks.labels.ravel()[firsts]
+
+    def _rows_of_text(self, blocks: InkBlocks, owners: Indices, among: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """Tell which blocks hold a row of text: as many pieces side by side as the shortest word has glyphs.
+
+        A row of the page that crosses that many pieces of one block crosses glyphs set on a line, while the pieces of
+        a line drawn in pencil follow one another along it.
+
+        :param blocks: The smeared blocks.
+        :type blocks: InkBlocks
+        :param owners: The label of the block of every piece.
+        :type owners: Indices
+        :param among: Which blocks to look at.
+        :type among: NDArray[np.bool_]
+        :returns: One flag for each block, set for one that holds a row of text.
+        :rtype: NDArray[np.bool_]
+        """
+        tops = self._pieces.stats[1:, cv2.CC_STAT_TOP]
+        bottoms = tops + self._pieces.stats[1:, cv2.CC_STAT_HEIGHT]
+        rows = np.zeros(len(blocks.stats), dtype=np.bool_)
+
+        for label in np.flatnonzero(among):
+            mine = owners == label
+            if np.count_nonzero(mine) < MIN_TEXT_PIECES:
+                continue
+
+            # Each piece adds one to the rows it covers, so the running sum is how many pieces a row crosses
+            start = blocks.stats[label, cv2.CC_STAT_TOP]
+            crossed = np.zeros(blocks.stats[label, cv2.CC_STAT_HEIGHT] + 1, dtype=np.int_)
+            np.add.at(crossed, tops[mine] - start, 1)
+            np.add.at(crossed, bottoms[mine] - start, -1)
+            rows[label] = np.cumsum(crossed).max() >= MIN_TEXT_PIECES
+
+        return rows
 
     def _in_series(self, stats: Indices, candidates: NDArray[np.bool_]) -> NDArray[np.bool_]:
         """Tell which candidate blocks stand in a series of two or more one above the other in the same margin.

@@ -261,9 +261,8 @@ class FrameSearch:
         ink, column, struck = self._without_strokes()
 
         blocks = self._smear.blocks(ink)
-        labels, stats = blocks.labels, blocks.stats
+        labels, stats, ink_per_block = blocks.labels, blocks.stats, blocks.ink
 
-        ink_per_block = np.bincount(labels.ravel(), weights=(ink > 0).ravel(), minlength=len(stats))
         kept = (ink_per_block >= MIN_BLOCK_INK_SHARE * ink.size) & (
             ink_per_block >= MIN_BLOCK_FILL * stats[:, cv2.CC_STAT_AREA]
         )
@@ -318,7 +317,7 @@ class FrameSearch:
             return kept, False
 
         # A layout region vouches for the ink it covers, so a mark it holds stays
-        marks = column.marks(blocks) & kept
+        marks = column.marks(blocks, kept)
         if regions:
             marks &= ~self._covered(stats=blocks.stats, regions=regions)
 

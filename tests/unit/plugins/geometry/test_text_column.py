@@ -50,6 +50,20 @@ RING_CENTRE: tuple[int, int] = (320, 520)
 RING_RADIUS_PX: int = 250
 # Line numbers of a poem set in the right margin every fifth line, each one or two digits
 LINE_NUMBERS: tuple[Box, ...] = ((540, 262, 8, 12), (536, 402, 16, 12), (536, 542, 16, 12))
+# A cross a reader drew in pencil in the left margin, over four glyphs tall
+CROSS: Box = (40, 300, 54, 56)
+PENCIL_WIDTH_PX: int = 2
+# The width of the strokes of a glyph printed in light type, so thin that a short word fills as little of its box as
+# a drawn mark
+LIGHT_STROKE_PX: int = 1
+# A tick a reader drew in the left margin, broken into three strokes where the pencil was light
+TICK_STROKES: tuple[NDArray[np.int32], ...] = (
+    np.array([[40, 450], [48, 462]], dtype=np.int32),
+    np.array([[51, 465], [60, 474]], dtype=np.int32),
+    np.array([[63, 470], [90, 430]], dtype=np.int32),
+)
+# A faint speck in the margin set to the same left edge as the speck beside the lines, too light to be print
+FAINT_SPECK: Box = (50, 600, 3, 3)
 
 
 def body() -> NDArray[np.uint8]:
@@ -95,6 +109,21 @@ def word(ink: NDArray[np.uint8], box: Box) -> None:
         fill(ink, (left + 2 * glyph * pitch, top, pitch, height))
 
 
+def light_word(ink: NDArray[np.uint8], box: Box) -> None:
+    """Draw a short word of glyphs printed in thin outline that fills a box.
+
+    :param ink: The ink of the page.
+    :type ink: NDArray[np.uint8]
+    :param box: Left, top, width and height of the word.
+    :type box: Box
+    """
+    left, top, width, height = box
+    pitch = width // (2 * WORD_GLYPHS - 1)
+    for glyph in range(WORD_GLYPHS):
+        start = left + 2 * glyph * pitch
+        cv2.rectangle(ink, (start, top), (start + pitch - 1, top + height - 1), INK, LIGHT_STROKE_PX)
+
+
 def column_of(ink: NDArray[np.uint8]) -> TextColumn:
     """Find the lines of text of the ink.
 
@@ -106,17 +135,59 @@ def column_of(ink: NDArray[np.uint8]) -> TextColumn:
     return TextColumn(ink=ink, glyph_height=GLYPH_HEIGHT_PX, smear=Smear.of(ink.shape))
 
 
-def marked_boxes(ink: NDArray[np.uint8]) -> set[Box]:
+def marked_boxes(ink: NDArray[np.uint8], faint: frozenset[Box] = frozenset()) -> set[Box]:
     """Smear the ink into blocks and give the boxes of the blocks the column tells to be marks.
 
     :param ink: The ink of the page.
     :type ink: NDArray[np.uint8]
+    :param faint: The boxes of the blocks too light to be content.
+    :type faint: frozenset[Box]
     :returns: Left, top, width and height of every block that is a mark.
     :rtype: set[Box]
     """
     blocks = Smear.of(ink.shape).blocks(ink)
-    marks = column_of(ink).marks(blocks)
-    return {(int(row[0]), int(row[1]), int(row[2]), int(row[3])) for row in blocks.stats[marks]}
+    boxes = [(int(row[0]), int(row[1]), int(row[2]), int(row[3])) for row in blocks.stats]
+    kept = np.array([box not in faint for box in boxes], dtype=np.bool_)
+    marks = column_of(ink).marks(blocks, kept)
+    return {box for box, marked in zip(boxes, marks, strict=True) if marked}
+
+
+def drawn_on_body(draw: Callable[[NDArray[np.uint8]], None]) -> tuple[NDArray[np.uint8], Box]:
+    """Draw a mark on the body of a page and measure the box of the ink drawn.
+
+    :param draw: How the mark is drawn.
+    :type draw: Callable[[NDArray[np.uint8]], None]
+    :returns: The ink of the page and left, top, width and height of the mark.
+    :rtype: tuple[NDArray[np.uint8], Box]
+    """
+    width, height = PAGE_PX
+    mark = np.zeros((height, width), dtype=np.uint8)
+    draw(mark)
+    left, top, wide, tall = cv2.boundingRect(mark)
+    return body() | mark, (left, top, wide, tall)
+
+
+def tick(ink: NDArray[np.uint8]) -> None:
+    """Draw the thin tick broken into strokes.
+
+    :param ink: The ink of the page.
+    :type ink: NDArray[np.uint8]
+    """
+    cv2.polylines(ink, list(TICK_STROKES), isClosed=False, color=INK, thickness=PENCIL_WIDTH_PX)
+
+
+def cross(ink: NDArray[np.uint8], box: Box) -> None:
+    """Draw a cross of two thin lines from corner to corner of a box.
+
+    :param ink: The ink of the page.
+    :type ink: NDArray[np.uint8]
+    :param box: Left, top, width and height of the cross.
+    :type box: Box
+    """
+    left, top, width, height = box
+    right, bottom = left + width - 1, top + height - 1
+    cv2.line(ink, (left, top), (right, bottom), INK, PENCIL_WIDTH_PX)
+    cv2.line(ink, (left, bottom), (right, top), INK, PENCIL_WIDTH_PX)
 
 
 def stroke_pixels(column: TextColumn, ink: NDArray[np.uint8]) -> int:
@@ -143,8 +214,20 @@ class TestTextColumnMarks:
 
     @pytest.mark.parametrize(
         ('draw', 'box'),
-        [(word, WORD_IN_MARGIN), (fill, PAGE_NUMBER), (fill, SPECK_BELOW), (fill, INITIAL)],
-        ids=['word-in-the-margin', 'page-number-above', 'speck-below-the-lines', 'initial-in-the-margin'],
+        [
+            (word, WORD_IN_MARGIN),
+            (light_word, WORD_IN_MARGIN),
+            (fill, PAGE_NUMBER),
+            (fill, SPECK_BELOW),
+            (fill, INITIAL),
+        ],
+        ids=[
+            'word-in-the-margin',
+            'light-word-in-the-margin',
+            'page-number-above',
+            'speck-below-the-lines',
+            'initial-in-the-margin',
+        ],
     )
     def test_text_beside_the_lines_and_ink_above_or_below_them_are_no_marks(
         self, draw: Callable[[NDArray[np.uint8], Box], None], box: Box
@@ -166,6 +249,25 @@ class TestTextColumnMarks:
         for number in LINE_NUMBERS:
             fill(ink, number)
         assert marked_boxes(ink) == set()
+
+    def test_a_cross_drawn_beside_the_lines_is_a_mark(self) -> None:
+        """Verify a thin cross a few glyphs tall in the margin is told, though it is taller than a speck."""
+        ink, box = drawn_on_body(lambda mark: cross(mark, CROSS))
+        assert marked_boxes(ink) == {box}
+
+    def test_a_drawn_mark_broken_into_strokes_is_a_mark(self) -> None:
+        """Verify a thin tick the smear joins from three strokes is told, though it has as many pieces as a word."""
+        ink, box = drawn_on_body(tick)
+        assert marked_boxes(ink) == {box}
+
+    def test_a_speck_too_faint_for_content_makes_no_series_with_a_mark(self) -> None:
+        """Verify a speck left out as no content does not make the mark it shares an edge with a number of a series."""
+        ink = body()
+        fill(ink, SPECK)
+        fill(ink, FAINT_SPECK)
+        expect(marked_boxes(ink) == set())
+        expect(marked_boxes(ink, faint=frozenset({FAINT_SPECK})) == {SPECK})
+        assert_expectations()
 
     def test_a_page_without_lines_has_no_column_and_no_marks(self) -> None:
         """Verify specks alone make no line, so nothing is measured against a column."""

@@ -96,6 +96,9 @@ FOOTNOTE = (160, 835, 550, 848)
 # of the edge of the page, as a reader marks a number they corrected
 STROKE_POINTS: tuple[tuple[int, int], ...] = ((158, 407), (100, 420), (40, 470), (60, 520), (3, 560))
 STROKE_WIDTH_PX: int = 2
+# A cross a reader drew in the left margin beside the body, taller than a speck and as tall as two lines
+PENCIL_CROSS = Rect(left=50, top=300, width=40, height=48)
+PENCIL_WIDTH_PX: int = 1
 # How many glyphs a word printed in a margin has
 WORD_GLYPHS: int = 3
 # A note printed in the left margin, two words one under the other
@@ -810,6 +813,28 @@ class TestCropMarksInTheMargins:
         frame = Rect.from_data(marked.data[VersionData.FRAME])
         expect(frame == Rect.from_data(clean.data[VersionData.FRAME]))
         expect(frame.left == pytest.approx(BODY_BOX.left, abs=FRAME_SLACK_PX))
+        expect(marked.review == ReviewReason.LOW_CONFIDENCE)
+        assert_expectations()
+
+    def test_a_cross_drawn_in_the_margin_is_left_out_and_marked(self, fx_crop: Processor, tmp_path: Path) -> None:
+        """Verify a thin cross taller than a speck, drawn beside the body, gives the frame of the clean page.
+
+        :param fx_crop: The processor under test.
+        :type fx_crop: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        page, pen = body_page()
+        clean = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        left, top = PENCIL_CROSS.left, PENCIL_CROSS.top
+        right, bottom = left + PENCIL_CROSS.width, top + PENCIL_CROSS.height
+        pen.line(((left, top), (right, bottom)), fill=INK, width=PENCIL_WIDTH_PX)
+        pen.line(((left, bottom), (right, top)), fill=INK, width=PENCIL_WIDTH_PX)
+
+        marked = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        expect(marked.data[VersionData.FRAME] == clean.data[VersionData.FRAME])
         expect(marked.review == ReviewReason.LOW_CONFIDENCE)
         assert_expectations()
 
