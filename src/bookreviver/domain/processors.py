@@ -251,8 +251,9 @@ class ProcessorSpec:
     :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
     :ivar reading_order: Whether the step finds the blocks of a page in the order they are read, so the editor of its
                          regions draws them and lets the user change them.
-    :ivar model_choice: Whether the step reads with a model the user chooses among several, which the panel of the step
-                        lists with whether each is ready and installs on request.
+    :ivar model_parameter: Name of the parameter that chooses the model the step reads with among several, which the
+                           panel of the step lists with whether each is ready and installs on request, or an empty
+                           string for a step that reads with one model of its own or none.
     """
 
     key: str = field(validator=validators.min_len(1))
@@ -278,7 +279,7 @@ class ProcessorSpec:
     measure: StepMeasure | None = None
     paper_tools: bool = False
     reading_order: bool = False
-    model_choice: bool = False
+    model_parameter: str = ''
 
     @property
     def ref(self) -> ProcessorRef:

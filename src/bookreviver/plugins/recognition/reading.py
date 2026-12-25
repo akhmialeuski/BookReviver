@@ -97,10 +97,12 @@ class Reading:
     :ivar lines: For each line Tesseract found, the words with how sure the reader is of each, from 0 to 1.
     :ivar tokens: Tokens a model read and wrote for the page, which its provider bills, or None for a reader that
                   calls no model.
+    :ivar left_out: Number of words Tesseract found that the reader left out, which no word of the text stands for.
     """
 
     lines: Sequence[Sequence[tuple[str, float]]]
     tokens: int | None = None
+    left_out: int = 0
 
 
 class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
@@ -130,21 +132,12 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
 
         :param params: Parameters of the step, as a recipe stores them.
         :type params: MetadataMap
-        :returns: The name of the model.
+        :returns: The value of the parameter the spec names as the one that chooses the model.
         :rtype: str
         :raises InvalidParametersError: If the parameters are not valid for the processor.
         """
-        return self.chosen(self.params_model.model_validate(self.validate_params(params)))
-
-    @abstractmethod
-    def chosen(self, params: ReadingParams) -> str:
-        """Name the model the parameters choose.
-
-        :param params: Parameters of the step.
-        :type params: ReadingParams
-        :returns: The name of the model.
-        :rtype: str
-        """
+        validated = self.params_model.model_validate(self.validate_params(params))
+        return str(validated.model_dump(mode='json')[self.spec.model_parameter])
 
     @abstractmethod
     def read(self, page: Image.Image, seen: Sequence[SeenLine], params: ReadingParams) -> Reading:
@@ -194,30 +187,32 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         mode = color_mode_of(samples, facts)
         data = image_data(samples, facts, mode)
         data.update(source_size_data(samples, step_input.scale))
-        review = settle_review(data, self._counted(data, text, reading.tokens), facts)
+        review = settle_review(data, self._counted(data, text, reading), facts)
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
         return StepResult(outputs=[output])
 
     @staticmethod
-    def _counted(data: dict[str, object], text: PageText, tokens: int | None) -> ReviewReason | None:
+    def _counted(data: dict[str, object], text: PageText, reading: Reading) -> ReviewReason | None:
         """Record in the data of the version how many lines and doubtful words the text has, and judge the page.
 
         :param data: Data of the version being made, to which the counts are added.
         :type data: dict[str, object]
         :param text: The text read.
         :type text: PageText
-        :param tokens: Tokens the model read and wrote for the page, or None for a reader that calls no model.
-        :type tokens: int | None
-        :returns: Low confidence when more of the words than ``REVIEW_WRONG_SHARE`` are likely wrong, else None.
+        :param reading: What the reader found, with the tokens it took and the words it left out.
+        :type reading: Reading
+        :returns: Low confidence when more of the words than ``REVIEW_WRONG_SHARE`` are likely wrong or left out, else
+                  None.
         :rtype: ReviewReason | None
         """
-        wrong = text.count(WordDoubt.LIKELY_WRONG)
-        words = sum(len(line.words) for line in text.lines)
+        wrong = text.count(WordDoubt.LIKELY_WRONG) + reading.left_out
+        words = sum(len(line.words) for line in text.lines) + reading.left_out
         data[VersionData.READ_LINES] = len(text.lines)
         data[VersionData.DOUBTFUL_WORDS] = text.count(WordDoubt.DOUBTFUL)
-        data[VersionData.LIKELY_WRONG_WORDS] = wrong
-        if tokens is not None:
-            data[VersionData.MODEL_TOKENS] = tokens
+        data[VersionData.LIKELY_WRONG_WORDS] = text.count(WordDoubt.LIKELY_WRONG)
+        data[VersionData.LEFT_OUT_WORDS] = reading.left_out
+        if reading.tokens is not None:
+            data[VersionData.MODEL_TOKENS] = reading.tokens
         return ReviewReason.LOW_CONFIDENCE if words and wrong / words > REVIEW_WRONG_SHARE else None
 
     @staticmethod

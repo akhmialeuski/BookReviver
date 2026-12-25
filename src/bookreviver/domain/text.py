@@ -88,6 +88,20 @@ class ReadWord:
         return cls(text=data[cls.TEXT_KEY], confidence=data[cls.CONFIDENCE_KEY], doubt=data[cls.DOUBT_KEY])
 
 
+def _words_tuple(words: list[ReadWord] | tuple[ReadWord, ...]) -> tuple[ReadWord, ...]:
+    """Keep the words of a line as a tuple, whatever sequence they were given in.
+
+    attrs reads the signature of a converter when it builds the class, so the annotation names only types that exist
+    at runtime.
+
+    :param words: The words.
+    :type words: list[ReadWord] | tuple[ReadWord, ...]
+    :returns: The words as a tuple.
+    :rtype: tuple[ReadWord, ...]
+    """
+    return tuple(words)
+
+
 @frozen(kw_only=True)
 class ReadLine:
     """One line of a page as a step read it.
@@ -104,7 +118,7 @@ class ReadLine:
 
     block: int = field(validator=validators.ge(0))
     box: Rect
-    words: tuple[ReadWord, ...] = field(converter=tuple)
+    words: tuple[ReadWord, ...] = field(converter=_words_tuple)
 
     @property
     def text(self) -> str:
@@ -139,6 +153,17 @@ class ReadLine:
         )
 
 
+def _lines_tuple(lines: list[ReadLine] | tuple[ReadLine, ...]) -> tuple[ReadLine, ...]:
+    """Keep the lines of a page as a tuple, whatever sequence they were given in.
+
+    :param lines: The lines.
+    :type lines: list[ReadLine] | tuple[ReadLine, ...]
+    :returns: The lines as a tuple.
+    :rtype: tuple[ReadLine, ...]
+    """
+    return tuple(lines)
+
+
 @frozen(kw_only=True)
 class PageText:
     """The text a step read on a page, which the version keeps in a file of its own.
@@ -148,7 +173,7 @@ class PageText:
 
     LINES_KEY: ClassVar[str] = 'lines'
 
-    lines: tuple[ReadLine, ...] = field(factory=tuple, converter=tuple)
+    lines: tuple[ReadLine, ...] = field(factory=tuple, converter=_lines_tuple)
 
     @property
     def text(self) -> str:

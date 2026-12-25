@@ -75,12 +75,12 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   also a `ModelUser`, whose `install_models` downloads every file it can need, which `bookreviver-models` asks of all
   of them so the steps then run without the network.
 - The built-in plugins lie in `plugins/` by group, which is the stage their steps belong to: `split`, `pages`,
-  `geometry`, `layout`, `background`, `cleanup`, `recognition`. A group imports `plugins/kit`, which holds what plugins share, and never another group. Where
-  the application needs a plugin for work of its own, such as the image of a page no stage has processed yet, the
-  plugin declares a `ProcessorRole` in its spec and the catalogue finds it with `of_role`, so `services` holds no key
-  and no version of a plugin. The roles of `ProcessorRole.base()` belong to the base plugins, which are always
-  installed: the application refuses to start without a plugin for each. A step that runs on new pages without the
-  user asking says `unattended` in its spec.
+  `geometry`, `layout`, `background`, `cleanup`, `recognition`. A group imports `plugins/kit`, which holds what
+  plugins share, and never another group. Where the application needs a plugin for work of its own, such as the
+  image of a page no stage has processed yet, the plugin declares a `ProcessorRole` in its spec and the catalogue
+  finds it with `of_role`, so `services` holds no key and no version of a plugin. The roles of `ProcessorRole.base()`
+  belong to the base plugins, which are always installed: the application refuses to start without a plugin for
+  each. A step that runs on new pages without the user asking says `unattended` in its spec.
 - The interface knows a plugin by its spec alone and names none. The settings of a step are a form drawn from the JSON
   Schema of `ProcessorSpec.parameters`, its editor is the one registered for `ProcessorSpec.editor`, and the measure of
   the book stands beside the settings of a step whose spec has `book_fields`. The history, the panels, the compare
@@ -183,12 +183,12 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   `tests/harness`, and a fixture lives in the `conftest.py` of the lowest directory covering its users, or in
   `tests/harness/fixtures` when tests of several levels take it.
 - The features of the frontend in `frontend/src/features/` form layers, lowest first: `auth`, `stages`, `books`,
-  `pages`, `place`, `viewer`, `processing`, then `editors` and `profiles` side by side, `workspace`, `about`, and
-  `order` and `import` side by side. A feature imports only the features below it, and `frontend/src/shared/` imports
-  no feature but for the types `messages.ts` is keyed by. Biome's `noRestrictedImports` in `frontend/biome.jsonc`
-  enforces it, and a failure is fixed by moving what is shared down, never by editing the rule. Code outside the tests
-  imports another directory only through the `@/` alias, which the rule refuses otherwise, since it sees the import as
-  written. A test may put features of any layer together.
+  `pages`, `place`, `viewer`, `processing`, then `editors` and `profiles` side by side, `recognition`, `workspace`,
+  `about`, and `order` and `import` side by side. A feature imports only the features below it, and
+  `frontend/src/shared/` imports no feature but for the types `messages.ts` is keyed by. Biome's `noRestrictedImports`
+  in `frontend/biome.jsonc` enforces it, and a failure is fixed by moving what is shared down, never by editing the
+  rule. Code outside the tests imports another directory only through the `@/` alias, which the rule refuses otherwise,
+  since it sees the import as written. A test may put features of any layer together.
 - A frontend test of a component (`*.test.tsx`) runs in jsdom and a test of logic (`*.test.ts`) in Node, the two
   projects of Vitest in `frontend/vite.config.ts`. A file that needs the other environment says so on its first line
   with `// @vitest-environment jsdom` or `node`.

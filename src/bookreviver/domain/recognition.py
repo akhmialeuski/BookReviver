@@ -42,7 +42,7 @@ class CloudModel(LabeledStrEnum):
     @property
     def model_name(self) -> str:
         """The name of the model at its provider."""
-        return self.value.partition(PROVIDER_SEPARATOR)[2]
+        return str(self).partition(PROVIDER_SEPARATOR)[2]
 
 
 class LocalModel(LabeledStrEnum):
