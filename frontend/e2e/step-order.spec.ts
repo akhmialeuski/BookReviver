@@ -123,7 +123,9 @@ test('a step off its usual place is marked and put back, a place where it cannot
     await snap(page, 'margins-kept-in-every-recipe');
 
     await window.getByTestId('order-free').click();
-    await expect(window.getByTestId('recipe-step-missing-free')).toContainText('which the free order allows');
+    await expect(window.getByTestId('recipe-step-missing-free')).toContainText(
+      'which the free order allows',
+    );
     await expect(missing).toHaveCount(0);
     await expect(window.getByTestId('recipe-save')).toBeEnabled();
 
