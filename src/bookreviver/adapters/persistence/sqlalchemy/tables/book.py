@@ -69,6 +69,8 @@ class BookRecordRow(BookTable):
     :ivar checked_processors: The processors the results of the book were last checked against, as a JSON list of
                               ``{key, version}`` objects sorted by key.
     :ivar stage_order: The movable image stages in the order of the book, as a JSON list of their values.
+    :ivar editions: The last edition of each format, as a JSON list of ``{format, built_at, size_bytes, versions}``
+                    objects.
     :ivar version: Number of the changes of the book committed so far, which only a change of the book raises, by one
                    for every change that wrote a part of the book a reader asks for.
     """
@@ -109,6 +111,7 @@ class BookRecordRow(BookTable):
     updated_at: Mapped[datetime]
     checked_processors: Mapped[list[dict[str, str]]] = mapped_column(JSON, server_default=EMPTY_LIST)
     stage_order: Mapped[list[str]] = mapped_column(JSON, server_default=DEFAULT_STAGE_ORDER)
+    editions: Mapped[list[dict[str, object]]] = mapped_column(JSON, server_default=EMPTY_LIST)
     version: Mapped[int] = mapped_column(server_default=FIRST_VERSION)
 
 

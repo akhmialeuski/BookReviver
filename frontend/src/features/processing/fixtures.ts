@@ -307,6 +307,7 @@ export function processor(key: string, overrides: Partial<ProcessorSchema> = {})
     book_fields: [],
     paper_tools: false,
     reading_order: false,
+    model_choice: false,
     ...overrides,
   };
 }
@@ -654,6 +655,7 @@ export function version(id: string, overrides: Partial<PageVersionSchema> = {}):
     error: '',
     images: images(`version-${id}`),
     preview: null,
+    text: null,
     created_at: '2026-10-01T00:00:00Z',
     mark: null,
     comment: '',

@@ -1398,9 +1398,9 @@ class TestRecordsTableRevision:
 
         expect(len(committed) == 1)
         expect(checks == RECORD_CHECKS)
-        # Later revisions add the processors a book was checked against and the order of its image stages as the last
-        # two columns, which go on the way down
-        expect(downgraded == [row[:-2] for row in committed])
+        # Later revisions add the processors a book was checked against, the order of its image stages and its editions
+        # as the last three columns, which go on the way down
+        expect(downgraded == [row[:-3] for row in committed])
         expect(OLD_RECORDS_TABLE in tables and RECORDS_TABLE not in tables)
         expect(upgraded == committed)
         assert_expectations()

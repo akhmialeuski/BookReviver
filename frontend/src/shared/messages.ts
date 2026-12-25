@@ -3,6 +3,7 @@ import type {
   ContentSource,
   ContentType,
   ContributorRole,
+  EditionFormat,
   FigureState,
   FileType,
   IdentifierScheme,
@@ -528,6 +529,7 @@ export const MESSAGES = {
       'size-differs': 'Check: the text of this page differs too much in size',
       'few-lines': 'Check: too few lines of text to tell how the page is bent',
       'high-residual': 'Check: the lines are still bent after dewarping',
+      'loose-lines': 'Check: some lines were too short to fill their width',
     } satisfies Record<ReviewReason, string>,
   },
   viewer: {
@@ -988,6 +990,8 @@ export const MESSAGES = {
       'detect-content': 'Detecting what pages show',
       'clear-step': 'Clearing a step on a page',
       'choose-version': 'Choosing a result',
+      'install-model': 'Installing a model',
+      'bind-edition': 'Binding the book',
     } satisfies Record<JobKind, string>,
     stageRun: (stage: string) => `${stage} run`,
     chip: (kind: string, progress: { done: number; total: number }) =>
@@ -1315,6 +1319,18 @@ export const MESSAGES = {
     },
   },
   processing: {
+    editions: {
+      title: 'Edition',
+      hint: 'Bind every page kept in the book, as it is set now, into one file with the page numbers of the book.',
+      formats: { pdf: 'PDF', epub: 'EPUB' } satisfies Record<EditionFormat, string>,
+      bind: (format: string) => `Bind ${format}`,
+      bindAgain: (format: string) => `Bind ${format} again`,
+      binding: 'Binding…',
+      download: (format: string) => `Download ${format}`,
+      details: (pages: number, size: string, time: string) =>
+        `${pages} ${pages === 1 ? 'page' : 'pages'} · ${size} · ${time}`,
+      outdated: 'Pages were set again or left out since it was bound.',
+    },
     loading: 'Loading the steps of this stage…',
     loadFailed: 'The steps of this stage could not be read.',
     content: {
@@ -1588,6 +1604,8 @@ export const MESSAGES = {
           'Too few lines of text were found to tell how this page is bent, so it was left as it was.',
         'high-residual':
           'The lines of this page are still bent after dewarping, so the result may be off.',
+        'loose-lines':
+          'Some lines were too short to fill the width they were printed in, so they were set to the left instead of justified.',
       },
       reviewHint: 'Set it by hand in the page editor, or change the settings and preview again.',
       stoppedAt: (title: string) =>

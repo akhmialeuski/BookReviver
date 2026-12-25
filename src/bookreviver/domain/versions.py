@@ -119,7 +119,7 @@ class VersionData(LabeledStrEnum):
         'measured_body_size',
         'Size of the body type the lines of the page fit, in points, zero for a page without a line of a few words',
     )
-    SET_LINES = 'set_lines', 'Number of lines the step set in type'
+    SET_LINES = 'set_lines', 'Number of lines a step of Typesetting set in type, whose setting the version keeps'
     KEPT_REGIONS = 'kept_regions', 'Number of regions the set page shows as they are printed, such as pictures'
 
 

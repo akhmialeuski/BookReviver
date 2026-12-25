@@ -10,6 +10,7 @@ from pathlib import PurePath
 from typing import TYPE_CHECKING, ClassVar
 
 from bookreviver.core.content import BookContent
+from bookreviver.domain.editions import PAGE_NAME
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import LayoutRegion
 from bookreviver.domain.images import Renditions
@@ -41,7 +42,7 @@ class LayoutExport:
                 page in the book counted from 1.
     """
 
-    NAME: ClassVar[str] = 'page-{position:04d}'
+    NAME: ClassVar[str] = PAGE_NAME
 
     def __init__(self, *, writers: Mapping[LayoutFormat, LayoutWriter]) -> None:
         """Hold one writer for each format.

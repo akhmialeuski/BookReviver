@@ -4355,6 +4355,96 @@
         }
       }
     },
+    "/api/v1/books/{book_id}/steps/{step_id}/model-installation": {
+      "post": {
+        "tags": [
+          "steps"
+        ],
+        "summary": "Install Step Model",
+        "description": "Queue a job that installs the model the step reads with, which its parameters in the recipes choose.\n\nThe model is installed once for the machine, so every book whose steps choose it can read with it afterwards. A\nmodel of a provider in the cloud, which nothing installs, makes the job fail with the reason, and so does a server\nof the local models that does not answer. A step whose processor reads with one model of its own answers 422, and a\nstep the book does not have 404.",
+        "operationId": "install_step_model_api_v1_books__book_id__steps__step_id__model_installation_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/books/{book_id}/steps/{step_id}/values/{name}": {
       "put": {
         "tags": [
@@ -7246,6 +7336,259 @@
         }
       }
     },
+    "/api/v1/books/{book_id}/editions": {
+      "get": {
+        "tags": [
+          "editions"
+        ],
+        "summary": "List Editions",
+        "description": "List the editions the book keeps, the last of each format, with whether each shows the pages as set now.",
+        "operationId": "list_editions_api_v1_books__book_id__editions_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EditionSchema"
+                  },
+                  "title": "Response List Editions Api V1 Books  Book Id  Editions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "editions"
+        ],
+        "summary": "Bind Edition",
+        "description": "Bind an edition of the book in the background, and answer with the queued job.\n\nThe pages kept in the book are bound in book order from the current version of their Typesetting stage, with the\nnumbering of the book: a PDF keeps its page labels and an EPUB the page list of the paper book. The answer is 409\nwhen a page kept in the book is not set, or its setting is out of date or failed. The job waits behind a job of the\nbook that is queued or running, and its edition takes the place of the last one of its format.",
+        "operationId": "bind_edition_api_v1_books__book_id__editions_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditionForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/editions/{format}/file": {
+      "get": {
+        "tags": [
+          "editions"
+        ],
+        "summary": "Edition File",
+        "description": "Send the file of the last edition of a format the book was bound in, as a file named after the book.",
+        "operationId": "edition_file_api_v1_books__book_id__editions__format__file_get",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditionFormat",
+              "description": "Format of the edition"
+            },
+            "description": "Format of the edition"
+          },
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file of the edition",
+            "content": {
+              "application/pdf": {},
+              "application/epub+zip": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/processors": {
       "get": {
         "tags": [
@@ -7286,6 +7629,88 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_ProcessorSchema_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/processors/{key}/models": {
+      "get": {
+        "tags": [
+          "processors"
+        ],
+        "summary": "List Models",
+        "description": "List the models a step of the processor can read with, with whether each is ready on this machine.\n\nA cloud model is ready when the settings of the application hold the key of its provider, and a local one when the\nserver of the local models has it. A processor that reads with one model of its own answers 422, and an unknown\none 404.",
+        "operationId": "list_models_api_v1_processors__key__models_get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Key of the processor",
+              "title": "Key"
+            },
+            "description": "Key of the processor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModelChoiceSchema"
+                  },
+                  "title": "Response List Models Api V1 Processors  Key  Models Get"
                 }
               }
             }
@@ -10249,6 +10674,64 @@
         "title": "EditForm",
         "description": "A manual edit as the form of a request carries it.\n\n:ivar kind: Editor that drew the edit.\n:ivar geometry: The shape the user drew as JSON, or omitted for an edit that is only a mask.\n:ivar mask: The mask the user painted, or omitted."
       },
+      "EditionForm": {
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/EditionFormat",
+            "description": "The format of the file to bind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "format"
+        ],
+        "title": "EditionForm",
+        "description": "The edition to bind.\n\n:ivar format: The format of the file."
+      },
+      "EditionFormat": {
+        "type": "string",
+        "enum": [
+          "pdf",
+          "epub"
+        ],
+        "title": "EditionFormat",
+        "description": "A format a book is bound in."
+      },
+      "EditionSchema": {
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/EditionFormat"
+          },
+          "built_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Built At"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "built_at",
+          "size_bytes",
+          "pages",
+          "current"
+        ],
+        "title": "EditionSchema",
+        "description": "The last edition of a format the book was bound in.\n\n:ivar format: The format of the file.\n:ivar built_at: When the edition was bound.\n:ivar size_bytes: Size of the file in bytes.\n:ivar pages: The number of pages of the file.\n:ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out."
+      },
       "EditorKind": {
         "type": "string",
         "enum": [
@@ -10442,7 +10925,9 @@
           "measure-book",
           "detect-content",
           "clear-step",
-          "choose-version"
+          "choose-version",
+          "install-model",
+          "bind-edition"
         ],
         "title": "JobKind",
         "description": "What a background job does."
@@ -10777,6 +11262,45 @@
         ],
         "title": "MissingStepSchema",
         "description": "A processor every recipe of its stage keeps a step of, which a recipe goes without.\n\n:ivar processor_key: Key of the processor.\n:ivar reason: One sentence that says why every recipe keeps its step."
+      },
+      "ModelChoiceSchema": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ModelState"
+          },
+          "installable": {
+            "type": "boolean",
+            "title": "Installable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "state",
+          "installable"
+        ],
+        "title": "ModelChoiceSchema",
+        "description": "One model a step of a processor can read with.\n\n:ivar name: Value of the parameter of the step that chooses the model.\n:ivar title: Name the interface shows.\n:ivar state: Whether the model is ready on this machine, missing, waiting for the key of its provider, or on a\n             server that does not answer.\n:ivar installable: Whether the application can install it, which it does for a missing model only."
+      },
+      "ModelState": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "missing",
+          "needs-key",
+          "no-server"
+        ],
+        "title": "ModelState",
+        "description": "Whether a model a step can choose is ready to read with on this machine, and what it lacks when it is not."
       },
       "NewPageOrigin": {
         "type": "string",
@@ -11687,6 +12211,17 @@
             ],
             "title": "Preview"
           },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -11726,12 +12261,13 @@
           "error",
           "images",
           "preview",
+          "text",
           "created_at",
           "mark",
           "comment"
         ],
         "title": "PageVersionSchema",
-        "description": "The result of one processing step on one page.\n\n:ivar id: Identifier of the version, the hash of what produced it.\n:ivar page_id: Page the version belongs to.\n:ivar stage: Stage of the step.\n:ivar processor: Processor that ran the step.\n:ivar input_id: Version the step read, or None for a base version.\n:ivar params: Parameters of the step.\n:ivar transform: Transform of coordinates from the input.\n:ivar data: Data the step found, such as an angle or a confidence.\n:ivar review: Why the step asks for a second look at the page though it finished, or None when it was sure.\n:ivar state: Where the version is in its life cycle.\n:ivar scale: Whether the step ran on the full image or on a preview.\n:ivar edit_hash: Hash of the manual edit the step read, or empty.\n:ivar origin: How the result came about: made by the step, or set by hand through a manual edit.\n:ivar tiles_ready: Whether the tile pyramid is cut, which a client asks for when it is not.\n:ivar error: Why the version failed, or empty.\n:ivar images: Paths of the images of a ready full run that has an image, or None.\n:ivar preview: Path of the preview image of a preview run, or None.\n:ivar created_at: When the version was created.\n:ivar mark: What the user judged of the result, or None while it is not judged.\n:ivar comment: What the user wrote about the result, or empty."
+        "description": "The result of one processing step on one page.\n\n:ivar id: Identifier of the version, the hash of what produced it.\n:ivar page_id: Page the version belongs to.\n:ivar stage: Stage of the step.\n:ivar processor: Processor that ran the step.\n:ivar input_id: Version the step read, or None for a base version.\n:ivar params: Parameters of the step.\n:ivar transform: Transform of coordinates from the input.\n:ivar data: Data the step found, such as an angle or a confidence.\n:ivar review: Why the step asks for a second look at the page though it finished, or None when it was sure.\n:ivar state: Where the version is in its life cycle.\n:ivar scale: Whether the step ran on the full image or on a preview.\n:ivar edit_hash: Hash of the manual edit the step read, or empty.\n:ivar origin: How the result came about: made by the step, or set by hand through a manual edit.\n:ivar tiles_ready: Whether the tile pyramid is cut, which a client asks for when it is not.\n:ivar error: Why the version failed, or empty.\n:ivar images: Paths of the images of a ready full run that has an image, or None.\n:ivar preview: Path of the preview image of a preview run, or None.\n:ivar text: Path of the file of the text a step of Recognition read, as JSON of lines with their frames and words,\n            or None for a version without one.\n:ivar created_at: When the version was created.\n:ivar mark: What the user judged of the result, or None while it is not judged.\n:ivar comment: What the user wrote about the result, or empty."
       },
       "Page_BookSchema_": {
         "properties": {
@@ -12580,6 +13116,10 @@
           "reading_order": {
             "type": "boolean",
             "title": "Reading Order"
+          },
+          "model_choice": {
+            "type": "boolean",
+            "title": "Model Choice"
           }
         },
         "type": "object",
@@ -12599,10 +13139,11 @@
           "required_in_recipe",
           "book_fields",
           "paper_tools",
-          "reading_order"
+          "reading_order",
+          "model_choice"
         ],
         "title": "ProcessorSchema",
-        "description": "A processor a recipe can use.\n\n:ivar key: Key of the processor, such as ``geometry.deskew``.\n:ivar version: Version of its algorithm.\n:ivar title: Name the interface shows.\n:ivar summary: One line that says what the step does, which the catalogue of steps shows, or an empty string.\n:ivar stage: Stage whose recipe it can be put into.\n:ivar scope: Whether it makes one output for a page or one for each part of a scan.\n:ivar outputs: What it writes.\n:ivar parameters: JSON Schema of its parameters, from which the interface builds the form.\n:ivar editor: Editor of the manual edit it reads.\n:ivar pool: Class of worker it runs on.\n:ivar after: Processors whose steps its step usually stands after.\n:ivar before: Processors whose steps its step usually stands before.\n:ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.\n:ivar required_in_recipe: Why every recipe of its stage keeps a step of it switched on, or an empty string for a\n                          step a recipe may go without.\n:ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure\n                   of the book beside them. Empty for a step that needs one page only.\n:ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.\n:ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws."
+        "description": "A processor a recipe can use.\n\n:ivar key: Key of the processor, such as ``geometry.deskew``.\n:ivar version: Version of its algorithm.\n:ivar title: Name the interface shows.\n:ivar summary: One line that says what the step does, which the catalogue of steps shows, or an empty string.\n:ivar stage: Stage whose recipe it can be put into.\n:ivar scope: Whether it makes one output for a page or one for each part of a scan.\n:ivar outputs: What it writes.\n:ivar parameters: JSON Schema of its parameters, from which the interface builds the form.\n:ivar editor: Editor of the manual edit it reads.\n:ivar pool: Class of worker it runs on.\n:ivar after: Processors whose steps its step usually stands after.\n:ivar before: Processors whose steps its step usually stands before.\n:ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.\n:ivar required_in_recipe: Why every recipe of its stage keeps a step of it switched on, or an empty string for a\n                          step a recipe may go without.\n:ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure\n                   of the book beside them. Empty for a step that needs one page only.\n:ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.\n:ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws.\n:ivar model_choice: Whether its step reads with a model the user chooses, which the panel lists with whether each is\n                    ready and installs on request."
       },
       "ProcessorScope": {
         "type": "string",
@@ -13123,7 +13664,8 @@
           "cut-by-edge",
           "size-differs",
           "few-lines",
-          "high-residual"
+          "high-residual",
+          "loose-lines"
         ],
         "title": "ReviewReason",
         "description": "Why a processed page is marked for a second look, though its step finished without an error."

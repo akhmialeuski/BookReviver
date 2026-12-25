@@ -7,18 +7,22 @@ its native resolution, in the format the caller chose from the scan's colour and
 ``Tiler`` cuts that image into the tile pyramid and the thumbnail the viewer shows. All three read and write local
 paths handed out by the storage ports.
 
-The ``PageLabelWriter`` is the port of the other direction: it puts the numbering of a book, which the pagination
-sections give, into a file of an output format, as the page labels of a PDF or the page list of an EPUB. The
+The ports of the other direction write what the book became. The ``BookBinder`` binds the pages the Typesetting
+stage set into one file of an output format, and the ``PageLabelWriter`` puts the numbering of a book, which the
+pagination sections give, into that file, as the page labels of a PDF or the page list of an EPUB. The
 ``LayoutWriter`` writes the blocks of a page in one of the formats the readers of layouts share.
 """
 
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+from attrs import frozen
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    from bookreviver.domain.books import BookDetails
     from bookreviver.domain.images import ColorMode, Rendition, RenditionInfo
     from bookreviver.domain.page_label_rules import BookLabeling
     from bookreviver.domain.page_layout import PageLayout
@@ -149,6 +153,43 @@ class RenditionWriter(ABC):
         :returns: The size of the image and the format of its ``full`` file.
         :rtype: RenditionInfo
         :raises ValueError: If ``full`` is not a format of the ``full`` image.
+        """
+
+
+@frozen(kw_only=True)
+class BoundPage:
+    """The files of one page set anew in type, which a binder binds into a book.
+
+    A leaf the program drew, such as a blank page put in for a missing one, was never set, so it is bound as an empty
+    page of the paper of the setting it is given, which is the setting of a page beside it.
+
+    :ivar setting: The setting of the page, as ``PageSetting.to_data`` writes it.
+    :ivar image: The set page as an image, of the size of the page it was set from, or None for a blank leaf.
+    :ivar document: The set page as a PDF of one page, or None for a blank leaf.
+    """
+
+    setting: Path
+    image: Path | None = None
+    document: Path | None = None
+
+
+class BookBinder(ABC):
+    """Binds the pages of a book set anew in type into one file of an output format."""
+
+    @abstractmethod
+    async def bind(self, pages: Sequence[BoundPage], details: BookDetails, identifier: str, target: Path) -> None:
+        """Write the book with one page for each page given, in their order, and its description.
+
+        :param pages: The pages of the book in book order.
+        :type pages: Sequence[BoundPage]
+        :param details: The description of the book, of which the file keeps its title, authors and languages.
+        :type details: BookDetails
+        :param identifier: A name of the book that every edition of it carries, by which a reader knows a new edition
+                           of a book it holds.
+        :type identifier: str
+        :param target: Path of the file to write, which does not exist yet.
+        :type target: Path
+        :raises ValueError: If no page is given.
         """
 
 

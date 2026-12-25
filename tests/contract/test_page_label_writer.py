@@ -4,12 +4,12 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pymupdf
 import pytest
-from defusedxml.ElementTree import parse
 
 from bookreviver.adapters.imaging import EpubPageList, PdfLabelWriter
 from bookreviver.adapters.imaging.pdf_labels import read_label_rules
 from bookreviver.domain.page_label_rules import BookLabeling, LabelStyle, PageLabelRule, PrintedNumber
 from tests.harness.images.documents import PdfPage, ScanImage, write_pdf
+from tests.harness.images.epub import read_navigation, write_epub
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -84,31 +84,29 @@ def _pdf_kept(_writer: PageLabelWriter, target: Path) -> list[PageLabelRule]:
 
 
 def _epub_target(directory: Path) -> Path:
-    """Write a navigation document that has a table of contents.
+    """Write an EPUB whose navigation document has a table of contents.
 
     :param directory: Directory to write in.
     :type directory: Path
     :returns: Path of the file.
     :rtype: Path
     """
-    path = directory / 'nav.xhtml'
-    path.write_text(NAVIGATION_DOCUMENT, encoding='utf-8')
-    return path
+    return write_epub(directory / 'book.epub', navigation=NAVIGATION_DOCUMENT)
 
 
 def _epub_kept(_writer: PageLabelWriter, target: Path) -> list[str]:
-    """Read the labels of the page list of a navigation document.
+    """Read the labels of the page list of the navigation document of an EPUB.
 
     :param _writer: The adapter, which the file alone answers for.
     :type _writer: PageLabelWriter
-    :param target: The navigation document.
+    :param target: The EPUB.
     :type target: Path
     :returns: The text of every link of the page list, in order, and nothing when there is none.
     :rtype: list[str]
     """
     return [
         link.text or ''
-        for nav in parse(target).getroot().iter(f'{{{XHTML}}}nav')
+        for nav in read_navigation(target).iter(f'{{{XHTML}}}nav')
         if nav.get(EPUB_TYPE) == 'page-list'
         for link in nav.iter(f'{{{XHTML}}}a')
     ]

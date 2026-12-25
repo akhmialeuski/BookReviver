@@ -1,6 +1,9 @@
 """Mappers of the record of a book and of the place the reader left it at, and the JSON of the description."""
 
-from typing import TYPE_CHECKING, override
+import enum
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, override
+from uuid import UUID
 
 from bookreviver.adapters.persistence.sqlalchemy.mappers.base import RowMapper
 from bookreviver.adapters.persistence.sqlalchemy.tables import (
@@ -17,8 +20,11 @@ from bookreviver.domain.books import (
     ContributorRole,
     IdentifierScheme,
 )
+from bookreviver.domain.editions import Edition, EditionFormat
 from bookreviver.domain.ids import (
+    EditionId,
     PageId,
+    PageVersionId,
     ScanId,
     SourceId,
 )
@@ -28,6 +34,16 @@ from bookreviver.domain.versions import ProcessorRef
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
+
+
+class EditionKey(enum.StrEnum):
+    """Keys of the JSON object of an edition in the record of a book."""
+
+    ID = 'id'
+    FORMAT = 'format'
+    BUILT_AT = 'built_at'
+    SIZE_BYTES = 'size_bytes'
+    VERSIONS = 'versions'
 
 
 def contributors_to_json(contributors: Sequence[Contributor]) -> list[dict[str, str]]:
@@ -97,6 +113,46 @@ def processors_from_json(stored: Sequence[Mapping[str, str]]) -> frozenset[Proce
     return frozenset(ProcessorRef(key=item['key'], version=item['version']) for item in stored)
 
 
+def editions_to_json(editions: Sequence[Edition]) -> list[dict[str, object]]:
+    """Turn the editions of a book into the JSON list the record of a book stores.
+
+    :param editions: The editions.
+    :type editions: Sequence[Edition]
+    :returns: One object per edition, its moment in ISO 8601 and its versions as strings.
+    :rtype: list[dict[str, object]]
+    """
+    return [
+        {
+            EditionKey.ID: str(edition.id),
+            EditionKey.FORMAT: edition.format.value,
+            EditionKey.BUILT_AT: edition.built_at.isoformat(),
+            EditionKey.SIZE_BYTES: edition.size_bytes,
+            EditionKey.VERSIONS: [str(version) for version in edition.versions],
+        }
+        for edition in editions
+    ]
+
+
+def editions_from_json(stored: Sequence[Mapping[str, Any]]) -> tuple[Edition, ...]:
+    """Build the editions of a book from the JSON list ``editions_to_json`` wrote.
+
+    :param stored: The stored objects.
+    :type stored: Sequence[Mapping[str, Any]]
+    :returns: The editions.
+    :rtype: tuple[Edition, ...]
+    """
+    return tuple(
+        Edition(
+            id=EditionId(UUID(item[EditionKey.ID])),
+            format=EditionFormat(item[EditionKey.FORMAT]),
+            built_at=datetime.fromisoformat(item[EditionKey.BUILT_AT]),
+            size_bytes=item[EditionKey.SIZE_BYTES],
+            versions=tuple(PageVersionId(version) for version in item[EditionKey.VERSIONS]),
+        )
+        for item in stored
+    )
+
+
 class BookRecordMapper(RowMapper[BookRecord, BookRecordRow]):
     """Translation of the record of a book, whose description is flattened into columns."""
 
@@ -145,6 +201,7 @@ class BookRecordMapper(RowMapper[BookRecord, BookRecordRow]):
             updated_at=row.updated_at,
             checked_processors=processors_from_json(row.checked_processors),
             stage_order=StageOrder([Stage(stage) for stage in row.stage_order]),
+            editions=editions_from_json(row.editions),
         )
 
     @override
@@ -191,6 +248,7 @@ class BookRecordMapper(RowMapper[BookRecord, BookRecordRow]):
             updated_at=entity.updated_at,
             checked_processors=processors_to_json(entity.checked_processors),
             stage_order=[stage.value for stage in entity.stage_order.image],
+            editions=editions_to_json(entity.editions),
         )
 
 

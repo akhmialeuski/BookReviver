@@ -16,8 +16,9 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.books import BookDetails, MetadataSuggestion
+from bookreviver.domain.editions import Edition, EditionFormat
 from bookreviver.domain.errors import ConflictError, NotFoundError
-from bookreviver.domain.ids import BookId, PageVersionId, SourceId
+from bookreviver.domain.ids import BookId, EditionId, PageVersionId, SourceId
 from bookreviver.domain.images import Rendition, Renditions
 from bookreviver.domain.library import LibraryEntry
 from bookreviver.domain.pages import BlankFill, ContentType, PageKind, PageOrigin, RecipeKind
@@ -227,6 +228,42 @@ class TestBookRecordRepository:
 
         expect(before.stage_order == StageOrder())
         expect(stored.stage_order == moved)
+        assert_expectations()
+
+    async def test_the_editions_of_a_book_are_stored_and_a_new_book_has_none(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify a new book keeps no edition, and an update keeps the editions it is given, each as it was.
+
+        :param fx_catalogue: Function opening a new catalogue database over the catalogue and the books of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the catalogue accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_record = make_record()
+        editions = (
+            Edition(
+                id=EditionId(uuid4()),
+                format=EditionFormat.EPUB,
+                built_at=EPOCH,
+                size_bytes=1024,
+                versions=(PageVersionId('a1b2c3'), PageVersionId('d4e5f6')),
+            ),
+        )
+        book_id = await store_book(fx_catalogue(), book_record, owner=await fx_new_owner(), databases=fx_databases())
+
+        before = await fx_databases().open(book_id).read(lambda repos: repos.book_record.get())
+        await (
+            fx_databases()
+            .open(book_id)
+            .change(lambda repos, _book_record: repos.book_record.update(evolve(book_record, editions=editions)))
+        )
+        stored = await fx_databases().open(book_id).read(lambda repos: repos.book_record.get())
+
+        expect(before.editions == ())
+        expect(stored.editions == editions)
         assert_expectations()
 
     async def test_update_clears_lists_and_height(

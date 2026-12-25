@@ -8,6 +8,7 @@ import {
   invalidateBook,
   invalidateBookList,
   invalidateCollectable,
+  invalidateEditions,
   invalidateHistory,
   invalidateJobs,
   invalidatePageLayers,
@@ -160,6 +161,7 @@ const BookRead = {
   Recipes: 'recipes',
   Profiles: 'profiles',
   Jobs: 'jobs',
+  Editions: 'editions',
 } as const;
 
 type BookRead = (typeof BookRead)[keyof typeof BookRead];
@@ -167,20 +169,22 @@ type BookRead = (typeof BookRead)[keyof typeof BookRead];
 /** The reads a change of each part of a book makes stale. */
 const READS_OF_PART: Record<BookResource, readonly BookRead[]> = {
   // The record keeps the order of the image stages, in which the summary of the stages lists them and from which a row
-  // of a stage takes the picture before, the result of the stage the order puts before it
+  // of a stage takes the picture before, the result of the stage the order puts before it, and the editions of the book
   record: [
     BookRead.Book,
     BookRead.BookList,
     BookRead.StageSummary,
     BookRead.StageRows,
     BookRead.StageOrder,
+    BookRead.Editions,
   ],
   sources: [BookRead.Sources, BookRead.Book, BookRead.BookList],
   // A page whose scan was just cut gets its images in the manifest
   scans: [BookRead.Scans, BookRead.Pages],
-  // A section follows its first page, and pages added, removed or moved change the counts and rows of every stage and
-  // the labels a numbering would write
+  // A section follows its first page, and pages added, removed or moved change the counts and rows of every stage, the
+  // labels a numbering would write and the pages an edition would bind
   pages: [
+    BookRead.Editions,
     BookRead.Pages,
     BookRead.NumberingPreviews,
     BookRead.Sections,
@@ -201,8 +205,15 @@ const READS_OF_PART: Record<BookResource, readonly BookRead[]> = {
     BookRead.Book,
     BookRead.BookList,
   ],
-  // The status of each stage and the next stage are part of the book, and its card in the library
-  stages: [BookRead.StageSummary, BookRead.StageRows, BookRead.Book, BookRead.BookList],
+  // The status of each stage and the next stage are part of the book, and its card in the library. A page set again
+  // leaves the edition bound before it behind
+  stages: [
+    BookRead.StageSummary,
+    BookRead.StageRows,
+    BookRead.Book,
+    BookRead.BookList,
+    BookRead.Editions,
+  ],
   // The rows of a stage say what each step holds on a page, such as a shape set by hand, and a change of the settings
   // of a page whose stage is out of date already writes no record of a stage, so it names this part alone
   settings: [BookRead.PageLayers, BookRead.StageRows],
@@ -264,6 +275,8 @@ function readAgain(queryClient: QueryClient, bookId: string, read: BookRead): Pr
       return invalidateProfiles(queryClient, bookId);
     case BookRead.Jobs:
       return invalidateJobs(queryClient, bookId);
+    case BookRead.Editions:
+      return invalidateEditions(queryClient, bookId);
   }
 }
 

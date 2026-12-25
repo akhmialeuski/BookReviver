@@ -55,6 +55,8 @@ dependencies = [
     "pydantic-ai-slim[anthropic,google,openai]==2.84.0",
     # Talks to the Ollama server that runs and downloads the local vision models of the step recognition.local
     "ollama==0.6.5",
+    # Writes the EPUB 3 an edition of a book is bound as, under the AGPL like BookReviver
+    "ebooklib==0.21",
 ]
 
 [project.scripts]

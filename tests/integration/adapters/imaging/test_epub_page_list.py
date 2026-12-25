@@ -1,20 +1,21 @@
 """Tests for the page list of an EPUB navigation document."""
 
+import zipfile
 from typing import TYPE_CHECKING
 
 import pytest
-from defusedxml.ElementTree import parse
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.adapters.imaging.epub_page_list import EPUB_NAMESPACE, PAGE_LIST_TYPE, XHTML_NAMESPACE, EpubPageList
 from bookreviver.domain.page_label_rules import BookLabeling, PrintedNumber
+from tests.harness.images.epub import read_navigation, write_epub
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 pytestmark = pytest.mark.anyio
 
-NAV_NAME: str = 'nav.xhtml'
+BOOK_NAME: str = 'book.epub'
 NAVIGATION_DOCUMENT: str = (
     "<?xml version='1.0' encoding='utf-8'?>\n"
     '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
@@ -26,17 +27,23 @@ BODYLESS_DOCUMENT: str = (
     '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Contents</title></head></html>'
 )
 TYPE_ATTRIBUTE: str = f'{{{EPUB_NAMESPACE}}}type'
+# A container and a package that lists no navigation document
+BARE_CONTAINER: str = (
+    '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+    '<rootfiles><rootfile full-path="content.opf"/></rootfiles></container>'
+)
+BARE_PACKAGE: str = '<package xmlns="http://www.idpf.org/2007/opf"><manifest/></package>'
 
 
 def _navs(path: Path) -> dict[str, list[tuple[str, str]]]:
     """Read the ``nav`` elements of a navigation document, each with the links in it.
 
-    :param path: The navigation document.
+    :param path: The EPUB.
     :type path: Path
     :returns: The links, as the address and the text of each, by the epub type of the ``nav`` they are in.
     :rtype: dict[str, list[tuple[str, str]]]
     """
-    body = parse(path).getroot().find(f'{{{XHTML_NAMESPACE}}}body')
+    body = read_navigation(path).find(f'{{{XHTML_NAMESPACE}}}body')
     assert body is not None
     return {
         nav.get(TYPE_ATTRIBUTE, ''): [
@@ -66,8 +73,7 @@ class TestEpubPageList:
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         """
-        path = tmp_path / NAV_NAME
-        path.write_text(NAVIGATION_DOCUMENT, encoding='utf-8')
+        path = write_epub(tmp_path / BOOK_NAME, navigation=NAVIGATION_DOCUMENT)
 
         await EpubPageList().write(path, _labeling((0, 'i'), (2, '1'), (3, 'Plate I')))
 
@@ -84,12 +90,11 @@ class TestEpubPageList:
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         """
-        path = tmp_path / NAV_NAME
-        path.write_text(NAVIGATION_DOCUMENT, encoding='utf-8')
+        path = write_epub(tmp_path / BOOK_NAME, navigation=NAVIGATION_DOCUMENT)
 
         await EpubPageList().write(path, _labeling((0, '1')))
 
-        body = parse(path).getroot().find(f'{{{XHTML_NAMESPACE}}}body')
+        body = read_navigation(path).find(f'{{{XHTML_NAMESPACE}}}body')
         assert body is not None
         [page_list] = [nav for nav in body if nav.get(TYPE_ATTRIBUTE) == PAGE_LIST_TYPE]
         assert page_list.get('hidden') == 'hidden'
@@ -100,8 +105,7 @@ class TestEpubPageList:
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         """
-        path = tmp_path / NAV_NAME
-        path.write_text(NAVIGATION_DOCUMENT, encoding='utf-8')
+        path = write_epub(tmp_path / BOOK_NAME, navigation=NAVIGATION_DOCUMENT)
         writer = EpubPageList()
 
         await writer.write(path, _labeling((0, 'i')))
@@ -118,8 +122,7 @@ class TestEpubPageList:
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         """
-        path = tmp_path / NAV_NAME
-        path.write_text(NAVIGATION_DOCUMENT, encoding='utf-8')
+        path = write_epub(tmp_path / BOOK_NAME, navigation=NAVIGATION_DOCUMENT)
         writer = EpubPageList()
         await writer.write(path, _labeling((0, 'i')))
 
@@ -133,8 +136,7 @@ class TestEpubPageList:
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         """
-        path = tmp_path / NAV_NAME
-        path.write_text(NAVIGATION_DOCUMENT, encoding='utf-8')
+        path = write_epub(tmp_path / BOOK_NAME, navigation=NAVIGATION_DOCUMENT)
 
         await EpubPageList(href_template='text/p{position}.xhtml').write(path, _labeling((4, 'v')))
 
@@ -146,8 +148,40 @@ class TestEpubPageList:
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         """
-        path = tmp_path / NAV_NAME
-        path.write_text(BODYLESS_DOCUMENT, encoding='utf-8')
+        path = write_epub(tmp_path / BOOK_NAME, navigation=BODYLESS_DOCUMENT)
 
         with pytest.raises(ValueError, match='no body'):
+            await EpubPageList().write(path, _labeling((0, '1')))
+
+    async def test_the_book_stays_a_book_with_its_mimetype_first(self, tmp_path: Path) -> None:
+        """Verify the rewritten file keeps every entry, its ``mimetype`` first and stored, as a reading system needs.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        path = write_epub(tmp_path / BOOK_NAME, navigation=NAVIGATION_DOCUMENT)
+        with zipfile.ZipFile(path) as book:
+            names = book.namelist()
+
+        await EpubPageList().write(path, _labeling((0, '1')))
+
+        with zipfile.ZipFile(path) as book:
+            first = book.infolist()[0]
+            expect(book.namelist() == names)
+        expect((first.filename, first.compress_type) == ('mimetype', zipfile.ZIP_STORED))
+        expect(not (tmp_path / f'{BOOK_NAME}.rewriting').exists())
+        assert_expectations()
+
+    async def test_a_book_that_names_no_navigation_document_is_refused(self, tmp_path: Path) -> None:
+        """Verify a package without a navigation document raises.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        path = tmp_path / BOOK_NAME
+        with zipfile.ZipFile(path, 'w') as book:
+            book.writestr('META-INF/container.xml', BARE_CONTAINER)
+            book.writestr('content.opf', BARE_PACKAGE)
+
+        with pytest.raises(ValueError, match='no navigation document'):
             await EpubPageList().write(path, _labeling((0, '1')))
