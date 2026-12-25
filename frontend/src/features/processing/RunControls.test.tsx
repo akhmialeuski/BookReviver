@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PageSchema, StagePageSchema } from '@/api';
+import type { PageSchema, StageRowSchema } from '@/api';
 import { page, row } from '@/features/pages/fixtures';
 import type { BarStep } from '@/features/processing/barSteps';
 import { deskew, processing, processor, recipe, step, whole } from '@/features/processing/fixtures';
@@ -418,7 +418,7 @@ describe('RunControls', () => {
   describe('the text of the button', () => {
     /** The four pages of the book, a to d, with the status each has in the stage. */
     const withStatuses = (
-      statuses: readonly StagePageSchema['status'][],
+      statuses: readonly StageRowSchema['status'][],
       overrides: Partial<PageSchema> = {},
     ): typeof ITEMS =>
       joinRows(

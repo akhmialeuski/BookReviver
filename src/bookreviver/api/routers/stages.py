@@ -23,7 +23,7 @@ from bookreviver.api.schemas.processing import (
     StageRunBody,
     StepPreviewBody,
 )
-from bookreviver.api.schemas.stages import StagePageSchema, StageSummarySchema
+from bookreviver.api.schemas.stages import StageRowSchema, StageSummarySchema
 from bookreviver.domain.ids import BookId, StepId
 from bookreviver.domain.stage_summaries import StageRow, StageSummary
 from bookreviver.domain.stages import Stage
@@ -97,7 +97,7 @@ async def list_stage_pages(
     params: Annotated[ManifestParams, Depends()],
     stages: FromDishka[StageSummaries],
     step: Annotated[StepId | None, Query(description='A step of a recipe of the stage to place every page at')] = None,
-) -> ManifestPage[StagePageSchema]:
+) -> ManifestPage[StageRowSchema]:
     """List the pages of a book in book order, each with where it stands in a stage and the version that is its result.
 
     A page the stage has not run on has the status ``not-run`` and no version. A page holds up to a thousand rows, as
@@ -119,11 +119,11 @@ async def list_stage_pages(
     :param step: The step to place every page at, or None for the rows of the stage alone.
     :type step: StepId | None
     :returns: One page of the rows of the stage.
-    :rtype: ManifestPage[StagePageSchema]
+    :rtype: ManifestPage[StageRowSchema]
     """
     book = await access.book(address.book_id)
-    to_schema = partial(StagePageSchema.of, book_id=address.book_id, request=address.request)
-    pager = Pager[StageRow, StagePageSchema](params, to_schema)
+    to_schema = partial(StageRowSchema.of, book_id=address.book_id, request=address.request)
+    pager = Pager[StageRow, StageRowSchema](params, to_schema)
     return pager.page(await stages.rows(book, address.stage, pager.request, step))
 
 

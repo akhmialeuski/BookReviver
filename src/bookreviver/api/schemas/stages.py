@@ -133,7 +133,7 @@ class StepPageSchema(ResponseModel):
         )
 
 
-class StagePageSchema(ResponseModel):
+class StageRowSchema(ResponseModel):
     """One page of a book in one stage: where it stands there and the version that is its result.
 
     :ivar page_id: The page.

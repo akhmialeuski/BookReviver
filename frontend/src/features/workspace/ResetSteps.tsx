@@ -1,6 +1,6 @@
 import { RotateCcwIcon } from 'lucide-react';
 import { useState } from 'react';
-import type { StagePageSchema } from '@/api';
+import type { StageRowSchema } from '@/api';
 import { useResetRecipe } from '@/features/processing/queries';
 import { pagesToGoStale } from '@/features/processing/recipe';
 import type { Processing } from '@/features/processing/useProcessing';
@@ -35,7 +35,7 @@ export function ResetSteps({
 }: {
   processing: Processing;
   /** The rows of the stage, which the number of pages the reset makes out of date is counted from. */
-  rows: readonly StagePageSchema[];
+  rows: readonly StageRowSchema[];
 }): React.JSX.Element | null {
   const { bookId, stage, recipe } = processing;
   const reset = useResetRecipe(bookId);

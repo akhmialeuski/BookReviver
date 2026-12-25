@@ -1,4 +1,4 @@
-import type { PageEditSchema, PageSchema, RecipeSchema, ScanSchema, StagePageSchema } from '@/api';
+import type { PageEditSchema, PageSchema, RecipeSchema, ScanSchema, StageRowSchema } from '@/api';
 
 /**
  * What the Split stage knows about the scans of a book: which of them are wider than tall and so look like an open book,
@@ -103,7 +103,7 @@ export function recipeFor(
  */
 export function undoesSplit(
   recipes: readonly Pick<RecipeSchema, 'kind' | 'steps'>[],
-  pages: readonly { page: Pick<PageSchema, 'slot'>; row?: Pick<StagePageSchema, 'kind'> }[],
+  pages: readonly { page: Pick<PageSchema, 'slot'>; row?: Pick<StageRowSchema, 'kind'> }[],
 ): boolean {
   return pages.some(
     ({ page, row }) =>

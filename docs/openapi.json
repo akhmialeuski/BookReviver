@@ -3057,7 +3057,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ManifestPage_StagePageSchema_"
+                  "$ref": "#/components/schemas/ManifestPage_StageRowSchema_"
                 }
               }
             }
@@ -10663,11 +10663,11 @@
         ],
         "title": "ManifestPage[PageSchema]"
       },
-      "ManifestPage_StagePageSchema_": {
+      "ManifestPage_StageRowSchema_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/StagePageSchema"
+              "$ref": "#/components/schemas/StageRowSchema"
             },
             "type": "array",
             "title": "Items"
@@ -10701,7 +10701,7 @@
           "size",
           "pages"
         ],
-        "title": "ManifestPage[StagePageSchema]"
+        "title": "ManifestPage[StageRowSchema]"
       },
       "MetadataSuggestionSchema": {
         "properties": {
@@ -13617,7 +13617,24 @@
         "title": "StageOrderSchema",
         "description": "The order of the stages of a book, with the steps of its recipes that it puts off their place.\n\n:ivar image: Layout, Background and Cleanup in the order the book puts them in after Geometry.\n:ivar stages: Every stage in the order of the book.\n:ivar issues: The rules of the steps that the order breaks."
       },
-      "StagePageSchema": {
+      "StageProgressSchema": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StageStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "status"
+        ],
+        "title": "StageProgressSchema",
+        "description": "The status of one stage of a book in the book list.\n\n:ivar stage: The stage.\n:ivar status: Where the stage stands: done, needs a look, running, waiting, or not available yet."
+      },
+      "StageRowSchema": {
         "properties": {
           "page_id": {
             "type": "string",
@@ -13735,25 +13752,8 @@
           "marked_bad",
           "picture"
         ],
-        "title": "StagePageSchema",
+        "title": "StageRowSchema",
         "description": "One page of a book in one stage: where it stands there and the version that is its result.\n\n:ivar page_id: The page.\n:ivar stale_reason: What took the result out of date, when known.\n:ivar status: The state of the stage on the page, or ``not-run`` when the stage has not run on it.\n:ivar review: Why the result asks for a second look, or None.\n:ivar recipe_id: Recipe the page was processed by, or None.\n:ivar kind: The kind of the page, by which the recipe that processes it in the stage is chosen.\n:ivar version: The current version of the stage on the page with its data and images, or None.\n:ivar through_step_id: The last step of the recipe the page was run through when that is before the last step that\n                       is on, so the page is not ready for the next stage, or None.\n:ivar review_processor: Key of the processor of the first step of this stage that marked the page, or None.\n:ivar step: The page at the step the list was asked for, or None for a list of the stage alone.\n:ivar marked_bad: Whether the user marked bad the result the row stands on: the version of the step the list was\n                  asked for, else the current version of the stage.\n:ivar picture: The version that stands for the page at the place the list was asked for, so the strip and the canvas\n               draw the same picture. With ``step`` it is the version the step reads on the page; a page that has\n               not come as far as the step has the last version of the stage before it, and one the stage has not\n               run on, or whose recipe has no such step switched on, has the version the stage reads. Without\n               ``step`` it is the current version of the stage, else the version the stage reads. It is never the\n               result of the step or of a later one, nor a version of a later stage. None when the page has no image\n               to draw, such as a placeholder."
-      },
-      "StageProgressSchema": {
-        "properties": {
-          "stage": {
-            "$ref": "#/components/schemas/Stage"
-          },
-          "status": {
-            "$ref": "#/components/schemas/StageStatus"
-          }
-        },
-        "type": "object",
-        "required": [
-          "stage",
-          "status"
-        ],
-        "title": "StageProgressSchema",
-        "description": "The status of one stage of a book in the book list.\n\n:ivar stage: The stage.\n:ivar status: Where the stage stands: done, needs a look, running, waiting, or not available yet."
       },
       "StageRunBody": {
         "properties": {

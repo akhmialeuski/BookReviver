@@ -1,4 +1,4 @@
-import type { PageVersionSchema, RecipeSchema, StagePageSchema, StepSchema } from '@/api';
+import type { PageVersionSchema, RecipeSchema, StageRowSchema, StepSchema } from '@/api';
 
 /**
  * What a run of a stage up to one step leaves on the pages, as the panel reads it: how many pages passed each step, which
@@ -10,7 +10,7 @@ import type { PageVersionSchema, RecipeSchema, StagePageSchema, StepSchema } fro
  */
 
 /** Tell whether the row of a page holds a result of the stage that was made, whether or not it is out of date now. */
-function hasResult(row: StagePageSchema): boolean {
+function hasResult(row: StageRowSchema): boolean {
   return row.status === 'fresh' || row.status === 'stale';
 }
 
@@ -22,7 +22,7 @@ function hasResult(row: StagePageSchema): boolean {
  * @param stepIndex Index of the step in the recipe.
  */
 export function passedPages(
-  rows: readonly StagePageSchema[],
+  rows: readonly StageRowSchema[],
   recipe: Pick<RecipeSchema, 'id' | 'steps'>,
   stepIndex: number,
 ): number {

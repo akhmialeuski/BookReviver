@@ -1,6 +1,8 @@
 """Tests for the OpenAPI schema the application publishes, across every router."""
 
+import inspect
 import json
+import re
 from importlib import import_module
 from pathlib import Path
 from pkgutil import walk_packages
@@ -11,6 +13,7 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from fastapi import APIRouter
 
+from bookreviver import core, domain
 from bookreviver.api import routers
 from bookreviver.app.openapi import SCHEMA_PATH, main
 
@@ -29,6 +32,17 @@ STAGE_SEGMENT: str = '{stage}'
 STEP_SEGMENT: str = '{step_id}'
 # The committed schema, found from the repository root as the command writes it
 SCHEMA_FILE: Path = Path(__file__).parents[2] / SCHEMA_PATH
+# The suffix of the name of every schema of the API, after the name of what it answers with
+SCHEMA_SUFFIX: str = 'Schema'
+# A collection of the API answers with one page of its items, whose schema the name of the items is wrapped in
+PAGED_SCHEMA = re.compile(r'^(?:Manifest)?Page_(?P<item>\w+)_$')
+REFERENCE = re.compile(r'#/components/schemas/(?P<name>\w+)')
+# The answers of routes of the book that are the outcome of an action and no object of the book: the recipe a profile
+# was applied to with the processors it lacked, the file a profile is exported as, and the undos a step was given
+ANSWERS: frozenset[str] = frozenset({'AppliedProfileSchema', 'ProfileFileSchema', 'UndoneSchema'})
+# The packages of the objects of the book, whose names the schemas take
+OBJECT_PACKAGES = (domain, core)
+SUCCESS_PREFIX: str = '2'
 # The name every module of the routers gives the router of its object
 ROUTER_ATTRIBUTE: str = 'router'
 # The address of the books and of one book, below which lie the objects of its tree
@@ -142,6 +156,47 @@ class TestPathsOfTheBook:
 
         expect(len(tagged) > len(BOOK_TREE))
         expect(misnamed == [])
+        assert_expectations()
+
+
+def object_names() -> set[str]:
+    """Name every class of the domain and of the book as an object, from which the schemas of the API are mapped.
+
+    :returns: The names of the classes.
+    :rtype: set[str]
+    """
+    modules = [
+        import_module(module.name)
+        for package in OBJECT_PACKAGES
+        for module in walk_packages(package.__path__, package.__name__ + '.')
+    ]
+    return {name for module in modules for name, _ in inspect.getmembers(module, inspect.isclass)}
+
+
+class TestSchemasOfTheBook:
+    """Tests for the names of the schemas the routes of a book answer with."""
+
+    async def test_every_answer_of_a_book_is_named_by_its_object(self, fx_app: FastAPI) -> None:
+        """Verify each schema a route below the books answers with is named by the object of the book it is mapped from.
+
+        :param fx_app: The running application with every router included.
+        :type fx_app: FastAPI
+        """
+        answers = {
+            match['name']
+            for path, item in fx_app.openapi()['paths'].items()
+            if path.startswith(BOOKS_PATH)
+            for operation in item.values()
+            for code, response in operation['responses'].items()
+            if code.startswith(SUCCESS_PREFIX)
+            for match in REFERENCE.finditer(json.dumps(response))
+        }
+        items = {paged['item'] if (paged := PAGED_SCHEMA.match(name)) else name for name in answers}
+        objects = object_names()
+        unnamed = sorted(name for name in items - ANSWERS if name.removesuffix(SCHEMA_SUFFIX) not in objects)
+
+        expect(items >= ANSWERS)
+        expect(unnamed == [])
         assert_expectations()
 
 

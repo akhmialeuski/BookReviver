@@ -1271,13 +1271,13 @@ export type ManifestPagePageSchema = {
 };
 
 /**
- * ManifestPage[StagePageSchema]
+ * ManifestPage[StageRowSchema]
  */
-export type ManifestPageStagePageSchema = {
+export type ManifestPageStageRowSchema = {
     /**
      * Items
      */
-    items: Array<StagePageSchema>;
+    items: Array<StageRowSchema>;
     /**
      * Total
      */
@@ -3370,7 +3370,20 @@ export type StageOrderSchema = {
 };
 
 /**
- * StagePageSchema
+ * StageProgressSchema
+ *
+ * The status of one stage of a book in the book list.
+ *
+ * :ivar stage: The stage.
+ * :ivar status: Where the stage stands: done, needs a look, running, waiting, or not available yet.
+ */
+export type StageProgressSchema = {
+    stage: Stage;
+    status: StageStatus;
+};
+
+/**
+ * StageRowSchema
  *
  * One page of a book in one stage: where it stands there and the version that is its result.
  *
@@ -3395,7 +3408,7 @@ export type StageOrderSchema = {
  * result of the step or of a later one, nor a version of a later stage. None when the page has no image
  * to draw, such as a placeholder.
  */
-export type StagePageSchema = {
+export type StageRowSchema = {
     /**
      * Page Id
      */
@@ -3423,19 +3436,6 @@ export type StagePageSchema = {
      */
     marked_bad: boolean;
     picture: PageVersionSchema | null;
-};
-
-/**
- * StageProgressSchema
- *
- * The status of one stage of a book in the book list.
- *
- * :ivar stage: The stage.
- * :ivar status: Where the stage stands: done, needs a look, running, waiting, or not available yet.
- */
-export type StageProgressSchema = {
-    stage: Stage;
-    status: StageStatus;
 };
 
 /**
@@ -5519,7 +5519,7 @@ export type ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses = {
     /**
      * Successful Response
      */
-    200: ManifestPageStagePageSchema;
+    200: ManifestPageStageRowSchema;
 };
 
 export type ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponse = ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses[keyof ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses];
