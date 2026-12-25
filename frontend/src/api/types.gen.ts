@@ -2350,6 +2350,32 @@ export type PageStageSummarySchema = {
 };
 
 /**
+ * Page[StepPageSchema]
+ */
+export type PageStepPageSchema = {
+    /**
+     * Items
+     */
+    items: Array<StepPageSchema>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Size
+     */
+    size: number;
+    /**
+     * Pages
+     */
+    pages: number;
+};
+
+/**
  * PagesMove
  *
  * Where to put a group of pages, which keep their order in the book.
@@ -5367,6 +5393,71 @@ export type ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses = {
 };
 
 export type ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponse = ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses[keyof ListStagePagesApiV1BooksBookIdStagesStagePagesGetResponses];
+
+export type ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+        /**
+         * Stage of the pipeline
+         */
+        stage: Stage;
+        /**
+         * Page Id
+         *
+         * Identifier of the page
+         */
+        page_id: string;
+    };
+    query: {
+        /**
+         * Step
+         *
+         * The steps of a recipe of the stage to place the page at, in the order of the rows
+         */
+        step: Array<string>;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Size
+         */
+        size?: number;
+    };
+    url: '/api/v1/books/{book_id}/stages/{stage}/pages/{page_id}/steps';
+};
+
+export type ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetError = ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetErrors[keyof ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetErrors];
+
+export type ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: PageStepPageSchema;
+};
+
+export type ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetResponse = ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetResponses[keyof ListPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetResponses];
 
 export type GetPlaceApiV1BooksBookIdPlaceGetData = {
     body?: never;

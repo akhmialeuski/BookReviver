@@ -9,7 +9,7 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.geometry import EditorKind, Rotation
-from bookreviver.domain.ids import StepId
+from bookreviver.domain.ids import PageId, StepId
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import NewPageEdit, PageStepKey
 from bookreviver.domain.pages import PageKind, PageOrigin, RecipeKind
@@ -35,8 +35,9 @@ from tests.harness.builders.domain import (
     open_for,
 )
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import run_stage
-from tests.harness.builders.stage_reads import book_summaries, books_with_progress, stage_rows
+from tests.harness.builders.stage_reads import book_summaries, books_with_progress, page_steps, stage_rows
 from tests.harness.fakes.processors import MEASURING_KEY, STRENGTH_PARAMETER, FakeProcessor
 
 if TYPE_CHECKING:
@@ -759,6 +760,76 @@ class TestStepRows:
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         rows = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), first)
         assert [row.step.flags for row in rows.items if row.step] == [(), (StepFlag.SKIPPED,)]
+
+
+class TestPageSteps:
+    """Tests for StageSummaries.page_steps, the rows of one page at several steps."""
+
+    async def test_each_row_is_the_row_of_the_page_at_its_step_in_the_order_asked(self, fx_kit: ProcessingKit) -> None:
+        """Verify the page at each step is what the rows of the stage asked for that step hold for the page.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        actor, book_id, text, _ = await seed_text_and_leaf(fx_kit)
+        first, second = await step_ids_of(book_id, databases=fx_kit.databases)
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        placed = await page_steps(fx_kit, book_id, Stage.GEOMETRY, text.id, [second, first])
+        by_second = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), second)
+        by_first = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), first)
+        expect(list(placed.items) == [by_second.items[0].step, by_first.items[0].step])
+        expect(placed.total == 2)
+        assert_expectations()
+
+    async def test_a_window_holds_its_steps_and_the_total_is_every_step_asked(self, fx_kit: ProcessingKit) -> None:
+        """Verify the window of the request cuts the steps, and the total counts all of them.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, _, leaf = await seed_text_and_leaf(fx_kit)
+        first, second = await step_ids_of(book_id, databases=fx_kit.databases)
+        window = await fx_kit.stages().page_steps(
+            await open_book(fx_kit, book_id), Stage.GEOMETRY, leaf.id, [first, second], SliceRequest(offset=1, limit=1)
+        )
+        expect([row.step_id for row in window.items] == [second])
+        expect(window.total == 2)
+        assert_expectations()
+
+    async def test_a_page_is_compared_with_the_whole_book_at_a_step_that_measures(
+        self, fx_measuring_kit: ProcessingKit
+    ) -> None:
+        """Verify the page whose angle departs from the book is unusual, though it is the only page placed.
+
+        :param fx_measuring_kit: The kit whose catalogue has a processor that finds an angle.
+        :type fx_measuring_kit: ProcessingKit
+        """
+        book_id, step_id = await seed_measured_book(fx_measuring_kit)
+        pages = await fx_measuring_kit.databases.open(book_id).read(lambda repos: repos.pages.list_all())
+        placed = await page_steps(fx_measuring_kit, book_id, Stage.GEOMETRY, pages[-1].id, [step_id])
+        assert [row.flags for row in placed.items] == [(StepFlag.UNUSUAL, StepFlag.BY_HAND)]
+
+    async def test_a_step_no_recipe_of_the_stage_has_is_not_found(self, fx_kit: ProcessingKit) -> None:
+        """Verify an identifier that is the step of no recipe is refused for a page too.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, text, _ = await seed_text_and_leaf(fx_kit)
+        first, _ = await step_ids_of(book_id, databases=fx_kit.databases)
+        with pytest.raises(NotFoundError):
+            await page_steps(fx_kit, book_id, Stage.GEOMETRY, text.id, [first, StepId(uuid4())])
+
+    async def test_a_page_the_book_does_not_hold_is_not_found(self, fx_kit: ProcessingKit) -> None:
+        """Verify a page of no book is refused.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id, _, _ = await seed_text_and_leaf(fx_kit)
+        first, _ = await step_ids_of(book_id, databases=fx_kit.databases)
+        with pytest.raises(NotFoundError):
+            await page_steps(fx_kit, book_id, Stage.GEOMETRY, PageId(uuid4()), [first])
 
 
 async def seed_measured_book(kit: ProcessingKit) -> tuple[BookId, StepId]:

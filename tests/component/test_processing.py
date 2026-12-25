@@ -1504,6 +1504,73 @@ class TestStepRows:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+class TestPageSteps:
+    """Tests for the rows of one page at the steps of a stage: GET /stages/{stage}/pages/{page_id}/steps."""
+
+    async def test_the_page_at_a_step_is_its_row_of_the_stage_at_the_step(
+        self, fx_client: httpx.AsyncClient, fx_idle: JobsIdle, fx_book: Book
+    ) -> None:
+        """Verify the row of the page at a step that ran is the step part of the row of the stage asked for the step.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_idle: Wait that lets the jobs of the book finish.
+        :type fx_idle: JobsIdle
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: Book
+        """
+        await run_stage(fx_client, fx_idle, fx_book, 'page-split')
+        await run_stage(fx_client, fx_idle, fx_book, 'geometry')
+        step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
+        rows = await fx_client.get(f'{fx_book.path}/stages/geometry/pages', params={'step': step_id})
+        response = await fx_client.get(
+            f'{fx_book.path}/stages/geometry/pages/{fx_book.page.id}/steps', params={'step': [step_id]}
+        )
+        expect(response.status_code == status.HTTP_200_OK)
+        expect(response.json()[ITEMS] == [rows.json()[ITEMS][0]['step']])
+        expect(response.json()['total'] == 1)
+        assert_expectations()
+
+    async def test_a_step_no_recipe_has_is_a_404(self, fx_client: httpx.AsyncClient, fx_book: Book) -> None:
+        """Verify an identifier that is the step of no recipe of the stage answers 404.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: Book
+        """
+        await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
+        response = await fx_client.get(
+            f'{fx_book.path}/stages/geometry/pages/{fx_book.page.id}/steps', params={'step': [str(uuid4())]}
+        )
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    async def test_a_page_the_book_does_not_hold_is_a_404(self, fx_client: httpx.AsyncClient, fx_book: Book) -> None:
+        """Verify a page of no book answers 404.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: Book
+        """
+        step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
+        response = await fx_client.get(
+            f'{fx_book.path}/stages/geometry/pages/{uuid4()}/steps', params={'step': [step_id]}
+        )
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    async def test_a_request_without_a_step_is_a_422(self, fx_client: httpx.AsyncClient, fx_book: Book) -> None:
+        """Verify the query must name a step before the route runs.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: Book
+        """
+        response = await fx_client.get(f'{fx_book.path}/stages/geometry/pages/{fx_book.page.id}/steps')
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 class TestResultMarks:
     """Tests for the mark and the comment of a result and the log of their changes."""
 
