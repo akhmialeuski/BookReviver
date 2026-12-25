@@ -19,6 +19,8 @@ uv run bookreviver-migrate split-shared-database  # once: the shared bookreviver
 uv run bookreviver-migrate move-book-directories  # once: data/storage/projects/ to data/storage/books/
 uv run pytest -m unit                    # the unit tests alone, which run in memory
 uv run pytest tests/contract             # port contracts, run against every adapter of the port
+uv run pytest --testmon                  # only the tests that reach code changed since the last such run, the first
+                                         # run records them all; CI and the crap gate still run every test
 uv run lint-imports                      # the layer contracts on their own
 uv run bookreviver-openapi               # write docs/openapi.json again after a route or a schema changes
 uv run bookreviver-models                # download the models of every processor into data/models, which the
@@ -33,7 +35,10 @@ npm --prefix frontend run dev            # frontend on http://127.0.0.1:5173, pr
 npm --prefix frontend run build          # frontend/dist, which the backend serves at / when the directory exists
 npm --prefix frontend run generate       # frontend/src/api again, after docs/openapi.json changes
 npm --prefix frontend run check          # Biome, tsc and Vitest
-npm --prefix frontend run e2e            # builds, then Playwright, each worker against a backend of its own```
+npm --prefix frontend run test -- --changed  # Vitest on the files changed since HEAD and the tests that import them
+npm --prefix frontend run e2e            # builds, then Playwright, each worker against a backend of its own
+npm --prefix frontend run e2e -- --only-changed  # the specs changed since HEAD and those importing a changed helper,
+                                         # not the specs of changed application code```
 
 ## Reuse before writing
 
