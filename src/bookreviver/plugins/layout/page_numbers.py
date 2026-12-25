@@ -31,8 +31,6 @@ if TYPE_CHECKING:
 
 # Whether the step names page numbers by the book when its parameters do not say, which is the default of the step
 DEFAULT_BOOK_PAGE_NUMBERS: Final[bool] = True
-# The white read round the frame of a number, as a share of its height
-READ_MARGIN: float = 0.25
 # Where a page number may stand: within this share of the height of the page from its top or its bottom, no higher
 # than this share of the height of the page and no wider than this share of its width
 EDGE_SHARE: float = 0.15
@@ -213,7 +211,7 @@ class PageNumbers:
         """
         self._page = page.convert('L')
         self._places = [place.on(*page.size) for place in places if place.side is side]
-        self._numbers = NumberReader(self._page, settings, READ_MARGIN)
+        self._numbers = NumberReader(self._page, settings)
 
     def __enter__(self) -> Self:
         """Begin the work on the page.

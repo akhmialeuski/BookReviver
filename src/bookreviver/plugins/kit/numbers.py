@@ -35,11 +35,19 @@ MIN_CONFIDENCE: float = 60.0
 # A glyph of a number is at most this many times as wide as it is high, and a gap of this share of the height is left
 MAX_GLYPH_RATIO: float = 1.0
 GLYPH_GAP: float = 0.25
+# The white read round the frame of a number, as a share of its height. Tesseract misreads a number cut closer or
+# farther: with a quarter of its height round it, it reads the 29 at the head of a page scanned at 200 dpi as 99, and
+# with 0.4 of it, it reads no 62 cut out of an ornament on a page drawn at half its size. This margin alone reads every
+# number of the tests and of six pages of that book.
+READ_MARGIN: float = 0.35
 
 
 @frozen(kw_only=True)
 class ReadNumber:
     """A number read in a rectangle of a page.
+
+    A word of Recognition has the same shape, but the kit imports no group of plugins, so the reader gives its own read,
+    which Layout keeps the text of and Recognition makes a word of.
 
     :ivar text: The digits or the Roman letters.
     :ivar confidence: The mean confidence of Tesseract in the read, from 0 to 1.
@@ -62,19 +70,16 @@ def install_number_reader(settings: ProcessorSettings | None) -> None:
 class NumberReader:
     """Read rectangles of one page as page numbers, each rectangle once, opening Tesseract for the first of them."""
 
-    def __init__(self, page: Image.Image, settings: ProcessorSettings | None, margin: float) -> None:
+    def __init__(self, page: Image.Image, settings: ProcessorSettings | None) -> None:
         """Work on one page.
 
         :param page: The page, in shades of gray.
         :type page: Image.Image
         :param settings: Where the trained data of Tesseract is kept.
         :type settings: ProcessorSettings | None
-        :param margin: The white read round a rectangle, as a share of its height.
-        :type margin: float
         """
         self._page = page
         self._settings = settings
-        self._margin = margin
         self._read: dict[tuple[int, int, int, int], ReadNumber | None] = {}
         self._opened: PyTessBaseAPI | None = None
 
@@ -98,7 +103,11 @@ class NumberReader:
 
     @property
     def _engine(self) -> PyTessBaseAPI:
-        """The engine, opened the first time the reader reads a number and set to read one line of digits."""
+        """Open Tesseract the first time the reader reads a number, to read every number of the page.
+
+        :returns: The engine, set to read one line of digits and Roman letters.
+        :rtype: PyTessBaseAPI
+        """
         if self._opened is None:
             self._opened = tesseract(self._settings, NUMBER_LANGUAGE)
             self._opened.SetPageSegMode(ONE_LINE)
@@ -113,7 +122,7 @@ class NumberReader:
         :returns: The number, or None when Tesseract is not sure of one or the ink is too wide for its glyphs.
         :rtype: ReadNumber | None
         """
-        margin = rect.height * self._margin
+        margin = rect.height * READ_MARGIN
         bounds = Rect(
             left=rect.left - margin,
             top=rect.top - margin,

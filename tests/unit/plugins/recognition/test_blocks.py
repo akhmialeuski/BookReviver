@@ -53,7 +53,13 @@ def line(text: str, block: int, full: Rect) -> SeenLine:
 
 # The page number above the heading, and the line Tesseract read round it from the number and the dashes beside it
 NUMBER: Rect = Rect(left=480, top=10, width=40, height=20)
-DASHED: Rect = Rect(left=400, top=8, width=200, height=24)
+DASHED: Rect = Rect(left=430, top=6, width=140, height=26)
+# A running head on the line of the number, ending with it, and the part of its block left of the number, which is what
+# Layout keeps of the block when it cuts the number out of it, and the parts of a block of the dashes round the number
+RUNNING_HEAD: Rect = Rect(left=250, top=6, width=270, height=26)
+HEAD_PART: Rect = Rect(left=250, top=6, width=230, height=26)
+LEFT_DASH: Rect = Rect(left=430, top=6, width=50, height=26)
+RIGHT_DASH: Rect = Rect(left=520, top=6, width=50, height=26)
 # The number the number reader reads in the page number, and how sure it is of it
 READ: ReadNumber = ReadNumber(text='29', confidence=0.9)
 
@@ -72,7 +78,7 @@ class FixedNumbers(NumberReader):
         :param number: The number it reads there, or None for a reader that reads none.
         :type number: ReadNumber | None
         """
-        super().__init__(Image.new('L', (1, 1)), None, 0.0)
+        super().__init__(Image.new('L', (1, 1)), None)
         self.frames: list[Rect] = []
         self._frame = frame
         self._known = number
@@ -200,3 +206,38 @@ class TestPageNumbersOfPageBlocks:
         page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER, None)).arranged([grazing])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('note', 0)]
+
+    def test_a_running_head_layout_did_not_frame_keeps_its_words_and_the_number_in_them(self) -> None:
+        """Verify a line of more text than the number stays whole after the blocks, and the number is not read twice."""
+        facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
+        head = line('ГЛАВА I. 29', 0, RUNNING_HEAD)
+
+        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER.scaled(SCALE), READ)).arranged([head, SEEN[0]])
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('heading', 0), ('ГЛАВА I. 29', 1)]
+        assert page.numbers == frozenset()
+
+    def test_a_number_cut_out_of_a_running_head_is_read_once_in_the_line_of_the_head(self) -> None:
+        """Verify the line across the head and the number goes to the head, and the number gives no line of its own."""
+        facts = stored((BlockKind.PAGE_HEADER, HEAD_PART), (BlockKind.PAGE_NUMBER, NUMBER))
+        head = line('ГЛАВА I. 29', 0, RUNNING_HEAD)
+
+        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER.scaled(SCALE), READ)).arranged([head])
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('ГЛАВА I. 29', 0)]
+        assert (page.frames, page.numbers) == ({0: HEAD_PART.scaled(SCALE)}, frozenset())
+
+    def test_a_number_cut_out_of_its_dashes_is_read_once_as_the_number(self) -> None:
+        """Verify the line of the number and its dashes goes to the number, though the parts of the dashes hold more."""
+        facts = stored(
+            (BlockKind.PAGE_HEADER, LEFT_DASH), (BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.PAGE_HEADER, RIGHT_DASH)
+        )
+
+        page = (
+            PageBlocks.of(facts, SCALE)
+            .numbered(FixedNumbers(NUMBER.scaled(SCALE), READ))
+            .arranged([line('-29-', 0, DASHED)])
+        )
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [(READ.text, 0)]
+        assert (page.frames, page.numbers) == ({0: NUMBER.scaled(SCALE)}, frozenset({0}))

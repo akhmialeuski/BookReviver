@@ -30,7 +30,7 @@ from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data
 from bookreviver.plugins.kit.models import UNKNOWN_MODEL, models_dir
 from bookreviver.plugins.kit.numbers import NumberReader, install_number_reader
 from bookreviver.plugins.kit.tess import install_trained, joined_languages, trained_folder
-from bookreviver.plugins.recognition.blocks import NUMBER_MARGIN, PageBlocks
+from bookreviver.plugins.recognition.blocks import PageBlocks
 from bookreviver.plugins.recognition.seen import read_page
 from bookreviver.plugins.recognition.trained import files_of
 from bookreviver.ports.processing import StepOutput, StepResult
@@ -212,7 +212,7 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         folder = trained_folder(self.settings, files)
         with PyTessBaseAPI(path=str(folder), lang=joined_languages(files)) as engine:
             lines = read_page(engine, page, None if dpi is None else dpi * step_input.scale)
-        with NumberReader(page, self.settings, NUMBER_MARGIN) as numbers:
+        with NumberReader(page, self.settings) as numbers:
             blocks = PageBlocks.of(facts, step_input.scale).numbered(numbers)
         return blocks.arranged(lines)
 

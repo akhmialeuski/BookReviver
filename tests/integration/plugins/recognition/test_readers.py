@@ -27,7 +27,6 @@ from bookreviver.domain.recognition import CloudModel, LocalModel, TextLanguage
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.numbers import NumberReader
-from bookreviver.plugins.recognition.blocks import NUMBER_MARGIN
 from bookreviver.plugins.recognition.cloud import CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
@@ -478,7 +477,7 @@ class TestLocalReading:
         :type tmp_path: Path
         """
         server = MemoryOllama({LocalModel.DEEPSEEK_OCR.value}, answer=ANSWER)
-        with Image.open(PAGE_HEAD) as page, NumberReader(page, SETTINGS, NUMBER_MARGIN) as numbers:
+        with Image.open(PAGE_HEAD) as page, NumberReader(page, SETTINGS) as numbers:
             number = numbers.read(HEAD_NUMBER)
 
         output = run_on(configured(MemoryLocal(server)), PAGE_HEAD, tmp_path, facts=laid_out_head(HEAD_NUMBER))

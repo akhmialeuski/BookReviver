@@ -153,7 +153,7 @@ class Layout(ModelProcessor, ModelUser):
     params_model = LayoutParams
     spec = ProcessorSpec(
         key=LAYOUT_KEY,
-        version='7',
+        version='8',
         title='Page regions',
         summary='Find text, tables, rulings and pictures in reading order, with a neural model or without one',
         stage=Stage.LAYOUT,
