@@ -966,7 +966,7 @@ class TestFollowSheet:
         jobs = len(fx_desk.prepare_jobs())
 
         await place(fx_desk, book, [0], NORMALIZED_SIZE)
-        redrawn = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
         queued = len(fx_desk.prepare_jobs())
         fx_desk.service().prepare_next(open_for(fx_desk.actor, book.book_id))
         await fx_desk.prepare()
@@ -975,7 +975,8 @@ class TestFollowSheet:
         made = (await fx_desk.leaves(book.book_id, added))[-1]
         heads = [(await fx_desk.heads(book.book_id, page))[Stage.PAGE_ORDER] for page in (book.pages[1], added)]
 
-        expect(sorted(redrawn) == sorted([book.pages[1].id, added.id]))
+        expect(sorted(redraw.pages) == sorted([book.pages[1].id, added.id]))
+        expect(redraw.pending)
         expect(queued == jobs)
         expect(
             [(leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) for leaf in (chosen, made)]
@@ -1002,14 +1003,39 @@ class TestFollowSheet:
         await fx_desk.choose(book, [1], BlankFill.WHITE)
         await place(fx_desk, book, [0], NORMALIZED_SIZE)
 
-        redrawn = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
 
         leaves = await fx_desk.leaves(book.book_id, book.pages[1])
-        expect(redrawn == [book.pages[1].id])
+        expect(redraw.pages == (book.pages[1].id,))
+        expect([version.state for version in redraw.dropped] == [VersionState.PENDING])
         expect(
             [(leaf.state, leaf.params) for leaf in leaves] == [(VersionState.PENDING, leaf_params(*NORMALIZED_SIZE))]
         )
         assert_expectations()
+
+    async def test_a_leaf_whose_pages_of_the_paper_are_gone_takes_the_paper_of_the_nearest_pages_again(
+        self, fx_desk: LeafDesk
+    ) -> None:
+        """Verify a leaf of the paper is not drawn white because a collection deleted the versions it took it from.
+
+        :param fx_desk: What the tests of the choice of leaves share.
+        :type fx_desk: LeafDesk
+        """
+        book = await fx_desk.book([PageKind.TEXT, PageKind.BLANK])
+        await leave_the_sheet_to_the_book(fx_desk, book)
+        await fx_desk.choose(book, [1], BlankFill.PAPER)
+        await fx_desk.prepare()
+
+        [before] = await fx_desk.leaves(book.book_id, book.pages[1])
+        gone = PageVersionId('0123456789abcdef')
+        lost = evolve(before, params={**before.params, BlankParam.PAPER_FROM: [gone]})
+        await fx_desk.databases.open(book.book_id).change(lambda repos, _book_record: repos.page_versions.update(lost))
+
+        await place(fx_desk, book, [0], NORMALIZED_SIZE)
+        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+
+        leaf = (await fx_desk.leaves(book.book_id, book.pages[1]))[-1]
+        assert leaf.params[BlankParam.PAPER_FROM] == before.params[BlankParam.PAPER_FROM]
 
     @pytest.mark.parametrize(
         'placed',
@@ -1033,9 +1059,9 @@ class TestFollowSheet:
         if placed:
             await place(fx_desk, book, [0], (SCAN_WIDTH_PX, SCAN_HEIGHT_PX))
 
-        redrawn = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
 
-        expect(redrawn == [])
+        expect(redraw.pages == ())
         expect(len(await fx_desk.leaves(book.book_id, book.pages[1])) == 1)
         assert_expectations()
 

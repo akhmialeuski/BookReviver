@@ -33,6 +33,7 @@ from attrs import evolve
 
 from bookreviver.domain.errors import ConflictError, NotAPlaceholderError, NotFoundError, ScanAlreadyInBookError
 from bookreviver.domain.jobs import ContentDetection
+from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.pages import BlankFill, NewPageOrigin, Page, PageKind, PageOrigin
 from bookreviver.domain.slices import Slice
 from bookreviver.domain.stages import PageStageKey, Stage, StaleReason
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.slices import SliceRequest
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
+    from bookreviver.services.leaves import LeafRedraw
     from bookreviver.services.pages_work import PageKeeping, PagesWork
 
 NOT_A_CUT_PAGE: str = 'The page {page_id} is not cut from a scan, so it has no scan to keep or to replace.'
@@ -437,39 +439,43 @@ class PageService:
         if page_ids := await book.read(read_pages):
             await book.change(partial(work, page_ids))
 
-    async def follow_sheet(self, book: Book) -> list[PageId]:
+    async def follow_sheet(self, book: Book) -> LeafRedraw:
         """Give the leaves of the book whose size is not the sheet a run placed the pages on the leaf of the sheet.
 
-        The leaves are given their versions in one change, and no job is queued: the run that calls this queues the
-        drawing of the leaves and the run that passes them through its stage, in the order they have to go.
+        The leaves are given their versions in one change, and the files a failed attempt left of a waiting leaf that
+        was deleted are removed after it. No job is queued: the run that calls this queues the drawing of the leaves and
+        the run that passes them through its stage, in the order they have to go.
 
         :param book: The open book.
         :type book: Book
-        :returns: The pages whose leaf changed.
-        :rtype: list[PageId]
+        :returns: What the drawing of the leaves did.
+        :rtype: LeafRedraw
         """
 
-        def work(repos: BookRepositories, book_record: BookRecord) -> list[PageId]:
+        def work(repos: BookRepositories, book_record: BookRecord) -> LeafRedraw:
             """Give every leaf of another size the leaf of the sheet.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
             :param book_record: The record of the book as the change finds it.
             :type book_record: BookRecord
-            :returns: The pages whose leaf changed.
-            :rtype: list[PageId]
+            :returns: What the drawing of the leaves did.
+            :rtype: LeafRedraw
             """
             return self._leaves(self._pages(repos)).follow_sheet(book_record)
 
-        return await book.change(work)
+        redraw = await book.change(work)
+        for version in redraw.dropped:
+            await book.assets.delete_prefix(BookKeys.version_directory(version))
+        return redraw
 
     def prepare_next(self, book: Book) -> None:
-        """Queue the ``prepare-pages`` job right behind the running job, which it follows from.
+        """Put a ``prepare-pages`` job right behind the running job, which it follows from, whatever is queued.
 
         :param book: The open book.
         :type book: Book
         """
-        PageJobs(book).prepare(next_up=True)
+        PageJobs(book).prepare_next()
 
     async def delete(self, book: Book, page_id: PageId) -> None:
         """Delete a page with its versions, and then its files, leaving its scan and the scan's source.

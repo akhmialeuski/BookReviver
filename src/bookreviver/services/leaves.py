@@ -17,10 +17,11 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, ClassVar
 
-from attrs import evolve
+from attrs import evolve, frozen
 
 from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.ids import PageVersionId
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.pages import BlankFill, NewPageOrigin, PageKind, RecipeKind
 from bookreviver.domain.slices import SliceRequest
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.ids import PageId, PageVersionId
+    from bookreviver.domain.ids import PageId
     from bookreviver.domain.images import Rendition
     from bookreviver.domain.pages import NewPage, Page
     from bookreviver.domain.recipes import Step
@@ -44,6 +45,21 @@ NO_BOOK_IMAGE: str = (
     'No page of the book that is cut from a scan and part of the book has a recorded size, so a blank leaf has no size '
     'to take. Give the size of the leaf.'
 )
+
+
+@frozen
+class LeafRedraw:
+    """What drawing the leaves of a book again on its sheet did.
+
+    :ivar pages: The pages whose leaf changed, which every stage that skips them has to pass the new leaf through.
+    :ivar dropped: The leaves still waiting for a job that were deleted for being of another size, whose files, if a
+                   failed attempt left any, the caller removes after the transaction.
+    :ivar pending: Whether a leaf waits for the ``prepare-pages`` job.
+    """
+
+    pages: tuple[PageId, ...] = ()
+    dropped: tuple[PageVersion, ...] = ()
+    pending: bool = False
 
 
 class Leaves:
@@ -124,47 +140,74 @@ class Leaves:
         )
         return placed.most_common(1)[0][0] if placed else None
 
-    def follow_sheet(self, book_record: BookRecord) -> list[PageId]:
+    def follow_sheet(self, book_record: BookRecord) -> LeafRedraw:
         """Give every leaf of the book whose size is not the sheet of the book the leaf of the sheet.
 
         A leaf passes every step, so a run that places the pages on another sheet leaves it at the size it was drawn
         with. The leaf of the sheet keeps the fill, the pages the paper is taken from and the resolution of the leaf it
-        replaces, so only its size changes. A leaf still waiting for its job counts in place of the current one, and is
-        deleted when it is of another size: the caller is the run that holds the queue of the book, so no job is
-        writing it. Nothing changes while the book has no sheet.
+        replaces, so only its size changes. A leaf still waiting for its job counts in place of the current one when its
+        page still chooses it, and is deleted when it is of another size: the caller is the run that holds the queue of
+        the book, so no job is writing it. Nothing changes while the book has no sheet.
 
         :param book_record: The record of the book owning the leaves.
         :type book_record: BookRecord
-        :returns: The pages whose leaf changed, which every stage that skips them has to pass the new leaf through.
-        :rtype: list[PageId]
+        :returns: The pages whose leaf changed, the waiting leaves deleted and whether a leaf waits for the job.
+        :rtype: LeafRedraw
         """
         if (sheet := self.sheet()) is None:
-            return []
+            return LeafRedraw()
 
         repos, blank_leaf = self.work.repos, self.work.keeping.base_versions.blank_leaf
-        latest = {
-            version.page_id: version
+        heads = [
+            version
             for version in BookContent(repos).pages.heads(blank_leaf.stage)
             if version.processor == blank_leaf.ref
-        }
+        ]
         waiting = [
             version
             for version in repos.page_versions.list_to_prepare([blank_leaf.key])
             if version.processor == blank_leaf.ref
         ]
-        latest.update((version.page_id, version) for version in waiting)
+
+        pages = {
+            page.id: page
+            for page in repos.pages.list_by_ids(list({version.page_id for version in (*heads, *waiting)}))
+            if page.is_leaf
+        }
+        chosen = [
+            version for version in waiting if version.page_id in pages and self._chosen(pages[version.page_id], version)
+        ]
+        latest = {version.page_id: version for version in (*heads, *chosen) if version.page_id in pages}
 
         outdated = {page_id: version for page_id, version in latest.items() if self._size_of(version) != sheet}
-        pages = [page for page in repos.pages.list_by_ids(list(outdated)) if page.is_leaf]
-        redrawn = [page.id for page in pages]
-        repos.page_versions.delete_many([version.id for version in waiting if version.page_id in redrawn])
+        if not outdated:
+            return LeafRedraw()
+
+        dropped = tuple(version for version in chosen if version.page_id in outdated)
+        repos.page_versions.delete_many([version.id for version in dropped])
 
         full = book_record.image_policy.full_format(ColorMode.BILEVEL)
         moment = datetime.now(UTC)
-        for page in pages:
-            self._place(self._resized(page, outdated[page.id], sheet, full=full, moment=moment))
+        pending = False
+        for page_id, before in outdated.items():
+            leaf = self._resized(pages[page_id], before, sheet, full=full, moment=moment)
+            pending = self._place(leaf) or pending
 
-        return redrawn
+        return LeafRedraw(pages=tuple(outdated), dropped=dropped, pending=pending)
+
+    @staticmethod
+    def _chosen(page: Page, version: PageVersion) -> bool:
+        """Tell whether a leaf is of the fill its page chooses, a white one for a page added as a leaf.
+
+        :param page: The page of the leaf.
+        :type page: Page
+        :param version: The leaf.
+        :type version: PageVersion
+        :returns: Whether the leaf is the one the page shows once it is drawn.
+        :rtype: bool
+        """
+        fill = PaperFill.WHITE.value if page.blank_fill is BlankFill.SCAN else page.blank_fill.value
+        return str(version.params.get(BlankParam.FILL, PaperFill.WHITE.value)) == fill
 
     @staticmethod
     def _size_of(version: PageVersion) -> tuple[int, int] | None:
@@ -198,9 +241,26 @@ class Leaves:
         """
         known = PageSize.from_data(before.data)
         size = PageSize(width_px=sheet[0], height_px=sheet[1], dpi=None if known is None else known.dpi)
-        takes_paper = PaperFill.PAPER.value == before.params.get(BlankParam.FILL)
-        paper = before.params.get(BlankParam.PAPER_FROM, []) if takes_paper else None
+        paper = self._paper_of(page, before) if PaperFill.PAPER.value == before.params.get(BlankParam.FILL) else None
         return self.work.keeping.base_versions.blank(page=page, size=size, full=full, moment=moment, paper_from=paper)
+
+    def _paper_of(self, page: Page, before: PageVersion) -> list[PageVersionId]:
+        """Find the pages a leaf of the paper takes its colour from again: the ones it took, while they are kept.
+
+        A collection deletes a version that stopped being current, so a leaf whose pages are gone takes the nearest
+        pages again, as a leaf chosen now does.
+
+        :param page: The page of the leaf.
+        :type page: Page
+        :param before: The leaf it replaces.
+        :type before: PageVersion
+        :returns: The identifiers of the versions the leaf takes the paper of.
+        :rtype: list[PageVersionId]
+        """
+        named = [PageVersionId(str(version_id)) for version_id in before.params.get(BlankParam.PAPER_FROM, [])]
+        if len(self.work.repos.page_versions.list_by_ids(named)) == len(named):
+            return named
+        return self._paper_sources(page)
 
     def _place(self, leaf: PageVersion) -> bool:
         """Make a leaf the leaf of its page: current at once when it was made before, else pending for the job.

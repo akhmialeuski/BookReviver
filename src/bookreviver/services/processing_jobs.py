@@ -100,7 +100,8 @@ class ProcessingJobs:
         :type detector: ContentDetector
         :param measure: What measures the book and writes the measure into its recipes.
         :type measure: BookMeasure
-        :param starter: Putter of new jobs on the queue of a book, which queues the collection after a run.
+        :param starter: Putter of new jobs on the queue of a book, which queues the collection after a run and the run
+                        that passes the leaves drawn again through its stage.
         :type starter: JobStarter
         :param pages: The page service, which queues the detection of the content of the pages a split made and draws
                       the leaves of the book again on the sheet a run placed the pages on.
@@ -138,29 +139,30 @@ class ProcessingJobs:
         if done and job.stage is Stage.PAGE_SPLIT:
             self._pages.detect_new_pages(book)
         if done and job.stage is Leaves.SHEET_STAGE:
-            await self._redraw_leaves(book, job.stage)
+            await self._redraw_leaves(book, job.asked(StageRun))
         return JobEnd(state=JobState.SUCCEEDED)
 
-    async def _redraw_leaves(self, book: Book, stage: Stage) -> None:
+    async def _redraw_leaves(self, book: Book, run: StageRun) -> None:
         """Draw the leaves of the book again on the sheet the run placed its pages on, and run the stage over them.
 
         A leaf passes every step, so the result of the stage keeps the leaf it read until the stage passes the new one.
         Both jobs follow from the running one, and a job put next up goes right after the running job, ahead of the
         one put next up before it, so the run of the leaves is put first and the drawing of the leaves goes ahead of
-        it. The run finds every leaf of the sheet then, so it redraws none.
+        it. The run of the leaves goes as far as the run did, and finds every leaf of the sheet, so it redraws none.
 
         :param book: The open book.
         :type book: Book
-        :param stage: The stage the run went over.
-        :type stage: Stage
+        :param run: What the run that ended went over.
+        :type run: StageRun
         """
-        if not (redrawn := await self._pages.follow_sheet(book)):
+        redraw = await self._pages.follow_sheet(book)
+        if not redraw.pages:
             return
 
-        await self._starter.enqueue(
-            book, JobKind.RUN_STAGE, StageRun(stage=stage, page_ids=tuple(redrawn)), next_up=True
-        )
-        self._pages.prepare_next(book)
+        leaves = StageRun(stage=run.stage, page_ids=redraw.pages, through_step_id=run.through_step_id)
+        await self._starter.enqueue(book, JobKind.RUN_STAGE, leaves, next_up=True)
+        if redraw.pending:
+            self._pages.prepare_next(book)
 
     async def preview_step(self, book: Book, job: Job, control: JobControl) -> JobEnd:
         """Run a ``preview-step`` job: the steps of a form on the previews of a page, up to one of them.

@@ -73,7 +73,7 @@ class PageJobs:
         """
         self.book = book
 
-    def prepare(self, *, after: JobId | None = None, next_up: bool = False) -> Job | None:
+    def prepare(self, *, after: JobId | None = None) -> Job | None:
         """Queue a ``prepare-pages`` job, unless one is active.
 
         A job that is running when a version is stored may have read its versions before it, which is why the job
@@ -81,12 +81,21 @@ class PageJobs:
 
         :param after: The running job the new one follows, which is not counted as the active job, or None.
         :type after: JobId | None
-        :param next_up: Whether the job follows from the running one and so goes ahead of the queued jobs.
-        :type next_up: bool
         :returns: The job as the board holds it, queued, or None when one is queued or running already.
         :rtype: Job | None
         """
-        return self._put(JobKind.PREPARE_PAGES, None, after=after, next_up=next_up)
+        return self._put(JobKind.PREPARE_PAGES, None, after=after)
+
+    def prepare_next(self) -> Job:
+        """Put a ``prepare-pages`` job right behind the running job, even when one is queued.
+
+        The running job needs its versions written before the job it puts next up after this one, and a job queued
+        further back would come too late. The job queued already finds nothing left to write when its turn comes.
+
+        :returns: The job as the board holds it, queued.
+        :rtype: Job
+        """
+        return self.book.jobs.put(self._new(JobKind.PREPARE_PAGES, None), next_up=True)
 
     def detect(self, detection: ContentDetection) -> Job | None:
         """Queue a ``detect-content`` job, unless one is active.
@@ -109,9 +118,7 @@ class PageJobs:
         if not self._active(JobKind.DETECT_CONTENT):
             self.book.jobs.put(self._new(JobKind.DETECT_CONTENT, ContentDetection()), next_up=True)
 
-    def _put(
-        self, kind: JobKind, work: JobWork | None, *, after: JobId | None = None, next_up: bool = False
-    ) -> Job | None:
+    def _put(self, kind: JobKind, work: JobWork | None, *, after: JobId | None = None) -> Job | None:
         """Put a job on the board, unless one of its kind is active.
 
         :param kind: What the job does.
@@ -120,14 +127,12 @@ class PageJobs:
         :type work: JobWork | None
         :param after: The running job the new one follows, which is not counted as the active job of the kind, or None.
         :type after: JobId | None
-        :param next_up: Whether the job goes ahead of the queued jobs.
-        :type next_up: bool
         :returns: The job as the board holds it, queued, or None when a job of the kind is queued or running already.
         :rtype: Job | None
         """
         if self._active(kind, but=after):
             return None
-        return self.book.jobs.put(self._new(kind, work), next_up=next_up)
+        return self.book.jobs.put(self._new(kind, work))
 
     def _active(self, kind: JobKind, *, but: JobId | None = None) -> bool:
         """Tell whether a job of a kind is queued or running.
