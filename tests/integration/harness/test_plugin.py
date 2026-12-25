@@ -43,6 +43,29 @@ SKIPPED: str = 'skipped'
 ERRORS: str = 'errors'
 DESELECTED: str = 'deselected'
 CASE_PARAM: str = 'case'
+# A suite whose part of a book is registered by an integration test, refused in a unit test and opened again after it
+PART_CONFTEST: str = (
+    SUITE_CONFTEST
+    + """
+
+from bookreviver.ports.book_parts import BookPart
+
+
+class Part(BookPart):
+    pass
+"""
+)
+REGISTERING_MODULE: str = 'tests/integration/test_registers'
+REGISTERING_TEST: str = (
+    'from conftest import Part\n\n\ndef test_registers():\n    Part.register(lambda dir_name: dir_name)\n'
+)
+REFUSING_MODULE: str = 'tests/unit/test_finds_no_opener'
+REFUSING_TEST: str = (
+    'import pytest\nfrom conftest import Part\n\n\ndef test_finds_no_opener():\n'
+    '    with pytest.raises(RuntimeError):\n        Part.open("book")\n'
+)
+OPENING_MODULE: str = 'tests/integration/test_opens_again'
+OPENING_TEST: str = 'from conftest import Part\n\n\ndef test_opens_again():\n    assert Part.open("book") == "book"\n'
 
 
 class FixtureCase(NamedTuple):
@@ -237,3 +260,26 @@ class TestPytestRuntestSetup:
         :type case: FixtureCase
         """
         assert fx_run_taking(case).parseoutcomes().get(PASSED) == 1
+
+
+class TestPytestRuntestProtocol:
+    """Tests for the openers of the parts of a book, which a unit test runs without."""
+
+    def test_a_unit_test_finds_no_opener_and_the_tests_after_it_find_theirs(self, pytester: pytest.Pytester) -> None:
+        """Verify an opener an integration test registered is gone in a unit test and back in the test after it.
+
+        The three tests run in the order given, which the plugin of random order would change.
+
+        :param pytester: Writer and runner of the suite, in a temporary directory of the test.
+        :type pytester: pytest.Pytester
+        """
+        pytester.makeconftest(PART_CONFTEST)
+        modules = [
+            pytester.makepyfile(**{REGISTERING_MODULE: REGISTERING_TEST}),
+            pytester.makepyfile(**{REFUSING_MODULE: REFUSING_TEST}),
+            pytester.makepyfile(**{OPENING_MODULE: OPENING_TEST}),
+        ]
+
+        result = pytester.runpytest('-p', 'no:randomly', *modules)
+
+        assert result.parseoutcomes().get(PASSED) == len(modules)

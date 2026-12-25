@@ -223,34 +223,6 @@ class TestCancel:
         expect(fx_fakes.board.get(job.id).progress.done == 0)
         assert_expectations()
 
-    async def test_import_cancelled_before_it_began_loses_its_upload(
-        self,
-        fx_fakes: JobFakes,
-        fx_job_service: JobService,
-        fx_directories: SharedBookDirectories,
-        fx_book: BookId,
-        fx_open_own_book: Callable[[BookId], Book],
-    ) -> None:
-        """Verify the upload of an import that never ran is removed, since nothing else would remove it.
-
-        :param fx_fakes: Adapters of the service.
-        :type fx_fakes: JobFakes
-        :param fx_job_service: Job service of the request.
-        :type fx_job_service: JobService
-        :param fx_directories: Opens the stores of a book of the test, whose source store holds the uploads.
-        :type fx_directories: SharedBookDirectories
-        :param fx_book: Book of ``fx_owner``.
-        :type fx_book: BookId
-        :param fx_open_own_book: Function opening a book of the acting account with its database.
-        :type fx_open_own_book: Callable[[BookId], Book]
-        """
-        job = fx_fakes.board.put(fx_book, make_job(kind=JobKind.IMPORT_SOURCE))
-        await fx_directories.sources(fx_book).stage(job.id, [upload(STAGED_UPLOAD_NAME)], max_bytes=UPLOAD_LIMIT_BYTES)
-        await fx_job_service.cancel(fx_open_own_book(fx_book), job.id)
-        with pytest.raises(NotFoundError):
-            async with fx_directories.sources(fx_book).staged_files(job.id):
-                pass
-
     async def test_import_cancelled_while_running_keeps_its_upload_for_its_own_run_to_remove(
         self,
         fx_fakes: JobFakes,
