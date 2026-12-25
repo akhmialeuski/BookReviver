@@ -99,7 +99,9 @@ class PageSetter:
         """Set every line of the page with the body type of the book.
 
         Each block is set in one size: the body type, unless the lines of the block fit another size, such as the
-        smaller type of notes. A line alone in its block, such as a heading, is set in the size it fits.
+        smaller type of notes. A line of a block in smaller type that fits the body type is a line of the text read
+        into the block of its notes, and is set in the body type. A line alone in its block, such as a heading, is set
+        in the size it fits.
 
         :param body_size: Size of the body type in points.
         :type body_size: float
@@ -118,6 +120,8 @@ class PageSetter:
             size = sizes[line.block]
             if len(blocks[line.block]) == 1:
                 size = self._snapped(fit, body_size)
+            elif size < body_size and fit >= body_size * (1 - BODY_SNAP):
+                size = body_size
             align = found
             if found is LineAlign.JUSTIFY and fit > size * (1 + LOOSE_SHARE):
                 align = LineAlign.LEFT
@@ -130,8 +134,10 @@ class PageSetter:
         """Take the size most of some lines of a few words are printed in.
 
         The sizes are taken in groups that each start at one of them and reach a ``BODY_SNAP`` share above it, and the
-        group with the most lines, the lowest one of a tie, is the type most lines are printed in. Its low quantile is
-        the size, since a justified line fits a little more than it was printed in.
+        group with the most lines is the type most lines are printed in. Of a tie the group of the larger type is
+        taken, since a page holds as many lines of notes as of text only where the text runs short, as at the end of a
+        chapter, and the text is still its body. The low quantile of the group is the size, since a justified line fits
+        a little more than it was printed in.
 
         :param members: Positions of the lines among the lines of the page.
         :type members: Iterable[int]
@@ -142,7 +148,7 @@ class PageSetter:
         if not sizes:
             return None
         groups = [sizes[start : bisect_right(sizes, size * (1 + BODY_SNAP))] for start, size in enumerate(sizes)]
-        group = max(groups, key=len)
+        group = max(groups, key=lambda each: (len(each), each[0]))
         if len(group) == 1:
             return group[0]
         return quantiles(group, n=BODY_QUANTILES, method='inclusive')[BODY_QUANTILE - 1]

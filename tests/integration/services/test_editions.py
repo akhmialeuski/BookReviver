@@ -34,6 +34,7 @@ from tests.harness.fakes.binding import (
     PRINTED_KEY,
     TITLE_KEY,
     FakeBookBinder,
+    FakePageLabelWriter,
 )
 from tests.harness.fakes.processors import CleanupProcessor, FakeProcessor
 
@@ -239,6 +240,23 @@ class TestEditions:
 
         with pytest.raises(ConflictError, match='No page kept in the book is set'):
             await fx_set_kit.editions.start(open_for(actor, book_id), EditionFormat.PDF)
+
+    async def test_a_format_the_server_has_no_binder_of_is_refused(self, fx_set_kit: ProcessingKit) -> None:
+        """Refuse to bind a format whose tools the server lacks, before a job is put.
+
+        :param fx_set_kit: What the processing services of the test share.
+        :type fx_set_kit: ProcessingKit
+        """
+        actor, book_id, _ = await seeded(fx_set_kit)
+        await run_stage(fx_set_kit, actor, book_id, StageRun(stage=Stage.TYPESETTING))
+        editions = Editions(
+            binders={EditionFormat.PDF: FakeBookBinder()},
+            label_writers={EditionFormat.PDF: FakePageLabelWriter()},
+            starter=fx_set_kit.starter,
+        )
+
+        with pytest.raises(ConflictError, match=r'cannot bind a \.djvu file'):
+            await editions.start(open_for(actor, book_id), EditionFormat.DJVU)
 
     async def test_part_of_the_book_is_bound_with_the_pages_not_set_left_empty(self, fx_set_kit: ProcessingKit) -> None:
         """Bind a book set on one of its pages, with an empty page for the other, and count the pages set.

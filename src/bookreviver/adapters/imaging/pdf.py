@@ -40,6 +40,7 @@ from bookreviver.adapters.imaging.reader import SourceFormat
 from bookreviver.adapters.imaging.suggestions import SuggestionBuilder
 from bookreviver.domain.errors import UnsupportedSourceError
 from bookreviver.domain.images import ColorMode, Rendition
+from bookreviver.domain.page_label_rules import rule_labels
 from bookreviver.domain.sources import ScanFacts, SourceAnalysis, SourceKind
 
 if TYPE_CHECKING:
@@ -142,12 +143,7 @@ class PdfFormat(SourceFormat):
                 raise UnsupportedSourceError(err_msg)
             scans = [_scan_facts(page) for page in document.pages()]
             rules = read_label_rules(document.get_page_labels(), page_count=document.page_count)
-            # Empty for a page no rule governs, such as every page of a document that defines no page label rules
-            labels = [''] * len(scans)
-            bounds = [*(rule.first_index for rule in rules), len(scans)]
-            for rule, end in zip(rules, bounds[1:], strict=True):
-                for number in range(rule.first_index, end):
-                    labels[number] = rule.label_at(number)
+            labels = rule_labels(rules, len(scans))
             metadata = document.metadata or {}
             outline = document.get_toc()
             info = {key: value for key, value in metadata.items() if value and key != PyMuPdfKey.PDF_VERSION}

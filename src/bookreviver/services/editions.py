@@ -53,6 +53,8 @@ if TYPE_CHECKING:
 # The states of the Typesetting stage of a page whose setting does not show the page as it is now
 UNBOUND_STATES: frozenset[StageState] = frozenset({StageState.STALE, StageState.FAILED})
 NO_SET: str = 'No page kept in the book is set in type yet. Run the Typesetting stage first.'
+# The tools of a format, such as those of DjVu, may be missing on a server, which then binds no file of it
+NO_BINDER: str = 'This server cannot bind a .{format} file, since its tools are not installed. Ask its administrator.'
 NO_EDITION: str = 'The book has no {format} edition yet.'
 FILE_NAME: str = '{title}.{format}'
 # The name every edition of a book carries, from the name of the directory of the book
@@ -97,7 +99,7 @@ class SetPages:
             for page in content.pages.all()
             if page.page.included
         )
-        if not any(versions):
+        if all(version is None for version in versions):
             raise ConflictError(NO_SET)
         return cls(versions=versions)
 
@@ -228,8 +230,11 @@ class Editions:
         :type edition_format: EditionFormat
         :returns: The queued job, which waits behind the jobs of the book that are queued or running.
         :rtype: Job
-        :raises ConflictError: If no page the book keeps is set as it is now.
+        :raises ConflictError: If the server binds no file of the format, or no page the book keeps is set as it is
+                               now.
         """
+        if edition_format not in self._binders:
+            raise ConflictError(NO_BINDER.format(format=edition_format))
         await book.read(lambda repos: SetPages.read(BookContent(repos)))
         return await self._starter.enqueue(book, JobKind.BIND_EDITION, EditionBinding(format=edition_format))
 

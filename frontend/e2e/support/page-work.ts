@@ -48,20 +48,24 @@ interface RecipeOfStage {
 }
 
 /**
- * Make the Layout recipe of text pages of the open book find the blocks by the analysis of Tesseract, keeping its steps.
- * The settings of the step are the method alone, since those of Heron are no fields of the other method, and the server
- * fills in the defaults of the classical one.
+ * Give a step of the recipe of text pages of a stage of the open book its settings, keeping the other steps. The
+ * settings replace those of the step, and the server fills in the defaults of the fields they leave out.
  */
-export async function useClassicalLayout(page: Page): Promise<void> {
-  const base = `/api/v1/books/${openBookId(page)}/stages/layout/recipes`;
+export async function useStepParams(
+  page: Page,
+  stage: string,
+  processorKey: string,
+  params: Record<string, unknown>,
+): Promise<void> {
+  const base = `/api/v1/books/${openBookId(page)}/stages/${stage}/recipes`;
   const listed = (await (await page.request.get(base)).json()) as { items: RecipeOfStage[] };
   const recipe = listed.items.find((item) => item.kind === 'text');
   if (recipe === undefined) {
-    throw new Error('The Layout stage has no recipe for text pages.');
+    throw new Error(`The ${stage} stage has no recipe for text pages.`);
   }
 
   const steps = recipe.steps.map((step) =>
-    step.processor_key === LAYOUT_BLOCKS ? { ...step, params: CLASSICAL_LAYOUT } : step,
+    step.processor_key === processorKey ? { ...step, params } : step,
   );
 
   const response = await page.request.put(`${base}/${recipe.id}`, {
@@ -69,6 +73,15 @@ export async function useClassicalLayout(page: Page): Promise<void> {
     data: { steps },
   });
   expect(response.ok()).toBe(true);
+}
+
+/**
+ * Make the Layout recipe of text pages of the open book find the blocks by the analysis of Tesseract, keeping its steps.
+ * The settings of the step are the method alone, since those of Heron are no fields of the other method, and the server
+ * fills in the defaults of the classical one.
+ */
+export async function useClassicalLayout(page: Page): Promise<void> {
+  await useStepParams(page, 'layout', LAYOUT_BLOCKS, CLASSICAL_LAYOUT);
 }
 
 /** Read the identifiers of the pages of the open book in the order of the book. */

@@ -27,6 +27,7 @@ class EditionFormat(LabeledStrEnum):
 
     PDF = 'pdf', 'PDF, the pages as they were set, with their page labels'
     EPUB = 'epub', 'EPUB 3 with fixed pages, its text selectable, with the page list of the paper book'
+    DJVU = 'djvu', 'DjVu, the pages drawn at the resolution of the scans, with their text and page titles'
 
 
 @frozen(kw_only=True)

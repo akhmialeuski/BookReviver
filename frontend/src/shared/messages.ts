@@ -1325,7 +1325,7 @@ export const MESSAGES = {
     editions: {
       title: 'Edition',
       hint: 'Bind every page kept in the book, as it is set now, into one file with the page numbers of the book. A page not set yet is left empty.',
-      formats: { pdf: 'PDF', epub: 'EPUB' } satisfies Record<EditionFormat, string>,
+      formats: { pdf: 'PDF', epub: 'EPUB', djvu: 'DjVu' } satisfies Record<EditionFormat, string>,
       bind: (format: string) => `Bind ${format}`,
       bindAgain: (format: string) => `Bind ${format} again`,
       binding: 'Binding…',
