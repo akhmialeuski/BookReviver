@@ -45,6 +45,7 @@ from bookreviver.adapters.tracing.null import NullTracer
 from bookreviver.app.container import build_container
 from bookreviver.app.main import create_app
 from bookreviver.app.providers.database import MIGRATE_COMMAND, MIGRATE_DOWNGRADE_COMMAND, RUN, SCHEMA_AT
+from bookreviver.domain.geometry import LineCorrection, Rotation, TextCorrections
 from bookreviver.domain.history import ChangeSource, PageHistoryEntry
 from bookreviver.domain.ids import BookId, ChangeBatchId, PageHistoryEntryId, PageId, PageVersionId, RecipeId, StepId
 from bookreviver.domain.page_steps import StepLayer
@@ -63,6 +64,7 @@ from tests.harness.builders.domain import (
     EPOCH,
     directory_of,
     make_book_place,
+    make_geometry_edit,
     make_page,
     make_page_history_entry,
     make_page_stage,
@@ -1922,4 +1924,64 @@ class TestEditionsRevision:
 
         expect(reviews == [None])
         expect('editions' not in columns)
+        assert_expectations()
+
+
+# The revision before the one that lets the edits name the editor of Proofreading and the versions its reasons
+BEFORE_PROOFREADING: str = '22a75f55034e'
+MARK_VERSIONS = text('UPDATE page_versions SET review = :review, data = json_set(data, :path, :review)')
+DATA_REVIEW: str = '$.review'
+# A correction of the first line of a page, which the test stores as the edit of a step
+PROOF = TextCorrections(corrections=(LineCorrection(line=0, read='дѣло', text='дѣла'),))
+
+
+class TestProofreadingRevision:
+    """Tests for the revision that lets the edits name the editor of Proofreading and the versions its reasons."""
+
+    async def test_the_way_down_takes_the_corrections_their_history_and_the_reasons_of_proofreading(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify a book goes down with no correction of lines, no change that holds one and no reason it has no word for.
+
+        A change of another editor stays in the history, since the earlier release reads it.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _commit_book(fx_empty_book)
+        with _session(fx_empty_book) as session:
+            page = PageId(session.scalars(select(PageRow.id)).one())
+        proof = make_geometry_edit(page_id=page, geometry=PROOF, step_id=DESKEW_STEP_ID)
+        turn = make_geometry_edit(page_id=page, geometry=Rotation(degrees=1.5), step_id=DESKEW_STEP_ID)
+        changes = [
+            evolve(make_page_history_entry(page_id=page), layer=StepLayer.HAND, after=edit.to_snapshot())
+            for edit in (turn, proof)
+        ]
+
+        def record(session: Session) -> None:
+            """Store the correction as the edit of the step, the changes that made the two edits, and the reasons.
+
+            :param session: Session of the transaction.
+            :type session: Session
+            """
+            repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+            repos.page_step_states.save(make_page_step_state(page_id=page, edit=proof))
+            repos.page_history.add_many(changes)
+            session.execute(MARK_VERSIONS, {'review': ReviewReason.UNCHECKED_LINES.value, 'path': DATA_REVIEW})
+
+        await fx_empty_book.write(
+            record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
+        )
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_PROOFREADING)
+        with _session(fx_empty_book) as session:
+            kinds: list[str | None] = list(session.execute(text('SELECT kind FROM page_step_states')).scalars())
+            stored: list[bytes] = list(session.execute(text('SELECT id FROM step_changes')).scalars())
+            places = session.scalar(text('SELECT count(*) FROM page_history'))
+            versions = session.execute(text('SELECT review, data FROM page_versions')).all()
+
+        expect(kinds == [None])
+        expect([UUID(bytes=row) for row in stored] == [changes[0].id])
+        expect(places == 1)
+        expect([(row.review, 'review' in json.loads(row.data)) for row in versions] == [(None, False)])
         assert_expectations()

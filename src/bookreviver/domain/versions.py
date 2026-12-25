@@ -110,7 +110,7 @@ class VersionData(LabeledStrEnum):
         'margin_pixels_per_mm',
         'Pixels of the full image the step read in a millimetre of the margins of the page',
     )
-    READ_LINES = 'read_lines', 'Number of lines of text a step of Recognition read, whose text the version keeps'
+    READ_LINES = 'read_lines', 'Number of lines of the text the version keeps, which Recognition read'
     DOUBTFUL_WORDS = 'doubtful_words', 'Number of words of the page the step of Recognition read with doubt'
     LIKELY_WRONG_WORDS = 'likely_wrong_words', 'Number of words of the page the step of Recognition likely misread'
     LEFT_OUT_WORDS = 'left_out_words', 'Number of words Tesseract found on the page that the model of the step left out'
@@ -120,6 +120,7 @@ class VersionData(LabeledStrEnum):
         'modernised_words',
         'Number of words a model of Proofreading wrote in the modern spelling, which its suggestions left as read',
     )
+    UNLIKE_ANSWERS = 'unlike_answers', 'Number of lines a model of Proofreading answered with a text too unlike them'
     CHECKED_LINES = 'checked_lines', 'Number of lines of the page a person corrected or confirmed in Proofreading'
     UNCHECKED_LINES = 'unchecked_lines', 'Number of lines a person has still to check, doubted or with a suggestion'
     STALE_CORRECTIONS = 'stale_corrections', 'Number of corrections by hand that no line of the page reads as any more'

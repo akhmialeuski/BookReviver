@@ -96,18 +96,31 @@ def old_marks(word: str) -> int:
     return int(marks)
 
 
-def modern(word: str) -> str:
-    """Write a word in the modern spelling, as the reform of 1918 changed it.
+def modern_forms(word: str) -> frozenset[str]:
+    """Write a word in the modern spelling, as the reform of 1918 changed it, in each way it can be read.
+
+    An old ending of an adjective is also the ending of a noun, such as ``-ія`` of ``добрыя`` and of ``Россія``: the
+    reform made the first ``-ие`` and the second ``-ия``. The word is written both with the ending changed and with only
+    its letters changed, and either form stands for the word.
 
     :param word: The letters of the word, in lower case.
     :type word: str
-    :returns: The word in the modern spelling.
+    :returns: The forms of the word in the modern spelling.
+    :rtype: frozenset[str]
+    """
+    stems = {word}
+    stems.update(word[: -len(old)] + new for old, new in OLD_ENDINGS if word.endswith(old))
+    return frozenset(_modern_letters(stem) for stem in stems)
+
+
+def _modern_letters(word: str) -> str:
+    """Write the prefix, the final hard sign and the old letters of a word as the modern spelling writes them.
+
+    :param word: The letters of the word, in lower case.
+    :type word: str
+    :returns: The word with those changed.
     :rtype: str
     """
-    for old, new in OLD_ENDINGS:
-        if word.endswith(old):
-            word = word[: -len(old)] + new
-            break
     for prefix in Z_PREFIXES:
         if word.startswith(prefix) and word[len(prefix) : len(prefix) + 1] in VOICELESS:
             word = prefix[:-1] + VOICELESS_ES + word[len(prefix) :]
@@ -124,11 +137,11 @@ def modernises(read: str, suggested: str) -> bool:
     :type read: str
     :param suggested: The word the model suggests in its place.
     :type suggested: str
-    :returns: Whether the two are one word in the modern spelling and the suggestion holds fewer marks of the old one.
+    :returns: Whether the two share a form in the modern spelling and the suggestion holds fewer marks of the old one.
     :rtype: bool
     """
     old, new = letters_of(read), letters_of(suggested)
-    return old != new and modern(old) == modern(new) and old_marks(new) < old_marks(old)
+    return old != new and bool(modern_forms(old) & modern_forms(new)) and old_marks(new) < old_marks(old)
 
 
 def guarded(read: str, suggested: str) -> GuardedLine:

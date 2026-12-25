@@ -70,7 +70,6 @@ class TransformKind(LabeledStrEnum):
     PLACE = 'place', 'Scaling and placing a block of text on a page'
 
 
-TWICE_CORRECTED: str = 'A line of the text has one correction at most.'
 # The numbers of a 3 by 3 matrix
 MATRIX_SIZE: int = 9
 # A determinant this close to zero has no inverse worth using
@@ -826,9 +825,12 @@ class LineCorrection:
 
 @frozen(kw_only=True)
 class TextCorrections:
-    """The lines of the text of a page a person corrected or confirmed in Proofreading, one correction to a line.
+    """The lines of the text of a page a person corrected or confirmed in Proofreading.
 
-    :ivar corrections: The corrections, in the order of their lines.
+    A correction finds its line by the text the line was read as and then by the nearest place, so two corrections may
+    name one place after the page was read again with a line more or less, and each still finds its own line.
+
+    :ivar corrections: The corrections, in the order the person made them, which is the order they take their lines in.
     """
 
     CORRECTIONS_KEY: ClassVar[str] = 'corrections'
@@ -836,14 +838,6 @@ class TextCorrections:
     editor: ClassVar[EditorKind] = EditorKind.PROOF
 
     corrections: tuple[LineCorrection, ...] = ()
-
-    def __attrs_post_init__(self) -> None:
-        """Check that no line has two corrections.
-
-        :raises ValueError: If two corrections name one line.
-        """
-        if len({correction.line for correction in self.corrections}) != len(self.corrections):
-            raise ValueError(TWICE_CORRECTED)
 
     def to_data(self) -> dict[str, Any]:
         """Return the corrections as JSON data.

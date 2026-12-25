@@ -14,6 +14,7 @@ the reading and not the book.
 import io
 import json
 from abc import ABC, abstractmethod
+from difflib import SequenceMatcher
 from itertools import groupby
 from statistics import median
 from typing import TYPE_CHECKING, Annotated, ClassVar, override
@@ -48,6 +49,9 @@ BLOCK_PADDING_LINES: float = 0.5
 # The format a block is sent to a model in, without loss
 BLOCK_FORMAT: str = 'PNG'
 BLOCK_MEDIA_TYPE: str = 'image/png'
+# The least likeness of the letters of an answer to the line as read for the answer to be the same line, below which
+# the model answered for another line, joined two or followed something the text said instead of reading it
+MIN_LIKENESS: float = 0.5
 # How a line is numbered for the model
 NUMBERED_LINE: str = '{number}: {text}'
 # What a model is told to do with a block. The prompt is part of the algorithm, so a change of it changes the version
@@ -174,8 +178,10 @@ class LineSuggester(ModelProcessor, ModelChooser, ABC):
         data = image_data(samples, step_input.input_data, mode)
         data.update(source_size_data(samples, step_input.scale))
         data.pop(VersionData.REVIEW, None)
+        data[VersionData.READ_LINES] = len(suggested.text.lines)
         data[VersionData.SUGGESTED_LINES] = sum(line.suggestion is not None for line in suggested.text.lines)
         data[VersionData.MODERNISED_WORDS] = suggested.modernised
+        data[VersionData.UNLIKE_ANSWERS] = suggested.unlike
         data[VersionData.MODEL_TOKENS] = suggested.tokens
         return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data, text=target)])
 
@@ -185,6 +191,7 @@ class _Suggesting:
 
     :ivar text: The text of the page, with the suggestions given so far.
     :ivar modernised: Number of words the model only modernised, which the suggestions left as read.
+    :ivar unlike: Number of lines whose answer was too unlike them to be the same line, which were left without one.
     :ivar tokens: Tokens the model read and wrote for the page.
     """
 
@@ -210,6 +217,7 @@ class _Suggesting:
         self._scale = scale
         self.text = text
         self.modernised = 0
+        self.unlike = 0
         self.tokens = 0
 
     def ask(self) -> None:
@@ -250,10 +258,13 @@ class _Suggesting:
         :type line: ReadLine
         :param answer: What the model wrote for the line, or None when its answer left the line out.
         :type answer: str | None
-        :returns: The line with the suggestion, or as it was when the model wrote it as read.
+        :returns: The line with the suggestion, or as it was when the model wrote it as read or wrote another line.
         :rtype: ReadLine
         """
         if answer is None or not answer.split():
+            return line
+        if SequenceMatcher(a=line.text, b=answer, autojunk=False).ratio() < MIN_LIKENESS:
+            self.unlike += 1
             return line
         kept = guarded(line.text, answer)
         self.modernised += kept.modernised

@@ -147,12 +147,18 @@ class TestPageTextCorrected:
 
         assert ([line.text for line in corrected.text.lines], corrected.stale) == (['Въ мірѣ ѳита'], 1)
 
-    def test_a_line_corrected_twice_is_refused(self) -> None:
-        """Verify the corrections of a page give each line one text."""
-        twice = (LineCorrection(line=0, read='Глава', text='Глава'), LineCorrection(line=0, read='Глава', text='Г'))
+    def test_two_corrections_of_one_place_each_take_a_line_read_as_their_text(self) -> None:
+        """Verify a correction is found by its text, so two that name one place after a new reading both hold."""
+        corrections = TextCorrections(
+            corrections=(
+                LineCorrection(line=0, read='Глава', text='Глава I'),
+                LineCorrection(line=0, read='Въ мірѣ ѳита', text='Въ мірѣ ѳита.'),
+            )
+        )
 
-        with pytest.raises(ValueError, match='one correction'):
-            TextCorrections(corrections=twice)
+        corrected = PAGE.corrected(corrections)
+
+        assert ([line.text for line in corrected.text.lines], corrected.stale) == (['Глава I', 'Въ мірѣ ѳита.'], 0)
 
     def test_the_corrections_read_back_from_their_data(self) -> None:
         """Verify the edit the server stores gives the corrections back unchanged."""

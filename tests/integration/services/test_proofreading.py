@@ -7,9 +7,10 @@ import pytest
 from attrs import evolve
 from PIL import Image
 
+from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.geometry import EditorKind, LineCorrection, Rect, TextCorrections
 from bookreviver.domain.jobs import StageRun
-from bookreviver.domain.page_steps import NewPageEdit, PageStepAddress
+from bookreviver.domain.page_steps import CarryRequest, CarryScope, NewPageEdit, PageStepAddress
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.processors import ModelChoice, ModelState
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -18,6 +19,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.proofreading.corrections import LINES_KEY, LineCorrections
 from bookreviver.plugins.proofreading.suggestion import LineSuggester, Proposal, SuggestionParams
 from bookreviver.plugins.split.split_none import SplitNone
+from bookreviver.services.page_carry import LINES_NOT_CARRIED, CarryOverService
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.builders.processing import DEFAULTS, ProcessingKit, found_stage, open_book
 from tests.harness.builders.spreads import run_stage
@@ -220,13 +222,14 @@ class TestProofreading:
         assert given is not None
         [line] = given.lines
         head = await proofread(fx_proof_kit, book_id, page)
-        assert (line.text, line.suggestion, line.checked, head.review, head.data[VersionData.UNCHECKED_LINES]) == (
-            MISREAD,
-            PRINTED,
-            False,
-            ReviewReason.UNCHECKED_LINES,
-            1,
-        )
+        assert (
+            line.text,
+            line.suggestion,
+            line.checked,
+            head.review,
+            head.data[VersionData.UNCHECKED_LINES],
+            head.data[VersionData.READ_LINES],
+        ) == (MISREAD, PRINTED, False, ReviewReason.UNCHECKED_LINES, 1, 1)
 
     async def test_a_correction_runs_the_corrections_again_and_not_the_model(self, fx_proof_kit: ProcessingKit) -> None:
         """Set the line the person took, check it, and find the answer of the model in the cache.
@@ -257,3 +260,19 @@ class TestProofreading:
 
         head = await proofread(fx_proof_kit, book_id, page)
         assert (head.review, head.data[VersionData.STALE_CORRECTIONS]) == (ReviewReason.STALE_CORRECTIONS, 1)
+
+    async def test_the_corrections_of_a_page_are_never_carried_to_another(self, fx_proof_kit: ProcessingKit) -> None:
+        """Refuse to carry the corrections of the lines of one page over to the pages after it.
+
+        :param fx_proof_kit: What the processing services of the test share.
+        :type fx_proof_kit: ProcessingKit
+        """
+        _, book_id, page = await read_book(fx_proof_kit)
+        await correct(fx_proof_kit, book_id, page, LineCorrection(line=0, read=MISREAD, text=PRINTED))
+        key = await fx_proof_kit.edit_key(book_id, page, Stage.PROOFREADING, LINES_KEY)
+
+        with pytest.raises(InvalidParametersError, match=LINES_NOT_CARRIED):
+            await CarryOverService().carry(
+                await open_book(fx_proof_kit, book_id),
+                CarryRequest(step=PageStepAddress(page.id, key.step_id), scope=CarryScope.FOLLOWING),
+            )

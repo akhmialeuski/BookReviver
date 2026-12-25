@@ -2,11 +2,11 @@
 
 import pytest
 
-from bookreviver.plugins.proofreading.spelling import guarded, modern, modernises, old_marks
+from bookreviver.plugins.proofreading.spelling import guarded, modern_forms, modernises, old_marks
 
 
 class TestModern:
-    """Tests for modern and old_marks."""
+    """Tests for modern_forms and old_marks."""
 
     @pytest.mark.parametrize(
         ('old', 'new', 'marks'),
@@ -15,6 +15,8 @@ class TestModern:
             ('міръ', 'мир', 2),
             ('добраго', 'доброго', 1),
             ('новыя', 'новые', 1),
+            ('россія', 'россия', 2),
+            ('исторія', 'история', 2),
             ('безполезный', 'бесполезный', 1),
             ('ѳеатръ', 'феатр', 2),
             ('въ', 'в', 1),
@@ -32,7 +34,7 @@ class TestModern:
         :param marks: The marks of the old spelling in the word.
         :type marks: int
         """
-        assert (modern(old), old_marks(old)) == (new, marks)
+        assert (new in modern_forms(old), old_marks(old)) == (True, marks)
 
 
 class TestModernises:
@@ -44,6 +46,9 @@ class TestModernises:
             ('дѣло', 'дело', True),
             ('голубчикъ,', 'голубчик,', True),
             ('Міръ', 'Мир', True),
+            ('Россія', 'Россия', True),
+            ('линія,', 'линия,', True),
+            ('новыя', 'новые', True),
             ('дело', 'дѣло', False),
             ('двло', 'дѣло', False),
             ('голубчпкъ', 'голубчикъ', False),

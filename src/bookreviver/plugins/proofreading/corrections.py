@@ -78,6 +78,7 @@ class LineCorrections(ModelProcessor):
         mode = color_mode_of(samples, step_input.input_data)
         data = image_data(samples, step_input.input_data, mode)
         data.update(source_size_data(samples, step_input.scale))
+        data[VersionData.READ_LINES] = len(corrected.text.lines)
         data[VersionData.CHECKED_LINES] = corrected.text.checked
         data[VersionData.UNCHECKED_LINES] = corrected.text.waiting
         data[VersionData.STALE_CORRECTIONS] = corrected.stale
