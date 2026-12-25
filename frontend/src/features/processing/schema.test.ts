@@ -15,6 +15,7 @@ import {
   fitsSchema,
   formSchemaOf,
   hasSettings,
+  METHOD_NOTE,
   methodsOf,
   sliderSpecOf,
   snapToSlider,
@@ -209,14 +210,15 @@ describe('methods of a processor', () => {
     expect(hasSettings({ type: 'object' })).toBe(false);
   });
 
-  it('draws the fields of each method by its own widgets, with no heading and no field for the method', () => {
+  it('draws the fields of each method by its own widgets, with no heading and the hidden method first', () => {
     const ui = uiSchemaOf(schema);
 
     expect(ui.oneOf).toHaveLength(3);
     expect(ui.oneOf?.[0]).toEqual({
       max_angle: { 'ui:widget': BOUNDED_NUMBER_WIDGET },
       min_confidence: { 'ui:widget': BOUNDED_NUMBER_WIDGET },
-      method: { 'ui:widget': 'hidden' },
+      method: { 'ui:widget': 'hidden', 'ui:options': { [METHOD_NOTE]: true } },
+      'ui:order': ['method', '*'],
       'ui:options': { label: false },
     });
     expect(ui.oneOf?.[1]?.min_line_share).toEqual({ 'ui:widget': BOUNDED_NUMBER_WIDGET });

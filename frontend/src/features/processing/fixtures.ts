@@ -347,6 +347,239 @@ export function binarize(overrides: Partial<ProcessorSchema> = {}): ProcessorSch
   });
 }
 
+/**
+ * The JSON Schema of `layout.blocks`, as its parameter model writes it: a `oneOf` of the Heron model and the classical
+ * analysis of Tesseract, and the places of the page numbers as a list the book fills in.
+ */
+export const LAYOUT_PARAMETERS = {
+  $defs: {
+    ClassicalParams: {
+      additionalProperties: false,
+      properties: {
+        language: {
+          default: 'rus',
+          description: 'Local Tesseract model. Downloaded once on first use.',
+          oneOf: [
+            {
+              const: 'rus',
+              title: 'Russian',
+            },
+            {
+              const: 'eng',
+              title: 'English',
+            },
+            {
+              const: 'bel',
+              title: 'Belarusian',
+            },
+            {
+              const: 'ukr',
+              title: 'Ukrainian',
+            },
+          ],
+          title: 'Language',
+          type: 'string',
+        },
+        overlap: {
+          default: 0.5,
+          description:
+            'Drop a found block when a pinned block holds more than this share of it. Docling Heron also drops the weaker of two blocks that share more than this share of their union.',
+          maximum: 1,
+          minimum: 0,
+          title: 'Maximum shared area',
+          type: 'number',
+        },
+        protect_blocks: {
+          default: true,
+          description:
+            'Keep the original pixels inside the pictures found on the page during paper correction.',
+          title: 'Protect detected pictures',
+          type: 'boolean',
+        },
+        trace_pictures: {
+          default: false,
+          description:
+            'Trace artwork contours and leave enclosed paper available for text processing.',
+          title: 'Trace continuous tones inside pictures',
+          type: 'boolean',
+        },
+        book_page_numbers: {
+          default: true,
+          description:
+            'Read the numbers at the head and the foot of the page, find where the book prints its numbers from the pages numbered in Order, and name the number in that place on every page, cutting it out of an ornament it touches. Until the book is measured, a run goes over the pages twice when they print numbers.',
+          title: 'Page numbers by the book',
+          type: 'boolean',
+        },
+        page_number_places: {
+          description:
+            'Where the pages print their number, as shares of the page. Leave empty to find them by the book.',
+          items: {
+            $ref: '#/$defs/NumberPlace',
+          },
+          title: 'Page number places',
+          type: 'array',
+        },
+        method: {
+          const: 'classical',
+          default: 'classical',
+          description:
+            'Tesseract finds the columns, the pictures and the rules by the white space between them, without a neural model. It tells footnotes apart by the size of their type only.',
+          title: 'Method',
+          type: 'string',
+        },
+        footnote_share: {
+          default: 0.9,
+          description:
+            'Lines at the foot of a text block in the lower half of the page set closer together than this share of the lines of the body are a footnote.',
+          exclusiveMinimum: 0,
+          maximum: 1,
+          title: 'Footnote line pitch, share of the body',
+          type: 'number',
+        },
+        fragment_lines: {
+          default: 3.0,
+          description:
+            'A picture or a rule smaller than this many lines of the body on both sides is left out as a fragment of ink.',
+          minimum: 0,
+          title: 'Smallest picture, lines',
+          type: 'number',
+        },
+      },
+      title: 'Classical',
+      type: 'object',
+    },
+    HeronParams: {
+      additionalProperties: false,
+      properties: {
+        overlap: {
+          default: 0.5,
+          description:
+            'Drop a found block when a pinned block holds more than this share of it. Docling Heron also drops the weaker of two blocks that share more than this share of their union.',
+          maximum: 1,
+          minimum: 0,
+          title: 'Maximum shared area',
+          type: 'number',
+        },
+        protect_blocks: {
+          default: true,
+          description:
+            'Keep the original pixels inside the pictures found on the page during paper correction.',
+          title: 'Protect detected pictures',
+          type: 'boolean',
+        },
+        trace_pictures: {
+          default: false,
+          description:
+            'Trace artwork contours and leave enclosed paper available for text processing.',
+          title: 'Trace continuous tones inside pictures',
+          type: 'boolean',
+        },
+        book_page_numbers: {
+          default: true,
+          description:
+            'Read the numbers at the head and the foot of the page, find where the book prints its numbers from the pages numbered in Order, and name the number in that place on every page, cutting it out of an ornament it touches. Until the book is measured, a run goes over the pages twice when they print numbers.',
+          title: 'Page numbers by the book',
+          type: 'boolean',
+        },
+        page_number_places: {
+          description:
+            'Where the pages print their number, as shares of the page. Leave empty to find them by the book.',
+          items: {
+            $ref: '#/$defs/NumberPlace',
+          },
+          title: 'Page number places',
+          type: 'array',
+        },
+        method: {
+          const: 'heron',
+          default: 'heron',
+          description:
+            'A neural model finds and names every block. It is downloaded once. Without it, choose the classical method.',
+          title: 'Method',
+          type: 'string',
+        },
+        confidence: {
+          default: 0.6,
+          description: 'Drop a block the model is less sure of than this, from 0 to 1.',
+          exclusiveMinimum: 0,
+          maximum: 1,
+          title: 'Minimum model confidence',
+          type: 'number',
+        },
+      },
+      title: 'Docling Heron',
+      type: 'object',
+    },
+    NumberPlace: {
+      additionalProperties: false,
+      properties: {
+        side: {
+          $ref: '#/$defs/PageSide',
+          title: 'Side',
+        },
+        left: {
+          maximum: 1,
+          minimum: 0,
+          title: 'Left',
+          type: 'number',
+        },
+        top: {
+          maximum: 1,
+          minimum: 0,
+          title: 'Top',
+          type: 'number',
+        },
+        width: {
+          exclusiveMinimum: 0,
+          maximum: 1,
+          title: 'Width',
+          type: 'number',
+        },
+        height: {
+          exclusiveMinimum: 0,
+          maximum: 1,
+          title: 'Height',
+          type: 'number',
+        },
+      },
+      required: ['side', 'left', 'top', 'width', 'height'],
+      title: 'Page number place',
+      type: 'object',
+    },
+    PageSide: {
+      description:
+        'Which side of an open book a page lies on, which its place in the book decides.',
+      enum: ['left', 'right'],
+      title: 'PageSide',
+      type: 'string',
+    },
+  },
+  description:
+    'The method that finds the blocks and its parameters, Docling Heron when none is named.',
+  oneOf: [
+    {
+      $ref: '#/$defs/HeronParams',
+    },
+    {
+      $ref: '#/$defs/ClassicalParams',
+    },
+  ],
+  title: 'LayoutParams',
+};
+
+/** `layout.blocks`, whose form shows the fields of the method that is chosen and leaves the number places to the book. */
+export function layout(overrides: Partial<ProcessorSchema> = {}): ProcessorSchema {
+  return processor('layout.blocks', {
+    title: 'Layout',
+    stage: 'layout',
+    parameters: LAYOUT_PARAMETERS,
+    editor: 'regions',
+    book_fields: ['page_number_places'],
+    reading_order: true,
+    ...overrides,
+  });
+}
+
 /** `split.spread`. */
 export function spread(overrides: Partial<ProcessorSchema> = {}): ProcessorSchema {
   return processor('split.spread', {

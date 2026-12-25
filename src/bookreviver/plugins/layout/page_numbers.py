@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, Self, cast
 
 import cv2
 import numpy as np
-from pydantic import Field
+from pydantic import ConfigDict, Field
 from tesserocr import PSM
 
 from bookreviver.domain.geometry import Rect
@@ -76,6 +76,8 @@ class NumberPlace(Params):
     :ivar width: Width, as a share of the width.
     :ivar height: Height, as a share of the height.
     """
+
+    model_config = ConfigDict(title='Page number place')
 
     side: PageSide = Field(title='Side')
     left: float = Field(ge=0, le=1, title='Left')
