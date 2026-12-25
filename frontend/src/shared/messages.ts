@@ -1324,14 +1324,16 @@ export const MESSAGES = {
   processing: {
     editions: {
       title: 'Edition',
-      hint: 'Bind every page kept in the book, as it is set now, into one file with the page numbers of the book.',
+      hint: 'Bind every page kept in the book, as it is set now, into one file with the page numbers of the book. A page not set yet is left empty.',
       formats: { pdf: 'PDF', epub: 'EPUB' } satisfies Record<EditionFormat, string>,
       bind: (format: string) => `Bind ${format}`,
       bindAgain: (format: string) => `Bind ${format} again`,
       binding: 'Binding…',
       download: (format: string) => `Download ${format}`,
-      details: (pages: number, size: string, time: string) =>
-        `${pages} ${pages === 1 ? 'page' : 'pages'} · ${size} · ${time}`,
+      details: (pages: number, set: number, size: string, time: string) => {
+        const count = `${pages} ${pages === 1 ? 'page' : 'pages'}`;
+        return `${set === pages ? count : `${set} of ${count} set`} · ${size} · ${time}`;
+      },
       outdated: 'Pages were set again or left out since it was bound.',
     },
     loading: 'Loading the steps of this stage…',

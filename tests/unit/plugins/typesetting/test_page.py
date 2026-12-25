@@ -19,7 +19,7 @@ class TestBody:
         ('measured', 'given', 'body'),
         [
             pytest.param(10.4, BOOK_SIZE, BOOK_SIZE, id='near the book takes the book'),
-            pytest.param(12.0, BOOK_SIZE, 12.0, id='a type of its own is kept'),
+            pytest.param(12.0, BOOK_SIZE, BOOK_SIZE, id='a page far from the book takes the book'),
             pytest.param(None, BOOK_SIZE, BOOK_SIZE, id='nothing measured takes the book'),
             pytest.param(9.0, 0.0, 9.0, id='no book takes the page'),
             pytest.param(None, 0.0, FALLBACK_BODY_SIZE, id='nothing at all takes the fallback'),
