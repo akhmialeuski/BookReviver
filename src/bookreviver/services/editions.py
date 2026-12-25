@@ -99,7 +99,7 @@ class SetPages:
             for page in content.pages.all()
             if page.page.included
         )
-        if not any(versions):
+        if all(version is None for version in versions):
             raise ConflictError(NO_SET)
         return cls(versions=versions)
 

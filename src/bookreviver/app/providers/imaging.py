@@ -117,11 +117,28 @@ class ImagingProvider(Provider):
         return {LayoutFormat.PAGE_XML: PageXmlWriter()}
 
     @provide
-    def book_binders(self, settings: Settings) -> Mapping[EditionFormat, BookBinder]:
-        """Build the binder of the book for each format it is bound in, DjVu where its tools are installed.
+    def djvu_binding_tools(self, settings: Settings) -> DjvuBindingTools | None:
+        """Find the tools that bind a book in DjVu, once for the binder and the writer of its page titles.
 
         :param settings: Application settings, of which ``imaging.djvu_binding_timeout_s`` is read.
         :type settings: Settings
+        :returns: The tools, or None when they are not installed.
+        :rtype: DjvuBindingTools | None
+        """
+        tools = DjvuBindingTools.locate(timeout_s=settings.imaging.djvu_binding_timeout_s)
+        if tools is None:
+            logger.warning(
+                'pdf2djvu or djvused is not installed, so no book is bound in DjVu. Install pdf2djvu and djvulibre '
+                'to bind DjVu editions.'
+            )
+        return tools
+
+    @provide
+    def book_binders(self, djvu_tools: DjvuBindingTools | None) -> Mapping[EditionFormat, BookBinder]:
+        """Build the binder of the book for each format it is bound in, DjVu where its tools are installed.
+
+        :param djvu_tools: The tools that bind a book in DjVu, or None.
+        :type djvu_tools: DjvuBindingTools | None
         :returns: The binder of each format.
         :rtype: Mapping[EditionFormat, BookBinder]
         """
@@ -129,22 +146,16 @@ class ImagingProvider(Provider):
             EditionFormat.PDF: PdfBinder(),
             EditionFormat.EPUB: EpubBinder(fonts=FONTS_DIR),
         }
-        tools = DjvuBindingTools.locate(timeout_s=settings.imaging.djvu_binding_timeout_s)
-        if tools is None:
-            logger.warning(
-                'pdf2djvu or djvused is not installed, so no book is bound in DjVu. Install pdf2djvu and djvulibre '
-                'to bind DjVu editions.'
-            )
-        else:
-            binders[EditionFormat.DJVU] = DjvuBinder(tools=tools)
+        if djvu_tools is not None:
+            binders[EditionFormat.DJVU] = DjvuBinder(tools=djvu_tools)
         return binders
 
     @provide
-    def page_label_writers(self, settings: Settings) -> Mapping[EditionFormat, PageLabelWriter]:
+    def page_label_writers(self, djvu_tools: DjvuBindingTools | None) -> Mapping[EditionFormat, PageLabelWriter]:
         """Build the writer of the numbering of the book for each format it is bound in.
 
-        :param settings: Application settings, of which ``imaging.djvu_binding_timeout_s`` is read.
-        :type settings: Settings
+        :param djvu_tools: The tools that bind a book in DjVu, or None.
+        :type djvu_tools: DjvuBindingTools | None
         :returns: The writer of each format.
         :rtype: Mapping[EditionFormat, PageLabelWriter]
         """
@@ -152,7 +163,6 @@ class ImagingProvider(Provider):
             EditionFormat.PDF: PdfLabelWriter(),
             EditionFormat.EPUB: EpubPageList(),
         }
-        tools = DjvuBindingTools.locate(timeout_s=settings.imaging.djvu_binding_timeout_s)
-        if tools is not None:
-            writers[EditionFormat.DJVU] = DjvuPageTitles(tools=tools)
+        if djvu_tools is not None:
+            writers[EditionFormat.DJVU] = DjvuPageTitles(tools=djvu_tools)
         return writers

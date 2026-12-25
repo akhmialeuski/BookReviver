@@ -64,10 +64,10 @@ class PdfBinder(BookBinder):
         if not pages:
             raise ValueError(NO_PAGES)
         del identifier
-        await to_thread.run_sync(self._bind, pages, details, target)
+        await to_thread.run_sync(self.write, pages, details, target)
 
     @staticmethod
-    def _bind(pages: Sequence[BoundPage], details: BookDetails, target: Path) -> None:
+    def write(pages: Sequence[BoundPage], details: BookDetails, target: Path) -> None:
         """Write the file, which blocks, so the caller runs it in a worker thread.
 
         :param pages: The pages of the book in book order.

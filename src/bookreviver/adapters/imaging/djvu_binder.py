@@ -3,10 +3,10 @@
 ``pdf2djvu`` turns a PDF into a bundled DjVu document page for page: it renders each page at a resolution it is given
 and separates the type, which it encodes as a JB2 mask, from the pictures, which it encodes as IW44 layers, and it
 writes the text of each page as its hidden text, so a reader can search and copy it. The book is bound as a PDF first,
-as ``PdfBinder`` binds it, in a temporary directory, and converted at the resolution of the pages it was set from, the
-highest of them, so the type is drawn as finely as the scans were read. The document gets the title, the authors, the
-subject and the first language of the book as its metadata, which ``djvused`` writes in place of what ``pdf2djvu``
-copied from the PDF, since a PDF names no language there.
+as ``PdfBinder`` writes it, in a temporary directory, and converted at the resolution of the pages it was set from, the
+highest of them within the range pdf2djvu renders at, so the type is drawn as finely as the scans were read. The
+document gets the title, the authors, the subject and the first language of the book as its metadata, which
+``djvused`` writes, since a PDF keeps its language apart from its metadata and pdf2djvu does not copy it.
 
 A DjVu document keeps the numbering of a book as the titles of its pages, which a viewer shows and goes to.
 ``DjvuPageTitles`` writes the label the page label rules give each page, and gives a page no rule names the name of
@@ -17,6 +17,7 @@ A tool that fails or hangs fails the job of the binding, which the log of the se
 
 import enum
 import json
+import logging
 import re
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ from typing import TYPE_CHECKING, Self, override
 from anyio import to_thread
 from attrs import frozen
 
-from bookreviver.adapters.imaging.pdf_binder import NO_PAGES, PdfBinder
+from bookreviver.adapters.imaging.pdf_binder import AUTHOR_SEPARATOR, CREATOR, NO_PAGES, PdfBinder
 from bookreviver.domain.books import ContributorRole
 from bookreviver.domain.languages import language_tag
 from bookreviver.domain.page_label_rules import rule_labels
@@ -42,16 +43,21 @@ if TYPE_CHECKING:
     from bookreviver.domain.page_label_rules import BookLabeling
     from bookreviver.ports.imaging import BoundPage
 
+logger = logging.getLogger(__name__)
+
 PDF_NAME: str = 'book.pdf'
-AUTHOR_SEPARATOR: str = ', '
-# The application named as the creator of the file
-CREATOR: str = 'BookReviver'
+# The resolutions pdf2djvu renders a page at, which it refuses outside
+MIN_DPI: int = 72
+MAX_DPI: int = 6000
 # The option of djvused that reads and writes its strings in UTF-8, and the one that saves the file it changed
 UTF8_OPTION: str = '-u'
 SAVE_OPTION: str = '-s'
 # The command of djvused that lists the components, and the line that ends the metadata a script gives ``set-meta``
 LIST_PAGES: str = 'ls'
 META_END: str = '.'
+QUOTE: str = '"'
+# A character a string of djvused writes as an escape: the quote and the backslash, and every control character
+ESCAPED: re.Pattern[str] = re.compile(r'["\\\x00-\x1f\x7f]')
 # A page of the document as ``djvused -e ls`` lists it: its number, its kind, its size and the name of its component
 PAGE_LINE: re.Pattern[str] = re.compile(r'^\s*(\d+)\s+P\s+\d+\s+(\S+)')
 
@@ -112,7 +118,7 @@ class DjvuBindingTools:
             f'--output={target}',
             pdf,
         ]
-        subprocess.run([self.pdf2djvu, *arguments], check=True, capture_output=True, timeout=self.timeout_s)
+        self._run(self.pdf2djvu, arguments)
 
     def edit(self, target: Path, script: str) -> str:
         """Run a script of ``djvused`` on a document, its strings in UTF-8, and save what it changed.
@@ -126,7 +132,24 @@ class DjvuBindingTools:
         :raises subprocess.SubprocessError: If the tool fails or runs past the timeout.
         """
         arguments: list[str | Path] = [UTF8_OPTION, target, '-e', script, SAVE_OPTION]
-        done = subprocess.run([self.djvused, *arguments], check=True, capture_output=True, timeout=self.timeout_s)
+        return self._run(self.djvused, arguments)
+
+    def _run(self, tool: Path, arguments: Sequence[str | Path]) -> str:
+        """Run a tool, and log what it said when it fails, which the error alone does not carry.
+
+        :param tool: The tool.
+        :type tool: Path
+        :param arguments: Its arguments.
+        :type arguments: Sequence[str | Path]
+        :returns: What the tool printed.
+        :rtype: str
+        :raises subprocess.SubprocessError: If the tool fails or runs past the timeout.
+        """
+        try:
+            done = subprocess.run([tool, *arguments], check=True, capture_output=True, timeout=self.timeout_s)
+        except subprocess.CalledProcessError as error:
+            logger.warning('%s failed: %s', tool.name, error.stderr.decode(errors='replace').strip())
+            raise
         return done.stdout.decode()
 
     @staticmethod
@@ -135,10 +158,10 @@ class DjvuBindingTools:
 
         :param text: The text.
         :type text: str
-        :returns: The quoted string, its quotes, backslashes and line breaks escaped as in C, which JSON writes alike.
+        :returns: The quoted string, its quote, its backslashes and its control characters escaped in octal as in C.
         :rtype: str
         """
-        return json.dumps(text, ensure_ascii=False)
+        return QUOTE + ESCAPED.sub(lambda found: f'\\{ord(found[0]):03o}', text) + QUOTE
 
 
 class DjvuBinder(BookBinder):
@@ -151,7 +174,6 @@ class DjvuBinder(BookBinder):
         :type tools: DjvuBindingTools
         """
         self._tools = tools
-        self._pdf = PdfBinder()
 
     @override
     async def bind(self, pages: Sequence[BoundPage], details: BookDetails, identifier: str, target: Path) -> None:
@@ -170,11 +192,25 @@ class DjvuBinder(BookBinder):
         """
         if not pages:
             raise ValueError(NO_PAGES)
+        del identifier
+        await to_thread.run_sync(self._bind, pages, details, target)
+
+    def _bind(self, pages: Sequence[BoundPage], details: BookDetails, target: Path) -> None:
+        """Write the document, which blocks, so the caller runs it in a worker thread.
+
+        :param pages: The pages of the book in book order.
+        :type pages: Sequence[BoundPage]
+        :param details: The description of the book.
+        :type details: BookDetails
+        :param target: Path of the file to write.
+        :type target: Path
+        """
         settings = [PageSetting.from_data(json.loads(page.setting.read_text(encoding='utf-8'))) for page in pages]
+        dpi = min(max(MIN_DPI, *(ceil(setting.dpi) for setting in settings)), MAX_DPI)
         with tempfile.TemporaryDirectory() as directory:
             pdf = Path(directory) / PDF_NAME
-            await self._pdf.bind(pages, details, identifier, pdf)
-            await to_thread.run_sync(self._tools.convert, pdf, target, max(ceil(setting.dpi) for setting in settings))
+            PdfBinder.write(pages, details, pdf)
+            self._tools.convert(pdf, target, dpi)
         authors = [person.name for person in details.contributors if person.role is ContributorRole.AUTHOR]
         metadata = {
             DjvuMetadata.TITLE: details.title,
@@ -184,7 +220,7 @@ class DjvuBinder(BookBinder):
             DjvuMetadata.CREATOR: CREATOR,
         }
         lines = ''.join(f'{key} {self._tools.quoted(value)}\n' for key, value in metadata.items() if value)
-        await to_thread.run_sync(self._tools.edit, target, f'set-meta\n{lines}{META_END}\n')
+        self._tools.edit(target, f'set-meta\n{lines}{META_END}\n')
 
 
 class DjvuPageTitles(PageLabelWriter):

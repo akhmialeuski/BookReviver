@@ -102,6 +102,23 @@ class TestPageSetter:
         assert [line.size for line in set_lines.lines] == pytest.approx([BODY, BODY, BODY, 6.0, 6.0])
         assert set_lines.loose == 0
 
+    def test_as_many_notes_as_lines_of_the_text_leave_the_body_type_as_it_is(self) -> None:
+        """Measure the body type from the text when the notes below it have as many lines."""
+        text = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30)]
+        notes = [_line(LEFT_EDGE, 340, top, block=1) for top in (60, 90)]
+
+        assert _setter(text + notes).body_size() == pytest.approx(BODY)
+
+    def test_text_outnumbered_by_the_notes_of_its_block_keeps_the_body_type(self) -> None:
+        """Set the lines of the text in the body type in a block whose notes have more lines than the text."""
+        text = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30)]
+        notes = [_line(LEFT_EDGE, 340, top) for top in (60, 90, 120)]
+
+        set_lines = _setter(text + notes).set(BODY)
+
+        assert [line.size for line in set_lines.lines] == pytest.approx([BODY, BODY, 6.0, 6.0, 6.0])
+        assert set_lines.loose == 0
+
     def test_a_page_without_a_line_of_a_few_words_measures_nothing(self) -> None:
         """Measure no body type on a page whose lines have a word or two."""
         assert _setter([_line(LEFT_EDGE, RIGHT_EDGE, 0, words=2)]).body_size() is None

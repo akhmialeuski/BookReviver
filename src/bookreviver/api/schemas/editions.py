@@ -29,7 +29,8 @@ class EditionSchema(ResponseModel):
     :ivar size_bytes: Size of the file in bytes.
     :ivar pages: The number of pages of the file.
     :ivar set_pages: The number of pages of the file bound from their setting, the others being empty, not set yet.
-    :ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out.
+    :ivar current: Whether the edition shows every page as it is set now; false once a page was set, set again or left
+                   out.
     """
 
     format: EditionFormat

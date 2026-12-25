@@ -41,6 +41,18 @@ class TestSpelled:
         assert line.box == BOX
         assert all(word.doubt is WordDoubt.SURE for word in line.words)
 
+    def test_a_word_keeps_the_capitals_it_was_printed_with(self) -> None:
+        """Keep the capital of a word that opens a sentence and the capitals of a word printed in them."""
+        [line] = spelled([_line('Ея слова. Однѣ ГЛАВЫ')], Spelling.MODERN)
+
+        assert line.text == 'Её слова. Одни ГЛАВЫ'
+
+    def test_a_word_broken_over_two_lines_is_spelt_whole(self) -> None:
+        """Spell a word broken with a hyphen at the end of a line as one word, broken again in the same place."""
+        lines = spelled([_line('ихъ воз-'), _line('питаніе шло')], Spelling.MODERN)
+
+        assert [line.text for line in lines] == ['их вос-', 'питание шло']
+
     def test_the_spelling_as_printed_leaves_the_text(self) -> None:
         """Leave the words as they were read."""
         lines = [_line('Онъ стоялъ подлѣ стола')]

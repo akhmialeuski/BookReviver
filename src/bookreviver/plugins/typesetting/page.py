@@ -116,7 +116,7 @@ class TypesetPage(ModelProcessor):
     book_step = TypesetBook(KEY)
     spec = ProcessorSpec(
         key=KEY,
-        version='1',
+        version='2',
         title='Set the page',
         summary='Sets the text read on the page anew in type, line for line',
         stage=Stage.TYPESETTING,
@@ -167,7 +167,7 @@ class PageTypesetting:
     :ivar params: The parameters of the step.
     :ivar image: The samples of the page, gray or in colour.
     :ivar gray: The page in gray samples.
-    :ivar lines: The lines of the text in the spelling of the step, their frames in the pixels of the image read.
+    :ivar lines: The lines of the text as read, their frames in the pixels of the image read.
     :ivar dpi: Pixels of the image read in an inch of the paper.
     :ivar typst: The typesetter of the page.
     """
@@ -186,7 +186,7 @@ class PageTypesetting:
         self.params = TypesetParams.model_validate(step_input.params)
         scale = step_input.scale
         read = PageText.from_data(json.loads(text.read_text(encoding='utf-8')))
-        self.lines = spelled([evolve(line, box=line.box.scaled(scale)) for line in read.lines], self.params.spelling)
+        self.lines = [evolve(line, box=line.box.scaled(scale)) for line in read.lines]
         self.image = read_samples(image)
         self.gray = (
             np.asarray(cv2.cvtColor(self.image, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
@@ -222,7 +222,11 @@ class PageTypesetting:
         )
 
     def _set(self) -> tuple[PageSetting, SetLines, float | None]:
-        """Set the lines of the page in the typeface of the step and cut out its pictures.
+        """Set the lines of the page in the typeface and the spelling of the step and cut out its pictures.
+
+        The size of each line is worked out from the text as printed, which filled the frames of the lines on the
+        page, so the body type of the book is the same in either spelling, and the line takes its text in the spelling
+        of the step once it is set.
 
         :returns: The setting of the page, its lines as set and the body type the page measured.
         :rtype: tuple[PageSetting, SetLines, float | None]
@@ -237,6 +241,7 @@ class PageTypesetting:
         measured = setter.body_size()
         body = TypesetPage.body(measured, self.params.type_size)
         set_lines = setter.set(body)
+        texts = [line.text for line in spelled(self.lines, self.params.spelling)]
         height, width = self.gray.shape[:2]
         setting = PageSetting(
             width_px=width,
@@ -245,7 +250,7 @@ class PageTypesetting:
             family=face.family,
             font_file=face.file,
             body_size=body,
-            lines=set_lines.lines,
+            lines=tuple(evolve(line, text=text) for line, text in zip(set_lines.lines, texts, strict=True)),
             pictures=tuple(self._pictures()),
         )
         return setting, set_lines, measured
