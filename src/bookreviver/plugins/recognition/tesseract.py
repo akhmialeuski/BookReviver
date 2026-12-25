@@ -65,19 +65,8 @@ class TesseractReading(TextReader):
         stage=Stage.RECOGNITION,
         outputs=frozenset({VersionOutput.TEXT}),
         parameters=TesseractParams.model_json_schema(),
-        model_choice=True,
+        model_parameter='language',
     )
-
-    @override
-    def chosen(self, params: ReadingParams) -> str:
-        """Name the trained data the parameters choose, which is the model of the step.
-
-        :param params: Parameters of the step.
-        :type params: ReadingParams
-        :returns: The value of the language of the pages.
-        :rtype: str
-        """
-        return params.language.value
 
     @override
     def read(self, page: Image.Image, seen: Sequence[SeenLine], params: ReadingParams) -> Reading:

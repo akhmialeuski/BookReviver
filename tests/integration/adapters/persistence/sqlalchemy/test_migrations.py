@@ -313,7 +313,8 @@ def _condition(sqltext: str) -> str:
     bare = re.sub(CHECK_NOISE, '', sqltext)
     if (listed := re.fullmatch(VALUE_LIST, bare)) is None:
         return bare
-    return listed['column'] + VALUE_LIST_SEPARATOR + VALUE_LIST_SEPARATOR.join(sorted(listed['values'].split(',')))
+    values = sorted(str(listed['values']).split(VALUE_LIST_SEPARATOR))
+    return VALUE_LIST_SEPARATOR.join([str(listed['column']), *values])
 
 
 def _primary_keys(database: SqlDatabase) -> dict[str, list[str]]:

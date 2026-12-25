@@ -81,19 +81,8 @@ class CloudReading(VisionReader):
         outputs=frozenset({VersionOutput.TEXT}),
         parameters=CloudParams.model_json_schema(),
         pool=WorkerPool.LLM,
-        model_choice=True,
+        model_parameter='model',
     )
-
-    @override
-    def chosen(self, params: ReadingParams) -> str:
-        """Name the model the parameters choose.
-
-        :param params: Parameters of the step.
-        :type params: ReadingParams
-        :returns: The name pydantic-ai gives the model.
-        :rtype: str
-        """
-        return CloudParams.model_validate(params.model_dump()).model.value
 
     @override
     def transcribe(self, block: bytes, params: ReadingParams) -> Transcript:
@@ -113,7 +102,7 @@ class CloudReading(VisionReader):
             result = agent.run_sync([BinaryContent(data=block, media_type=BLOCK_MEDIA_TYPE)])
         except (AgentRunError, UserError) as error:
             raise ConflictError(REFUSED.format(model=choice.label, error=error)) from error
-        return Transcript(text=result.output, tokens=result.usage().total_tokens)
+        return Transcript(text=result.output, tokens=result.usage.total_tokens)
 
     @override
     def models(self) -> Sequence[ModelChoice]:

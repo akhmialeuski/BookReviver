@@ -109,20 +109,23 @@ class VisionReader(TextReader, ABC):
         :type seen: Sequence[SeenLine]
         :param params: Parameters of the step.
         :type params: ReadingParams
-        :returns: The words of the model on each line, with the share of each Tesseract read the same.
+        :returns: The words of the model on each line, with the share of each Tesseract read the same, and the words of
+                  Tesseract the model left out.
         :rtype: Reading
         :raises ConflictError: If the model cannot be asked.
         """
         lines: list[list[tuple[str, float]]] = []
         tokens: int | None = None
+        left_out = 0
         for _block, members in groupby(seen, key=lambda line: line.block):
             block = list(members)
             transcript = self.transcribe(_cropped(page, block), params)
             agreement = Agreement([line.text for line in block], transcript.text)
             lines.extend([(word.text, word.confidence) for word in words] for words in agreement.lines())
+            left_out += agreement.left_out
             if transcript.tokens is not None:
                 tokens = (tokens or 0) + transcript.tokens
-        return Reading(lines=lines, tokens=tokens)
+        return Reading(lines=lines, tokens=tokens, left_out=left_out)
 
 
 def _cropped(page: Image.Image, block: Sequence[SeenLine]) -> bytes:

@@ -2651,8 +2651,9 @@ export type ProcessorRefSchema = {
  * of the book beside them. Empty for a step that needs one page only.
  * :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
  * :ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws.
- * :ivar model_choice: Whether its step reads with a model the user chooses, which the panel lists with whether each is
- * ready and installs on request.
+ * :ivar model_parameter: Name of the parameter that chooses the model its step reads with, which the panel lists with
+ * whether each is ready and installs on request, or an empty string for a step without a
+ * choice of model.
  */
 export type ProcessorSchema = {
     /**
@@ -2714,9 +2715,9 @@ export type ProcessorSchema = {
      */
     reading_order: boolean;
     /**
-     * Model Choice
+     * Model Parameter
      */
-    model_choice: boolean;
+    model_parameter: string;
 };
 
 /**

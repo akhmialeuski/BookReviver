@@ -307,7 +307,7 @@ export function processor(key: string, overrides: Partial<ProcessorSchema> = {})
     book_fields: [],
     paper_tools: false,
     reading_order: false,
-    model_choice: false,
+    model_parameter: '',
     ...overrides,
   };
 }
