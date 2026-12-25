@@ -70,8 +70,7 @@ class StageUpkeep:
 
         page_ids: set[PageId] = set(written.page_ids)
         if written.moved_from is not None:
-            order = repos.pages.order()
-            page_ids.update(page_id for page_id, key in order.keys.items() if key >= written.moved_from)
+            page_ids.update(repos.pages.ids_from(written.moved_from))
         if not page_ids:
             return
 

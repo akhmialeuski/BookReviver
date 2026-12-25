@@ -222,6 +222,18 @@ class SqlAlchemyPageRepository(SqlAlchemyRepository[Page, PageId, PageRow], Page
         return BookOrder(keys={PageId(page_id): key for page_id, key in self._rows.session.execute(statement)})
 
     @override
+    def ids_from(self, key: str) -> Sequence[PageId]:
+        """Return the pages from an order key on in the byte order of the keys, read from the unique index of the key.
+
+        :param key: The order key the pages start at.
+        :type key: str
+        :returns: The identifiers of the pages from ``key`` on.
+        :rtype: Sequence[PageId]
+        """
+        statement = select(PageRow.id).where(PageRow.order_key >= key).order_by(PageRow.order_key)
+        return [PageId(page_id) for page_id in self._rows.session.scalars(statement)]
+
+    @override
     def last_order_key(self) -> str | None:
         """Return the greatest order key of the book's pages, read from the unique index of the key.
 
