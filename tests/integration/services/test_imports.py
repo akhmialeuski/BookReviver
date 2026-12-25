@@ -1,5 +1,6 @@
 """Tests for the import service: receiving an upload, and running the job it becomes, source by source."""
 
+import os
 from contextlib import asynccontextmanager
 from functools import partial
 from operator import attrgetter, itemgetter
@@ -101,6 +102,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 RACING_UPLOADS: tuple[str, str] = ('first.jpg', 'second.jpg')
+# The walk of a directory, which the local store lists an upload with
+WALK: str = 'walk'
 # The method of the source store that a test wraps to learn that an upload has received its files
 STAGE_METHOD: str = 'stage'
 INCOMING_UPLOADS: str = 'incoming/*'
@@ -886,6 +889,31 @@ class TestRunImport:
             [(by_id[page.scan_id].source_id, by_id[page.scan_id].number) for page in pages if page.scan_id]
             == [(source.id, number) for source in sources for number in range(source.scan_count)]
         )
+        assert_expectations()
+
+    async def test_the_upload_is_listed_once_however_many_sources_it_holds(
+        self, fx_rig: ImportRig, fx_owner: Actor, fx_book: BookId, fx_book_files: list[UploadFile]
+    ) -> None:
+        """Verify the three sources of an upload cost one walk of its directory, for the grouping and every source.
+
+        A listing for each source, to inspect it or to promote it, would read every name of an upload of thousands of
+        scans once for each of them.
+
+        :param fx_rig: Adapters of the import.
+        :type fx_rig: ImportRig
+        :param fx_owner: Account that owns the book.
+        :type fx_owner: Actor
+        :param fx_book: Identifier of the book.
+        :type fx_book: BookId
+        :param fx_book_files: The cover and the two parts.
+        :type fx_book_files: list[UploadFile]
+        """
+        with patch.object(os, WALK, wraps=os.walk) as listings:
+            job = await _run_import(fx_rig, fx_owner, fx_book, fx_book_files)
+
+        expect(job.state is JobState.SUCCEEDED)
+        expect(len(await _stored_sources(fx_book, databases=fx_rig.databases)) == len(fx_book_files))
+        expect(listings.call_count == 1)
         assert_expectations()
 
     async def test_cutting_a_scan_opens_one_write_block(

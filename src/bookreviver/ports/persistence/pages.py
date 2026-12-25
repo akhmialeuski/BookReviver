@@ -142,6 +142,19 @@ class PageRepository(Repository[Page, PageId]):
         """
 
     @abstractmethod
+    def ids_from(self, key: str) -> Sequence[PageId]:
+        """Return the pages whose order key is ``key`` or comes after it, in book order, in one read of the keys alone.
+
+        Every page counts, whether it is included in the book or not, as in ``order``. A change that adds pages at the
+        end of a long book reads only those pages, where ``order`` would read the whole book.
+
+        :param key: The order key the pages start at, which need not be the key of a page.
+        :type key: str
+        :returns: The identifiers of the pages from ``key`` on, empty when no page lies there.
+        :rtype: Sequence[PageId]
+        """
+
+    @abstractmethod
     def last_order_key(self) -> str | None:
         """Return the order key of the last page of a book, after which new pages are appended.
 

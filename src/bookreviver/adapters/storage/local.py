@@ -144,8 +144,9 @@ class LocalSourceStore(_BookTree, SourceStore):
         if not names:
             err_msg = f'Source {source_id} needs at least one file.'
             raise ValueError(err_msg)
-        # Only a name the store itself staged is accepted, so no name can climb out of the job's directory
-        staged = await _staged_paths(await self._existing(BookKeys.incoming(job_id)))
+        staged = await anyio.to_thread.run_sync(
+            partial(_named_files, Path(await self._existing(BookKeys.incoming(job_id))), names=names)
+        )
         if missing := sorted(set(names) - staged.keys()):
             err_msg = f'Import job {job_id} has staged no file named {missing}'
             raise NotFoundError(err_msg)
@@ -595,11 +596,39 @@ def _list_files(directory: Path) -> dict[str, Path]:
     return dict(sorted(found.items()))
 
 
+def _named_files(directory: Path, *, names: Sequence[str]) -> dict[str, Path]:
+    """Find the named files under ``directory``, leaving out a name the store did not stage there.
+
+    A promotion names the few files of one source, so each is looked up by its name rather than by listing the upload,
+    which holds thousands of files for a book of scans and would be listed once for every source. Only a name in the
+    form ``stage`` reports, the path of an upload with ``/`` between its segments, is looked up, and a file is taken
+    only where its real path lies inside the directory, so no name and no link can reach a file outside the upload.
+
+    :param directory: Existing directory of an upload.
+    :type directory: Path
+    :param names: Relative names of the files, ``/`` separated, as the store staged them.
+    :type names: Sequence[str]
+    :returns: Path of every named file that is staged, by its name.
+    :rtype: dict[str, Path]
+    """
+    root = directory.resolve()
+    found: dict[str, Path] = {}
+    for name in names:
+        try:
+            parsed = UploadPath.parse(name)
+        except UploadRejectedError:
+            continue
+        path = directory.joinpath(*parsed.segments)
+        if str(parsed) == name and path.is_file() and path.resolve().is_relative_to(root):
+            found[name] = path
+    return found
+
+
 async def _staged_paths(directory: anyio.Path) -> dict[str, Path]:
     """Find the files of an upload under ``directory``, however deep, in one call to a worker thread.
 
-    A listing that waited on the file system for every entry would cost a thread hop per file, and an import lists the
-    upload once per source, which is thousands of files for a book of scans.
+    A listing that waited on the file system for every entry would cost a thread hop per file, and the upload of a book
+    of scans holds thousands of files, which an import lists once for the whole job.
 
     :param directory: Existing directory of an upload.
     :type directory: anyio.Path
