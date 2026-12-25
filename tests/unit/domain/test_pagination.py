@@ -333,6 +333,22 @@ class TestPaginationSectionIds:
         assert _section_ids(pages, section) == [section.id, section.id]
 
 
+class TestPrintedLabels:
+    """Tests for Pagination.printed_labels()."""
+
+    def test_only_the_numbers_on_the_paper_are_printed(self) -> None:
+        """Verify a printed section and a label by hand print, while a counted page and a page kept out print nothing."""
+        pages = _book(*[PageKind.TEXT] * 5)
+        pages[1] = evolve(pages[1], manual_label=HAND_WRITTEN)
+        pages[4] = evolve(pages[4], included=False, manual_label=HAND_WRITTEN)
+        counted = make_section(page=pages[0], style=LabelStyle.ROMAN_LOWER, display=NumberDisplay.COUNTED)
+        text = make_section(page=pages[2])
+
+        printed = Pagination([counted, text], pages).printed_labels()
+
+        assert printed == {pages[1].id: HAND_WRITTEN, pages[2].id: '1', pages[3].id: '2'}
+
+
 class TestLabeling:
     """Tests for Pagination.labeling()."""
 

@@ -81,6 +81,13 @@ class PaperParam(LabeledStrEnum):
     BOOK_COLOUR = 'book_colour', 'Paper of the book'
 
 
+class LayoutParam(LabeledStrEnum):
+    """Names of the parameters of the step ``layout.blocks`` that the book reads or writes."""
+
+    BOOK_PAGE_NUMBERS = 'book_page_numbers', 'Page numbers by the book'
+    PAGE_NUMBER_PLACES = 'page_number_places', 'Page number places'
+
+
 class PaperFill(LabeledStrEnum):
     """What colour fills the page round a block of text."""
 

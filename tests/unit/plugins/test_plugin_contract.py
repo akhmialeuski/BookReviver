@@ -12,9 +12,26 @@ from bookreviver.domain.processors import ProcessorRole
 
 if TYPE_CHECKING:
     from bookreviver.app.plugins import EntryPointCatalog
+    from bookreviver.domain.metadata import MetadataMap
 
-# The key of the JSON Schema of the parameters that lists the settings of a step
+# The keys of the JSON Schema of the parameters that list the settings of a step, its methods and their models
 PROPERTIES: str = 'properties'
+METHODS: str = 'oneOf'
+REFERENCE: str = '$ref'
+MODELS: str = '$defs'
+
+
+def _settings(schema: MetadataMap) -> set[str]:
+    """Give the settings the form of a step draws: those of the schema and, for a step of several methods, of each.
+
+    :param schema: The JSON Schema of the parameters of the step.
+    :type schema: MetadataMap
+    :returns: The name of every setting.
+    :rtype: set[str]
+    """
+    models = schema.get(MODELS, {})
+    methods = [models[method[REFERENCE].rsplit('/', 1)[-1]] for method in schema.get(METHODS, ())]
+    return {name for part in (schema, *methods) for name in part.get(PROPERTIES, {})}
 
 
 class TestPluginContract:
@@ -32,11 +49,11 @@ class TestPluginContract:
         assert mismatched == []
 
     def test_the_fields_of_the_book_are_settings_of_the_step(self, fx_processors: EntryPointCatalog) -> None:
-        """Verify every setting a spec leaves to the book is one the form of the step draws."""
+        """Verify every setting a spec leaves to the book is one the form of the step draws, for every method it has."""
         unknown = {
-            spec.key: sorted(set(spec.book_fields) - set(spec.parameters.get(PROPERTIES, {})))
+            spec.key: sorted(set(spec.book_fields) - _settings(spec.parameters))
             for spec in fx_processors.specs()
-            if set(spec.book_fields) - set(spec.parameters.get(PROPERTIES, {}))
+            if set(spec.book_fields) - _settings(spec.parameters)
         }
         assert unknown == {}
 

@@ -61,6 +61,15 @@ function lastStepOf(request: PreviewRequest): StepBody | undefined {
 }
 
 /**
+ * Tell whether the value of a field of the book leaves it to the book: a size of 0, or a list of no places.
+ *
+ * @param value The value the ask names.
+ */
+function leftToTheBook(value: unknown): boolean {
+  return value === 0 || (Array.isArray(value) && value.length === 0);
+}
+
+/**
  * Tell whether a version is the result of a preview ask.
  *
  * It must be a ready preview of the asked page, made by the processor of the last step that is on, with every
@@ -90,7 +99,7 @@ export function answersPreview(version: PageVersionSchema, request: PreviewReque
   const byTheBook = new Set(request.bookFields ?? []);
   return Object.entries(asked).every(
     ([name, value]) =>
-      (byTheBook.has(name) && value === 0) ||
+      (byTheBook.has(name) && leftToTheBook(value)) ||
       JSON.stringify(canonical(version.params[name])) === JSON.stringify(canonical(value)),
   );
 }

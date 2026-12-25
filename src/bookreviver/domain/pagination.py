@@ -220,6 +220,30 @@ class Pagination:
             labels[page.id] = computed if page.manual_label is None else page.manual_label
         return labels
 
+    def printed_labels(self) -> dict[PageId, str]:
+        """Give the number each page prints, as a reader of the page sees it on the paper.
+
+        A page prints the label written on it by hand, or the number of a section whose numbers are printed. A page
+        kept out of the book, one outside every section and one whose number is only counted print nothing.
+
+        :returns: The printed number of every page that prints one, by identifier.
+        :rtype: dict[PageId, str]
+        :raises ValueError: If a section cannot write a number, such as 4000 in Roman numerals.
+        """
+        printed: dict[PageId, str] = {}
+        for page, section, number in self._numbered():
+            if not page.included:
+                continue
+            if page.manual_label is not None:
+                printed[page.id] = page.manual_label
+            elif (
+                section is not None
+                and section.style is not LabelStyle.NONE
+                and section.display is NumberDisplay.PRINTED
+            ):
+                printed[page.id] = section.label(number)
+        return printed
+
     def labeling(self) -> BookLabeling:
         """Write the numbering of the pages kept in the book as page label rules and printed numbers.
 

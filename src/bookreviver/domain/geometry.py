@@ -157,6 +157,21 @@ class Rect:
             min(max(math.ceil(self.top + self.height), 0), height),
         )
 
+    def intersects(self, other: Rect) -> bool:
+        """Tell whether the rectangle shares some area with another, which touching along an edge does not.
+
+        :param other: The other rectangle.
+        :type other: Rect
+        :returns: Whether they share area.
+        :rtype: bool
+        """
+        return (
+            self.left < other.left + other.width
+            and other.left < self.left + self.width
+            and self.top < other.top + other.height
+            and other.top < self.top + self.height
+        )
+
     def scaled(self, factor: float) -> Self:
         """Return the rectangle in the pixels of an image resized by a factor.
 
