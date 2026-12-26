@@ -6,10 +6,12 @@ each read, which named the wrong step once the steps of a recipe were reordered 
 version now names its step in ``step_id``, keyed with its stage to the step, like the other tables that name a step.
 
 The versions a book already has are given their step from what the recipes say now. The chain of the current version
-of every stage of a page is matched, from its first version, against the steps that are on in the recipe the page was
-run by, as far as the run went, while the processor of each version is the type of its step. A version outside those
-chains takes the step at its place among the steps that are on in that recipe, or else the one step of that place
-and processor that the recipes of its stage hold. A version that fits no step, or several, names none: the clear of a
+of every stage of a page is matched, from its first version, against the steps of the recipe the page was run by, as
+far as the run went: a chain of one version for each step that is on takes those steps, and any other chain, made
+before a step was switched on or off, takes for each version the next step of its type, on or off. A version outside
+those chains takes the step at its place among the steps that are on in that recipe, or else the one step of that
+place and processor that the recipes of its stage hold. The versions of the split of a scan read none, and are given
+their step the same way. A version that fits no step, or several, names none: the clear of a
 step leaves it, while the collection of unused versions still deletes it once nothing reads it. The way down drops the
 column. Both directions log what they did, if there was anything to do.
 
@@ -48,6 +50,8 @@ STEP_ID: Final = 'step_id'
 STAGE: Final = 'stage'
 INDEX: Final = 'ix_page_versions_step_id'
 FOREIGN_KEY: Final = 'fk_page_versions_step_id_steps'
+# The stage of the split of the scans, whose steps make versions that read none
+SPLIT_STAGE: Final = 'page-split'
 # The bound name of the identifier of a version in the update of many versions at once
 VERSION_KEY: Final = 'version_key'
 
@@ -148,7 +152,7 @@ def schema_downgrades() -> None:
 class VersionSteps:
     """The step each version of the book gets, from the recipes of the book and the chains of the current versions.
 
-    :ivar versions: Every version of the book that read another, which a step made, by identifier.
+    :ivar versions: Every version of the book a step may have made, which read another or split a scan, by identifier.
     :ivar recipes: The steps of every recipe in order, by recipe.
     :ivar stages: The recipes of every stage.
     :ivar given: The step given so far, by version.
@@ -160,7 +164,9 @@ class VersionSteps:
         :param connection: Connection of the migration.
         :type connection: sa.Connection
         """
-        rows = connection.execute(sa.select(VERSION_TABLE).where(VERSION_TABLE.c.input_id.is_not(None)))
+        # A split makes the halves of a scan from nothing of the book, so its versions read no version
+        made = sa.or_(VERSION_TABLE.c.input_id.is_not(None), VERSION_TABLE.c.stage == SPLIT_STAGE)
+        rows = connection.execute(sa.select(VERSION_TABLE).where(made))
         self.versions = {
             row.id: StoredVersion(row.id, row.page_id, row.stage, row.processor_key, row.input_id) for row in rows
         }
@@ -189,10 +195,9 @@ class VersionSteps:
         )
         for record in records:
             steps = self._ran(self.recipes.get(record.recipe_id, []), record.through_step_id)
-            for version, step in zip(self._chain(record.head_version_id), steps, strict=False):
-                if version.processor_key != step.type_key:
-                    break
-                self.given.setdefault(version.id, step.step_id)
+            chain = self._chain(record.head_version_id)
+            for version, step_id in zip(chain, self._match(chain, steps), strict=False):
+                self.given.setdefault(version.id, step_id)
 
     def place_the_rest(self, connection: sa.Connection) -> None:
         """Give each other version the step at its place, in the recipe its page was run by or in the only one.
@@ -235,19 +240,47 @@ class VersionSteps:
         )
 
     @staticmethod
-    def _ran(steps: Sequence[RecipeStep], through_step_id: UUID | None) -> list[RecipeStep]:
-        """Give the steps a run of a recipe made, which are the ones on up to the step it stopped at.
+    def _ran(steps: Sequence[RecipeStep], through_step_id: UUID | None) -> Sequence[RecipeStep]:
+        """Give the steps of a recipe up to the step a run stopped at, whether they are on or off now.
 
         :param steps: The steps of the recipe in order.
         :type steps: Sequence[RecipeStep]
         :param through_step_id: The step the run stopped at, or None for a run of every step, as for one the recipe
                                 does not hold.
         :type through_step_id: UUID | None
-        :returns: The steps that are on, in the order they ran.
-        :rtype: list[RecipeStep]
+        :returns: The steps, in order.
+        :rtype: Sequence[RecipeStep]
         """
         last = next((index for index, step in enumerate(steps) if step.step_id == through_step_id), len(steps))
-        return [step for step in steps[: last + 1] if step.enabled]
+        return steps[: last + 1]
+
+    @staticmethod
+    def _match(chain: Sequence[StoredVersion], steps: Sequence[RecipeStep]) -> list[UUID]:
+        """Give the versions of a chain, the first first, the steps that made them, as far as the steps tell it.
+
+        A chain of one version for each step that is on, each of its type, was made by those steps. Any other chain
+        was made before a step was switched on or off, so each version takes the next step of its type in the order
+        of the recipe, until a version finds none.
+
+        :param chain: The versions of the chain, the first first.
+        :type chain: Sequence[StoredVersion]
+        :param steps: The steps of the recipe up to the step the run stopped at, on or off.
+        :type steps: Sequence[RecipeStep]
+        :returns: The step of each version from the first, as many as were found.
+        :rtype: list[UUID]
+        """
+        enabled = [step for step in steps if step.enabled]
+        kinds = [version.processor_key for version in chain]
+        if kinds == [step.type_key for step in enabled]:
+            return [step.step_id for step in enabled]
+        matched: list[UUID] = []
+        rest = iter(steps)
+        for kind in kinds:
+            step = next((step for step in rest if step.type_key == kind), None)
+            if step is None:
+                break
+            matched.append(step.step_id)
+        return matched
 
     def _chain(self, head_id: str) -> list[StoredVersion]:
         """Give the versions of the stage of a current version that made it, the first first.
@@ -305,7 +338,8 @@ def data_upgrades() -> None:
     by_chain = len(steps.given)
     steps.place_the_rest(connection)
     steps.write(connection)
-    if not steps.versions:
+    # A book whose versions are all copies of its scans, which read no version and no step made, has nothing to tell
+    if not steps.given and all(version.input_id is None for version in steps.versions.values()):
         return
     logger.warning(
         '%d of %d versions name their step, %d by the chain of a current version and %d by their place.',

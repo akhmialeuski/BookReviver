@@ -153,6 +153,15 @@ class TestStepVersions:
         expect(chain.input_of(UNKNOWN_VERSION) is None)
         assert_expectations()
 
+    def test_the_depth_of_a_version_counts_the_versions_of_its_stage_it_reads(self) -> None:
+        """Verify the first step of the stage has depth zero, a later one counts its chain, and an unknown one zero."""
+        versions = self.book()
+        _, deskew, crop, normalize, _, _ = versions
+        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP.step_id)
+        expect([chain.depth_of(version.id) for version in (deskew, crop, normalize)] == [0, 1, 2])
+        expect(chain.depth_of(UNKNOWN_VERSION) == 0)
+        assert_expectations()
+
     def test_the_versions_that_go_with_the_step_do_not_depend_on_the_order_of_the_list(self) -> None:
         """Verify a version listed before the version it reads is doomed as well, across two stages."""
         versions = self.book()

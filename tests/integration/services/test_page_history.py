@@ -1183,6 +1183,31 @@ class TestClearAfterTheRecipeChanged:
         expect(made[0].id in {version.id for version in left})
         assert_expectations()
 
+    async def test_a_result_that_names_no_step_is_stood_on_as_the_step_of_its_place(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify the stage left on a version made before the versions named their step stops at the step of its place.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, step_ids, made = await ran_two_steps(fx_kit)
+        await fx_open_book.databases.open(book_id).change(
+            lambda repos, _book_record: repos.page_versions.update(evolve(made[0], step_id=None))
+        )
+
+        await fx_kit.page_history().clear(
+            fx_open_book(actor, book_id), PageStepKey(page.id, Stage.GEOMETRY, step_ids[1])
+        )
+
+        stored = await fx_open_book.databases.open(book_id).read(
+            lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
+        )
+        expect((stored.head_version_id, stored.through_step_id) == (made[0].id, step_ids[0]))
+        assert_expectations()
+
     async def test_a_step_cleared_after_the_steps_were_swapped_takes_its_own_result_and_its_readers(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:

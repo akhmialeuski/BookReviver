@@ -33,9 +33,9 @@ export function stepChain(
 /**
  * Find the version a step of the recipe made.
  *
- * A recipe may run one processor twice, so the step is found by its place in the recipe and not by its processor: the
- * chain holds one version for each step that is on, and a version that is not of the processor of the step is the
- * version of a step the recipe has since changed, which this step has not made yet.
+ * A recipe may run one processor twice, so the step is found by the step the version names and not by its processor, and
+ * a version of the step that another processor made is the version of a type of step the recipe has since changed,
+ * which this step has not made yet.
  *
  * @param chain The versions of the stage that made the current one, the first step first.
  * @param steps The steps of the recipe.
@@ -44,7 +44,7 @@ export function stepChain(
  */
 export function stepVersion(
   chain: readonly PageVersionSchema[],
-  steps: readonly Pick<StepSchema, 'enabled' | 'processor_key'>[],
+  steps: readonly Pick<StepSchema, 'enabled' | 'processor_key' | 'step_id'>[],
   index: number,
 ): PageVersionSchema | null {
   const made = versionOfStep(chain, steps, index);

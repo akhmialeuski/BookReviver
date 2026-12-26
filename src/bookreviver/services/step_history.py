@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import PageHistoryEntryId, PageId, PageVersionId, RecipeId, StepId
     from bookreviver.domain.page_steps import PageStepAddress, PageStepKey
     from bookreviver.domain.recipes import Recipe
+    from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.stage_records import StageRecords
     from bookreviver.services.step_types import StepTypes
@@ -399,28 +400,37 @@ class StepClear:
                 continue
             if (kept := chain.versions[head]).renditions is not None and not kept.tiles_ready:
                 untiled.append(head)
-            through_step_id = self._through_step(recipes, record.recipe_id, kept.step_id)
+            through_step_id = self._through_step(recipes, record.recipe_id, kept, chain)
             records.stand_on(repos, record.key, head_version_id=head, through_step_id=through_step_id)
         return untiled
 
     @staticmethod
-    def _through_step(recipes: Sequence[Recipe], recipe_id: RecipeId | None, step_id: StepId | None) -> StepId | None:
+    def _through_step(
+        recipes: Sequence[Recipe], recipe_id: RecipeId | None, head: PageVersion, chain: StepVersions
+    ) -> StepId | None:
         """Return the step a page was run through when its new current version is the result of one step.
 
         The page was run through that step only, which is before the last step that is on in the recipe the page was
-        run by. A step that is off or gone, or a version of no known step, gives None, as the result of the last step
-        does, and the stage stays out of date by the basis it keeps.
+        run by. A version that names no step that is on there, as one made before the versions named their step, is
+        taken as the result of the step at its place among the steps that are on, the number of versions of its stage
+        it reads.
 
         :param recipes: The recipes of the stage.
         :type recipes: Sequence[Recipe]
         :param recipe_id: The recipe the page was run by, or None.
         :type recipe_id: RecipeId | None
-        :param step_id: The step that made the new current version, or None when the version names none.
-        :type step_id: StepId | None
+        :param head: The new current version.
+        :type head: PageVersion
+        :param chain: The versions of the page, which the place of the head is counted in.
+        :type chain: StepVersions
         :returns: The step the run stopped at, or None when the version is the result of the last step that is on.
         :rtype: StepId | None
         """
         recipe = next((recipe for recipe in recipes if recipe.id == recipe_id), None)
-        if recipe is None or step_id is None or recipe.place_of(step_id) is None:
+        if recipe is None:
             return None
-        return recipe.stopped_at(step_id)
+        if head.step_id is not None and recipe.place_of(head.step_id) is not None:
+            return recipe.stopped_at(head.step_id)
+        enabled = recipe.enabled_steps
+        place = chain.depth_of(head.id)
+        return None if place >= len(enabled) else recipe.stopped_at(enabled[place].step_id)

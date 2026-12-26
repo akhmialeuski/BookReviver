@@ -1995,6 +1995,8 @@ class TestProofreadingRevision:
 BEFORE_VERSION_STEPS: str = '4b7e2d9c1a6f'
 CROP: ProcessorRef = ProcessorRef(key=CROP_KEY, version='1')
 NORMALIZE: ProcessorRef = ProcessorRef(key=NORMALIZE_KEY, version='1')
+DEWARP: ProcessorRef = ProcessorRef(key='geometry.dewarp', version='1')
+SPLIT_SPREAD: ProcessorRef = ProcessorRef(key='split.spread', version='1')
 
 
 class TestVersionStepsRevision:
@@ -2005,9 +2007,10 @@ class TestVersionStepsRevision:
     ) -> None:
         """Verify the versions of a book that went down and up name the steps the recipe of their page gives them.
 
-        The page was run by a recipe of a deskew and a crop. The current version and the deskew it read take the steps
-        of the run, an earlier crop of the same deskew takes the crop by its place, and a version of a processor no
-        step of its place runs and the base version name none.
+        The page was run by a recipe of a deskew, a normalize and a crop, and the normalize was switched off since. The
+        current version and the two it read take the steps of the run, an earlier crop of the deskew takes the crop by
+        its place among the steps that are on, and a version of a processor no step of its place runs and the base
+        version name none. The half the split made of the scan reads no version and takes the step of the split.
 
         :param fx_empty_book: Database of a book with no table.
         :type fx_empty_book: SqlDatabase
@@ -2017,11 +2020,13 @@ class TestVersionStepsRevision:
         with _session(fx_empty_book) as session:
             page = PageId(session.scalars(select(PageRow.id)).one())
             base = PageVersionId(session.scalars(select(PageVersionRow.id)).one())
-        crop = Step(processor_key=CROP_KEY)
+        crop, normalize = Step(processor_key=CROP_KEY), Step(processor_key=NORMALIZE_KEY, enabled=False)
         recipe = evolve(
             make_recipe(kind=RecipeKind.BLANK),
-            steps=(Step(processor_key=DESKEW.key, params=DESKEW_PARAMS, step_id=DESKEW_STEP_ID), crop),
+            steps=(Step(processor_key=DESKEW.key, params=DESKEW_PARAMS, step_id=DESKEW_STEP_ID), normalize, crop),
         )
+        split = Step(processor_key=SPLIT_SPREAD.key)
+        splitting = evolve(make_recipe(stage=Stage.PAGE_SPLIT), steps=(split,))
 
         def made(processor: ProcessorRef, read: PageVersionId, minutes: int) -> PageVersion:
             """Build a version of the geometry stage of the page.
@@ -2039,20 +2044,26 @@ class TestVersionStepsRevision:
             return evolve(built, stage=Stage.GEOMETRY, processor=processor, input_id=read)
 
         deskewed = made(DESKEW, base, 1)
-        cropped = made(CROP, deskewed.id, 2)
-        earlier = made(CROP, deskewed.id, 3)
-        stray = made(NORMALIZE, deskewed.id, 4)
+        normalized = made(NORMALIZE, deskewed.id, 2)
+        cropped = made(CROP, normalized.id, 3)
+        earlier = made(CROP, deskewed.id, 4)
+        stray = made(DEWARP, deskewed.id, 5)
+        half = evolve(make_page_version(page_id=page, minutes=6), processor=SPLIT_SPREAD)
 
         def record(session: Session) -> None:
-            """Store the recipe, the versions and the record of the stage that stands on the crop.
+            """Store the recipes, the versions and the records of the stages that stand on the crop and on the half.
 
             :param session: Session of the transaction.
             :type session: Session
             """
             repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
             repos.recipes.add(recipe)
-            repos.page_versions.add_many([deskewed, cropped, earlier, stray])
+            repos.recipes.add(splitting)
+            repos.page_versions.add_many([half, deskewed, normalized, cropped, earlier, stray])
             repos.page_stages.save(make_page_stage(page_id=page, recipe_id=recipe.id, head_version_id=cropped.id))
+            repos.page_stages.save(
+                make_page_stage(page_id=page, stage=Stage.PAGE_SPLIT, recipe_id=splitting.id, head_version_id=half.id)
+            )
 
         await fx_empty_book.write(
             record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
@@ -2069,7 +2080,9 @@ class TestVersionStepsRevision:
             named
             == {
                 base: None,
+                half.id: split.step_id,
                 deskewed.id: DESKEW_STEP_ID,
+                normalized.id: normalize.step_id,
                 cropped.id: crop.step_id,
                 earlier.id: crop.step_id,
                 stray.id: None,

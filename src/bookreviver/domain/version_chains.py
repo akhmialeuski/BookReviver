@@ -136,6 +136,26 @@ class StepVersions:
             doomed=frozenset(doomed),
         )
 
+    def depth_of(self, version_id: PageVersionId) -> int:
+        """Count the versions of the stage of the step that a version reads, directly or through the chain.
+
+        A run makes one version for each step that is on, so the count is the place the step that made the version had
+        among them when it ran.
+
+        :param version_id: The version, one of the page.
+        :type version_id: PageVersionId
+        :returns: The count, from zero.
+        :rtype: int
+        """
+        depth = 0
+        cursor = self.versions.get(version_id)
+        while cursor is not None and cursor.input_id is not None:
+            cursor = self.versions.get(cursor.input_id)
+            if cursor is None or cursor.stage is not self.stage:
+                break
+            depth += 1
+        return depth
+
     def input_of(self, head_id: PageVersionId) -> PageVersionId | None:
         """Give the version a page stands on once the step is cleared, which is the one the step read.
 

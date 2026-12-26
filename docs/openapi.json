@@ -12350,6 +12350,18 @@
           "processor": {
             "$ref": "#/components/schemas/ProcessorRefSchema"
           },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
           "input_id": {
             "anyOf": [
               {
@@ -12463,6 +12475,7 @@
           "page_id",
           "stage",
           "processor",
+          "step_id",
           "input_id",
           "params",
           "transform",
@@ -12482,7 +12495,7 @@
           "comment"
         ],
         "title": "PageVersionSchema",
-        "description": "The result of one processing step on one page.\n\n:ivar id: Identifier of the version, the hash of what produced it.\n:ivar page_id: Page the version belongs to.\n:ivar stage: Stage of the step.\n:ivar processor: Processor that ran the step.\n:ivar input_id: Version the step read, or None for a base version.\n:ivar params: Parameters of the step.\n:ivar transform: Transform of coordinates from the input.\n:ivar data: Data the step found, such as an angle or a confidence.\n:ivar review: Why the step asks for a second look at the page though it finished, or None when it was sure.\n:ivar state: Where the version is in its life cycle.\n:ivar scale: Whether the step ran on the full image or on a preview.\n:ivar edit_hash: Hash of the manual edit the step read, or empty.\n:ivar origin: How the result came about: made by the step, or set by hand through a manual edit.\n:ivar tiles_ready: Whether the tile pyramid is cut, which a client asks for when it is not.\n:ivar error: Why the version failed, or empty.\n:ivar images: Paths of the images of a ready full run that has an image, or None.\n:ivar preview: Path of the preview image of a preview run, or None.\n:ivar text: Path of the file of the text a step of Recognition read, as JSON of lines with their frames and words,\n            or None for a version without one.\n:ivar created_at: When the version was created.\n:ivar mark: What the user judged of the result, or None while it is not judged.\n:ivar comment: What the user wrote about the result, or empty."
+        "description": "The result of one processing step on one page.\n\n:ivar id: Identifier of the version, the hash of what produced it.\n:ivar page_id: Page the version belongs to.\n:ivar stage: Stage of the step.\n:ivar processor: Processor that ran the step.\n:ivar step_id: Step of a recipe whose run last made the version or found it made, or None for a base version, a\n               preview of a step the book does not keep, and a version made before the versions named their step.\n:ivar input_id: Version the step read, or None for a base version.\n:ivar params: Parameters of the step.\n:ivar transform: Transform of coordinates from the input.\n:ivar data: Data the step found, such as an angle or a confidence.\n:ivar review: Why the step asks for a second look at the page though it finished, or None when it was sure.\n:ivar state: Where the version is in its life cycle.\n:ivar scale: Whether the step ran on the full image or on a preview.\n:ivar edit_hash: Hash of the manual edit the step read, or empty.\n:ivar origin: How the result came about: made by the step, or set by hand through a manual edit.\n:ivar tiles_ready: Whether the tile pyramid is cut, which a client asks for when it is not.\n:ivar error: Why the version failed, or empty.\n:ivar images: Paths of the images of a ready full run that has an image, or None.\n:ivar preview: Path of the preview image of a preview run, or None.\n:ivar text: Path of the file of the text a step of Recognition read, as JSON of lines with their frames and words,\n            or None for a version without one.\n:ivar created_at: When the version was created.\n:ivar mark: What the user judged of the result, or None while it is not judged.\n:ivar comment: What the user wrote about the result, or empty."
       },
       "Page_BookSchema_": {
         "properties": {

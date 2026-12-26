@@ -77,16 +77,26 @@ describe('stepOfProcessor', () => {
 });
 
 describe('versionOfStep', () => {
-  const chain = [version('v1'), version('v2')];
-  const steps = [{ enabled: true }, { enabled: false }, { enabled: true }];
+  const chain = [version('v1', { step_id: 'a' }), version('v2', { step_id: 'c' })];
+  const steps = [
+    { enabled: true, step_id: 'a' },
+    { enabled: false, step_id: 'b' },
+    { enabled: true, step_id: 'c' },
+  ];
 
-  it('counts only the steps that are on to find the place in the chain', () => {
+  it('finds the version that names the step', () => {
     expect(versionOfStep(chain, steps, 0)?.id).toBe('v1');
     expect(versionOfStep(chain, steps, 2)?.id).toBe('v2');
   });
 
   it('is null for a step that is off and for a step the page has not reached', () => {
     expect(versionOfStep(chain, steps, 1)).toBeNull();
-    expect(versionOfStep([version('v1')], steps, 2)).toBeNull();
+    expect(versionOfStep([version('v1', { step_id: 'a' })], steps, 2)).toBeNull();
+  });
+
+  it('finds a step moved to another place by the version it made', () => {
+    const moved = [...steps].reverse();
+    expect(versionOfStep(chain, moved, 0)?.id).toBe('v2');
+    expect(versionOfStep(chain, moved, 2)?.id).toBe('v1');
   });
 });

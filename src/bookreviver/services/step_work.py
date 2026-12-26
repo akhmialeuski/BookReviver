@@ -204,7 +204,7 @@ class StepWork:
                 existing is not None
                 and existing.state is VersionState.READY
                 and self._says(existing)
-                and existing.step_id == step_id
+                and step_id in {None, existing.step_id}
             ):
                 span.set_attribute(SpanAttribute.STEP_OUTCOME, StepOutcome.CACHED)
                 return existing
@@ -286,6 +286,9 @@ class StepWork:
         repos.pages.get(page_work.page.id)
         found = repos.page_versions.find(inputs.identify())
         step_id = self._kept_step(repos)
+        if step_id is None and found is not None:
+            # A step the book does not keep leaves the version to the step that named it
+            step_id = found.step_id
 
         if found is not None and found.state is VersionState.READY:
             if not self._says(found) or found.step_id != step_id:
@@ -323,7 +326,7 @@ class StepWork:
         """Give the step the version names, which is the step when the book keeps it in the stage of the run.
 
         A preview may run the steps of a recipe the user has not saved, which the book does not keep, and its version
-        then names no step.
+        then names no step, or keeps the step it named when equal work of a kept step made it.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
