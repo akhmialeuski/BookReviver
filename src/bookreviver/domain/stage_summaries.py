@@ -319,9 +319,9 @@ class StepRow:
     ) -> tuple[PageVersion | None, PageVersion | None, PageVersion | None]:
         """Find what a step read, what it made and the last version before it on one page, in the versions of its head.
 
-        The chain holds one version for each step that is on, so the place of a step in it is the number of steps that
-        are on before it. A version of another processor than the step's stands for a step the recipe has changed since,
-        which the page has not been through yet.
+        A version names the step that made it, so the step finds its own version in the chain whatever place it had
+        when the page was run. A version of the step that another processor made stands for a type of step the recipe
+        has changed since, which the page has not been through yet.
 
         :param step_id: The step.
         :type step_id: StepId
@@ -333,18 +333,23 @@ class StepRow:
         :type before: PageVersion | None
         :returns: The version the step read, the version it made, and the last version of the chain that comes before
                   the step, which is the one it read unless the page has not come as far as the step, and then the last
-                  version the page has. The first two are None when the page has not come as far, and all three when
-                  the recipe has no such step switched on.
+                  version the page has of the steps before it. The first two are None when the page has not come as
+                  far, and all three when the recipe has no such step switched on.
         :rtype: tuple[PageVersion | None, PageVersion | None, PageVersion | None]
         """
-        steps = () if recipe is None else recipe.enabled_steps
         place = None if recipe is None else recipe.place_of(step_id)
-        if place is None:
+        if recipe is None or place is None:
             return None, None, None
-        made = chain[place] if place < len(chain) and chain[place].processor.key == steps[place].processor_key else None
-        read = before if place == 0 else (chain[place - 1] if place <= len(chain) else None)
-        preceding = before if place == 0 else (chain[min(place, len(chain)) - 1] if chain else None)
-        return read, made, preceding
+        step = recipe.enabled_steps[place]
+        for index, version in enumerate(chain):
+            if version.step_id == step_id and version.processor.key == step.processor_key:
+                read = chain[index - 1] if index else before
+                return read, version, read
+        earlier = {step.step_id for step in recipe.enabled_steps[:place]}
+        reached = [version for version in chain if version.step_id in earlier]
+        preceding = reached[-1] if reached else (before if place == 0 else None)
+        # The page came as far as the step when every step that is on before it has its version in the chain
+        return (preceding if len(reached) == place else None), None, preceding
 
     @classmethod
     def of(

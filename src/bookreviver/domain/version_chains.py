@@ -7,8 +7,8 @@ stays keeps the versions of its chain whatever their age, because deleting an in
 it without one: the database sets the input of the survivor to none, and the survivor would look like a base version
 that nothing may ever delete.
 
-The same chains tell which versions belong to one step of a recipe, by the processor that made them and the number of
-versions of their stage they read, and which versions go with them when the step is cleared on a page.
+The same chains tell which versions go with the versions of one step of a recipe, which each version names, when the
+step is cleared on a page.
 
 The rule is the same for every adapter of the persistence ports, so it is written once here, over plain identifiers.
 """
@@ -19,10 +19,9 @@ from typing import TYPE_CHECKING, Self
 from attrs import frozen
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from bookreviver.domain.ids import PageVersionId, StepId
-    from bookreviver.domain.recipes import Recipe
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
 
@@ -57,33 +56,6 @@ def collectable_versions(
     return may_go - reached
 
 
-def stage_depths(versions: Sequence[PageVersion]) -> dict[PageVersionId, int]:
-    """Count, for each version, how many versions of its own stage it reads, directly or through the chain.
-
-    A run makes one version for each step that is on and each reads the one before, so the depth of a version is the
-    place of its step in the chain of the stage. The first step reads a version of an earlier stage, or none, which
-    does not count.
-
-    :param versions: The versions of one page, of every stage.
-    :type versions: Sequence[PageVersion]
-    :returns: The depth of every version, from zero, by its identifier.
-    :rtype: dict[PageVersionId, int]
-    """
-    by_id = {version.id: version for version in versions}
-    depths: dict[PageVersionId, int] = {}
-    for version in versions:
-        depth = 0
-        cursor = version
-        while cursor.input_id is not None:
-            earlier = by_id.get(cursor.input_id)
-            if earlier is None or earlier.stage is not version.stage:
-                break
-            depth += 1
-            cursor = earlier
-        depths[version.id] = depth
-    return depths
-
-
 def readers_first(versions: Sequence[PageVersion]) -> list[list[PageVersion]]:
     """Group versions by how many of them they read, the most first, so every group is read by none of the later ones.
 
@@ -113,88 +85,39 @@ def readers_first(versions: Sequence[PageVersion]) -> list[list[PageVersion]]:
     return [groups[depth] for depth in sorted(groups, reverse=True)]
 
 
-def step_places(recipes: Iterable[Recipe], step_id: StepId) -> frozenset[tuple[str, int]]:
-    """Give the places a step has in the recipes of its stage, as the processor and the number of steps before it.
-
-    :param recipes: The recipes of the stage.
-    :type recipes: Iterable[Recipe]
-    :param step_id: The step.
-    :type step_id: StepId
-    :returns: The key of the processor of the step and its place among the steps that are on, for each recipe that has
-              the step switched on.
-    :rtype: frozenset[tuple[str, int]]
-    """
-    return frozenset(
-        (step.processor_key, place)
-        for recipe in recipes
-        for step in recipe.steps
-        if step.step_id == step_id and (place := recipe.place_of(step_id)) is not None
-    )
-
-
-def versions_of_step(
-    versions: Sequence[PageVersion],
-    stage: Stage,
-    places: Collection[tuple[str, int]],
-    depths: Mapping[PageVersionId, int],
-) -> frozenset[PageVersionId]:
-    """Find the versions a step made among the versions of a page, without the versions that read them.
-
-    :param versions: Every version of the page, of every stage.
-    :type versions: Sequence[PageVersion]
-    :param stage: The stage of the step.
-    :type stage: Stage
-    :param places: The places of the step in the recipes of the stage, from ``step_places``.
-    :type places: Collection[tuple[str, int]]
-    :param depths: How many versions of their own stage each version reads, from ``stage_depths``.
-    :type depths: Mapping[PageVersionId, int]
-    :returns: The versions of the stage whose processor and depth are one of the places.
-    :rtype: frozenset[PageVersionId]
-    """
-    return frozenset(
-        version.id
-        for version in versions
-        if version.stage is stage and (version.processor.key, depths[version.id]) in places
-    )
-
-
 @frozen
 class StepVersions:
     """The versions one step of a stage made on a page, and the versions that read them.
 
-    Every step that is on stores one version that reads the one before, so a version belongs to the step whose processor
-    made it and whose place is the number of versions of its stage the version reads. A step that was cleared takes its
-    versions and every version that read one of them, directly or through a chain, whatever stage that is, since a
-    version left without its input would look like a base version of the page.
+    A version names the step whose run last made it or found it made. A step that was cleared takes its versions and
+    every version that read one of them, directly or through a chain, whatever stage that is, since a version left
+    without its input would look like a base version of the page.
 
     :ivar stage: The stage of the step.
     :ivar versions: Every version of the page, of every stage, by identifier.
-    :ivar depths: How many versions of their own stage each version reads, which is the place of its step in a chain.
     :ivar made: The versions of the step.
     :ivar doomed: The versions of the step and every version that read one of them.
     """
 
     stage: Stage
     versions: Mapping[PageVersionId, PageVersion]
-    depths: Mapping[PageVersionId, int]
     made: frozenset[PageVersionId]
     doomed: frozenset[PageVersionId]
 
     @classmethod
-    def of(cls, versions: Sequence[PageVersion], stage: Stage, places: Collection[tuple[str, int]]) -> Self:
+    def of(cls, versions: Sequence[PageVersion], stage: Stage, step_id: StepId) -> Self:
         """Find the versions of a step among the versions of a page.
 
         :param versions: Every version of the page, of every stage.
         :type versions: Sequence[PageVersion]
         :param stage: The stage of the step.
         :type stage: Stage
-        :param places: The places of the step in the recipes of the stage, from ``step_places``.
-        :type places: Collection[tuple[str, int]]
+        :param step_id: The step.
+        :type step_id: StepId
         :returns: The versions of the step and the ones that go with them.
         :rtype: Self
         """
-        depths = stage_depths(versions)
-        made = versions_of_step(versions, stage, places, depths)
+        made = frozenset(version.id for version in versions if version.stage is stage and version.step_id == step_id)
         readers: defaultdict[PageVersionId, list[PageVersionId]] = defaultdict(list)
         for version in versions:
             if version.input_id is not None:
@@ -209,10 +132,29 @@ class StepVersions:
         return cls(
             stage=stage,
             versions={version.id: version for version in versions},
-            depths=depths,
             made=made,
             doomed=frozenset(doomed),
         )
+
+    def depth_of(self, version_id: PageVersionId) -> int:
+        """Count the versions of the stage of the step that a version reads, directly or through the chain.
+
+        A run makes one version for each step that is on, so the count is the place the step that made the version had
+        among them when it ran.
+
+        :param version_id: The version, one of the page.
+        :type version_id: PageVersionId
+        :returns: The count, from zero.
+        :rtype: int
+        """
+        depth = 0
+        cursor = self.versions.get(version_id)
+        while cursor is not None and cursor.input_id is not None:
+            cursor = self.versions.get(cursor.input_id)
+            if cursor is None or cursor.stage is not self.stage:
+                break
+            depth += 1
+        return depth
 
     def input_of(self, head_id: PageVersionId) -> PageVersionId | None:
         """Give the version a page stands on once the step is cleared, which is the one the step read.

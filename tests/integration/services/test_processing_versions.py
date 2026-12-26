@@ -340,7 +340,7 @@ class TestChooseVersion:
         [
             (lambda version: evolve(version, state=VersionState.FAILED), 'not ready'),
             (lambda version: evolve(version, scale=VersionScale.PREVIEW), PREVIEW_REASON),
-            (lambda version: evolve(version, stage=Stage.CLEANUP), OTHER_STAGE_REASON),
+            (lambda version: evolve(version, stage=Stage.CLEANUP, step_id=None), OTHER_STAGE_REASON),
         ],
         ids=['failed', 'preview', 'other-stage'],
     )
@@ -1096,7 +1096,12 @@ class TestCollection:
         """
         actor, book_id, _, current, old = await self.collectable_book(fx_kit)
         reader = evolve(
-            current, id=PageVersionId('1234123412341234'), input_id=old.id, created_at=EPOCH, stage=Stage.CLEANUP
+            current,
+            id=PageVersionId('1234123412341234'),
+            input_id=old.id,
+            created_at=EPOCH,
+            stage=Stage.CLEANUP,
+            step_id=None,
         )
 
         def add_reader(repos: BookRepositories, _book_record: BookRecord) -> None:

@@ -20,7 +20,7 @@ from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_values import ValueField, ValueScope
-from bookreviver.domain.versions import VersionScale
+from bookreviver.domain.versions import VersionFilter, VersionScale
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.geometry_books import GEOMETRY_RUN, on, ran_book, ran_geometry, step_of, strength_field
 from tests.harness.builders.page_batches import PageValues
@@ -916,7 +916,9 @@ class TestRunWithPageSettings:
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
         previews = await fx_open_book.databases.open(book_id).read(
-            lambda repos: repos.page_versions.list_for_stage(page.id, Stage.GEOMETRY, VersionScale.PREVIEW, EVERYTHING),
+            lambda repos: repos.page_versions.list_matching(
+                page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING
+            ),
         )
         [version] = previews.items
         assert version.params[STRENGTH_PARAMETER] == STRONGER

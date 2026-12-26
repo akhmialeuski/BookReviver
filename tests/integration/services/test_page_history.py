@@ -686,7 +686,10 @@ class TestClear:
     async def test_a_page_run_by_another_recipe_stands_on_the_step_before_in_the_recipe_that_ran_it(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify the index the record keeps is the one of the new head in the recipe of the page, which lacks the step.
+        """Verify the step the record stops at is the one of the new head in the recipe that ran the page.
+
+        The recipe for blank pages holds both steps and a third after them, so the page stands on the result of the
+        first step there, which is short of its last step, while the recipe for text would end at the first step.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -694,7 +697,8 @@ class TestClear:
         :type fx_open_book: BookOpener
         """
         actor, book_id, page, step_ids, made = await ran_two_steps(fx_kit)
-        draft = RecipeDraft(steps=[Step(processor_key=FAKE_KEY), Step(processor_key=FAKE_KEY)])
+        text_recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        draft = RecipeDraft(steps=[*text_recipe.steps, Step(processor_key=FAKE_KEY)])
         blank_recipe = await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft, RecipeKind.BLANK)
 
         def run_by_the_blank_recipe(repos: BookRepositories, _book_record: BookRecord) -> None:
@@ -1144,4 +1148,122 @@ class TestClear:
         await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[Step(processor_key=FAKE_KEY)]))
         with pytest.raises(NotFoundError):
             await fx_kit.page_history().start_clear(fx_open_book(actor, book_id), address_of(key))
+        assert_expectations()
+
+
+class TestClearAfterTheRecipeChanged:
+    """Tests for PageHistoryService.clear of a step whose recipe changed since the page was run."""
+
+    async def test_a_step_cleared_after_the_step_before_it_was_switched_off_takes_only_its_own_result(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a clear finds the result of its step by the step, whatever place the step stands at now.
+
+        Both steps run one processor, so after the first is switched off the second stands at the place the first
+        stood at when the page was run. The clear of the second takes its own result and leaves the first one.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, step_ids, made = await ran_two_steps(fx_kit)
+        recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        first, second = recipe.steps
+        await fx_kit.edit_recipe(
+            actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[evolve(first, enabled=False), second])
+        )
+
+        cleared = await fx_kit.page_history().clear(
+            fx_open_book(actor, book_id), PageStepKey(page.id, Stage.GEOMETRY, step_ids[1])
+        )
+
+        left = await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_versions.list_for_page(page.id))
+        expect([deleted.id for deleted in cleared.versions] == [made[1].id])
+        expect(made[0].id in {version.id for version in left})
+        assert_expectations()
+
+    async def test_a_result_that_names_no_step_is_stood_on_as_the_step_of_its_place(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify the stage left on a version made before the versions named their step stops at the step of its place.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, step_ids, made = await ran_two_steps(fx_kit)
+        await fx_open_book.databases.open(book_id).change(
+            lambda repos, _book_record: repos.page_versions.update(evolve(made[0], step_id=None))
+        )
+
+        await fx_kit.page_history().clear(
+            fx_open_book(actor, book_id), PageStepKey(page.id, Stage.GEOMETRY, step_ids[1])
+        )
+
+        stored = await fx_open_book.databases.open(book_id).read(
+            lambda repos: repos.page_stages.get(PageStageKey(page.id, Stage.GEOMETRY))
+        )
+        expect((stored.head_version_id, stored.through_step_id) == (made[0].id, step_ids[0]))
+        assert_expectations()
+
+    async def test_a_step_cleared_after_the_steps_were_swapped_takes_its_own_result_and_its_readers(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a clear of the first step after the steps swapped places takes the result it made, wherever it stands.
+
+        The first step made the first version of the chain, and the second read it, so both go, and the stage is left
+        with no current version, as after the clear of the first step of a recipe.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, step_ids, made = await ran_two_steps(fx_kit)
+        recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        first, second = recipe.steps
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[second, first]))
+
+        cleared = await fx_kit.page_history().clear(
+            fx_open_book(actor, book_id), PageStepKey(page.id, Stage.GEOMETRY, step_ids[0])
+        )
+
+        record = await fx_open_book.databases.open(book_id).read(
+            lambda repos: repos.page_stages.find(PageStageKey(page.id, Stage.GEOMETRY))
+        )
+        expect({deleted.id for deleted in cleared.versions} == {made[0].id, made[1].id})
+        expect(record is None or record.head_version_id is None)
+        assert_expectations()
+
+    async def test_a_step_that_finds_its_result_made_by_another_step_takes_it_over(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify equal work of two steps is one version, which belongs to the step that ran last.
+
+        The second step is switched off and the first, of the same processor and settings, reads what the second read
+        before. A third step after them leaves the page to run again, so the run of the first finds the version the
+        second made and names itself on it.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, _, step_ids, made = await ran_two_steps(fx_kit, first_on=False)
+        recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        first, second = recipe.steps
+        await fx_kit.edit_recipe(
+            actor,
+            book_id,
+            Stage.GEOMETRY,
+            RecipeDraft(
+                steps=[evolve(first, enabled=True), evolve(second, enabled=False), Step(processor_key=FAKE_KEY)]
+            ),
+        )
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        found = await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_versions.find(made[0].id))
+        expect(found is not None and found.step_id == step_ids[0])
         assert_expectations()

@@ -27,7 +27,7 @@ from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeKey
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStage, PageStageKey, Stage, StageState, WrittenInputs
-from bookreviver.domain.versions import VersionState
+from bookreviver.domain.versions import VersionFilter, VersionState
 from bookreviver.plugins.pages.blank import BlankPage
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.processing import StepExecutor
@@ -686,7 +686,9 @@ async def stage_versions(
     :rtype: Slice[PageVersion]
     """
     return await databases.open(book_id).read(
-        lambda repos: repos.page_versions.list_for_stage(page.id, stage, None, SliceRequest(limit=VERSIONS_WINDOW)),
+        lambda repos: repos.page_versions.list_matching(
+            page.id, VersionFilter(stage=stage), SliceRequest(limit=VERSIONS_WINDOW)
+        ),
     )
 
 

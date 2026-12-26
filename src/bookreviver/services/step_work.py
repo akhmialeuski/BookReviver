@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 from attrs import evolve, frozen
 
-from bookreviver.domain.errors import ConflictError, DomainError
+from bookreviver.domain.errors import ConflictError, DomainError, NotFoundError
 from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_steps import PageStepKey
@@ -197,9 +197,15 @@ class StepWork:
         }
 
         with work.engine.tracer.span(SpanName.STEP, attributes) as span:
-            inputs, edit, existing = await work.book.read(self._look)
-            # A version found made with other fields by the book is written again, so it says what this run gave it
-            if existing is not None and existing.state is VersionState.READY and self._says(existing):
+            inputs, edit, existing, step_id = await work.book.read(self._look)
+            # A version found made with other fields by the book, or by another step, is written again, so it says
+            # what this run gave it and names this step
+            if (
+                existing is not None
+                and existing.state is VersionState.READY
+                and self._says(existing)
+                and step_id in {None, existing.step_id}
+            ):
                 span.set_attribute(SpanAttribute.STEP_OUTCOME, StepOutcome.CACHED)
                 return existing
 
@@ -223,16 +229,18 @@ class StepWork:
             )
             return await self._store(await self._attempt(version, run), span)
 
-    def _look(self, repos: BookRepositories) -> tuple[VersionInputs, PageEdit | None, PageVersion | None]:
+    def _look(
+        self, repos: BookRepositories
+    ) -> tuple[VersionInputs, PageEdit | None, PageVersion | None, StepId | None]:
         """Work out what the step depends on, and find the version an earlier run made of it, from one snapshot.
 
         The inputs are worked out by ``PageLayers.inputs``, the one rule the freshness of a stage asks as well.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
-        :returns: What the version depends on, the manual edit of the step on the page, and the stored version with
-                  that identifier, or None when no run has made it.
-        :rtype: tuple[VersionInputs, PageEdit | None, PageVersion | None]
+        :returns: What the version depends on, the manual edit of the step on the page, the stored version with that
+                  identifier, or None when no run has made it, and the step the version names.
+        :rtype: tuple[VersionInputs, PageEdit | None, PageVersion | None, StepId | None]
         :raises InvalidParametersError: If the parameters do not fit the processor.
         """
         page_work, step, source = self.page_work, self.step, self.source
@@ -246,7 +254,7 @@ class StepWork:
             StepRead(input_id=source.version_id, scale=source.scale, book=self.book or None),
         )
         edit = None if state is None else state.edit
-        return inputs, edit, repos.page_versions.find(inputs.identify())
+        return inputs, edit, repos.page_versions.find(inputs.identify()), self._kept_step(repos)
 
     def _says(self, version: PageVersion) -> bool:
         """Tell whether a version says of the book what this step would write, so it is taken as it stands.
@@ -263,7 +271,8 @@ class StepWork:
 
         The earlier steps took time, so the page may be gone and the version may have been made by another change.
         The mark and the comment of a version that is made again stay the ones the user gave it. A version found ready
-        keeps the fields the book gave this run, since the same parameters may have come from the recipe before.
+        keeps the fields the book gave this run, since the same parameters may have come from the recipe before, and
+        belongs to this step from now on, since equal work of another step may have made it.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
@@ -276,10 +285,15 @@ class StepWork:
         page_work = self.page_work
         repos.pages.get(page_work.page.id)
         found = repos.page_versions.find(inputs.identify())
+        step_id = self._kept_step(repos)
+        if step_id is None and found is not None:
+            # A step the book does not keep leaves the version to the step that named it
+            step_id = found.step_id
 
         if found is not None and found.state is VersionState.READY:
-            if not self._says(found):
-                found = evolve(found, book=self.book)
+            if not self._says(found) or found.step_id != step_id:
+                book = found.book if self._says(found) else self.book
+                found = evolve(found, book=book, step_id=step_id)
                 repos.page_versions.update(found)
             return found, True
 
@@ -288,6 +302,7 @@ class StepWork:
             page_id=page_work.page.id,
             stage=page_work.stage,
             processor=self.processor.spec.ref,
+            step_id=step_id,
             input_id=self.source.version_id,
             params=inputs.params,
             renditions=None,
@@ -306,6 +321,24 @@ class StepWork:
             repos.page_versions.update(running)
 
         return running, False
+
+    def _kept_step(self, repos: BookRepositories) -> StepId | None:
+        """Give the step the version names, which is the step when the book keeps it in the stage of the run.
+
+        A preview may run the steps of a recipe the user has not saved, which the book does not keep, and its version
+        then names no step, or keeps the step it named when equal work of a kept step made it.
+
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        :returns: The identifier of the step, or None for a step the book does not keep in the stage.
+        :rtype: StepId | None
+        """
+        step_id = self.step.step_id
+        try:
+            kept = repos.recipes.stage_of(step_id) is self.page_work.stage
+        except NotFoundError:
+            kept = False
+        return step_id if kept else None
 
     async def _attempt(self, version: PageVersion, run: StepRun) -> PageVersion:
         """Run the step and store its files, turning what goes wrong into a failed version with its reason.

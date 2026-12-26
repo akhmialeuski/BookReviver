@@ -635,13 +635,15 @@ export function recipe(id: string, overrides: Partial<RecipeSchema> = {}): Recip
   };
 }
 
-/** A version of a page. */
+/** A version of a page, which names the step the fixture of a step of its processor has, unless told otherwise. */
 export function version(id: string, overrides: Partial<PageVersionSchema> = {}): PageVersionSchema {
+  const processor = overrides.processor ?? { key: 'geometry.deskew', version: '1' };
   return {
     id,
     page_id: 'page',
     stage: 'geometry',
-    processor: { key: 'geometry.deskew', version: '1' },
+    processor,
+    step_id: `id-${processor.key}`,
     input_id: null,
     params: { max_angle: 5, min_confidence: 0.3 },
     transform: { kind: 'rotate', angle: 0, matrix: null, quad: null, mesh_key: null },

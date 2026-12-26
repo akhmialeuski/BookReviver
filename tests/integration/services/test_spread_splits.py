@@ -18,12 +18,12 @@ from bookreviver.domain.ids import PageId
 from bookreviver.domain.jobs import JobState, StageRun, StepPreview
 from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.page_steps import NewPageEdit
-from bookreviver.domain.pages import Page
+from bookreviver.domain.pages import Page, RecipeKind
 from bookreviver.domain.recipes import Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
-from bookreviver.domain.versions import VersionState
+from bookreviver.domain.versions import VersionFilter, VersionState
 from bookreviver.plugins.geometry.deskew import Deskew
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.page_steps import address_of
@@ -221,6 +221,35 @@ class TestSplit:
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
         expect(len(fx_cv_kit.writer.calls) == written)
         expect(len(await book_of(book_id, databases=fx_cv_kit.databases)) == 2)
+        assert_expectations()
+
+    async def test_the_halves_name_the_step_that_ran_last_and_found_them_made(self, fx_cv_kit: ProcessingKit) -> None:
+        """Verify the halves name the split step, and a new step of the same work takes them over as it finds them.
+
+        :param fx_cv_kit: The processing kit with the OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id, [first] = await seed_spreads(fx_cv_kit)
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+        made = [
+            await head_of(fx_cv_kit, book_id, page, Stage.PAGE_SPLIT)
+            for page in await book_of(book_id, databases=fx_cv_kit.databases)
+        ]
+        ran = (await fx_cv_kit.recipe_of(actor, book_id, Stage.PAGE_SPLIT, RecipeKind.TEXT)).steps[0]
+        await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
+        again = (await fx_cv_kit.recipe_of(actor, book_id, Stage.PAGE_SPLIT, RecipeKind.TEXT)).steps[0]
+        written = len(fx_cv_kit.writer.calls)
+        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
+        found = [
+            await head_of(fx_cv_kit, book_id, page, Stage.PAGE_SPLIT)
+            for page in await book_of(book_id, databases=fx_cv_kit.databases)
+        ]
+        expect(again.step_id != ran.step_id)
+        expect([version.step_id for version in made] == [ran.step_id, ran.step_id])
+        expect([version.id for version in found] == [version.id for version in made])
+        expect([version.step_id for version in found] == [again.step_id, again.step_id])
+        expect(len(fx_cv_kit.writer.calls) == written)
         assert_expectations()
 
     async def test_a_run_over_the_whole_book_leaves_the_right_halves_to_their_left_halves(
@@ -559,7 +588,7 @@ class TestSplitApplyStep:
             :rtype: tuple[Slice[PageVersion], PageStage | None]
             """
             return (
-                repos.page_versions.list_for_stage(page.id, Stage.PAGE_SPLIT, None, EVERYTHING),
+                repos.page_versions.list_matching(page.id, VersionFilter(stage=Stage.PAGE_SPLIT), EVERYTHING),
                 repos.page_stages.find(PageStageKey(page.id, Stage.PAGE_SPLIT)),
             )
 

@@ -414,9 +414,8 @@ class PageSplit:
         """
         return self.spread.undoing(repos, self.page, self.recipe, confirmed=self.confirmed)
 
-    @staticmethod
-    def _template(inputs: VersionInputs) -> PageVersion:
-        """Build the version a half would have, which is running and has no files yet.
+    def _template(self, inputs: VersionInputs) -> PageVersion:
+        """Build the version a half would have, which is running, has no files yet and belongs to the step.
 
         :param inputs: What the version of the half is made from, which names the half, the step and its parameters.
         :type inputs: VersionInputs
@@ -428,6 +427,7 @@ class PageSplit:
             page_id=inputs.page_id,
             stage=Stage.PAGE_SPLIT,
             processor=inputs.processor,
+            step_id=self.step.step_id,
             params=inputs.params,
             renditions=None,
             state=VersionState.RUNNING,
@@ -439,7 +439,8 @@ class PageSplit:
     async def _cached(self, stored: Sequence[PageVersion | None]) -> list[PageVersion] | None:
         """Find the versions an earlier run made of the same scan, step, parameters and edit.
 
-        A run that kept the scan whole made one version, so the right half has none and the run is still complete.
+        A run that kept the scan whole made one version, so the right half has none and the run is still complete. The
+        versions found belong to this step from now on, since equal work of another step may have made them.
 
         :param stored: The version of each half's identifier an earlier run stored, or None.
         :type stored: Sequence[PageVersion | None]
@@ -455,10 +456,11 @@ class PageSplit:
             return None
         work = self.spread.work
         # A half an earlier run made may never have had its pyramid cut
-        return [
+        cut = [
             version if version.tiles_ready else await work.engine.runner.cut_tiles(work.book, version)
             for version in wanted
         ]
+        return [evolve(version, step_id=self.step.step_id) for version in cut]
 
     async def _make(self, templates: Sequence[PageVersion], run: StepRun) -> list[PageVersion]:
         """Run the step once and store the files of each page it made, with the tile pyramid.
@@ -508,7 +510,10 @@ class PageSplit:
             repos.pages.get(template.page_id)
             stored = repos.page_versions.find(template.id)
             failed = evolve(
-                template if stored is None else stored, state=VersionState.FAILED, data={VersionData.ERROR: reason}
+                template if stored is None else stored,
+                step_id=template.step_id,
+                state=VersionState.FAILED,
+                data={VersionData.ERROR: reason},
             )
             if stored is None:
                 repos.page_versions.add(failed)

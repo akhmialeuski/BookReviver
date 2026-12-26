@@ -13,8 +13,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.slices import Slice, SliceRequest
-    from bookreviver.domain.stages import Stage
-    from bookreviver.domain.versions import PageSize, ResultMark, VersionScale
+    from bookreviver.domain.versions import PageSize, VersionFilter
 
 
 class PageVersionRepository(Repository[PageVersion, PageVersionId]):
@@ -88,26 +87,17 @@ class PageVersionRepository(Repository[PageVersion, PageVersionId]):
         """
 
     @abstractmethod
-    def list_for_stage(
-        self,
-        page_id: PageId,
-        stage: Stage | None,
-        scale: VersionScale | None,
-        request: SliceRequest,
-        mark: ResultMark | None = None,
+    def list_matching(
+        self, page_id: PageId, version_filter: VersionFilter, request: SliceRequest
     ) -> Slice[PageVersion]:
-        """Return a window of the versions of one page, filtered by stage, scale and mark, the earliest first.
+        """Return a window of the versions of one page, filtered by stage, step, scale and mark, the earliest first.
 
         :param page_id: Page owning the versions.
         :type page_id: PageId
-        :param stage: Stage whose versions are listed, or None for every stage.
-        :type stage: Stage | None
-        :param scale: Scale of the runs listed, or None for both.
-        :type scale: VersionScale | None
+        :param version_filter: The stage, the step, the scale and the mark listed, each of them or all.
+        :type version_filter: VersionFilter
         :param request: Offset and limit of the window.
         :type request: SliceRequest
-        :param mark: Mark the versions carry, or None for every version, marked or not.
-        :type mark: ResultMark | None
         :returns: The versions of the window and the number of all that match, ties by identifier.
         :rtype: Slice[PageVersion]
         """

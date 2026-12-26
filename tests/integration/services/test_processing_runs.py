@@ -22,12 +22,13 @@ from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
-from bookreviver.domain.versions import ResultMark, VersionData, VersionScale, VersionState
+from bookreviver.domain.versions import ResultMark, VersionData, VersionFilter, VersionScale, VersionState
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.persistence import BookDatabase
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.adapters.counting import CountingBookDatabase
 from tests.harness.builders.domain import make_job, make_page, open_for
+from tests.harness.builders.geometry_books import ran_two_steps
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.page_steps import address_of
@@ -802,7 +803,9 @@ class TestPreviewStep:
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
         versions = await fx_open_book.databases.open(book_id).read(
-            lambda repos: repos.page_versions.list_for_stage(page.id, Stage.GEOMETRY, VersionScale.PREVIEW, EVERYTHING),
+            lambda repos: repos.page_versions.list_matching(
+                page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING
+            ),
         )
         [version] = versions.items
         async with fx_kit.files.assets(book_id).readable(
@@ -852,6 +855,31 @@ class TestPreviewStep:
             await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
             await fx_kit.work_queue()
         assert fx_kit.fake.previews == 3
+
+    async def test_a_preview_of_a_draft_step_leaves_the_preview_of_the_kept_step_it_equals_to_that_step(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a preview of a step the book does not keep finds the preview of an equal kept step and leaves its step.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, _, _ = await ran_two_steps(fx_kit)
+        kept = (await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)).steps[0]
+        for step in (kept, evolve(kept, step_id=StepId(uuid4()))):
+            preview = StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=(step,), step_index=0)
+            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
+            await fx_kit.work_queue()
+        versions = await fx_open_book.databases.open(book_id).read(
+            lambda repos: repos.page_versions.list_matching(
+                page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING
+            ),
+        )
+        expect([version.step_id for version in versions.items] == [kept.step_id])
+        expect(fx_kit.fake.previews == 1)
+        assert_expectations()
 
     async def test_step_switched_off_is_left_out_of_the_preview(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
