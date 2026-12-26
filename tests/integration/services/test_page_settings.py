@@ -428,6 +428,39 @@ class TestValuesForPartsOfTheBook:
         ran = [(await head_of(fx_kit, book_id, page, Stage.GEOMETRY)).params[STRENGTH_PARAMETER] for page in pages]
         assert ran == [1, STRONGEST, OWN, STRONGER]
 
+    async def test_the_listing_of_each_page_gives_what_the_run_ran_it_with(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify the settings of a page show the parameters the run gave its version, through every part of the pages.
+
+        The parts are those of the run above: the even pages, a group of the second and third page, and a value of the
+        third page of its own.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, pages, step_id = await ran_book(fx_kit)
+        for page in pages[1:3]:
+            await put_in_group(book_id, page, GROUP, databases=fx_open_book.databases)
+        settings = fx_kit.page_settings()
+        await settings.change(fx_open_book(actor, book_id), strength_field(step_id, on(ValueScope.EVEN)), STRONGER)
+        await settings.change(
+            fx_open_book(actor, book_id), strength_field(step_id, on(ValueScope.GROUP, label=GROUP)), STRONGEST
+        )
+        await settings.change(
+            fx_open_book(actor, book_id), strength_field(step_id, on(ValueScope.PAGES, pages[2])), OWN
+        )
+        await run_stage(fx_kit, actor, book_id, GEOMETRY_RUN)
+        ran = [(await head_of(fx_kit, book_id, page, Stage.GEOMETRY)).params[STRENGTH_PARAMETER] for page in pages]
+        book = fx_open_book(actor, book_id)
+        listed = [
+            [listing.effective[STRENGTH_PARAMETER] for listing in await settings.list(book, page.id, Stage.GEOMETRY)]
+            for page in pages
+        ]
+        assert listed == [[strength] for strength in ran]
+
     async def test_taking_a_value_back_leaves_the_pages_the_next_part_by_strength(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
