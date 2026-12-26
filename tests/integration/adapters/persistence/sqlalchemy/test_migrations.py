@@ -2104,7 +2104,8 @@ class TestProfileKeyRevision:
         """Verify the way up keeps the name of a profile the book holds, and the key then empties it with the profile.
 
         A book that went down lost one of its profiles while a recipe still named it, as the earlier release allowed.
-        The way up empties that name and keeps the other, and deleting the other profile empties the name it had.
+        The way up empties that name and keeps the other, and the steps of the recipes, which the rebuild of the table of
+        the recipes leaves in place. Deleting the other profile then empties the name it had.
 
         :param fx_empty_book: Database of a book with no table.
         :type fx_empty_book: SqlDatabase
@@ -2130,6 +2131,8 @@ class TestProfileKeyRevision:
         await fx_empty_book.write(
             record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
         )
+        with _session(fx_empty_book) as session:
+            placed = session.scalar(text('SELECT count(*) FROM recipe_steps'))
         await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_PROFILE_KEY)
         with _session(fx_empty_book) as session:
             session.execute(text('DELETE FROM recipe_profiles WHERE id = :id'), {'id': lost.id.bytes})
@@ -2153,10 +2156,54 @@ class TestProfileKeyRevision:
 
         with _session(fx_empty_book) as session:
             upgraded = names(session)
+            kept_places = session.scalar(text('SELECT count(*) FROM recipe_steps'))
             session.execute(text('DELETE FROM recipe_profiles WHERE id = :id'), {'id': kept.id.bytes})
             session.commit()
             deleted = names(session)
 
         expect(upgraded == {naming_kept.id: kept.id, naming_lost.id: None})
+        expect(placed and kept_places == placed)
         expect(deleted == {naming_kept.id: None, naming_lost.id: None})
         assert_expectations()
+
+
+# The revision before the one that drops the layer of a step that no run writes
+BEFORE_LAYER_DROP: str = '236da07f9c1f'
+# The layer that revision drops
+DROPPED_LAYER: str = 'found'
+
+
+class TestLayerDropRevision:
+    """Tests for the revision that drops the layer of a step that no run writes."""
+
+    async def test_a_change_of_the_dropped_layer_stops_the_revision_before_any_change(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify a change that names the dropped layer stops the way up, which leaves the book at the earlier revision.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _commit_book(fx_empty_book)
+        with _session(fx_empty_book) as session:
+            page = PageId(session.scalars(select(PageRow.id)).one())
+
+        def record(session: Session) -> None:
+            """Store one change of the settings of the step of the page.
+
+            :param session: Session of the transaction.
+            :type session: Session
+            """
+            repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+            repos.page_history.add_many([make_page_history_entry(page_id=page)])
+
+        await fx_empty_book.write(
+            record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
+        )
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_LAYER_DROP)
+        with _session(fx_empty_book) as session, session.begin():
+            session.execute(text('UPDATE step_changes SET layer = :layer'), {'layer': DROPPED_LAYER})
+        with pytest.raises(RuntimeError, match='ck_step_changes_steplayer'):
+            await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        assert await fx_empty_book.current_revisions() == (BEFORE_LAYER_DROP,)

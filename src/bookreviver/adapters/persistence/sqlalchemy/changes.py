@@ -70,6 +70,8 @@ PART_OF_TABLE: Final[Mapping[str, BookResource]] = {
     'steps': BookResource.RECIPES,
     'recipe_steps': BookResource.RECIPES,
     'recipe_step_params': BookResource.RECIPES,
+    # The database empties the profile of a recipe when the profile is deleted, which no listener sees, so the two
+    # tables hold one part
     'recipe_profiles': BookResource.RECIPES,
 }
 # The column that names the page of a row, for each table that holds what the stages of one page read

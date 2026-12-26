@@ -343,7 +343,8 @@ class RecipeProfiles:
     async def remove(self, book: Book, profile_id: RecipeProfileId) -> None:
         """Delete a profile, which empties the link to it in the recipes of the book and changes no step.
 
-        The store empties the link in the same change, so no recipe names a profile that is gone.
+        The store empties the link in the same change, so no recipe names a profile that is gone. A recipe read earlier
+        in the same change still names the profile, so the work reads none.
 
         :param book: The open book.
         :type book: Book
