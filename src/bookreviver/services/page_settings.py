@@ -37,6 +37,7 @@ from bookreviver.domain.step_values import (
     ValueScope,
 )
 from bookreviver.services.page_batches import PageBatch
+from bookreviver.services.step_params import PageLayers
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -246,18 +247,16 @@ class PageSettingsService:
             listed: list[PageStepSettings] = []
             if recipe is None:
                 return listed
-            parts = repos.step_values.list_all()
+            parts = list(repos.step_values.list_all())
             states = {state.step_id: state for state in repos.page_step_states.list_for_page(page_id, stage)}
-            position = repos.pages.count_before(page) + 1
+            layers = PageLayers(page, parts=parts)
             for step in recipe.steps:
                 of_step = [part for part in parts if part.step_id == step.step_id]
                 state = states.get(step.step_id)
                 own = {} if state is None else state.params
                 if not of_step and not own:
                     continue
-                effective = StepValueLayers(of_step).lay_over(
-                    step.params, group_label=page.group_label, position=position, own=own
-                )
+                effective = layers.lay(repos, step.step_id, step.params, own)
                 listed.append(
                     PageStepSettings(
                         step_id=step.step_id,
