@@ -22,7 +22,7 @@ from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
-from bookreviver.domain.versions import ResultMark, VersionData, VersionScale, VersionState
+from bookreviver.domain.versions import ResultMark, VersionData, VersionFilter, VersionScale, VersionState
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.persistence import BookDatabase
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
@@ -802,7 +802,9 @@ class TestPreviewStep:
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
         versions = await fx_open_book.databases.open(book_id).read(
-            lambda repos: repos.page_versions.list_for_stage(page.id, Stage.GEOMETRY, VersionScale.PREVIEW, EVERYTHING),
+            lambda repos: repos.page_versions.list_matching(
+                page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING
+            ),
         )
         [version] = versions.items
         async with fx_kit.files.assets(book_id).readable(

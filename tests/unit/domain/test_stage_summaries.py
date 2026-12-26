@@ -422,18 +422,18 @@ def recipe_of(*steps: Step) -> Recipe:
 
 def made_by(
     page_id: PageId,
-    processor_key: str,
+    step: Step,
     *,
     skipped: bool = False,
     review: ReviewReason | None = None,
     data: MetadataMap | None = None,
 ) -> PageVersion:
-    """Build a version of the geometry stage that a step of a processor made.
+    """Build a version of the geometry stage that a step made.
 
     :param page_id: The page.
     :type page_id: PageId
-    :param processor_key: Key of the processor of the step.
-    :type processor_key: str
+    :param step: The step, whose processor made the version.
+    :type step: Step
     :param skipped: Whether the page passed the step unchanged, as a leaf the program drew does.
     :type skipped: bool
     :param review: The reason the version asks for a second look, or None.
@@ -446,7 +446,8 @@ def made_by(
     return evolve(
         make_page_version(page_id=page_id),
         stage=Stage.GEOMETRY,
-        processor=ProcessorRef(key=processor_key, version='1'),
+        processor=ProcessorRef(key=step.processor_key, version='1'),
+        step_id=step.step_id,
         data={**(data or {}), **({VersionData.SKIPPED_LEAF: True} if skipped else {})},
         review=review,
     )
@@ -462,10 +463,10 @@ class TestStepRow:
         assert (row.state, row.input_version, row.version) == (FigureState.DEFAULT, None, None)
 
     def test_a_step_that_ran_has_found_a_shape_and_reads_the_version_before_it(self) -> None:
-        """Verify the version of a step is the one at its place in the chain, and its input the one before."""
+        """Verify the version of a step is the one that names it in the chain, and its input the one before."""
         page_id = PageId(uuid4())
         first, second = Step(processor_key=PERSPECTIVE_KEY), Step(processor_key=DESKEW_KEY)
-        chain = [made_by(page_id, PERSPECTIVE_KEY), made_by(page_id, DESKEW_KEY)]
+        chain = [made_by(page_id, first), made_by(page_id, second)]
         row = StepRow.of(second.step_id, recipe_of(first, second), chain, None, edited=False)
         expect(row.state is FigureState.FOUND)
         expect(row.version is chain[1])
@@ -477,7 +478,7 @@ class TestStepRow:
         page_id = PageId(uuid4())
         step = Step(processor_key=PERSPECTIVE_KEY)
         before = make_page_version(page_id=page_id)
-        chain = [made_by(page_id, PERSPECTIVE_KEY)]
+        chain = [made_by(page_id, step)]
         row = StepRow.of(step.step_id, recipe_of(step), chain, before, edited=False)
         assert row.input_version is before
 
@@ -485,7 +486,7 @@ class TestStepRow:
         """Verify a page run through the first step only offers the next step the picture it would read."""
         page_id = PageId(uuid4())
         first, second = Step(processor_key=PERSPECTIVE_KEY), Step(processor_key=DESKEW_KEY)
-        chain = [made_by(page_id, PERSPECTIVE_KEY)]
+        chain = [made_by(page_id, first)]
         row = StepRow.of(second.step_id, recipe_of(first, second), chain, None, edited=False)
         expect((row.state, row.version) == (FigureState.DEFAULT, None))
         expect(row.input_version is chain[0])
@@ -496,7 +497,7 @@ class TestStepRow:
         page_id = PageId(uuid4())
         first, second, third = (Step(processor_key=key) for key in (PERSPECTIVE_KEY, DESKEW_KEY, CROP_KEY))
         recipe = recipe_of(first, second, third)
-        chain = [made_by(page_id, PERSPECTIVE_KEY)]
+        chain = [made_by(page_id, first)]
         before = make_page_version(page_id=page_id)
         stopped = StepRow.of(third.step_id, recipe, chain, before, edited=False)
         empty = StepRow.of(third.step_id, recipe, [], None, edited=False)
@@ -511,41 +512,79 @@ class TestStepRow:
         """Verify a page whose recipe lacks the step, or that no recipe processed, has no version before the step."""
         page_id = PageId(uuid4())
         step, other = Step(processor_key=DESKEW_KEY), Step(processor_key=CROP_KEY)
-        chain = [made_by(page_id, CROP_KEY)]
+        chain = [made_by(page_id, other)]
         lacking = StepRow.of(step.step_id, recipe_of(other), chain, None, edited=False)
         unrun = StepRow.of(step.step_id, None, chain, None, edited=False)
         assert (lacking.preceding, unrun.preceding) == (None, None)
 
     def test_a_step_that_is_switched_off_leaves_the_places_of_the_others(self) -> None:
-        """Verify the place in the chain counts the steps that are on, as the run makes the versions."""
+        """Verify a step that is off has no version, and the steps that are on keep their own."""
         page_id = PageId(uuid4())
         off = Step(processor_key=PERSPECTIVE_KEY, enabled=False)
         first, second = Step(processor_key=DESKEW_KEY), Step(processor_key=CROP_KEY)
-        chain = [made_by(page_id, DESKEW_KEY), made_by(page_id, CROP_KEY)]
+        chain = [made_by(page_id, first), made_by(page_id, second)]
         recipe = recipe_of(off, first, second)
         expect(StepRow.of(off.step_id, recipe, chain, None, edited=False).version is None)
         expect(StepRow.of(second.step_id, recipe, chain, None, edited=False).version is chain[1])
         assert_expectations()
 
     def test_a_version_of_another_processor_is_the_version_of_a_step_the_recipe_changed(self) -> None:
-        """Verify a step does not take for its own the version of another processor that stands at its place."""
+        """Verify a step does not take for its own a version it made with the processor it had before."""
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
-        row = StepRow.of(step.step_id, recipe_of(step), [made_by(page_id, CROP_KEY)], None, edited=False)
+        row = StepRow.of(
+            step.step_id, recipe_of(step), [made_by(page_id, evolve(step, processor_key=CROP_KEY))], None, edited=False
+        )
         assert row.version is None
+
+    def test_a_step_finds_its_version_after_the_recipe_put_it_at_another_place(self) -> None:
+        """Verify the steps of a recipe that were swapped after the run keep the versions they made, and their inputs."""
+        page_id = PageId(uuid4())
+        before = make_page_version(page_id=page_id)
+        first, second = Step(processor_key=DESKEW_KEY), Step(processor_key=DESKEW_KEY)
+        chain = [made_by(page_id, first), made_by(page_id, second)]
+        swapped = recipe_of(second, first)
+        moved_first = StepRow.of(first.step_id, swapped, chain, before, edited=False)
+        moved_second = StepRow.of(second.step_id, swapped, chain, before, edited=False)
+        expect((moved_first.input_version, moved_first.version) == (before, chain[0]))
+        expect((moved_second.input_version, moved_second.version) == (chain[0], chain[1]))
+        assert_expectations()
+
+    def test_a_step_put_before_the_ones_that_ran_has_no_version_and_reads_the_stage_before(self) -> None:
+        """Verify a step added at the start after the run does not take the version that stands first in the chain."""
+        page_id = PageId(uuid4())
+        before = make_page_version(page_id=page_id)
+        added, ran = Step(processor_key=DESKEW_KEY), Step(processor_key=DESKEW_KEY)
+        chain = [made_by(page_id, ran)]
+        recipe = recipe_of(added, ran)
+        new = StepRow.of(added.step_id, recipe, chain, before, edited=False)
+        old = StepRow.of(ran.step_id, recipe, chain, before, edited=False)
+        expect((new.input_version, new.version, new.preceding) == (before, None, before))
+        expect(old.version is chain[0])
+        assert_expectations()
+
+    def test_a_step_after_one_that_never_ran_has_not_been_come_to(self) -> None:
+        """Verify a step whose earlier step has no version in the chain reads nothing, as the page did not reach it."""
+        page_id = PageId(uuid4())
+        added, ran, last = (Step(processor_key=key) for key in (PERSPECTIVE_KEY, DESKEW_KEY, CROP_KEY))
+        chain = [made_by(page_id, ran)]
+        row = StepRow.of(last.step_id, recipe_of(added, ran, last), chain, None, edited=False)
+        expect((row.input_version, row.version) == (None, None))
+        expect(row.preceding is chain[0])
+        assert_expectations()
 
     def test_a_page_that_passed_the_step_unchanged_is_skipped_whatever_the_edit_is(self) -> None:
         """Verify the skip wins over an edit, which a skipped step does not read."""
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
-        row = StepRow.of(step.step_id, recipe_of(step), [made_by(page_id, DESKEW_KEY, skipped=True)], None, edited=True)
+        row = StepRow.of(step.step_id, recipe_of(step), [made_by(page_id, step, skipped=True)], None, edited=True)
         assert row.state is FigureState.SKIPPED
 
     def test_an_edit_makes_the_shape_set_by_hand_on_a_page_that_ran_and_on_one_that_did_not(self) -> None:
         """Verify an edit outlives the run, and is there before the first run."""
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
-        ran = StepRow.of(step.step_id, recipe_of(step), [made_by(page_id, DESKEW_KEY)], None, edited=True)
+        ran = StepRow.of(step.step_id, recipe_of(step), [made_by(page_id, step)], None, edited=True)
         not_run = StepRow.of(step.step_id, None, [], None, edited=True)
         assert (ran.state, not_run.state) == (FigureState.BY_HAND, FigureState.BY_HAND)
 
@@ -553,7 +592,7 @@ class TestStepRow:
         """Verify the second deskew of a recipe gets the second version and not the first."""
         page_id = PageId(uuid4())
         first, second = Step(processor_key=DESKEW_KEY), Step(processor_key=DESKEW_KEY)
-        chain = [made_by(page_id, DESKEW_KEY, skipped=True), made_by(page_id, DESKEW_KEY)]
+        chain = [made_by(page_id, first, skipped=True), made_by(page_id, second)]
         recipe = recipe_of(first, second)
         expect(StepRow.of(first.step_id, recipe, chain, None, edited=False).state is FigureState.SKIPPED)
         expect(StepRow.of(second.step_id, recipe, chain, None, edited=False).state is FigureState.FOUND)
@@ -568,8 +607,8 @@ class TestStepRowFlags:
         page_id = PageId(uuid4())
         first, second = Step(processor_key=DESKEW_KEY), Step(processor_key=CROP_KEY)
         chain = [
-            made_by(page_id, DESKEW_KEY, review=ReviewReason.NOT_APPLIED),
-            made_by(page_id, CROP_KEY, review=ReviewReason.NOT_APPLIED),
+            made_by(page_id, first, review=ReviewReason.NOT_APPLIED),
+            made_by(page_id, second, review=ReviewReason.NOT_APPLIED),
         ]
         recipe = recipe_of(first, second)
         expect(StepRow.of(first.step_id, recipe, chain, None, edited=False).unsure)
@@ -580,7 +619,7 @@ class TestStepRowFlags:
         """Verify a page the user accepted at the step that marked it is no longer unsure there."""
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
-        accepted = evolve(made_by(page_id, DESKEW_KEY, review=ReviewReason.NOT_APPLIED), mark=ResultMark.GOOD)
+        accepted = evolve(made_by(page_id, step, review=ReviewReason.NOT_APPLIED), mark=ResultMark.GOOD)
         assert not StepRow.of(step.step_id, recipe_of(step), [accepted], None, edited=False).unsure
 
     def test_a_mark_an_earlier_stage_made_is_not_the_first_step_s_doubt(self) -> None:
@@ -588,14 +627,14 @@ class TestStepRowFlags:
         page_id = PageId(uuid4())
         step = Step(processor_key=PERSPECTIVE_KEY)
         before = evolve(make_page_version(page_id=page_id), review=ReviewReason.CUT_BY_EDGE)
-        chain = [made_by(page_id, PERSPECTIVE_KEY, review=ReviewReason.CUT_BY_EDGE)]
+        chain = [made_by(page_id, step, review=ReviewReason.CUT_BY_EDGE)]
         assert not StepRow.of(step.step_id, recipe_of(step), chain, before, edited=False).unsure
 
     def test_a_page_that_passed_the_step_unchanged_is_not_unsure_but_is_flagged_as_skipped(self) -> None:
         """Verify a skipped page carries the skipped flag alone, whatever mark it brought along."""
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
-        chain = [made_by(page_id, DESKEW_KEY, skipped=True, review=ReviewReason.LOW_CONFIDENCE)]
+        chain = [made_by(page_id, step, skipped=True, review=ReviewReason.LOW_CONFIDENCE)]
         row = StepRow.of(step.step_id, recipe_of(step), chain, None, edited=False)
         assert row.flags == (StepFlag.SKIPPED,)
 
@@ -616,8 +655,8 @@ class TestStepRowFlags:
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
         recipe = recipe_of(step)
-        far = [made_by(page_id, DESKEW_KEY, data={VersionData.ANGLE: 4.0})]
-        near = [made_by(page_id, DESKEW_KEY, data={VersionData.ANGLE: 0.5})]
+        far = [made_by(page_id, step, data={VersionData.ANGLE: 4.0})]
+        near = [made_by(page_id, step, data={VersionData.ANGLE: 0.5})]
         expect(
             StepRow.of(step.step_id, recipe, far, None, edited=False).compared_with(StepMeasure.ANGLE, (0.2,)).unusual
         )
@@ -632,7 +671,7 @@ class TestStepRowFlags:
         """Verify a page is not compared with a book that has no median."""
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
-        chain = [made_by(page_id, DESKEW_KEY, data={VersionData.ANGLE: 9.0})]
+        chain = [made_by(page_id, step, data={VersionData.ANGLE: 9.0})]
         row = StepRow.of(step.step_id, recipe_of(step), chain, None, edited=False)
         assert not row.compared_with(StepMeasure.ANGLE, None).unusual
 
@@ -640,7 +679,7 @@ class TestStepRowFlags:
         """Verify a page with several reasons lists them in one order, so a client can rely on it."""
         page_id = PageId(uuid4())
         step = Step(processor_key=DESKEW_KEY)
-        chain = [made_by(page_id, DESKEW_KEY, review=ReviewReason.LOW_CONFIDENCE, data={VersionData.ANGLE: 4.0})]
+        chain = [made_by(page_id, step, review=ReviewReason.LOW_CONFIDENCE, data={VersionData.ANGLE: 4.0})]
         row = (
             StepRow.of(step.step_id, recipe_of(step), chain, None, edited=True)
             .compared_with(StepMeasure.ANGLE, (0.0,))

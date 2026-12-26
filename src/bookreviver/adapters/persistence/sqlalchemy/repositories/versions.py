@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.slices import SliceRequest
+    from bookreviver.domain.versions import VersionFilter
 
 
 class SqlAlchemyPageVersionRepository(
@@ -147,40 +148,35 @@ class SqlAlchemyPageVersionRepository(
         return None if row is None else self._mapper.to_entity(row)
 
     @override
-    def list_for_stage(
-        self,
-        page_id: PageId,
-        stage: Stage | None,
-        scale: VersionScale | None,
-        request: SliceRequest,
-        mark: ResultMark | None = None,
+    def list_matching(
+        self, page_id: PageId, version_filter: VersionFilter, request: SliceRequest
     ) -> Slice[PageVersion]:
-        """Return a window of the versions of one page matching a stage, a scale and a mark, the earliest first.
+        """Return a window of the versions of one page matching a stage, a step, a scale and a mark, the earliest first.
 
         :param page_id: Page owning the versions.
         :type page_id: PageId
-        :param stage: Stage listed, or None for every stage.
-        :type stage: Stage | None
-        :param scale: Scale listed, or None for both.
-        :type scale: VersionScale | None
+        :param version_filter: The stage, the step, the scale and the mark listed, each of them or all.
+        :type version_filter: VersionFilter
         :param request: Offset and limit of the window.
         :type request: SliceRequest
-        :param mark: Mark listed, or None for every version, marked or not.
-        :type mark: ResultMark | None
         :returns: The window and the number of versions that match.
         :rtype: Slice[PageVersion]
         """
         filters: list[ColumnElement[bool]] = [PageVersionRow.page_id == page_id]
-        if stage is not None:
-            filters.append(PageVersionRow.stage == stage)
-        if scale is not None:
-            filters.append(PageVersionRow.scale == scale)
-        if mark is not None:
-            filters.append(PageVersionRow.mark == mark)
+        if version_filter.stage is not None:
+            filters.append(PageVersionRow.stage == version_filter.stage)
+        if version_filter.step_id is not None:
+            filters.append(PageVersionRow.step_id == version_filter.step_id)
+        if version_filter.scale is not None:
+            filters.append(PageVersionRow.scale == version_filter.scale)
+        if version_filter.mark is not None:
+            filters.append(PageVersionRow.mark == version_filter.mark)
         rows, total = self._rows.get_many_and_count(
             LimitOffset(limit=request.limit, offset=request.offset),
             *filters,
             order_by=[PageVersionRow.created_at.asc(), PageVersionRow.id.asc()],
+            # A window past the last version holds no row to carry a count of the window function
+            count_with_window_function=False,
         )
         return Slice(items=[self._mapper.to_entity(row) for row in rows], total=total)
 

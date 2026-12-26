@@ -55,11 +55,13 @@ from bookreviver.domain.spans import BlockKind
 from bookreviver.domain.stages import ReviewReason, Stage, StageState
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.text_scale import TypeMethod, TypeParam
+from bookreviver.domain.versions import ProcessorRef
 from bookreviver.plugins.geometry.normalize import NORMALIZE_KEY
 from bookreviver.plugins.geometry.text_size import TEXT_SIZE_KEY
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
 from tests.harness.builders.domain import (
     DESKEW,
+    DESKEW_PARAMS,
     DESKEW_STEP_ID,
     EPOCH,
     directory_of,
@@ -69,6 +71,7 @@ from tests.harness.builders.domain import (
     make_page_history_entry,
     make_page_stage,
     make_page_step_state,
+    make_page_version,
     make_recipe,
     make_recipe_profile,
     make_step_values,
@@ -87,6 +90,7 @@ if TYPE_CHECKING:
     from bookreviver.app.settings import Settings
     from bookreviver.domain.ids import AccountId
     from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.domain.versions import PageVersion
 
 pytestmark = pytest.mark.anyio
 
@@ -1984,4 +1988,91 @@ class TestProofreadingRevision:
         expect([UUID(bytes=row) for row in stored] == [changes[0].id])
         expect(places == 1)
         expect([(row.review, 'review' in json.loads(row.data)) for row in versions] == [(None, False)])
+        assert_expectations()
+
+
+# The revision before the one that keeps the step that made each version of a page
+BEFORE_VERSION_STEPS: str = '4b7e2d9c1a6f'
+CROP: ProcessorRef = ProcessorRef(key=CROP_KEY, version='1')
+NORMALIZE: ProcessorRef = ProcessorRef(key=NORMALIZE_KEY, version='1')
+
+
+class TestVersionStepsRevision:
+    """Tests for the revision that keeps the step that made each version of a page."""
+
+    async def test_the_versions_take_the_steps_of_the_chain_of_the_head_and_of_their_place(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify the versions of a book that went down and up name the steps the recipe of their page gives them.
+
+        The page was run by a recipe of a deskew and a crop. The current version and the deskew it read take the steps
+        of the run, an earlier crop of the same deskew takes the crop by its place, and a version of a processor no
+        step of its place runs and the base version name none.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _commit_book(fx_empty_book)
+        with _session(fx_empty_book) as session:
+            page = PageId(session.scalars(select(PageRow.id)).one())
+            base = PageVersionId(session.scalars(select(PageVersionRow.id)).one())
+        crop = Step(processor_key=CROP_KEY)
+        recipe = evolve(
+            make_recipe(kind=RecipeKind.BLANK),
+            steps=(Step(processor_key=DESKEW.key, params=DESKEW_PARAMS, step_id=DESKEW_STEP_ID), crop),
+        )
+
+        def made(processor: ProcessorRef, read: PageVersionId, minutes: int) -> PageVersion:
+            """Build a version of the geometry stage of the page.
+
+            :param processor: The processor that made it.
+            :type processor: ProcessorRef
+            :param read: The version it read.
+            :type read: PageVersionId
+            :param minutes: Minutes after the epoch it was made.
+            :type minutes: int
+            :returns: The version.
+            :rtype: PageVersion
+            """
+            built = make_page_version(page_id=page, minutes=minutes)
+            return evolve(built, stage=Stage.GEOMETRY, processor=processor, input_id=read)
+
+        deskewed = made(DESKEW, base, 1)
+        cropped = made(CROP, deskewed.id, 2)
+        earlier = made(CROP, deskewed.id, 3)
+        stray = made(NORMALIZE, deskewed.id, 4)
+
+        def record(session: Session) -> None:
+            """Store the recipe, the versions and the record of the stage that stands on the crop.
+
+            :param session: Session of the transaction.
+            :type session: Session
+            """
+            repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+            repos.recipes.add(recipe)
+            repos.page_versions.add_many([deskewed, cropped, earlier, stray])
+            repos.page_stages.save(make_page_stage(page_id=page, recipe_id=recipe.id, head_version_id=cropped.id))
+
+        await fx_empty_book.write(
+            record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
+        )
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_VERSION_STEPS)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        with _session(fx_empty_book) as session:
+            named = {
+                row.id: None if row.step_id is None else UUID(bytes=row.step_id)
+                for row in session.execute(text('SELECT id, step_id FROM page_versions'))
+            }
+
+        expect(
+            named
+            == {
+                base: None,
+                deskewed.id: DESKEW_STEP_ID,
+                cropped.id: crop.step_id,
+                earlier.id: crop.step_id,
+                stray.id: None,
+            }
+        )
         assert_expectations()

@@ -25,7 +25,7 @@ from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stage_summaries import StepTally
 from bookreviver.domain.stages import PageStageKey, ReviewReason, Stage, StageState
 from bookreviver.domain.step_values import ValueScope
-from bookreviver.domain.versions import ProcessorRef, ResultMark, VersionScale, VersionState
+from bookreviver.domain.versions import ProcessorRef, ResultMark, VersionFilter, VersionScale, VersionState
 from tests.harness.builders.domain import (
     DESKEW,
     DESKEW_STEP_ID,
@@ -2437,9 +2437,13 @@ class TestPageVersionProcessing:
             .open(book_id)
             .read(
                 lambda repos: (
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, VersionScale.FULL, EVERYTHING),
-                    repos.page_versions.list_for_stage(page_id, None, VersionScale.PREVIEW, EVERYTHING),
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, None, SliceRequest(offset=1, limit=2)),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.FULL), EVERYTHING
+                    ),
+                    repos.page_versions.list_matching(page_id, VersionFilter(scale=VersionScale.PREVIEW), EVERYTHING),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(stage=Stage.GEOMETRY), SliceRequest(offset=1, limit=2)
+                    ),
                 ),
             )
         )
@@ -2476,9 +2480,13 @@ class TestPageVersionProcessing:
             .open(book_id)
             .read(
                 lambda repos: (
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, None, EVERYTHING, ResultMark.BAD),
-                    repos.page_versions.list_for_stage(page_id, None, VersionScale.FULL, EVERYTHING, ResultMark.GOOD),
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, None, EVERYTHING),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(stage=Stage.GEOMETRY, mark=ResultMark.BAD), EVERYTHING
+                    ),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(scale=VersionScale.FULL, mark=ResultMark.GOOD), EVERYTHING
+                    ),
+                    repos.page_versions.list_matching(page_id, VersionFilter(stage=Stage.GEOMETRY), EVERYTHING),
                 ),
             )
         )
