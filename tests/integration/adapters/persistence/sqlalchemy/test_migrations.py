@@ -2089,3 +2089,74 @@ class TestVersionStepsRevision:
             }
         )
         assert_expectations()
+
+
+# The revision before the one that keys the profile of a recipe to the profiles of its book
+BEFORE_PROFILE_KEY: str = '028d183dc11c'
+
+
+class TestProfileKeyRevision:
+    """Tests for the revision that keys the profile of a recipe to the profiles of its book."""
+
+    async def test_a_name_of_a_missing_profile_is_emptied_and_a_deleted_profile_empties_its_names(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify the way up keeps the name of a profile the book holds, and the key then empties it with the profile.
+
+        A book that went down lost one of its profiles while a recipe still named it, as the earlier release allowed.
+        The way up empties that name and keeps the other, and deleting the other profile empties the name it had.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _commit_book(fx_empty_book)
+        kept, lost = make_recipe_profile(), make_recipe_profile(minutes=1)
+        naming_kept = evolve(make_recipe(kind=RecipeKind.BLANK), profile_id=kept.id)
+        naming_lost = evolve(make_recipe(kind=RecipeKind.BW_PICTURE), profile_id=lost.id)
+
+        def record(session: Session) -> None:
+            """Store the two profiles and the two recipes that name them.
+
+            :param session: Session of the transaction.
+            :type session: Session
+            """
+            repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+            repos.recipe_profiles.add(kept)
+            repos.recipe_profiles.add(lost)
+            repos.recipes.add(naming_kept)
+            repos.recipes.add(naming_lost)
+
+        await fx_empty_book.write(
+            record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
+        )
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_PROFILE_KEY)
+        with _session(fx_empty_book) as session:
+            session.execute(text('DELETE FROM recipe_profiles WHERE id = :id'), {'id': lost.id.bytes})
+            session.commit()
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+
+        def names(session: Session) -> dict[UUID, UUID | None]:
+            """Read the profile each of the two recipes names.
+
+            :param session: Session of the transaction.
+            :type session: Session
+            :returns: The profile of each recipe, by the recipe.
+            :rtype: dict[UUID, UUID | None]
+            """
+            rows = session.execute(text('SELECT id, profile_id FROM recipes')).all()
+            return {
+                UUID(bytes=row.id): None if row.profile_id is None else UUID(bytes=row.profile_id)
+                for row in rows
+                if UUID(bytes=row.id) in {naming_kept.id, naming_lost.id}
+            }
+
+        with _session(fx_empty_book) as session:
+            upgraded = names(session)
+            session.execute(text('DELETE FROM recipe_profiles WHERE id = :id'), {'id': kept.id.bytes})
+            session.commit()
+            deleted = names(session)
+
+        expect(upgraded == {naming_kept.id: kept.id, naming_lost.id: None})
+        expect(deleted == {naming_kept.id: None, naming_lost.id: None})
+        assert_expectations()
