@@ -74,7 +74,7 @@ class PageBatch:
         :returns: The state with the layer set, which is ``state`` itself when the layer already held the content and
                   nothing is written. A state with nothing left is deleted, and is returned empty.
         :rtype: PageStepState
-        :raises ConflictError: For the layer of what the automatic run found, which no state keeps yet.
+        :raises ConflictError: For the type of the step, which the recipe keeps and no state of a page does.
         """
         changed = state.with_layer(layer, content, self._moment)
         if changed.layer(layer) == state.layer(layer):

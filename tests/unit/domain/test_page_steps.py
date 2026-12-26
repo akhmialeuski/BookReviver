@@ -80,13 +80,13 @@ class TestPageStepState:
         expect(state.with_layer(StepLayer.HAND, None, EPOCH).edit is None)
         assert_expectations()
 
-    def test_the_layer_of_what_the_run_found_is_not_kept(self) -> None:
-        """Verify reading or writing the found layer is a conflict, since no state keeps it yet."""
+    def test_the_type_of_the_step_is_no_layer_a_page_keeps(self) -> None:
+        """Verify reading or writing the type as a layer is a conflict, since the recipe keeps the type."""
         state = make_page_step_state(page_id=PAGE_ID)
         with pytest.raises(ConflictError):
-            state.layer(StepLayer.FOUND)
+            state.layer(StepLayer.TYPE)
         with pytest.raises(ConflictError):
-            state.with_layer(StepLayer.FOUND, None, EPOCH)
+            state.with_layer(StepLayer.TYPE, None, EPOCH)
 
 
 class TestPageEditSnapshot:

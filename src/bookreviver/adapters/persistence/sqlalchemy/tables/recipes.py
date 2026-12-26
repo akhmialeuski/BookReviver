@@ -4,10 +4,10 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import JSON, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from bookreviver.adapters.persistence.sqlalchemy.columns import enum_by_value
+from bookreviver.adapters.persistence.sqlalchemy.columns import SET_NULL, enum_by_value
 from bookreviver.adapters.persistence.sqlalchemy.tables.base import (
     ID_COLUMN,
     RECIPE_PROFILES_TABLE,
@@ -28,7 +28,7 @@ class RecipeRow(BookTable):
     :ivar id: Recipe identifier, assigned by the domain.
     :ivar stage: Stage the recipe processes, stored by value.
     :ivar kind: Kind of the pages the recipe processes, stored by value.
-    :ivar profile_id: Profile of the book the recipe was made from, which the service empties with the profile.
+    :ivar profile_id: Profile of the book the recipe was made from, which the database empties with the profile.
     :ivar created_at: Time the recipe was created.
     :ivar updated_at: Time the recipe last changed.
     """
@@ -41,8 +41,10 @@ class RecipeRow(BookTable):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     stage: Mapped[Stage] = mapped_column(enum_by_value(Stage))
     kind: Mapped[RecipeKind] = mapped_column(enum_by_value(RecipeKind))
-    # No key, so the recipes that name a profile do not block its deletion, and the service empties the name
-    profile_id: Mapped[UUID | None] = mapped_column(index=True)
+    # The profile lives in the same file as the recipe, so a key empties the name when the profile is deleted
+    profile_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(f'{RECIPE_PROFILES_TABLE}.{ID_COLUMN}', ondelete=SET_NULL), index=True
+    )
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
 
@@ -51,8 +53,8 @@ class RecipeProfileRow(BookTable):
     """Row of one recipe profile of a book.
 
     The steps are a JSON list of ``{processor_key, params, enabled, step_id}`` objects, since a profile is a template
-    whose steps no row names. A recipe may name the profile it was made from, with no key to check the name, and a step
-    made from a step of the profile names that step in ``steps.origin_step_id``.
+    whose steps no row names. A recipe may name the profile it was made from, by a key that empties the name when the
+    profile is deleted, and a step made from a step of the profile names that step in ``steps.origin_step_id``.
 
     :ivar id: Profile identifier, assigned by the domain.
     :ivar stage: Stage whose recipes the profile can be applied to, stored by value.

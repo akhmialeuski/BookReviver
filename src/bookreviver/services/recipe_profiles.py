@@ -341,9 +341,10 @@ class RecipeProfiles:
         return await book.change(work)
 
     async def remove(self, book: Book, profile_id: RecipeProfileId) -> None:
-        """Delete a profile, and clear the link to it in the recipes of the book, which changes no step.
+        """Delete a profile, which empties the link to it in the recipes of the book and changes no step.
 
-        The link is cleared and the profile deleted in one change, so no recipe names a profile that is gone.
+        The store empties the link in the same change, so no recipe names a profile that is gone. A recipe read earlier
+        in the same change still names the profile, so the work reads none.
 
         :param book: The open book.
         :type book: Book
@@ -353,7 +354,7 @@ class RecipeProfiles:
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> None:
-            """Clear the link of every recipe that was made from the profile, then delete the profile.
+            """Delete the profile.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
@@ -362,9 +363,6 @@ class RecipeProfiles:
             :raises NotFoundError: If the book has no such profile.
             """
             repos.recipe_profiles.delete(profile_id)
-            for recipe in repos.recipes.list_all():
-                if recipe.profile_id == profile_id:
-                    repos.recipes.update(evolve(recipe, profile_id=None))
 
         await book.change(work)
 
