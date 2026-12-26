@@ -49,7 +49,9 @@ if TYPE_CHECKING:
 BOOK_RECORDS: Final = 'book_records'
 PAGES: Final = 'pages'
 PAGE_VERSIONS: Final = 'page_versions'
-# The part of the book each table of a book holds, the tables of no part left out
+# The tables of a book that hold no part a reader asks for again: the place the reader left the book at
+NO_PART_TABLES: Final[frozenset[str]] = frozenset({'book_places'})
+# The part of the book each other table of a book holds, which a test holds to every table of the schema of a book
 PART_OF_TABLE: Final[Mapping[str, BookResource]] = {
     BOOK_RECORDS: BookResource.RECORD,
     'sources': BookResource.SOURCES,
@@ -149,7 +151,7 @@ class WrittenParts:
         )
 
     def _mark(self, table: str) -> None:
-        """Note the part of the book a table holds, if it holds one.
+        """Note the part of the book a table holds, which every table but those of ``NO_PART_TABLES`` does.
 
         :param table: Name of a table a statement wrote rows of.
         :type table: str
