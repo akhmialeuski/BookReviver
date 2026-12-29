@@ -60,8 +60,10 @@ def make_page_service(
     events, board = runtime
     BookEvents.register(events.open)
     BookJobs.register(board.open)
+
     tiler = vips_tiler()
     catalogue = ProcessorCatalog([SplitNone(), BlankPage(), BookSizedProcessor()])
+
     return PageService(
         keeping=PageKeeping(
             order_keys=order_keys or FractionalOrderKeys(),

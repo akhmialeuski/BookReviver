@@ -480,10 +480,12 @@ class ImportRig:
                 ),
             )
         )
+
         tiler = vips_tiler()
         events = RecordingEventBus.current()
         files = CrashingBookDirectories(root=root)
         BookDirectory.register(files.open)
+
         # The board needs the service of the rig to run a job, and the rig needs the board, so the rig is found when a
         # job runs
         built: list[ImportRig] = []
@@ -564,6 +566,7 @@ class ImportRig:
             preview_long_side_px=PREVIEW_LONG_SIDE_PX,
         )
         records = StageRecords()
+
         return ImportService(
             inspector=self.inspector,
             cutter=ScanCutter(
