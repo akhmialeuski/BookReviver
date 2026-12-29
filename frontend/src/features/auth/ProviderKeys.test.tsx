@@ -37,18 +37,21 @@ describe('ProviderKeys', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+
     sdk.list.mockReset();
     sdk.save.mockReset();
     sdk.remove.mockReset();
     sdk.list.mockResolvedValue({ data: STATES });
     sdk.save.mockResolvedValue({ data: undefined });
     sdk.remove.mockResolvedValue({ data: undefined });
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
     client = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
+
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
@@ -72,9 +75,11 @@ describe('ProviderKeys', () => {
     if (!found) throw new Error(`Missing the row of ${provider}`);
     return found;
   };
+
   const buttons = (provider: string): HTMLButtonElement[] => [
     ...row(provider).querySelectorAll('button'),
   ];
+
   const field = (provider: string): HTMLInputElement => {
     const input = row(provider).querySelector('input');
     if (!input) throw new Error(`Missing the field of ${provider}`);
@@ -99,7 +104,10 @@ describe('ProviderKeys', () => {
     expect(row('anthropic').textContent).toContain('Key saved');
     expect(row('google').textContent).toContain('Google Gemini');
     expect(row('google').textContent).toContain('No key');
+
     expect(field('anthropic').type).toBe('password');
+    // A password manager offers the password of the site to a field that may take a password
+    expect(field('anthropic').autocomplete).toBe('new-password');
     expect(field('anthropic').value).toBe('');
   });
 
@@ -117,6 +125,25 @@ describe('ProviderKeys', () => {
     });
     await vi.waitFor(() => expect(field('google').value).toBe(''));
     expect(sdk.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps no saved key in the cache of the mutations', async () => {
+    await vi.waitFor(() => expect(row('google')).toBeTruthy());
+
+    await type('google', KEY);
+    await act(async () => buttons('google')[0]?.click());
+
+    await vi.waitFor(() => expect(field('google').value).toBe(''));
+    await vi.waitFor(() =>
+      expect(
+        JSON.stringify(
+          client
+            .getMutationCache()
+            .getAll()
+            .map((m) => m.state),
+        ),
+      ).not.toContain(KEY),
+    );
   });
 
   it('offers to remove a saved key only, and removes it for its provider', async () => {
@@ -139,5 +166,37 @@ describe('ProviderKeys', () => {
 
     await vi.waitFor(() => expect(row('openai').textContent).toContain('The key is too long.'));
     expect(field('openai').value).toBe(KEY);
+  });
+
+  it('drops the error of a failed removal once a save succeeds', async () => {
+    sdk.remove.mockRejectedValueOnce(new ProblemError('The removal was refused.', 409, null, []));
+    await vi.waitFor(() => expect(row('anthropic')).toBeTruthy());
+    const remove = buttons('anthropic').find((button) => button.textContent === 'Remove');
+
+    await act(async () => remove?.click());
+    await vi.waitFor(() =>
+      expect(row('anthropic').textContent).toContain('The removal was refused.'),
+    );
+    await type('anthropic', KEY);
+    await act(async () => buttons('anthropic')[0]?.click());
+
+    await vi.waitFor(() => expect(field('anthropic').value).toBe(''));
+    expect(row('anthropic').textContent).not.toContain('The removal was refused.');
+  });
+
+  it('drops the error of a failed save once a removal succeeds', async () => {
+    sdk.save.mockRejectedValueOnce(new ProblemError('The key is too long.', 422, null, []));
+    await vi.waitFor(() => expect(row('anthropic')).toBeTruthy());
+
+    await type('anthropic', KEY);
+    await act(async () => buttons('anthropic')[0]?.click());
+    await vi.waitFor(() => expect(row('anthropic').textContent).toContain('The key is too long.'));
+    const remove = buttons('anthropic').find((button) => button.textContent === 'Remove');
+    await act(async () => remove?.click());
+
+    await vi.waitFor(() => expect(sdk.remove).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(row('anthropic').textContent).not.toContain('The key is too long.'),
+    );
   });
 });

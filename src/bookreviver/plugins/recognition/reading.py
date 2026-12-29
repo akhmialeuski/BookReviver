@@ -192,6 +192,11 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         mode = color_mode_of(samples, facts)
         data = image_data(samples, facts, mode)
         data.update(source_size_data(samples, step_input.scale))
+        # The page passes on unchanged, so the blocks of Layout still fit it, and a second step of the recipe reads by
+        # them too
+        if VersionData.BLOCKS in facts:
+            data[VersionData.BLOCKS] = facts[VersionData.BLOCKS]
+
         review = settle_review(data, self._counted(data, text, reading), facts)
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
         return StepResult(outputs=[output])

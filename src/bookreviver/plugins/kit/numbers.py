@@ -22,7 +22,6 @@ from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.tess import FULL_CONFIDENCE, fast, tesseract, trained_folder
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from types import TracebackType
 
     from PIL import Image
@@ -82,19 +81,6 @@ def install_number_reader(settings: ProcessorSettings | None) -> None:
     :raises ConflictError: If no model directory was configured, or the file cannot be downloaded or verified.
     """
     trained_folder(settings, [fast(NUMBER_LANGUAGE)])
-
-
-def _union(rects: Sequence[Rect]) -> Rect:
-    """Give the frame of some rectangles.
-
-    :param rects: The rectangles, at least one.
-    :type rects: Sequence[Rect]
-    :returns: The smallest rectangle holding them all.
-    :rtype: Rect
-    """
-    left, top = min(r.left for r in rects), min(r.top for r in rects)
-    right, bottom = max(r.left + r.width for r in rects), max(r.top + r.height for r in rects)
-    return Rect(left=left, top=top, width=right - left, height=bottom - top)
 
 
 def _beside(glyph: Rect, number: Rect, gap: float) -> bool:
@@ -247,7 +233,7 @@ class NumberReader:
 
         number = [glyph for glyph in glyphs if glyph.intersects(rect)]
         while number:
-            frame = _union(number)
+            frame = Rect.enclosing(number)
             more = [g for g in glyphs if g not in number and _beside(g, frame, rect.height)]
             if not more:
                 return frame

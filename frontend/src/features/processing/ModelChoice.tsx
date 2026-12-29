@@ -101,9 +101,13 @@ export function ModelChoice({
       {list.some((model) => model.state === 'needs-key') ? (
         <p className="text-xs text-muted-foreground" data-testid="model-needs-key">
           {labels.addKey}{' '}
-          <Link to="/settings" className="underline underline-offset-2">
-            {labels.openSettings}
-          </Link>
+          {unsaved ? (
+            labels.saveBeforeSettings
+          ) : (
+            <Link to="/settings" className="underline underline-offset-2">
+              {labels.openSettings}
+            </Link>
+          )}
         </p>
       ) : null}
       {chosen?.installable === true || installing ? (
