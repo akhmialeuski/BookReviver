@@ -1014,8 +1014,11 @@ class TestPageHistory:
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         """
-        response = await fx_client.delete(f'{fx_book.path}/pages/{uuid4()}/steps/{uuid4()}/history')
+        step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
+
+        response = await fx_client.delete(f'{fx_book.path}/pages/{uuid4()}/steps/{step_id}/history')
         jobs = await fx_client.get(f'{fx_book.path}/jobs')
+
         expect(response.status_code == status.HTTP_404_NOT_FOUND)
         expect(jobs.json()['total'] == 0)
         assert_expectations()
@@ -1099,7 +1102,9 @@ class TestPageHistory:
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
         """
-        response = await fx_client.get(f'{fx_book.path}/pages/{uuid4()}/steps/{uuid4()}/history')
+        step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
+
+        response = await fx_client.get(f'{fx_book.path}/pages/{uuid4()}/steps/{step_id}/history')
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
 

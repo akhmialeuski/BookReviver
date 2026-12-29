@@ -4473,10 +4473,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "Identifier of the step of a recipe",
+              "description": "Identifier of the step",
               "title": "Step Id"
             },
-            "description": "Identifier of the step of a recipe"
+            "description": "Identifier of the step"
           },
           {
             "name": "name",
@@ -4583,10 +4583,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "Identifier of the step of a recipe",
+              "description": "Identifier of the step",
               "title": "Step Id"
             },
-            "description": "Identifier of the step of a recipe"
+            "description": "Identifier of the step"
           },
           {
             "name": "name",
@@ -5189,6 +5189,18 @@
             "description": "Identifier of the book"
           },
           {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step"
+          },
+          {
             "name": "page_id",
             "in": "path",
             "required": true,
@@ -5199,18 +5211,6 @@
               "title": "Page Id"
             },
             "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe that reads the edit",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe that reads the edit"
           }
         ],
         "requestBody": {
@@ -5299,6 +5299,18 @@
             "description": "Identifier of the book"
           },
           {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step"
+          },
+          {
             "name": "page_id",
             "in": "path",
             "required": true,
@@ -5309,18 +5321,6 @@
               "title": "Page Id"
             },
             "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe that reads the edit",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe that reads the edit"
           }
         ],
         "responses": {
@@ -5394,6 +5394,18 @@
             "description": "Identifier of the book"
           },
           {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step"
+          },
+          {
             "name": "page_id",
             "in": "path",
             "required": true,
@@ -5404,18 +5416,6 @@
               "title": "Page Id"
             },
             "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe that reads the edit",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe that reads the edit"
           }
         ],
         "requestBody": {
@@ -5506,6 +5506,18 @@
             "description": "Identifier of the book"
           },
           {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step"
+          },
+          {
             "name": "page_id",
             "in": "path",
             "required": true,
@@ -5516,18 +5528,6 @@
               "title": "Page Id"
             },
             "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
           },
           {
             "name": "page",
@@ -5629,6 +5629,18 @@
             "description": "Identifier of the book"
           },
           {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step"
+          },
+          {
             "name": "page_id",
             "in": "path",
             "required": true,
@@ -5639,18 +5651,6 @@
               "title": "Page Id"
             },
             "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
           }
         ],
         "responses": {
@@ -5731,6 +5731,18 @@
             "description": "Identifier of the book"
           },
           {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the step",
+              "title": "Step Id"
+            },
+            "description": "Identifier of the step"
+          },
+          {
             "name": "page_id",
             "in": "path",
             "required": true,
@@ -5741,18 +5753,6 @@
               "title": "Page Id"
             },
             "description": "Identifier of the page"
-          },
-          {
-            "name": "step_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Identifier of the step of a recipe",
-              "title": "Step Id"
-            },
-            "description": "Identifier of the step of a recipe"
           }
         ],
         "requestBody": {
@@ -14437,6 +14437,13 @@
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeKind"
+            },
+            "type": "array",
+            "title": "Kinds"
           }
         },
         "type": "object",
@@ -14445,10 +14452,11 @@
           "processor_key",
           "kind",
           "other_stage",
-          "reason"
+          "reason",
+          "kinds"
         ],
         "title": "StageOrderIssueSchema",
-        "description": "A step of a recipe that reads a stage the order puts after its own.\n\n:ivar stage: The stage of the step.\n:ivar processor_key: Key of the processor of the step.\n:ivar kind: ``usual`` for an order the book may keep, ``required`` for one the step cannot work in.\n:ivar other_stage: The stage the step reads, which the order puts later.\n:ivar reason: What the step reads of that stage."
+        "description": "A step of a recipe that reads a stage the order puts after its own.\n\n:ivar stage: The stage of the step.\n:ivar processor_key: Key of the processor of the step.\n:ivar kind: ``usual`` for an order the book may keep, ``required`` for one the step cannot work in.\n:ivar other_stage: The stage the step reads, which the order puts later.\n:ivar reason: What the step reads of that stage.\n:ivar kinds: The kinds of page whose recipes have a step that breaks the rule."
       },
       "StageOrderSchema": {
         "properties": {
