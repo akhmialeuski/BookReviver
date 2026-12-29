@@ -56,13 +56,22 @@ class TestTextSizeBook:
         [
             ({}, True),
             ({TypeParam.BOOK_DPI: BOOK_DPI}, True),
-            ({TypeParam.LINE_HEIGHT: LINE_PX}, False),
-            ({TypeParam.LETTER_HEIGHT: LETTER_PX, TypeParam.LINE_HEIGHT: 0}, False),
+            ({TypeParam.LINE_HEIGHT: LINE_PX}, True),
+            ({TypeParam.LETTER_HEIGHT: LETTER_PX, TypeParam.LINE_HEIGHT: 0}, True),
+            ({TypeParam.LINE_HEIGHT: LINE_PX, TypeParam.BOOK_DPI: BOOK_DPI}, False),
+            ({TypeParam.LETTER_HEIGHT: LETTER_PX, TypeParam.BOOK_DPI: BOOK_DPI}, False),
         ],
-        ids=['nothing-given', 'only-the-resolution', 'a-line-height', 'a-letter-height'],
+        ids=[
+            'nothing-given',
+            'only-the-resolution',
+            'a-line-height',
+            'a-letter-height',
+            'a-line-height-and-the-resolution',
+            'a-letter-height-and-the-resolution',
+        ],
     )
     def test_one_height_of_the_type_settles_the_step(self, params: MetadataMap, *, left: bool) -> None:
-        """Verify the step leaves the type to the book until the letter height or the line height has a value.
+        """Verify the step leaves a field to the book until a height of the type and the resolution have a value.
 
         :param params: Parameters of the step as a recipe stores them.
         :type params: MetadataMap
