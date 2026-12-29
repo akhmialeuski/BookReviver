@@ -18,7 +18,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor, method_discriminator
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, source_size_data
 from bookreviver.plugins.kit.heron import Block, install_layout_model, picture_zones, reading_order
-from bookreviver.plugins.kit.tess import install_languages
+from bookreviver.plugins.kit.numbers import install_number_reader
 from bookreviver.plugins.layout.classical import ClassicalParams
 from bookreviver.plugins.layout.layout_book import LayoutBook
 from bookreviver.plugins.layout.layout_params import HeronParams
@@ -167,12 +167,14 @@ class Layout(ModelProcessor, ModelUser):
 
     @override
     def install_models(self) -> None:
-        """Download the Heron model and the trained data of every language the layout analysis of Tesseract reads.
+        """Download the Heron model and the trained data the page numbers are read with.
 
-        :raises ConflictError: If the processor was given no settings, or the model cannot be downloaded or verified.
+        The layout analysis of Tesseract reads no trained data, so the classical method needs nothing more.
+
+        :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
         """
         install_layout_model(self.settings)
-        install_languages(self.settings)
+        install_number_reader(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:
@@ -182,8 +184,8 @@ class Layout(ModelProcessor, ModelUser):
         :type step_input: StepInput
         :returns: Reading order and editable protection polygons.
         :rtype: StepResult
-        :raises ConflictError: If there is no page image, or the model or the trained data of the method cannot be
-                               loaded.
+        :raises ConflictError: If there is no page image, or the model of Docling Heron or the trained data of the
+                               page numbers cannot be loaded.
         """
         if step_input.image is None:
             raise ConflictError(NO_IMAGE.format(key=self.spec.key))
