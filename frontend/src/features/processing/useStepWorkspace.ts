@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
-import type { CarryOverSchema, FigureState, StageRowSchema, StepPageSchema } from '@/api';
+import type { CarryOverSchema, FigureState, StageRowSchema, StepRowSchema } from '@/api';
 import {
   type BarStep,
   barStepsOf,
@@ -34,7 +34,7 @@ export interface StepWorkspace {
   /** The state of the shape of each step on the open page; a step still being read is null. */
   states: StepStates;
   /** What the open step read and made on the open page, or null while it is read or when there is no open step. */
-  page: StepPageSchema | null;
+  page: StepRowSchema | null;
   /** The rows of every page of the book at the open step, with the flags the server put on them, or null while read. */
   rows: readonly StageRowSchema[] | null;
   /**
