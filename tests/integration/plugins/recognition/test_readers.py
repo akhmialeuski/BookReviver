@@ -84,12 +84,12 @@ LAID_OUT: dict[str, object] = {
     ]
 }
 # The head of a page of an old book scanned at 200 dpi: its number, 29 between two dashes, and the first lines of its
-# text, with the blocks Layout gives it. The frame of the number is the frame of its glyphs, as Layout names it, and the
-# frame of the number with its dashes is far wider than the glyphs of the number, so the number reader reads none in it.
+# text, with the blocks Layout gives it. The frame of the number is the frame of its glyphs, as Layout names it, and a
+# frame Layout could draw round the dash before the number alone holds no digit, so the number reader reads none in it.
 PAGE_HEAD: Path = SCANS_DIR / 'galileo_page_head.png'
 HEAD_DPI: int = 200
 HEAD_NUMBER: Rect = Rect(left=584, top=67, width=32, height=27)
-DASHED_NUMBER: Rect = Rect(left=520, top=58, width=160, height=45)
+DASH_ALONE: Rect = Rect(left=520, top=58, width=60, height=45)
 HEAD_TEXT: Rect = Rect(left=170, top=125, width=880, height=205)
 PRINTED_NUMBER: str = '29'
 # A test that reads a page number needs the trained data the number reader reads with
@@ -391,7 +391,7 @@ class TestTesseractReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(DASHED_NUMBER))
+        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(DASH_ALONE))
 
         lines = text_of(output.text).lines
         expect(bool(lines))
