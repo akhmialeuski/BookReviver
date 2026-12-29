@@ -10,6 +10,7 @@ import { SourceKind } from '@/features/processing/compare';
 function session(overrides: Partial<EditorSession> = {}): EditorSession {
   return {
     picture: { kind: SourceKind.Iiif, url: '/info.json' },
+    pictureFor: () => null,
     alwaysOn: false,
     focused: false,
     figure: 'default',

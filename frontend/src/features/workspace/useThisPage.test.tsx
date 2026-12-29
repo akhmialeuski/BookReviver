@@ -62,6 +62,7 @@ describe('useThisPage', () => {
   function editorStub(overrides: Partial<EditorSession> = {}): EditorSession {
     return {
       picture: { kind: SourceKind.Iiif, url: '/info.json' },
+      pictureFor: () => null,
       alwaysOn: false,
       focused: false,
       figure: 'default',

@@ -1522,10 +1522,12 @@ class TestPageSteps:
         await run_stage(fx_client, fx_idle, fx_book, 'page-split')
         await run_stage(fx_client, fx_idle, fx_book, 'geometry')
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
+
         rows = await fx_client.get(f'{fx_book.path}/stages/geometry/pages', params={'step': step_id})
         response = await fx_client.get(
             f'{fx_book.path}/stages/geometry/pages/{fx_book.page.id}/steps', params={'step': [step_id]}
         )
+
         expect(response.status_code == status.HTTP_200_OK)
         expect(response.json()[ITEMS] == [rows.json()[ITEMS][0]['step']])
         expect(response.json()['total'] == 1)

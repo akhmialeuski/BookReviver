@@ -774,9 +774,11 @@ class TestPageSteps:
         actor, book_id, text, _ = await seed_text_and_leaf(fx_kit)
         first, second = await step_ids_of(book_id, databases=fx_kit.databases)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
         placed = await page_steps(fx_kit, book_id, Stage.GEOMETRY, text.id, [second, first])
         by_second = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), second)
         by_first = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), first)
+
         expect(list(placed.items) == [by_second.items[0].step, by_first.items[0].step])
         expect(placed.total == 2)
         assert_expectations()

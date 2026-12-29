@@ -1,4 +1,5 @@
 import {
+  Fragment,
   type ReactNode,
   type Ref,
   useEffect,
@@ -167,10 +168,12 @@ export function CompareCanvas({
   const asked = [pairs.before, pairs.after].filter((source) => source !== null);
   const keptAsked = useStableValue(asked, JSON.stringify(asked));
   useEffect(() => stage?.keep(keptAround, keptAsked), [stage, keptAround, keptAsked]);
+
   useEffect(() => stage?.setMode(mode), [stage, mode]);
   useEffect(() => stage?.setDivider(divider), [stage, divider]);
   useEffect(() => stage?.setHolding(holding), [stage, holding]);
   useEffect(() => stage?.setPadding(roomShare), [stage, roomShare]);
+
   // The screen works the rectangle out on every render, so the effect follows the numbers it holds
   const reachKey = JSON.stringify(reach);
   useEffect(() => stage?.setReach(JSON.parse(reachKey) as EditorReach | null), [stage, reachKey]);
@@ -219,9 +222,13 @@ export function CompareCanvas({
         />
       </div>
 
-      {overlay === undefined || stage === null || state !== 'ready' || stage.image === null
-        ? null
-        : overlay({ viewer: stage.viewer, image: stage.image })}
+      {overlay === undefined ||
+      stage === null ||
+      state !== 'ready' ||
+      stage.image === null ? null : (
+        // The editor starts anew on every page, since a kept picture is shown before the canvas reads another state
+        <Fragment key={pageKey}>{overlay({ viewer: stage.viewer, image: stage.image })}</Fragment>
+      )}
 
       {swipe ? (
         <div

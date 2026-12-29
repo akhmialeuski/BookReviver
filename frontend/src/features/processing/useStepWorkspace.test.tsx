@@ -122,13 +122,16 @@ describe('useStepWorkspace', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     seen = undefined;
+
     sdk.rows.mockReset();
     sdk.rows.mockImplementation(serveRows);
     sdk.steps.mockReset();
     sdk.steps.mockImplementation(serveSteps);
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
+
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
 
@@ -227,9 +230,11 @@ describe('useStepWorkspace', () => {
     sdk.rows.mockImplementation(() => new Promise(() => undefined));
     await render('b');
     const whileRead = { rows: seen?.rows, pending: seen?.rowsPending };
+
     sdk.rows.mockImplementation(serveRows);
     await render('c');
     const afterRead = { rows: seen?.rows?.length, pending: seen?.rowsPending };
+
     await render(undefined);
 
     expect(whileRead).toEqual({ rows: null, pending: true });

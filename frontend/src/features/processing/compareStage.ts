@@ -209,12 +209,14 @@ export class CompareStage extends CanvasStage {
     if (token !== this.generation) {
       return null;
     }
+
     this.showing = false;
     for (const item of [this.before, this.after]) {
       if (item !== null && item !== loadedBefore && item !== loadedAfter) {
         this.putAway(item);
       }
     }
+
     this.after = loadedAfter;
     this.before = loadedBefore;
     this.place();
@@ -222,7 +224,13 @@ export class CompareStage extends CanvasStage {
     if (this.before !== null) {
       this.viewer.world.setItemIndex(this.before, this.viewer.world.getItemCount() - 1);
     }
+
     await this.placeAside(after, token);
+    // A turn to another page while the second viewer read this one shows the other page, which this call leaves alone
+    if (token !== this.generation) {
+      return null;
+    }
+
     this.arrange();
     const world = this.worldRect();
     if (world !== null) {
@@ -231,8 +239,10 @@ export class CompareStage extends CanvasStage {
         (immediately) => this.fit(immediately),
       );
     }
+
     this.publishPlacement();
     void this.preload(token);
+
     return {
       failed: [
         ...(before !== null && this.before === null ? ['before'] : []),
@@ -256,7 +266,13 @@ export class CompareStage extends CanvasStage {
     this.around = pictures;
     this.asked = asked;
     this.evict();
-    if (!this.showing) {
+
+    // Pictures of the open page that are asked for and not yet on the stage come first: the `show` that puts them there
+    // loads the pictures around after them
+    const onStage = asked.every(
+      (source) => sameSource(source, this.shown.before) || sameSource(source, this.shown.after),
+    );
+    if (!this.showing && onStage) {
       void this.preload(this.generation);
     }
   }
@@ -468,13 +484,23 @@ export class CompareStage extends CanvasStage {
       this.afterAside = null;
       return;
     }
+
     if (this.second === null) {
       this.second = createViewer(this.secondElement);
       this.second.addHandler('animation', () => this.follow(this.second, this.viewer));
     }
+
     if (this.afterAside === null) {
-      this.afterAside = await this.loadPicture(this.second, tileSourceOf(after));
+      const item = await this.loadPicture(this.second, tileSourceOf(after));
+      // The picture of a page that was left while it was read is no picture of the open page
+      if (token !== this.generation) {
+        this.drop(this.second, item);
+        return;
+      }
+
+      this.afterAside = item;
     }
+
     if (token === this.generation && this.afterAside !== null) {
       // The picture after stands in the second viewer where it stands in the first, so the two views share one world
       const bounds = this.placed() ? this.after?.getBounds(true) : undefined;
@@ -491,18 +517,21 @@ export class CompareStage extends CanvasStage {
     const swipe = this.mode === CompareMode.Swipe && !this.holding;
     const showBefore = this.holding || side || swipe;
     const showAfter = !this.holding && !side;
+
     if (this.before !== null && this.before === this.after) {
       // The two sides are one picture, which is drawn whatever is held, and no swipe is offered for it
       this.before.setOpacity(VISIBLE);
       this.before.setClip(null);
       return;
     }
+
     this.before?.setOpacity(showBefore ? VISIBLE : HIDDEN);
     this.after?.setOpacity(showAfter || swipe ? VISIBLE : HIDDEN);
     this.after?.setClip(null);
     if (!swipe) {
       this.before?.setClip(null);
     }
+
     this.clip();
   }
 
@@ -516,6 +545,7 @@ export class CompareStage extends CanvasStage {
     ) {
       return;
     }
+
     const { viewport } = this.viewer;
     const dividerX = viewport.pointFromPixel(
       new OpenSeadragon.Point(this.divider * viewport.getContainerSize().x, 0),
@@ -523,6 +553,7 @@ export class CompareStage extends CanvasStage {
     const bounds = this.before.getBounds(true);
     const pixels = this.before.getContentSize();
     const width = Math.max(clipWidth(dividerX, bounds.x, bounds.width, pixels.x), LEAST_CLIP_PX);
+
     this.before.setClip(new OpenSeadragon.Rect(0, 0, width, pixels.y));
   }
 

@@ -261,8 +261,10 @@ export abstract class CanvasStage {
     if (known !== undefined) {
       return known;
     }
+
     const request = this.loadPicture(this.viewer, tileSource).then((item) => {
       const current = this.kept.get(key) === request;
+
       if (item === null) {
         // A picture that could not be read is tried again by the next page that asks for it, and a newer read of it
         // that a page asked for after this one was let go is left alone
@@ -271,12 +273,15 @@ export abstract class CanvasStage {
         }
         return null;
       }
+
       if (!current) {
         this.drop(this.viewer, item);
         return null;
       }
+
       return item;
     });
+
     this.kept.set(key, request);
     return request;
   }

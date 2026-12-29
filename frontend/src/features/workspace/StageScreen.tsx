@@ -352,19 +352,25 @@ export function StageScreen({
       : pair.before === null || pair.after === null || sameImage(pair.before, pair.after)
         ? MESSAGES.processing.compare.none
         : null;
+
   const compareMode = compareBlocked === null ? compareChoice : CompareMode.Off;
   const compared = compareMode !== CompareMode.Off;
   const canvasPair = canvasPairOf(pair, openStep !== null, compared);
-  // The pages around the open one are drawn the way it is, so the canvas reads their pictures before a turn to them
-  const aroundPictures = navigation.around
-    .flat()
-    .flatMap((item) =>
-      picturesOf(
-        canvasPairOf(comparePairOf(pictureOf(item), item.row), openStep !== null, compared),
-      ),
-    );
+
   const editing =
     editor?.active && (!editor.focused || compareMode === CompareMode.Off) ? editor : null;
+
+  // The pages around the open one are drawn the way it is, or with the picture the open editor lies on, so the canvas
+  // reads their pictures before a turn to them
+  const aroundPictures = navigation.around.flat().flatMap((item) => {
+    const itemPair = comparePairOf(pictureOf(item), item.row);
+
+    return picturesOf(
+      editing === null
+        ? canvasPairOf(itemPair, openStep !== null, compared)
+        : { before: null, after: editing.pictureFor(item, itemPair.before) },
+    );
+  });
 
   // A step that moves and scales its input, such as the margins, makes a picture that stands inside the other, or the other
   // way round
