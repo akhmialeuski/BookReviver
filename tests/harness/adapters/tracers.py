@@ -143,6 +143,7 @@ class SpanStarts:
         self._start = tracer.start
         self._patch = patch.object(tracer, 'start', autospec=True, side_effect=self._started)
         self._patch.start()
+
         self._asked: anyio.Event | None = None
         self._awaited = SpanName.WRITE_BLOCK
         self._remaining = 0
