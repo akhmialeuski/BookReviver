@@ -20,6 +20,7 @@ from bookreviver.domain.processors import OrderRuleKind, StageRule
 from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageOrder, StageState, StaleReason
+from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.background.paper import Paper
 from bookreviver.plugins.cleanup.binarize import MIXED_WITH_LAYOUT_PICTURES, Binarize
@@ -27,6 +28,7 @@ from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.builders.domain import SPLIT_NONE, open_for
+from tests.harness.builders.geometry_books import on, strength_field
 from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.processing import ProcessingKit
 from tests.harness.builders.spreads import book_of, head_of, run_stage, use_recipe
@@ -54,6 +56,9 @@ READS_NOTHING: int = 1
 BACKGROUND_FIRST: StageOrder = StageOrder((Stage.BACKGROUND, Stage.LAYOUT, Stage.CLEANUP))
 CLEANUP_FIRST: StageOrder = StageOrder((Stage.CLEANUP, Stage.LAYOUT, Stage.BACKGROUND))
 CLEANUP_SECOND: StageOrder = StageOrder((Stage.LAYOUT, Stage.CLEANUP, Stage.BACKGROUND))
+GROUP: str = 'Plates'
+# A strength of the fake background other than the one it ran with, which a change of its recipe sets
+OTHER_STRENGTH: int = 3
 IMAGE_STAGES: tuple[Stage, ...] = (Stage.GEOMETRY, *Stage.movable())
 # A blank sheet with one line of print, and a picture that Layout marks where the paper is blank, so that only Layout
 # can have put it there
@@ -307,6 +312,89 @@ class TestStageOrder:
         actor, book_id, _ = await ran_image_stages(fx_stages_kit, READS_NOTHING)
         changed = await fx_stages_kit.stage_ordering().change(open_for(actor, book_id), CLEANUP_FIRST)
         assert changed.order == CLEANUP_FIRST
+
+
+async def cleanup_step_of(kit: ProcessingKit, book_id: BookId, page: Page) -> Step:
+    """Read the step of the cleanup recipe of the kind of a page.
+
+    :param kit: The kit of the test.
+    :type kit: ProcessingKit
+    :param book_id: The book.
+    :type book_id: BookId
+    :param page: The page.
+    :type page: Page
+    :returns: The one step of the recipe.
+    :rtype: Step
+    """
+    recipes = await kit.databases.open(book_id).read(lambda repos: repos.recipes.list_for_stage(Stage.CLEANUP))
+    (step,) = next(recipe for recipe in recipes if recipe.kind is page.recipe_kind).steps
+    return step
+
+
+class TestStageOrderOfPageSettings:
+    """Tests for the order of the stages judged by the parameters the steps run with on the pages."""
+
+    @pytest.mark.parametrize('scope', [ValueScope.PAGES, ValueScope.GROUP], ids=['page', 'group'])
+    async def test_a_value_that_makes_the_step_need_layout_refuses_the_order(
+        self, fx_stages_kit: ProcessingKit, scope: ValueScope
+    ) -> None:
+        """Verify a page or a group that runs the cleanup step so that it needs Layout refuses Cleanup before Layout.
+
+        The recipe runs the step under parameters that read nothing of Layout, so only the value of the page or of its
+        group breaks the rule.
+
+        :param fx_stages_kit: The kit of the test.
+        :type fx_stages_kit: ProcessingKit
+        :param scope: The part of the pages the value is for.
+        :type scope: ValueScope
+        """
+        actor, book_id, page = await ran_image_stages(fx_stages_kit, READS_NOTHING)
+        step = await cleanup_step_of(fx_stages_kit, book_id, page)
+        if scope is ValueScope.GROUP:
+            await fx_stages_kit.databases.open(book_id).change(
+                lambda repos, _book_record: repos.pages.update(evolve(repos.pages.get(page.id), group_label=GROUP))
+            )
+
+        target = on(scope, page) if scope is ValueScope.PAGES else on(scope, label=GROUP)
+        field = strength_field(step.step_id, target)
+        await fx_stages_kit.page_settings().change(open_for(actor, book_id), field, READS_LAYOUT)
+
+        ordering = fx_stages_kit.stage_ordering()
+        with pytest.raises(InvalidParametersError, match=f'{RecipeKind.TEXT.label}: {PICTURES_REASON}'):
+            await ordering.change(open_for(actor, book_id), CLEANUP_FIRST)
+
+        kept = await ordering.read(open_for(actor, book_id))
+        assert kept.order == StageOrder()
+
+    async def test_a_run_brings_a_stage_the_book_puts_earlier_up_to_date_first(
+        self, fx_stages_kit: ProcessingKit
+    ) -> None:
+        """Verify a run of Layout in a book that puts Background first runs the changed Background before it.
+
+        The record of Layout stays fresh when the recipe of Background changes, so only a run that reads the order of
+        the book takes the page and refreshes Background, which the default order puts after Layout.
+
+        :param fx_stages_kit: The kit of the test.
+        :type fx_stages_kit: ProcessingKit
+        """
+        actor, book_id, page = await ran_image_stages(fx_stages_kit)
+        await fx_stages_kit.stage_ordering().change(open_for(actor, book_id), BACKGROUND_FIRST)
+        for stage in BACKGROUND_FIRST.image:
+            await run_stage(fx_stages_kit, actor, book_id, StageRun(stage=stage))
+        ran = await head_of(fx_stages_kit, book_id, page, Stage.BACKGROUND)
+
+        changed = Step(processor_key=BACKGROUND_KEY, params={STRENGTH_PARAMETER: OTHER_STRENGTH})
+        await fx_stages_kit.edit_recipe(actor, book_id, Stage.BACKGROUND, RecipeDraft(steps=[changed]))
+        await run_stage(fx_stages_kit, actor, book_id, StageRun(stage=Stage.LAYOUT))
+
+        records = await records_of(fx_stages_kit, book_id, page)
+        background = await head_of(fx_stages_kit, book_id, page, Stage.BACKGROUND)
+        layout = await head_of(fx_stages_kit, book_id, page, Stage.LAYOUT)
+
+        expect(records[Stage.BACKGROUND].state is StageState.FRESH)
+        expect(background.id != ran.id)
+        expect(layout.input_id == background.id)
+        assert_expectations()
 
 
 class TestLayoutPicturesReachCleanup:
