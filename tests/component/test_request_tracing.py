@@ -135,6 +135,7 @@ class TestRequestSpan:
         """
         response = await fx_client.get(f'{UNKNOWN_PATH}/{uuid4()}')
         (span,) = fx_span_file.spans(SpanName.HTTP_REQUEST)
+
         expect(response.status_code == status.HTTP_404_NOT_FOUND)
         expect(span.attributes[SpanAttribute.STATUS] == status.HTTP_404_NOT_FOUND)
         expect(SpanAttribute.ROUTE not in span.attributes)
