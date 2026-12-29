@@ -83,8 +83,8 @@ class RecipeRepository(Repository[Recipe, RecipeId]):
 class RecipeProfileRepository(Repository[RecipeProfile, RecipeProfileId]):
     """The recipe profiles of the book, which the recipes of the book may name as the profile they were made from.
 
-    A recipe names its profile by identifier alone, so deleting a profile clears the name in the recipes of the book in
-    the same transaction, which the service that deletes it does.
+    Deleting a profile empties its name in the recipes of the book in the same transaction, which the store does. A
+    recipe that names a profile the book does not hold is refused with ``NotFoundError``.
     """
 
     @abstractmethod

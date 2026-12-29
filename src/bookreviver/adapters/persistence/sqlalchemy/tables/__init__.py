@@ -19,13 +19,13 @@ The file of a book holds the record of the book. The book owns its sources, scan
 a source owns its scans, and a page owns its versions, its stage records, its step states and its history. The
 foreign keys carry ``ON DELETE CASCADE``, so the database removes them with their owner. An optional reference carries
 ``ON DELETE SET NULL`` instead: a page keeps its row when its scan is deleted, a version when its input version is,
-and a stage record when its head version or its recipe is, because a page of the book holds its own copy of its
-image. The relationships use ``passive_deletes=True`` to leave that deletion to the database, and ``lazy="raise"`` so
-that no query runs unseen on attribute access, inside a transaction or after its session has closed. Unique keys are
-declared with their table, and the shared naming convention names them.
+a stage record when its head version or its recipe is, because a page of the book holds its own copy of its image, and
+a recipe when the profile it was made from is. The relationships use ``passive_deletes=True`` to leave that deletion
+to the database, and ``lazy="raise"`` so that no query runs unseen on attribute access, inside a transaction or after
+its session has closed. Unique keys are declared with their table, and the shared naming convention names them.
 
 No table of a book names an account. The owner of the book is a row of the library in the catalogue. A recipe names the
-profile it was made from by its identifier alone, and the service that deletes the profile empties the name.
+profile it was made from by a key to the profiles of its book, which empties the name when the profile is deleted.
 """
 
 from bookreviver.adapters.persistence.sqlalchemy.tables.base import (
