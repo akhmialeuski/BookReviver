@@ -203,12 +203,14 @@ describe('ParamsForm', () => {
     expect(choice?.textContent).toBe('Projection of the ink');
     // The name of the method is the choice, and its fields have no heading of the same words
     expect(container.querySelector('h5')).toBeNull();
+
     const labels = [...container.querySelectorAll('label')].map((label) => label.textContent);
     expect(labels).toEqual(expect.arrayContaining(['Largest slant', 'Least confidence']));
     expect(labels).not.toContain('Shortest line');
     expect(labels).not.toContain('Fewest lines');
     expect(container.textContent).not.toContain('projection');
     expect(container.textContent).not.toContain('DeskewParams');
+
     // What the chosen method does stands under the choice, and nothing of the other methods
     expect(container.textContent).toContain(PROJECTION_NOTE);
     expect(container.textContent).not.toContain(HOUGH_NOTE);
@@ -233,22 +235,23 @@ describe('ParamsForm', () => {
       expect(container.querySelector('button[aria-haspopup="listbox"]')?.textContent).toBe(
         'Docling Heron',
       );
+
       expect(labels()).toEqual(
         expect.arrayContaining(['Minimum model confidence', 'Page numbers by the book']),
       );
-      expect(labels()).not.toContain('Language');
+      expect(labels()).not.toContain('Smallest picture, lines');
       expect(labels()).not.toContain('Footnote line pitch, share of the body');
+
       // The model is downloaded on first use, so the choice says right under it what to choose where it cannot be
       const text = container.textContent ?? '';
       expect(text).toContain('Without it, choose the classical method.');
       expect(text.indexOf('Without it')).toBeLessThan(text.indexOf('Maximum shared area'));
     });
 
-    it('shows the language and the footnote of the classical analysis and not the model confidence', () => {
+    it('shows the footnote and the smallest picture of the classical analysis and not the model confidence', () => {
       render(layout(), {
         ...SHARED,
         method: 'classical',
-        language: 'rus',
         footnote_share: 0.9,
         fragment_lines: 3,
       });
@@ -257,7 +260,10 @@ describe('ParamsForm', () => {
         'Classical',
       );
       expect(labels()).toEqual(
-        expect.arrayContaining(['Language', 'Footnote line pitch, share of the body']),
+        expect.arrayContaining([
+          'Smallest picture, lines',
+          'Footnote line pitch, share of the body',
+        ]),
       );
       expect(labels()).not.toContain('Minimum model confidence');
       expect(container.textContent).not.toContain('Without it, choose the classical method.');

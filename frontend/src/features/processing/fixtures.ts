@@ -356,30 +356,6 @@ export const LAYOUT_PARAMETERS = {
     ClassicalParams: {
       additionalProperties: false,
       properties: {
-        language: {
-          default: 'rus',
-          description: 'Local Tesseract model. Downloaded once on first use.',
-          oneOf: [
-            {
-              const: 'rus',
-              title: 'Russian',
-            },
-            {
-              const: 'eng',
-              title: 'English',
-            },
-            {
-              const: 'bel',
-              title: 'Belarusian',
-            },
-            {
-              const: 'ukr',
-              title: 'Ukrainian',
-            },
-          ],
-          title: 'Language',
-          type: 'string',
-        },
         overlap: {
           default: 0.5,
           description:
