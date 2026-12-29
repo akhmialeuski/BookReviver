@@ -55,6 +55,7 @@ class TestCatalogue:
         """Verify the catalogue returns the very processor it was given, and lists the specs by key."""
         fake = FakeProcessor()
         catalogue = ProcessorCatalog([fake, SplitNone()])
+
         expect(catalogue.get(FakeProcessor.spec.key) is fake)
         expect(catalogue.specs() == sorted([FakeProcessor.spec, SplitNone.spec], key=lambda spec: spec.key))
         assert_expectations()

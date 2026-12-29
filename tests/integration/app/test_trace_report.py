@@ -289,7 +289,7 @@ def fx_write_spans(tmp_path: Path) -> Callable[[Sequence[str]], Path]:
 
 
 @pytest.fixture
-def fx_span_file(fx_write_spans: Callable[[Sequence[str]], Path]) -> Path:
+def fx_report_file(fx_write_spans: Callable[[Sequence[str]], Path]) -> Path:
     """Write the file of spans the tests of the report read.
 
     :param fx_write_spans: Function that writes lines of spans to a file.
@@ -411,14 +411,14 @@ CHECK_CASES: dict[str, CheckCase] = {
 class TestReport:
     """Tests for the text of the report of the file of spans."""
 
-    def test_report_gives_the_hand_worked_figures_of_the_run(self, fx_span_file: Path) -> None:
+    def test_report_gives_the_hand_worked_figures_of_the_run(self, fx_report_file: Path) -> None:
         """Verify the wall time, the merged share of the holding, the waits and the table of the steps.
 
-        :param fx_span_file: File of the spans of a run.
-        :type fx_span_file: Path
+        :param fx_report_file: File of the spans of a run.
+        :type fx_report_file: Path
         """
-        spans = trace_report.load_spans(fx_span_file)
-        assert trace_report.report(spans, fx_span_file.name) == EXPECTED_REPORT
+        spans = trace_report.load_spans(fx_report_file)
+        assert trace_report.report(spans, fx_report_file.name) == EXPECTED_REPORT
 
     def test_queue_share_runs_to_the_end_of_the_span_and_transaction_share_to_the_end_of_the_commit(
         self, fx_write_spans: Callable[[Sequence[str]], Path]
@@ -534,26 +534,28 @@ class TestReport:
         expect(not any(span.failed for span in spans))
         assert_expectations()
 
-    def test_report_without_probe_spans_has_no_lag_line(self, fx_span_file: Path) -> None:
+    def test_report_without_probe_spans_has_no_lag_line(self, fx_report_file: Path) -> None:
         """Verify a run recorded without the probe prints no line of the lag, instead of one made of zeros.
 
-        :param fx_span_file: File of the spans of a run, which holds no ``loop.lag`` span.
-        :type fx_span_file: Path
+        :param fx_report_file: File of the spans of a run, which holds no ``loop.lag`` span.
+        :type fx_report_file: Path
         """
-        report = trace_report.report(trace_report.load_spans(fx_span_file), fx_span_file.name)
+        report = trace_report.report(trace_report.load_spans(fx_report_file), fx_report_file.name)
         assert 'Event-loop lag' not in report
 
-    def test_main_prints_the_report_and_succeeds(self, fx_span_file: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_prints_the_report_and_succeeds(
+        self, fx_report_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         """Verify the command line prints the report of the file it is given and exits with 0, budgets or not.
 
         The lock wait of this file is far over its budget, and without ``--check`` nothing is compared.
 
-        :param fx_span_file: File of the spans of a run.
-        :type fx_span_file: Path
+        :param fx_report_file: File of the spans of a run.
+        :type fx_report_file: Path
         :param capsys: Fixture that captures what the script writes.
         :type capsys: pytest.CaptureFixture[str]
         """
-        status = trace_report.main([str(fx_span_file)])
+        status = trace_report.main([str(fx_report_file)])
         printed = capsys.readouterr()
         expect(status == 0)
         expect(printed.out == EXPECTED_REPORT + '\n')
