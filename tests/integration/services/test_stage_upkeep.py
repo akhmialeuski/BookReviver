@@ -1,6 +1,7 @@
 """Tests for the upkeep of the stage records: which results are up to date once a change of the book commits."""
 
 from typing import TYPE_CHECKING, NamedTuple
+from unittest.mock import patch
 
 import pytest
 from attrs import evolve
@@ -8,11 +9,12 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.recipes import RecipeDraft
-from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
+from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason, WrittenInputs
 from bookreviver.plugins.split.split_none import SplitNone
+from bookreviver.services.stage_upkeep import StageUpkeep
 from tests.harness.builders.domain import open_for
 from tests.harness.builders.page_batches import PageValues
-from tests.harness.builders.processing import ProcessingKit
+from tests.harness.builders.processing import ProcessingKit, open_book
 from tests.harness.builders.spreads import run_stage
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, CleanupProcessor, FakeProcessor
 
@@ -37,6 +39,8 @@ RAN_STAGES: tuple[Stage, ...] = (Stage.PAGE_SPLIT, Stage.GEOMETRY, Stage.CLEANUP
 STRONGER: int = 3
 # A strength of the recipe that differs from the default of the fake processor and from the value of a page
 RECIPE_STRENGTH: int = 2
+# A character that puts an order key after the key it follows, as the key of a page appended to the book does
+LATER_KEY_SUFFIX: str = 'V'
 
 
 class NewerFakeProcessor(FakeProcessor):
@@ -376,3 +380,34 @@ class TestCheckedProcessors:
         fx_page_stage_writes.start()
         await check_against(fx_kit, book)
         assert (fx_page_stage_writes.batches, fx_page_stage_writes.saves) == ([], [])
+
+
+class TestKeep:
+    """Tests for the pages StageUpkeep.keep() reads when a change moves pages."""
+
+    async def test_a_change_past_the_last_page_does_not_read_the_order_of_the_book(self, fx_kit: ProcessingKit) -> None:
+        """Verify the pages from a key on are found without a read of the order of the whole book.
+
+        An import appends the pages of every source past the last page, so a read of the whole order for each source
+        reads the key of every page of the book again.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        book = await ran_book(fx_kit, count=3)
+
+        def work(repos: BookRepositories) -> int:
+            """Keep the records after a change past the last page while the reads of the order are counted.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :returns: The reads of the order of the book.
+            :rtype: int
+            """
+            written = WrittenInputs(moved_from=f'{repos.pages.last_order_key()}{LATER_KEY_SUFFIX}')
+            with patch.object(repos.pages, 'order', wraps=repos.pages.order) as order:
+                StageUpkeep(processors=fx_kit.processors).keep(repos, written)
+
+            return order.call_count
+
+        assert await (await open_book(fx_kit, book.book_id)).read(work) == 0
