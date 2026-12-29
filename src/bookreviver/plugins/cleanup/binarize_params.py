@@ -42,8 +42,9 @@ STAIN_STRENGTH_LIMIT: float = 2.0
 BLACK_INK_RGB: Final[str] = '#000000'
 FOXING_STAIN_RGB: Final[str] = '#BB5D38'
 BLUE_STAIN_RGB: Final[str] = '#3F7FDF'
-# The names the parameters of the form have, and the words of the form that several methods share
-METHOD_DESCRIPTION: Final[str] = 'How the ink is parted from the paper'
+# The names the parameters of the form have, and the words of the form that several methods share. The label of a
+# method is the note of its choice, and the network, whose label says only what it is, notes what it needs instead
+NEURAL_NOTE: Final[str] = 'A neural model tells the ink from the paper. It is downloaded once and runs locally.'
 K_TITLE: Final[str] = 'Coefficient k'
 DEFAULT_METHOD: Final[BinarizationMethod] = BinarizationMethod.SAUVOLA
 # The parameter of the versions of the SBB method before its batch became a setting of the machine, which a stored
@@ -51,15 +52,17 @@ DEFAULT_METHOD: Final[BinarizationMethod] = BinarizationMethod.SAUVOLA
 LEGACY_BATCH_PARAM: Final[str] = 'patch_batch'
 
 
-def _method(method: BinarizationMethod) -> Any:
+def _method(method: BinarizationMethod, *, description: str | None = None) -> Any:
     """Declare the field that names the method of an option of the form, which is set by choosing the option.
 
     :param method: The method of the option.
     :type method: BinarizationMethod
+    :param description: What the form notes under the choice of the method, its label when not given.
+    :type description: str | None
     :returns: The field, with the method as its only value.
     :rtype: Any
     """
-    return Field(default=method, title=METHOD_TITLE, description=METHOD_DESCRIPTION)
+    return Field(default=method, title=METHOD_TITLE, description=description or method.label)
 
 
 class CommonParams(LanguageParams):
@@ -397,7 +400,7 @@ class NeuralParams(CommonParams):
     """
 
     model_config = ConfigDict(title='SBB neural network')
-    method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL)
+    method: Literal[BinarizationMethod.NEURAL] = _method(BinarizationMethod.NEURAL, description=NEURAL_NOTE)
     blend_tiles: bool = Field(
         default=False,
         title='Blend overlapping patches',
