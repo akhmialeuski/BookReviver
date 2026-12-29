@@ -25,6 +25,7 @@ FORMAT_DESCRIPTION: str = 'Format of the edition'
 EDITION_MEDIA_TYPES: dict[EditionFormat, str] = {
     EditionFormat.PDF: 'application/pdf',
     EditionFormat.EPUB: 'application/epub+zip',
+    EditionFormat.DJVU: 'image/vnd.djvu',
 }
 # The address of the file of an edition stays when the book is bound again, so the browser asks before it reuses a copy
 EDITION_CACHE: dict[str, str] = {CACHE_CONTROL_HEADER: REVALIDATE}

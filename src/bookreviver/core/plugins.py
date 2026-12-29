@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.processors import ModelChoice, ModelProvider, ProcessorSpec
+    from bookreviver.domain.recipes import ProfileFileVersion, Step
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.processing import ProcessorSettings, StepInput, StepResult
@@ -183,6 +184,21 @@ class Processor(ABC):
         :rtype: StepResult
         :raises DomainError: If the step cannot run on this input, which fails its version with the message.
         """
+
+    def steps_of_file(self, steps: Sequence[Step], _version: ProfileFileVersion, /) -> Sequence[Step]:
+        """Read the steps of a profile file of an earlier format as the current format states them.
+
+        A processor whose parameters moved to another step in a later format moves them where they belong now, adding
+        the step when the file has none. The steps of a file pass through every processor in turn.
+
+        :param steps: The steps of the file, in their order.
+        :type steps: Sequence[Step]
+        :param _version: Version of the format the file was written in.
+        :type _version: ProfileFileVersion
+        :returns: The steps as the current format states them, which by default are the steps as they came.
+        :rtype: Sequence[Step]
+        """
+        return steps
 
     def preview(self, step_input: StepInput) -> StepResult:
         """Run the step on the downscaled image of a preview, which a processor may do faster than a full run.
