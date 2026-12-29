@@ -62,7 +62,10 @@ export interface Processing {
   valid: boolean;
   /** Steps with rejected settings, shared by the save bar and every rendering of a step card. */
   invalidSteps: ReadonlySet<string>;
-  /** The order the draft is saved in: the usual one refuses a step where it cannot work, the free one only warns. */
+  /**
+   * The order the draft is saved in: the usual one refuses a step where it cannot work and a draft without a step every
+   * recipe keeps, the free one only warns of both.
+   */
   orderMode: OrderMode;
   setOrderMode: (mode: OrderMode) => void;
   /** The steps that stand off the place their processors ask for, by the identity of the step in the draft. */
@@ -207,8 +210,8 @@ export function useProcessing(
   const invalidSteps = useInvalidSteps(steps, catalogue);
   const dirty = recipe !== undefined && !sameAsSaved(recipe, steps);
 
-  // A recipe that was saved in the free order, with a step where it cannot work, is opened in the free order, since the
-  // usual one would refuse the next save of it
+  // A recipe that was saved in the free order, with a step where it cannot work or without a step every recipe keeps, is
+  // opened in the free order, since the usual one would refuse the next save of it
   const [modeChoice, setModeChoice] = useState<{
     owner: string | undefined;
     mode: OrderMode;
