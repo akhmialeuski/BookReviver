@@ -4,6 +4,7 @@ The cloud and the local reader are run with a model that answers in the process:
 in the place of the provider, and a client of Ollama that answers from memory, so nothing leaves the machine.
 """
 
+import io
 import json
 import re
 from http import HTTPStatus
@@ -29,6 +30,7 @@ from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.cloud import PROVIDER_RETRIES
+from bookreviver.plugins.recognition.blocks import ARTWORK_SHARE
 from bookreviver.plugins.recognition.cloud import CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
@@ -47,7 +49,8 @@ if TYPE_CHECKING:
     from pydantic_ai.models.function import AgentInfo
     from pydantic_ai.settings import ModelSettings
 
-    from bookreviver.plugins.recognition.reading import TextReader
+    from bookreviver.plugins.recognition.reading import ReadingParams, TextReader
+    from bookreviver.plugins.recognition.vision import Transcript
 
 pytestmark = pytest.mark.skipif(not PRE_REFORM_MODEL.is_file(), reason=PRE_REFORM_MISSING)
 
@@ -153,6 +156,35 @@ class AnsweringCloud(CloudReading):
         :rtype: Model
         """
         return FunctionModel(answer)
+
+
+class RecordingCloud(AnsweringCloud):
+    """The answering reader, which keeps the size of each block it was asked for.
+
+    :ivar sizes: The width and the height of each block, in the order they were asked for.
+    """
+
+    def __init__(self) -> None:
+        """Start with no block asked for."""
+        super().__init__()
+        self.sizes: list[tuple[int, int]] = []
+
+    @override
+    def transcribe(self, block: bytes, params: ReadingParams, keys: ProviderKeys) -> Transcript:
+        """Keep the size of the block and answer as the model does.
+
+        :param block: The block as a PNG image.
+        :type block: bytes
+        :param params: Parameters of the step.
+        :type params: ReadingParams
+        :param keys: The keys of the providers of the account that asked for the step.
+        :type keys: ProviderKeys
+        :returns: The answer of the model.
+        :rtype: Transcript
+        """
+        with Image.open(io.BytesIO(block)) as image:
+            self.sizes.append(image.size)
+        return super().transcribe(block, params, keys)
 
 
 def refuse(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
@@ -318,7 +350,9 @@ class TestTesseractReading:
     def test_the_page_is_read_in_the_order_of_the_blocks_of_layout_without_the_text_of_its_pictures(
         self, tmp_path: Path
     ) -> None:
-        """Verify the blocks Layout gave the page set the order of its lines, and the lines in a picture are dropped.
+        """Verify the blocks of Layout set the order of the lines, drop the lines in a picture and go on with the page.
+
+        The blocks go on with the page so a second step of the recipe reads by them too.
 
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
@@ -327,7 +361,8 @@ class TestTesseractReading:
         plain.mkdir()
         laid_out.mkdir()
         read = text_of(run_on(configured(TesseractReading()), CLEAN_PAGE, plain).text)
-        lower = [line for line in read.lines if line.box.top + line.box.height / 2 >= HALF_HEIGHT]
+        # The picture takes only the lines it holds nearly whole, so the line across its lower edge keeps its words
+        lower = [line for line in read.lines if HALF_HEIGHT - line.box.top < ARTWORK_SHARE * line.box.height]
 
         output = run_on(configured(TesseractReading()), CLEAN_PAGE, laid_out, facts=LAID_OUT)
 
@@ -335,6 +370,7 @@ class TestTesseractReading:
         expect(0 < len(lower) < len(read.lines))
         expect([line.text for line in text.lines] == [line.text for line in lower])
         expect({line.block for line in text.lines} == {0})
+        expect(output.data[VersionData.BLOCKS] == LAID_OUT[VersionData.BLOCKS])
         assert_expectations()
 
     @pytest.mark.parametrize(
@@ -440,16 +476,22 @@ class TestCloudReading:
         assert_expectations()
 
     def test_the_model_reads_each_block_of_layout_once(self, tmp_path: Path) -> None:
-        """Verify the model is asked once for the one block of text Layout found, and once for nothing else.
+        """Verify the model is asked once, shown the frame Layout gave the block of text, and asked for nothing else.
+
+        The block is the lower half of the page as wide as the page, which the hull of its lines is not.
 
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(
-            configured(AnsweringCloud()), CLEAN_PAGE, tmp_path, facts=LAID_OUT, keys=keys_of(ModelProvider.GOOGLE)
-        )
+        reader = configured(RecordingCloud())
 
-        assert text_of(output.text).text.split() == ANSWER.split()
+        output = run_on(reader, CLEAN_PAGE, tmp_path, facts=LAID_OUT, keys=keys_of(ModelProvider.GOOGLE))
+
+        [(width, height)] = reader.sizes
+        expect(text_of(output.text).text.split() == ANSWER.split())
+        expect(width == PAGE_WIDTH)
+        expect(height >= HALF_HEIGHT)
+        assert_expectations()
 
     def test_every_request_asks_the_client_of_the_provider_to_retry_a_throttled_one(self, tmp_path: Path) -> None:
         """Verify the step sets the retries of the client, which the client of Google leaves at none by itself.

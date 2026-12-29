@@ -649,23 +649,25 @@ class TestBinarize:
         expect((output.data[VersionData.SOURCE_WIDTH_PX], output.data[VersionData.SOURCE_HEIGHT_PX]) == (width, height))
         assert_expectations()
 
+    @pytest.mark.parametrize('dpi', [SCAN_DPI, OUTPUT_DPI])
     def test_the_blocks_of_layout_go_on_with_the_page_in_its_pixels(
-        self, fx_binarize: Processor, tmp_path: Path
+        self, fx_binarize: Processor, tmp_path: Path, dpi: int
     ) -> None:
-        """Verify a page made at twice the resolution carries the blocks of Layout, their frames twice as large.
+        """Verify a page made at the resolution of the scan or at twice it carries the blocks of Layout, scaled with it.
 
         :param fx_binarize: The processor under test.
         :type fx_binarize: Processor
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
+        :param dpi: Resolution of the page made.
+        :type dpi: int
         """
         scan = lit_unevenly(text_ink())
         image = save(Image.fromarray(scan), tmp_path / PAGE_NAME)
 
+        found = Rect(left=8, top=4, width=64, height=10)
         corrected = LayoutRegion(
-            kind=BlockKind.PAGE_HEADER,
-            rect=Rect(left=10, top=4, width=60, height=12),
-            source=Rect(left=8, top=4, width=64, height=10),
+            kind=BlockKind.PAGE_HEADER, rect=Rect(left=10, top=4, width=60, height=12), source=found
         )
         height, width = scan.shape
         facts: MetadataMap = {
@@ -675,12 +677,10 @@ class TestBinarize:
             VersionData.BLOCKS: [corrected.to_data()],
         }
 
-        output = run_step(fx_binarize, image, tmp_path, {OUTPUT_DPI_PARAM: OUTPUT_DPI}, facts=facts)
+        output = run_step(fx_binarize, image, tmp_path, {OUTPUT_DPI_PARAM: dpi}, facts=facts)
 
-        factor = OUTPUT_DPI / SCAN_DPI
-        expected = attrs.evolve(
-            corrected, rect=corrected.rect.scaled(factor), source=Rect(left=16, top=8, width=128, height=20)
-        )
+        factor = dpi / SCAN_DPI
+        expected = attrs.evolve(corrected, rect=corrected.rect.scaled(factor), source=found.scaled(factor))
         assert [LayoutRegion.from_data(block) for block in output.data[VersionData.BLOCKS]] == [expected]
 
     def test_a_page_in_tones_keeps_the_pictures_it_was_given(self, fx_binarize: Processor, tmp_path: Path) -> None:
