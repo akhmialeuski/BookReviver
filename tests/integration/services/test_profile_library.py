@@ -7,7 +7,7 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.recipes import OrderMode, ProfileDraft, Step
+from bookreviver.domain.recipes import OrderMode, ProfileDraft, ProfileFileVersion, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage
 from bookreviver.services.recipe_profiles import COPY_NAME
@@ -118,15 +118,18 @@ class TestImportProfile:
         actor, book_id = await fx_kit.seed_book()
         book = fx_open_book(actor, book_id)
         source = await save_profile(fx_kit, book)
+
         draft = ProfileDraft(
             name=FILE_NAME,
             steps=[Step(processor_key=FAKE_KEY, params={STRENGTH: 3}, enabled=False), Step(processor_key=FAKE_KEY)],
         )
-        imported = await fx_kit.profiles().import_profile(book, Stage.GEOMETRY, draft)
+        imported = await fx_kit.profiles().import_profile(book, Stage.GEOMETRY, draft, ProfileFileVersion.V3)
         stored = await book.read(lambda repos: repos.recipe_profiles.get(imported.id))
+
         expect(stored.name == FILE_NAME)
         expect([(step.params[STRENGTH], step.enabled) for step in stored.steps] == [(3, False), (1, True)])
         expect(stored.id != source.id)
+
         assert_expectations()
 
     async def test_a_file_that_needs_a_missing_processor_is_refused_and_names_every_one(
@@ -146,7 +149,7 @@ class TestImportProfile:
             steps=[Step(processor_key=FAKE_KEY), Step(processor_key=MISSING_KEY), Step(processor_key='geometry.also')],
         )
         with pytest.raises(InvalidParametersError, match=f'{MISSING_KEY}, geometry.also'):
-            await fx_kit.profiles().import_profile(book, Stage.GEOMETRY, draft)
+            await fx_kit.profiles().import_profile(book, Stage.GEOMETRY, draft, ProfileFileVersion.V3)
         assert (await fx_kit.profiles().library(book, None, EVERYTHING)).total == 0
 
     async def test_a_file_whose_steps_do_not_fit_their_processor_is_refused(
@@ -162,7 +165,9 @@ class TestImportProfile:
         actor, book_id = await fx_kit.seed_book()
         draft = ProfileDraft(name='Odd', steps=[Step(processor_key=FAKE_KEY, params={'unknown': 1})])
         with pytest.raises(InvalidParametersError):
-            await fx_kit.profiles().import_profile(fx_open_book(actor, book_id), Stage.GEOMETRY, draft)
+            await fx_kit.profiles().import_profile(
+                fx_open_book(actor, book_id), Stage.GEOMETRY, draft, ProfileFileVersion.V3
+            )
 
     async def test_a_file_of_the_wrong_stage_is_refused(self, fx_kit: ProcessingKit, fx_open_book: BookOpener) -> None:
         """Reject a file that puts a processor of the geometry stage into the cleanup stage.
@@ -175,7 +180,9 @@ class TestImportProfile:
         actor, book_id = await fx_kit.seed_book()
         draft = ProfileDraft(name='Misfiled', steps=[Step(processor_key=FAKE_KEY)])
         with pytest.raises(InvalidParametersError):
-            await fx_kit.profiles().import_profile(fx_open_book(actor, book_id), Stage.CLEANUP, draft)
+            await fx_kit.profiles().import_profile(
+                fx_open_book(actor, book_id), Stage.CLEANUP, draft, ProfileFileVersion.V3
+            )
 
     async def test_a_file_with_all_steps_off_is_refused(self, fx_kit: ProcessingKit, fx_open_book: BookOpener) -> None:
         """Reject a file none of whose steps is on, since nothing in it could run.
@@ -188,7 +195,9 @@ class TestImportProfile:
         actor, book_id = await fx_kit.seed_book()
         draft = ProfileDraft(name='Idle', steps=[Step(processor_key=FAKE_KEY, enabled=False)])
         with pytest.raises(InvalidParametersError):
-            await fx_kit.profiles().import_profile(fx_open_book(actor, book_id), Stage.GEOMETRY, draft)
+            await fx_kit.profiles().import_profile(
+                fx_open_book(actor, book_id), Stage.GEOMETRY, draft, ProfileFileVersion.V3
+            )
 
     async def test_a_file_off_a_required_place_is_refused_in_the_usual_order_only(
         self, fx_ordered_kit: ProcessingKit, fx_open_book: BookOpener
@@ -203,11 +212,14 @@ class TestImportProfile:
         actor, book_id = await fx_ordered_kit.seed_book()
         book = fx_open_book(actor, book_id)
         usual = ProfileDraft(name='Usual', steps=BROKEN_ORDER)
+
         with pytest.raises(InvalidParametersError):
-            await fx_ordered_kit.profiles().import_profile(book, Stage.GEOMETRY, usual)
+            await fx_ordered_kit.profiles().import_profile(book, Stage.GEOMETRY, usual, ProfileFileVersion.V3)
+
         free = ProfileDraft(name='Free', steps=BROKEN_ORDER, order=OrderMode.FREE)
-        imported = await fx_ordered_kit.profiles().import_profile(book, Stage.GEOMETRY, free)
+        imported = await fx_ordered_kit.profiles().import_profile(book, Stage.GEOMETRY, free, ProfileFileVersion.V3)
         stored = await book.read(lambda repos: repos.recipe_profiles.get(imported.id))
+
         assert ([step.processor_key for step in stored.steps], stored.order) == (
             [THIRD_KEY, SECOND_KEY],
             OrderMode.FREE,
