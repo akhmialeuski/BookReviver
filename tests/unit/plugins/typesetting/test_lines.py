@@ -1,6 +1,8 @@
 """Tests for PageSetter, which chooses the alignment and the size of each line of a page from its frame."""
 
 import pytest
+from attrs import evolve
+from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.text import ReadLine, ReadWord, WordDoubt
@@ -12,6 +14,8 @@ POINT: float = 1.0
 LEFT_EDGE: int = 100
 RIGHT_EDGE: int = 500
 LINE_HEIGHT: int = 20
+# Notes are printed in smaller type, so their lines are lower than those of the text
+NOTE_HEIGHT: int = 14
 # Every line is 40 points wide at one point, so a frame as wide as the block fits 10 points
 WIDTH_AT_ONE_POINT: float = 40.0
 BODY: float = 10.0
@@ -35,6 +39,17 @@ def _line(left: int, right: int, top: int, *, block: int = 0, words: int = 4) ->
     """
     read = [ReadWord(text='слово', confidence=1.0, doubt=WordDoubt.SURE) for _ in range(words)]
     return ReadLine(block=block, box=Rect(left=left, top=top, width=right - left, height=LINE_HEIGHT), words=read)
+
+
+def _note(line: ReadLine) -> ReadLine:
+    """Make a line as low as a line of notes, which are printed in smaller type.
+
+    :param line: The line.
+    :type line: ReadLine
+    :returns: The line with a lower frame.
+    :rtype: ReadLine
+    """
+    return evolve(line, box=evolve(line.box, height=NOTE_HEIGHT))
 
 
 def _setter(lines: list[ReadLine], widths: list[float] | None = None) -> PageSetter:
@@ -95,7 +110,7 @@ class TestPageSetter:
     def test_notes_caught_in_the_block_of_the_text_are_set_in_their_own_type(self) -> None:
         """Set the text of a block in the body type and the notes read into the same block no larger than they fit."""
         text = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30, 60)]
-        notes = [_line(LEFT_EDGE, 340, top) for top in (90, 120)]
+        notes = [_note(_line(LEFT_EDGE, 340, top)) for top in (90, 120)]
 
         set_lines = _setter(text + notes).set(BODY)
 
@@ -112,12 +127,24 @@ class TestPageSetter:
     def test_text_outnumbered_by_the_notes_of_its_block_keeps_the_body_type(self) -> None:
         """Set the lines of the text in the body type in a block whose notes have more lines than the text."""
         text = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30)]
-        notes = [_line(LEFT_EDGE, 340, top) for top in (60, 90, 120)]
+        notes = [_note(_line(LEFT_EDGE, 340, top)) for top in (60, 90, 120)]
 
         set_lines = _setter(text + notes).set(BODY)
 
         assert [line.size for line in set_lines.lines] == pytest.approx([BODY, BODY, 6.0, 6.0, 6.0])
         assert set_lines.loose == 0
+
+    def test_a_note_that_lacks_words_keeps_the_type_of_its_block_and_is_set_loose(self) -> None:
+        """Set a note as low as the others in their size, flush left and counted, though it fits the body type."""
+        text = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30)]
+        notes = [_note(_line(LEFT_EDGE, 340, top, block=1)) for top in (60, 90, 120, 150)]
+
+        set_lines = _setter(text + notes, [WIDTH_AT_ONE_POINT] * 5 + [23.0]).set(BODY)
+
+        expect(set_lines.lines[5].size == pytest.approx(6.0))
+        expect(set_lines.lines[5].align is LineAlign.LEFT)
+        expect(set_lines.loose == 1)
+        assert_expectations()
 
     def test_a_page_without_a_line_of_a_few_words_measures_nothing(self) -> None:
         """Measure no body type on a page whose lines have a word or two."""

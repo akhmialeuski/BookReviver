@@ -44,7 +44,7 @@ from bookreviver.plugins.kit.cv_image import (
 )
 from bookreviver.plugins.typesetting.faces import DEFAULT_TYPEFACE, FACES, Typeface
 from bookreviver.plugins.typesetting.lines import PageSetter
-from bookreviver.plugins.typesetting.page_book import TYPE_SIZE, TypesetBook
+from bookreviver.plugins.typesetting.page_book import MAX_TYPE_SIZE, TYPE_SIZE, TypesetBook
 from bookreviver.plugins.typesetting.pictures import cut, leftover_regions
 from bookreviver.plugins.typesetting.spelling import DEFAULT_SPELLING, Spelling, spelled
 from bookreviver.plugins.typesetting.typst_page import PDF_FORMAT, PNG_FORMAT, TypstPage
@@ -61,9 +61,8 @@ if TYPE_CHECKING:
 KEY: str = 'typesetting.page'
 NO_IMAGE: str = '{key} needs the image of the page.'
 NO_TEXT: str = 'The page has no text to set. Run the Recognition stage on it first.'
-# The size the book leaves to the median of its pages, and the largest size of the body type a step may be given
+# The size the book leaves to the median of its pages
 BOOK_TYPE_SIZE: float = 0.0
-MAX_TYPE_SIZE: float = 72.0
 # The body type of a page without a line of a few words in a book that has not measured one either, in points
 FALLBACK_BODY_SIZE: float = 10.0
 # The resolution of a page that records none, which only sets the size of its paper
@@ -187,12 +186,14 @@ class PageTypesetting:
         scale = step_input.scale
         read = PageText.from_data(json.loads(text.read_text(encoding='utf-8')))
         self.lines = [evolve(line, box=line.box.scaled(scale)) for line in read.lines]
+
         self.image = read_samples(image)
         self.gray = (
             np.asarray(cv2.cvtColor(self.image, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
             if self.image.ndim == COLOR_PLANES
             else self.image
         )
+
         self.dpi = (physical_dpi(step_input.input_data.get(VersionData.DPI)) or ASSUMED_DPI) * scale
         self.typst = TypstPage(step_input.workdir)
 
@@ -205,17 +206,21 @@ class PageTypesetting:
         """
         facts = self.step_input.input_data
         setting, set_lines, measured = self._set()
+
         names = [PICTURE_FILE.format(index=index) for index in range(len(setting.pictures))]
         image_path = self.step_input.workdir / IMAGE_FILE
         made = self._drawn(setting, names, image_path)
         document, setting_path = self._kept(setting, names)
+
         mode = color_mode_of(made, {})
         data = image_data(made, facts, mode)
         data.update(source_size_data(made, self.step_input.scale))
+
         data[VersionData.BODY_SIZE] = setting.body_size
         data[VersionData.MEASURED_BODY_SIZE] = measured or 0.0
         data[VersionData.SET_LINES] = len(setting.lines)
         data[VersionData.KEPT_REGIONS] = len(setting.pictures)
+
         review = settle_review(data, ReviewReason.LOOSE_LINES if set_lines.loose else None, facts)
         return StepOutput(
             image=image_path, color_mode=mode, data=data, review=review, setting=setting_path, document=document
@@ -238,10 +243,12 @@ class PageTypesetting:
             widths=self.typst.widths(face.family, [line.text for line in self.lines]),
             points_per_pixel=POINTS_PER_INCH / self.dpi,
         )
+
         measured = setter.body_size()
         body = TypesetPage.body(measured, self.params.type_size)
         set_lines = setter.set(body)
         texts = [line.text for line in spelled(self.lines, self.params.spelling)]
+
         height, width = self.gray.shape[:2]
         setting = PageSetting(
             width_px=width,
@@ -253,6 +260,7 @@ class PageTypesetting:
             lines=tuple(evolve(line, text=text) for line, text in zip(set_lines.lines, texts, strict=True)),
             pictures=tuple(self._pictures()),
         )
+
         return setting, set_lines, measured
 
     def _kept(self, setting: PageSetting, pictures: list[str]) -> tuple[Path | None, Path | None]:
@@ -303,10 +311,12 @@ class PageTypesetting:
         """
         path.write_bytes(self.typst.render(setting, pictures, image_format=PNG_FORMAT, ppi=setting.dpi))
         drawn = read_samples(path)
+
         if self.image.ndim != COLOR_PLANES and drawn.ndim == COLOR_PLANES:
             drawn = np.asarray(cv2.cvtColor(drawn, cv2.COLOR_BGR2GRAY), dtype=np.uint8)
         size = (setting.width_px, setting.height_px)
         if drawn.shape[:2] != size[::-1]:
             drawn = np.asarray(cv2.resize(drawn, size, interpolation=cv2.INTER_AREA), dtype=np.uint8)
+
         write_png(drawn, path, facts=self.step_input.input_data)
         return drawn

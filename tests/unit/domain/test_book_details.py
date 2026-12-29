@@ -106,6 +106,51 @@ class TestPrimaryAuthor:
         assert BookDetails(title=TITLE, contributors=contributors).primary_author == expected
 
 
+class TestAuthors:
+    """Tests for BookDetails.authors."""
+
+    @pytest.mark.parametrize(
+        ('contributors', 'expected'),
+        [
+            ((), ()),
+            ((EDITOR, ENGRAVER), ()),
+            ((EDITOR, AUTHOR, ENGRAVER), (AUTHOR.name,)),
+            ((AUTHOR, EDITOR, Contributor(name='Second', role=ContributorRole.AUTHOR)), (AUTHOR.name, 'Second')),
+        ],
+        ids=['none', 'no-author', 'author-among-others', 'two-authors-in-order'],
+    )
+    def test_are_the_authors_in_title_page_order(
+        self, contributors: tuple[Contributor, ...], expected: tuple[str, ...]
+    ) -> None:
+        """Verify only the authors are named, in the order of the title page, which every binder writes.
+
+        :param contributors: Contributors of the description, in title page order.
+        :type contributors: tuple[Contributor, ...]
+        :param expected: Names of the authors.
+        :type expected: tuple[str, ...]
+        """
+        assert BookDetails(title=TITLE, contributors=contributors).authors == expected
+
+
+class TestLanguageTag:
+    """Tests for BookDetails.language_tag."""
+
+    @pytest.mark.parametrize(
+        ('languages', 'expected'),
+        [((), ''), (('rus',), 'ru'), (('bel', 'rus'), 'be')],
+        ids=['none', 'one', 'first-of-two'],
+    )
+    def test_is_the_tag_of_the_first_language(self, languages: tuple[str, ...], expected: str) -> None:
+        """Verify the tag of the first language is given, or an empty string when the description names none.
+
+        :param languages: ISO 639-3 codes of the languages of the text.
+        :type languages: tuple[str, ...]
+        :param expected: The tag every binder writes.
+        :type expected: str
+        """
+        assert BookDetails(title=TITLE, languages=languages).language_tag == expected
+
+
 class TestFillFrom:
     """Tests for BookDetails.fill_from()."""
 

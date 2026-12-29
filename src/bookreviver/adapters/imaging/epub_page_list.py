@@ -145,9 +145,11 @@ class EpubPageList(PageLabelWriter):
         if body is None:
             err_msg = f'{name} has no body to hold a page list.'
             raise ValueError(err_msg)
+
         for nav in body.findall(_xhtml(NAV_ELEMENT)):
             if PAGE_LIST_TYPE in nav.get(f'{{{EPUB_NAMESPACE}}}type', '').split():
                 body.remove(nav)
+
         if printed:
             attributes = {f'{{{EPUB_NAMESPACE}}}type': PAGE_LIST_TYPE, HIDDEN_ATTRIBUTE: HIDDEN_ATTRIBUTE}
             nav = ET.SubElement(body, _xhtml(NAV_ELEMENT), attributes)
@@ -156,6 +158,7 @@ class EpubPageList(PageLabelWriter):
                 item = ET.SubElement(items, _xhtml('li'))
                 link = ET.SubElement(item, _xhtml('a'), {'href': self._href_template.format(position=number.index + 1)})
                 link.text = number.label
+
         written = io.BytesIO()
         ET.ElementTree(root).write(written, encoding='utf-8', xml_declaration=True)
         return written.getvalue()

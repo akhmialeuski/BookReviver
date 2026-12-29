@@ -41,7 +41,7 @@ def leftover_regions(gray: Samples, lines: Sequence[Rect]) -> list[Rect]:
     :rtype: list[Rect]
     """
     line_height = float(np.median([line.height for line in lines])) if lines else FALLBACK_LINE_SHARE * gray.shape[0]
-    ink = _ink_outside(gray, lines, LINE_MARGIN * line_height)
+    ink = _ink_outside(gray, with_margin(lines))
     if not ink.any():
         return []
 
@@ -57,34 +57,50 @@ def leftover_regions(gray: Samples, lines: Sequence[Rect]) -> list[Rect]:
     return sorted(regions, key=lambda region: (region.top, region.left))
 
 
-def _ink_outside(gray: Samples, lines: Sequence[Rect], margin: float) -> Samples:
+def with_margin(lines: Sequence[Rect]) -> list[Rect]:
+    """Grow the frames of the lines by the margin that holds their accents and descenders.
+
+    A line is taken out of the ink of the page and out of a piece cut from it with the same frame, so ink the regions
+    leave beside a line is never kept in a picture.
+
+    :param lines: The frames of the lines that were read.
+    :type lines: Sequence[Rect]
+    :returns: The frames grown by a share of the median height of the lines on every side.
+    :rtype: list[Rect]
+    """
+    margin = LINE_MARGIN * float(np.median([line.height for line in lines])) if lines else 0.0
+    return [
+        Rect(
+            left=line.left - margin,
+            top=line.top - margin,
+            width=line.width + 2 * margin,
+            height=line.height + 2 * margin,
+        )
+        for line in lines
+    ]
+
+
+def _ink_outside(gray: Samples, lines: Sequence[Rect]) -> Samples:
     """Take the ink of a page, which is darker than the threshold of Otsu, with its lines taken out.
 
     :param gray: The page in gray samples.
     :type gray: Samples
-    :param lines: The frames of the lines that were read.
+    :param lines: The frames of the lines that were read, grown by their margin.
     :type lines: Sequence[Rect]
-    :param margin: The margin each line is taken out with, in pixels.
-    :type margin: float
     :returns: 1 where the page has ink outside its lines, else 0.
     :rtype: Samples
     """
     height, width = gray.shape[:2]
     ink = np.asarray(gray <= OtsuSplit.of(gray).threshold, dtype=np.uint8)
     for line in lines:
-        grown = Rect(
-            left=line.left - margin,
-            top=line.top - margin,
-            width=line.width + 2 * margin,
-            height=line.height + 2 * margin,
-        )
-        left, top, right, bottom = grown.pixel_bounds(width, height)
+        left, top, right, bottom = line.pixel_bounds(width, height)
         ink[top:bottom, left:right] = 0
+
     return ink
 
 
 def cut(image: Samples, region: Rect, lines: Sequence[Rect]) -> Samples:
-    """Cut a region out of the page, with the lines that cross it painted white.
+    """Cut a region out of the page, with the lines that cross it painted white with their margin.
 
     :param image: The page as it was read, gray or in colour.
     :type image: Samples
@@ -98,9 +114,10 @@ def cut(image: Samples, region: Rect, lines: Sequence[Rect]) -> Samples:
     height, width = image.shape[:2]
     left, top, right, bottom = region.pixel_bounds(width, height)
     piece = np.array(image[top:bottom, left:right])
-    for line in lines:
+    for line in with_margin(lines):
         if line.intersects(region):
             line_left, line_top, line_right, line_bottom = line.pixel_bounds(width, height)
             rows = slice(max(line_top - top, 0), max(line_bottom - top, 0))
             piece[rows, max(line_left - left, 0) : max(line_right - left, 0)] = WHITE
+
     return piece

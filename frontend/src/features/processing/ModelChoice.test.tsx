@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JobSchema, ModelChoiceSchema } from '@/api';
 import { processing, processor } from '@/features/processing/fixtures';
 import { ModelChoice } from '@/features/processing/ModelChoice';
+import { NO_SERVER_POLL_MS } from '@/features/processing/queries';
 import type { StepDraft } from '@/features/processing/recipe';
 
 /**
@@ -24,13 +25,14 @@ import type { StepDraft } from '@/features/processing/recipe';
  * the settings route and nothing else.
  */
 
-const sdk = vi.hoisted(() => ({ models: vi.fn(), install: vi.fn(), job: vi.fn() }));
+const sdk = vi.hoisted(() => ({ models: vi.fn(), install: vi.fn(), job: vi.fn(), jobs: vi.fn() }));
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
   listModelsApiV1ProcessorsKeyModelsGet: sdk.models,
   installStepModelApiV1BooksBookIdStepsStepIdModelInstallationPost: sdk.install,
   readJobApiV1BooksBookIdJobsJobIdGet: sdk.job,
+  listBookJobsApiV1BooksBookIdJobsGet: sdk.jobs,
 }));
 
 const BUTTON = '[data-testid="model-install"]';
@@ -60,6 +62,10 @@ function job(state: JobSchema['state'], fraction: number, error = ''): JobSchema
     started_at: null,
     finished_at: null,
   };
+}
+
+function listOf(items: JobSchema[]) {
+  return { items, total: items.length, page: 1, size: 20, pages: 1 };
 }
 
 describe('ModelChoice', () => {
@@ -103,9 +109,13 @@ describe('ModelChoice', () => {
     sdk.models.mockReset();
     sdk.install.mockReset();
     sdk.job.mockReset();
+    sdk.jobs.mockReset();
+
     sdk.models.mockResolvedValue({ data: MODELS });
     sdk.install.mockResolvedValue({ data: job('queued', 0) });
     sdk.job.mockResolvedValue({ data: job('running', 0.4) });
+    sdk.jobs.mockResolvedValue({ data: listOf([]) });
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -116,6 +126,7 @@ describe('ModelChoice', () => {
     act(() => root.unmount());
     container.remove();
     client.clear();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -125,6 +136,7 @@ describe('ModelChoice', () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(4));
     expect(sdk.models.mock.calls[0]?.[0]).toMatchObject({ path: { key: 'reader.key' } });
     expect(rows().map((row) => row.dataset.chosen)).toEqual(['true', 'false', 'false', 'false']);
+
     expect(container.textContent).toContain('Not installed');
     expect(container.textContent).toContain('Ready');
     expect(container.textContent).toContain('Needs the key of its provider');
@@ -203,5 +215,30 @@ describe('ModelChoice', () => {
 
     await vi.waitFor(() => expect(button()?.disabled).toBe(true));
     expect(container.textContent).toContain('Save the recipe before installing the model.');
+  });
+
+  it('shows an install the book is running when the panel is drawn anew, and offers no second one', async () => {
+    sdk.jobs.mockResolvedValue({ data: listOf([job('running', 0.6)]) });
+
+    render({ language: 'old' });
+
+    await vi.waitFor(() => expect(button()?.textContent).toContain('Installing… 60%'));
+    expect(button()?.disabled).toBe(true);
+  });
+
+  it('asks for the models again while the server of a model does not answer, and stops once it does', async () => {
+    const local = { name: 'near', title: 'Local reader' };
+    const away: ModelChoiceSchema[] = [{ ...local, state: 'no-server', installable: false }];
+    const started: ModelChoiceSchema[] = [{ ...local, state: 'missing', installable: true }];
+    sdk.models.mockResolvedValueOnce({ data: away }).mockResolvedValue({ data: started });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    render({ language: 'near' });
+    await vi.waitFor(() => expect(rows()[0]?.dataset.state).toBe('no-server'));
+    await act(async () => vi.advanceTimersByTimeAsync(NO_SERVER_POLL_MS));
+    await vi.waitFor(() => expect(rows()[0]?.dataset.state).toBe('missing'));
+    await act(async () => vi.advanceTimersByTimeAsync(NO_SERVER_POLL_MS * 2));
+
+    expect(sdk.models).toHaveBeenCalledTimes(2);
   });
 });
