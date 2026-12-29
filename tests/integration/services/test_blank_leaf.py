@@ -156,7 +156,7 @@ class LeafDesk:
     def service(self, *, renditions: RenditionWriter | None = None) -> PageService:
         """Build the page service for one request or job.
 
-        :param renditions: Writer of the files of a version, or None for the one that copies the image.
+        :param renditions: Writer of the files of a version, or None for the libvips writer.
         :type renditions: RenditionWriter | None
         :returns: A service over a new catalogue database.
         :rtype: PageService
