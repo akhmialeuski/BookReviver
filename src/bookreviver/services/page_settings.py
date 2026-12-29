@@ -7,7 +7,7 @@ before the recipe, so a field changed in the recipe reaches every page that has 
 
 The values of pages are kept in the ``PageStepState`` of each page, and the values of the odd pages, the even pages and
 a group once for the step, as ``StepValues``, so a page added later, or moved to another place of the book, takes them
-without being touched. ``StepValueLayers`` decides the order, here and in a run alike.
+without being touched. ``PageLayers`` lays them over the recipe, here, in a run and in the listing alike.
 
 A value is checked as a field of the parameters of the processor of the step, together with the other fields the step
 runs with on each page it reaches, so a field the processor does not have, or a value out of its range, is refused
@@ -31,7 +31,6 @@ from bookreviver.domain.pages import PageOrigin
 from bookreviver.domain.step_values import (
     NOT_A_PART,
     PageStepSettings,
-    StepValueLayers,
     StepValues,
     StepValuesKey,
     ValueScope,
@@ -65,10 +64,12 @@ class _Scene:
     :ivar pages: The pages the change reaches, which are processed by the step, in book order.
     :ivar holder: The values of the part of the pages the target names, which are empty for a part that has none, and
                   None for a target of pages.
-    :ivar positions: The place in the book, counted from 1, of each page that has one counted. Nothing reads them while
-                     no part of the pages has a value for the step and the target is pages, so none are counted then.
+    :ivar positions: The place in the book, counted from 1, of every page, for a target of a part, which reads them
+                     all to find the pages it covers. It is empty for a target of pages, whose layers count the place
+                     of a page only when a part of the pages has a value for the step.
     :ivar parts: The values of the odd pages, the even pages and the groups for the step, as they are stored.
     :ivar states: The state of the step on each of the pages that has one.
+    :ivar repos: Repositories of the transaction of the change, which the layers of a page read its place through.
     """
 
     field: ValueField
@@ -80,6 +81,7 @@ class _Scene:
     positions: Mapping[PageId, int]
     parts: Sequence[StepValues]
     states: Mapping[PageId, PageStepState]
+    repos: BookRepositories
 
     @classmethod
     def load(cls, repos: BookRepositories, field: ValueField, moment: datetime) -> Self:
@@ -111,7 +113,7 @@ class _Scene:
         if target.scope is ValueScope.PAGES:
             holder = None
             named = repos.pages.list_by_ids(target.page_ids)
-            positions = {page.id: repos.pages.count_before(page) + 1 for page in named} if parts else {}
+            positions = {}
         else:
             holder = repos.step_values.find(StepValuesKey(step_id, target.scope, target.group_label)) or StepValues(
                 stage=stage,
@@ -145,6 +147,7 @@ class _Scene:
             positions=positions,
             parts=parts,
             states={state.page_id: state for state in states},
+            repos=repos,
         )
 
     def own(self, page: Page) -> MetadataMap:
@@ -198,11 +201,14 @@ class _Scene:
         :returns: The parameters of the step on the page.
         :rtype: dict[str, Any]
         """
-        return StepValueLayers(self.parts if parts is None else parts).lay_over(
+        layers = PageLayers(
+            page, parts=list(self.parts if parts is None else parts), position=self.positions.get(page.id)
+        )
+        return layers.lay(
+            self.repos,
+            self.field.step_id,
             self.steps[page.recipe_kind].params,
-            group_label=page.group_label,
-            position=self.positions.get(page.id, 0),
-            own=self.own(page) if own is None else own,
+            self.own(page) if own is None else own,
         )
 
 
