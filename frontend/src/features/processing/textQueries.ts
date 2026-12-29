@@ -32,6 +32,10 @@ export interface InputText {
   /** The version the step read, or undefined while it is read or when the step read none. */
   version: PageVersionSchema | undefined;
   text: UseQueryResult<PageText>;
+  /** Whether the version or its text could not be read. */
+  failed: boolean;
+  /** Whether there is no text to read: the step has not run on the page, or the version it read holds no text. */
+  missing: boolean;
 }
 
 /**
@@ -50,5 +54,11 @@ export function useInputText(bookId: string, made: PageVersionSchema | null): In
     staleTime: Number.POSITIVE_INFINITY,
   });
   const text = usePageText(input.data?.text ?? null);
-  return { version: input.data, text };
+
+  return {
+    version: input.data,
+    text,
+    failed: input.isError || text.isError,
+    missing: inputId === null || input.data?.text === null,
+  };
 }

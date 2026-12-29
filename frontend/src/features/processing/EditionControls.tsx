@@ -20,8 +20,9 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  *
  * A page not set yet, or whose setting is out of date, is bound as an empty page, so part of the book can be looked at,
  * and the details say how many pages were set. The server refuses to bind until one page is set, and the reason is
- * shown under the buttons. An edition bound before a page was set again or left out stays downloadable and says it is
- * behind. The buttons wait while a binding is queued or running, and the list follows the end of the job through the
+ * shown under the buttons, as is the reason the editions could not be read, so a failed read never looks like a book
+ * never bound. An edition bound before its pages, the description of the book or its numbering changed stays
+ * downloadable and says it is behind. The buttons wait while a binding is queued or running, and the list follows the end of the job through the
  * change of the book it makes.
  */
 
@@ -32,6 +33,7 @@ export function EditionControls({ bookId }: { bookId: string }): React.JSX.Eleme
   const bind = useBindEdition(bookId);
   const activeJobs = useActiveJobs(bookId);
   const busy = bind.isPending || isBinding(activeJobs.data);
+  const failure = editions.isError ? editions.error : bind.error;
 
   return (
     <section
@@ -45,6 +47,7 @@ export function EditionControls({ bookId }: { bookId: string }): React.JSX.Eleme
         {EDITION_FORMATS.map((format) => {
           const name = labels.formats[format];
           const edition = editionOf(editions.data, format);
+
           return (
             <div key={format} className="grid gap-1" data-testid={`edition-${format}`}>
               <div className="flex flex-wrap items-center gap-2">
@@ -101,7 +104,7 @@ export function EditionControls({ bookId }: { bookId: string }): React.JSX.Eleme
           );
         })}
       </div>
-      {bind.error === null ? null : <ErrorAlert message={describeError(bind.error)} />}
+      {failure === null ? null : <ErrorAlert message={describeError(failure)} />}
     </section>
   );
 }

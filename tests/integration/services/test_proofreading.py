@@ -147,6 +147,7 @@ def fx_proof_kit(fx_database: SqlDatabase, fx_open_book: BookOpener) -> Processi
     FakeSetter.given.clear()
     FakeReader.read = READ
     SuggestingStep.asked = 0
+
     processors = [
         SplitNone(),
         FakeProcessor(),
@@ -156,6 +157,7 @@ def fx_proof_kit(fx_database: SqlDatabase, fx_open_book: BookOpener) -> Processi
         LineCorrections(),
         FakeSetter(),
     ]
+
     return ProcessingKit(fx_database, fx_open_book, processors=processors, defaults=PROOF_DEFAULTS)
 
 

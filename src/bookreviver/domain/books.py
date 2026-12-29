@@ -10,6 +10,7 @@ from attrs import evolve, field, fields_dict, frozen, validators
 from bookreviver.domain.errors import InvalidIdentifierError
 from bookreviver.domain.images import ImagePolicy
 from bookreviver.domain.labels import LabeledStrEnum
+from bookreviver.domain.languages import language_tag as tag_of_language
 from bookreviver.domain.stages import StageOrder
 
 if TYPE_CHECKING:
@@ -357,6 +358,16 @@ class BookDetails:
             if person.role is ContributorRole.AUTHOR:
                 return person.name
         return self.contributors[0].name if self.contributors else ''
+
+    @property
+    def authors(self) -> tuple[str, ...]:
+        """The names of the authors, in the order of the title page."""
+        return tuple(person.name for person in self.contributors if person.role is ContributorRole.AUTHOR)
+
+    @property
+    def language_tag(self) -> str:
+        """The tag of the first language of the text, or an empty string when the description names none."""
+        return tag_of_language(self.languages[0]) if self.languages else ''
 
 
 @frozen(kw_only=True)

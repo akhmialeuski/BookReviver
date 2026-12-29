@@ -13,9 +13,9 @@ from bookreviver.domain.processors import ProcessorSpec, VersionOutput, WorkerPo
 from bookreviver.domain.recognition import CloudModel
 from bookreviver.domain.stages import Stage
 from bookreviver.plugins.kit.base import labelled
+from bookreviver.plugins.kit.blocks import BLOCK_MEDIA_TYPE
 from bookreviver.plugins.kit.cloud import CloudModels
 from bookreviver.plugins.recognition.vision import (
-    BLOCK_MEDIA_TYPE,
     TRANSCRIPTION_PROMPT,
     Transcript,
     VisionParams,

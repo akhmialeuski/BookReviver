@@ -23,6 +23,15 @@ if TYPE_CHECKING:
 
 # The sign that breaks a word at the end of a line
 HYPHEN: str = '-'
+HARD_SIGN: str = '\N{CYRILLIC SMALL LETTER HARD SIGN}'
+# The vowels a hard sign divides a word before; before any other letter it ends the first word of a compound
+DIVIDED_VOWELS: frozenset[str] = frozenset(
+    '\N{CYRILLIC SMALL LETTER IE}\N{CYRILLIC SMALL LETTER IO}\N{CYRILLIC SMALL LETTER YU}'
+    '\N{CYRILLIC SMALL LETTER YA}\N{CYRILLIC SMALL LETTER YAT}\N{CYRILLIC SMALL LETTER I}'
+    '\N{CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I}'
+)
+# The fewest letters of a word the library spells: it drops a lone hard sign and writes a lone old i in Latin
+LEAST_SPELT_LETTERS: int = 2
 # The letters the reform took out of the alphabet, by the letter that took the place of each
 RETIRED_LETTERS: dict[int, int] = str.maketrans('ІіѢѣѲѳѴѵ', 'ИиЕеФфИи')
 
@@ -43,7 +52,9 @@ class ModernSpeller:
         A line that ends in a word broken with a hyphen goes on in the first word of the next line, and the rules of the
         reform turn on the whole word, as ``без-`` and ``смертіе`` spell ``бес-`` and ``смертие``. The whole word is
         spelt and broken again where the modern spelling of its second part begins, or in the same share of its letters
-        when the second part is spelt otherwise within the word.
+        when the second part is spelt otherwise within the word. A hard sign that ends the first part divides a word
+        only before the vowels it divides, so before any other letter the line ends the first word of a compound, as in
+        ``какъ-то``, and each part is spelt on its own.
 
         :param lines: The lines as read.
         :type lines: Sequence[ReadLine]
@@ -51,18 +62,25 @@ class ModernSpeller:
         :rtype: list[ReadLine]
         """
         texts = [[self.word(word.text) for word in line.words] for line in lines]
+
         for index, (line, following) in enumerate(itertools.pairwise(lines)):
             if not line.words or not following.words:
                 continue
             head, tail = line.words[-1].text, following.words[0].text
             if not head.endswith(HYPHEN) or len(head) == len(HYPHEN):
                 continue
+
             stem = head.removesuffix(HYPHEN)
+            if stem.lower().endswith(HARD_SIGN) and tail[:1].lower() not in DIVIDED_VOWELS:
+                continue
+
             whole, second = self.word(stem + tail), self.word(tail)
             cut = (
                 len(whole) - len(second) if whole.endswith(second) else round(len(whole) * len(stem) / len(stem + tail))
             )
+
             texts[index][-1], texts[index + 1][0] = whole[:cut] + HYPHEN, whole[cut:]
+
         return [
             evolve(line, words=[evolve(word, text=text) for word, text in zip(line.words, spelt, strict=True)])
             for line, spelt in zip(lines, texts, strict=True)
@@ -81,14 +99,20 @@ class ModernSpeller:
         """
         if text in self.known:
             return self.known[text]
+
+        letters = [letter for letter in text if letter.isalpha()]
+        if len(letters) < LEAST_SPELT_LETTERS:
+            return text.translate(RETIRED_LETTERS)
+
         modern = Processor.process_text(text, show=False, delimiters=False, check_brackets=False)[0]
         modern = modern.translate(RETIRED_LETTERS)
-        letters = [letter for letter in text if letter.isalpha()]
+
         if len(letters) > 1 and all(letter.isupper() for letter in letters):
             modern = modern.upper()
         elif letters and letters[0].isupper():
             first = next((index for index, letter in enumerate(modern) if letter.isalpha()), None)
             if first is not None:
                 modern = modern[:first] + modern[first].upper() + modern[first + 1 :]
+
         self.known[text] = modern
         return modern

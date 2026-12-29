@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast, override
 import httpx
 import pytest
 from delayed_assert import assert_expectations, expect
+from ollama import Client as OllamaClient
 from ollama import ResponseError
 from PIL import Image
 from pydantic_ai.exceptions import ModelHTTPError
@@ -24,8 +25,10 @@ from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ModelProvider, ModelState
 from bookreviver.domain.provider_keys import ProviderKeys
 from bookreviver.domain.recognition import CloudModel, LocalModel, TextLanguage
+from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit.cloud import PROVIDER_RETRIES
 from bookreviver.plugins.kit.numbers import NumberReader
 from bookreviver.plugins.recognition.cloud import CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
@@ -43,12 +46,15 @@ if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
     from pydantic_ai.models import Model
     from pydantic_ai.models.function import AgentInfo
+    from pydantic_ai.settings import ModelSettings
 
     from bookreviver.plugins.recognition.reading import TextReader
 
 pytestmark = pytest.mark.skipif(not PRE_REFORM_MODEL.is_file(), reason=PRE_REFORM_MISSING)
 
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
+# A page photographed on the binding, whose curved lines Tesseract reads with much less confidence
+SCAN_ON_BINDING: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
 # The size of the reference page, whose type is small enough that Tesseract reads it enlarged
 PAGE_WIDTH: int = 634
 PAGE_HEIGHT: int = 1000
@@ -78,12 +84,12 @@ LAID_OUT: dict[str, object] = {
     ]
 }
 # The head of a page of an old book scanned at 200 dpi: its number, 29 between two dashes, and the first lines of its
-# text, with the blocks Layout gives it. The frame of the number is the frame of its glyphs, as Layout names it, and the
-# frame of the number with its dashes is far wider than the glyphs of the number, so the number reader reads none in it.
+# text, with the blocks Layout gives it. The frame of the number is the frame of its glyphs, as Layout names it, and a
+# frame Layout could draw round the dash before the number alone holds no digit, so the number reader reads none in it.
 PAGE_HEAD: Path = SCANS_DIR / 'galileo_page_head.png'
 HEAD_DPI: int = 200
 HEAD_NUMBER: Rect = Rect(left=584, top=67, width=32, height=27)
-DASHED_NUMBER: Rect = Rect(left=520, top=58, width=160, height=45)
+DASH_ALONE: Rect = Rect(left=520, top=58, width=60, height=45)
 HEAD_TEXT: Rect = Rect(left=170, top=125, width=880, height=205)
 PRINTED_NUMBER: str = '29'
 # A test that reads a page number needs the trained data the number reader reads with
@@ -211,6 +217,44 @@ class RefusingCloud(CloudReading):
         return FunctionModel(refuse)
 
 
+class SettingsCloud(CloudReading):
+    """The cloud reader with a model that answers in the process and keeps the settings each request was sent with.
+
+    :ivar settings_seen: The settings of the model of every request.
+    """
+
+    def __init__(self) -> None:
+        """Start with no request seen."""
+        super().__init__()
+        self.settings_seen: list[ModelSettings | None] = []
+
+    @override
+    def _model(self, choice: CloudModel, keys: ProviderKeys) -> Model:
+        """Give a model that keeps the settings of a request and answers it.
+
+        :param choice: The model the parameters choose.
+        :type choice: CloudModel
+        :param keys: The keys of the providers, which the model needs none of.
+        :type keys: ProviderKeys
+        :returns: The model.
+        :rtype: Model
+        """
+        return FunctionModel(self._answer)
+
+    def _answer(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        """Keep the settings of the request and answer it.
+
+        :param messages: The request.
+        :type messages: list[ModelMessage]
+        :param info: What pydantic-ai tells of the agent, with the settings of the model.
+        :type info: AgentInfo
+        :returns: The answer.
+        :rtype: ModelResponse
+        """
+        self.settings_seen.append(info.model_settings)
+        return answer(messages, info)
+
+
 class MemoryLocal(LocalReading):
     """The local reader over a client of Ollama that answers from memory.
 
@@ -238,6 +282,44 @@ class MemoryLocal(LocalReading):
         return cast('Client', self.server)
 
 
+class TransportLocal(LocalReading):
+    """The local reader over the real client of Ollama, whose every request fails in the transport with one error.
+
+    :ivar failure: The error of the transport every request raises.
+    """
+
+    def __init__(self, failure: type[httpx.TransportError]) -> None:
+        """Keep the error.
+
+        :param failure: The error of the transport every request raises.
+        :type failure: type[httpx.TransportError]
+        """
+        super().__init__()
+        self.failure = failure
+
+    @override
+    def _client(self, seconds: float) -> Client:
+        """Give the client of Ollama over a transport that fails every request.
+
+        :param seconds: How long the server may take, which a failing transport never waits for.
+        :type seconds: float
+        :returns: The client.
+        :rtype: Client
+        """
+        return OllamaClient(host=LOCAL_MODELS_URL, transport=httpx.MockTransport(self._fail))
+
+    def _fail(self, request: httpx.Request) -> httpx.Response:
+        """Fail a request as the transport does when the server is away or drops the connection.
+
+        :param request: The request.
+        :type request: httpx.Request
+        :returns: Never.
+        :rtype: httpx.Response
+        :raises httpx.TransportError: Always.
+        """
+        raise self.failure(TIMED_OUT, request=request)
+
+
 class TestTesseractReading:
     """Tests for TesseractReading.run."""
 
@@ -252,11 +334,13 @@ class TestTesseractReading:
         text = text_of(output.text)
         words = text.text.split()
         tops = [line.box.top for line in text.lines if line.block == text.lines[1].block]
+
         expect(output.image == CLEAN_PAGE)
         expect(all(word in words or f'{word}.' in words or f'{word},' in words for word in PRE_REFORM_WORDS))
         expect(all(line.box.left >= 0 and line.box.left + line.box.width <= PAGE_WIDTH for line in text.lines))
         expect(all(line.box.top >= 0 and line.box.top + line.box.height <= PAGE_HEIGHT for line in text.lines))
         expect(tops == sorted(tops))
+
         expect(output.data[VersionData.READ_LINES] == len(text.lines))
         expect(output.data[VersionData.LIKELY_WRONG_WORDS] == text.count(WordDoubt.LIKELY_WRONG))
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == PAGE_WIDTH)
@@ -307,12 +391,35 @@ class TestTesseractReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(DASHED_NUMBER))
+        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(DASH_ALONE))
 
         lines = text_of(output.text).lines
         expect(bool(lines))
         expect([line for line in lines if line.box.top < HEAD_TEXT.top] == [])
         assert_expectations()
+
+    @pytest.mark.parametrize(
+        ('scan', 'review'),
+        [
+            pytest.param(CLEAN_PAGE, None, id='clean'),
+            pytest.param(SCAN_ON_BINDING, ReviewReason.LOW_CONFIDENCE, id='on-the-binding'),
+        ],
+    )
+    def test_only_a_page_read_worse_than_usual_is_sent_to_review(
+        self, scan: Path, review: ReviewReason | None, tmp_path: Path
+    ) -> None:
+        """Verify the share of likely wrong words that marks a page stands above what Tesseract gives a clean page.
+
+        :param scan: The page read.
+        :type scan: Path
+        :param review: The review the page is expected to get.
+        :type review: ReviewReason | None
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        output = run_on(configured(TesseractReading()), scan, tmp_path)
+
+        assert output.review == review
 
     def test_the_trained_data_of_each_language_is_listed_as_ready(self) -> None:
         """Verify every language is a model of the step, ready once its files are in the models directory."""
@@ -404,6 +511,19 @@ class TestCloudReading:
         )
 
         assert text_of(output.text).text.split() == ANSWER.split()
+
+    def test_every_request_asks_the_client_of_the_provider_to_retry_a_throttled_one(self, tmp_path: Path) -> None:
+        """Verify the step sets the retries of the client, which the client of Google leaves at none by itself.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        reader = configured(SettingsCloud())
+
+        run_on(reader, CLEAN_PAGE, tmp_path, keys=keys_of(ModelProvider.GOOGLE))
+
+        assert reader.settings_seen
+        assert {(seen or {}).get('max_retries') for seen in reader.settings_seen} == {PROVIDER_RETRIES}
 
     def test_a_provider_without_a_key_points_to_the_settings_of_the_account(self, tmp_path: Path) -> None:
         """Verify a step refuses before it asks anything when the account saved no key of the provider.
@@ -541,11 +661,28 @@ class TestLocalReading:
             run_on(reader, CLEAN_PAGE, tmp_path)
         assert_expectations()
 
-    def test_a_server_that_does_not_answer_marks_every_model(self) -> None:
-        """Verify the list says the server does not answer, and an install fails with the address to check."""
-        reader = configured(MemoryLocal(MemoryOllama(set(), answering=False)))
+    @pytest.mark.parametrize(
+        'failure',
+        [
+            pytest.param(httpx.ConnectError, id='no-server'),
+            pytest.param(httpx.RemoteProtocolError, id='connection-dropped'),
+        ],
+    )
+    def test_the_real_client_failing_in_the_transport_marks_every_model_and_names_the_server(
+        self, failure: type[httpx.TransportError], tmp_path: Path
+    ) -> None:
+        """Verify an error of the transport, which the client of Ollama passes on as it is, is told as a server away.
+
+        :param failure: The error of the transport every request raises.
+        :type failure: type[httpx.TransportError]
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        reader = configured(TransportLocal(failure))
 
         expect({model.state for model in reader.models(frozenset())} == {ModelState.NO_SERVER})
         with pytest.raises(ConflictError, match=re.escape(LOCAL_MODELS_URL)):
             reader.install_model(LocalModel.DEEPSEEK_OCR, lambda _done, _total: None)
+        with pytest.raises(ConflictError, match=re.escape(LOCAL_MODELS_URL)):
+            run_on(reader, CLEAN_PAGE, tmp_path)
         assert_expectations()

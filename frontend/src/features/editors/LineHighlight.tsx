@@ -61,7 +61,9 @@ export function LineHighlight({
         onSelect(index);
       }
     };
+
     viewer.addHandler('canvas-click', clicked);
+
     return () => {
       if (!viewer.isDestroyed()) {
         viewer.removeHandler('canvas-click', clicked);

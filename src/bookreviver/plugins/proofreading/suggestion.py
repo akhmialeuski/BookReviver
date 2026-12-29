@@ -11,12 +11,10 @@ image shows it the letters. The prompt asks for the page as printed and nothing 
 the reading and not the book.
 """
 
-import io
 import json
 from abc import ABC, abstractmethod
 from difflib import SequenceMatcher
 from itertools import groupby
-from statistics import median
 from typing import TYPE_CHECKING, Annotated, ClassVar, override
 
 import numpy as np
@@ -30,26 +28,18 @@ from bookreviver.domain.proofreading import ProofScope
 from bookreviver.domain.text import PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
-from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, source_size_data
+from bookreviver.plugins.kit.blocks import TEXT_FILE, cropped_block
+from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
 from bookreviver.plugins.proofreading.spelling import SpellingGuard
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.domain.text import ReadLine
     from bookreviver.ports.processing import StepInput
 
-# The file of its working directory a step writes the text into
-TEXT_FILE: str = 'text.json'
 NO_TEXT: str = 'The step {key} needs the text Recognition read on the page. Run the Recognition stage on it first.'
-# The white kept round the lines of a block, in heights of its median line, so the model sees the whole of each line
-BLOCK_PADDING_LINES: float = 0.5
-# The format a block is sent to a model in, without loss
-BLOCK_FORMAT: str = 'PNG'
-BLOCK_MEDIA_TYPE: str = 'image/png'
 # The least likeness of the letters of an answer to the line as read for the answer to be the same line, below which
 # the model answered for another line, joined two or followed something the text said instead of reading it
 MIN_LIKENESS: float = 0.5
@@ -177,16 +167,20 @@ class LineSuggester(ModelProcessor, ModelChooser, ABC):
 
         target = step_input.workdir / TEXT_FILE
         target.write_text(json.dumps(suggested.text.to_data(), ensure_ascii=False), encoding='utf-8')
+
         mode = color_mode_of(samples, step_input.input_data)
         data = image_data(samples, step_input.input_data, mode)
         data.update(source_size_data(samples, step_input.scale))
-        data.pop(VersionData.REVIEW, None)
+        review = settle_review(data, None, step_input.input_data)
+
         data[VersionData.READ_LINES] = len(suggested.text.lines)
         data[VersionData.SUGGESTED_LINES] = sum(line.suggestion is not None for line in suggested.text.lines)
         data[VersionData.MODERNISED_WORDS] = suggested.modernised
         data[VersionData.UNLIKE_ANSWERS] = suggested.unlike
         data[VersionData.MODEL_TOKENS] = suggested.tokens
-        return StepResult(outputs=[StepOutput(image=step_input.image, color_mode=mode, data=data, text=target)])
+
+        output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
+        return StepResult(outputs=[output])
 
 
 class _Suggesting:
@@ -220,6 +214,7 @@ class _Suggesting:
         self._scale = step_input.scale
         self._keys = step_input.keys
         self._guard = SpellingGuard()
+
         self.text = text
         self.modernised = 0
         self.unlike = 0
@@ -232,18 +227,20 @@ class _Suggesting:
         """
         lines = list(self.text.lines)
         chosen = [index for index, line in enumerate(lines) if self._chosen(line)]
+
         for _block, members in groupby(chosen, key=lambda index: lines[index].block):
             indices = list(members)
             numbered = '\n'.join(
                 NUMBERED_LINE.format(number=number, text=lines[index].text)
                 for number, index in enumerate(indices, start=1)
             )
-            proposal = self._step.propose(
-                self._cropped([lines[index] for index in indices]), numbered, self._params, self._keys
-            )
+
+            block = cropped_block(page=self._page, boxes=[lines[index].box.scaled(self._scale) for index in indices])
+            proposal = self._step.propose(block, numbered, self._params, self._keys)
             self.tokens += proposal.tokens
             for number, index in enumerate(indices, start=1):
                 lines[index] = self._suggested(lines[index], proposal.lines.get(number))
+
         self.text = PageText(lines=lines)
 
     def _chosen(self, line: ReadLine) -> bool:
@@ -276,21 +273,3 @@ class _Suggesting:
         kept = self._guard.guarded(line.text, answer)
         self.modernised += kept.modernised
         return line if kept.text == line.text else evolve(line, suggestion=kept.text)
-
-    def _cropped(self, lines: Sequence[ReadLine]) -> bytes:
-        """Cut the frame round some lines out of the page, with some white round it.
-
-        :param lines: The lines, their frames in the pixels of the full image.
-        :type lines: Sequence[ReadLine]
-        :returns: The part of the page as a PNG image.
-        :rtype: bytes
-        """
-        boxes = [line.box.scaled(self._scale) for line in lines]
-        padding = median(box.height for box in boxes) * BLOCK_PADDING_LINES
-        left = max(0, round(min(box.left for box in boxes) - padding))
-        top = max(0, round(min(box.top for box in boxes) - padding))
-        right = min(self._page.width, round(max(box.left + box.width for box in boxes) + padding))
-        bottom = min(self._page.height, round(max(box.top + box.height for box in boxes) + padding))
-        buffer = io.BytesIO()
-        self._page.crop((left, top, right, bottom)).save(buffer, format=BLOCK_FORMAT)
-        return buffer.getvalue()

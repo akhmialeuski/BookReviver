@@ -101,6 +101,22 @@ def correction(line: int, read: str, text: str) -> TextCorrections:
     return TextCorrections(corrections=(LineCorrection(line=line, read=read, text=text),))
 
 
+def page_of(*texts: str) -> PageText:
+    """Build a page of lines of one sure word each.
+
+    :param texts: The text of each line, top to bottom.
+    :type texts: str
+    :returns: The page.
+    :rtype: PageText
+    """
+    return PageText(
+        lines=[
+            ReadLine(block=0, box=Rect(left=10, top=20 * index, width=300, height=18), words=[word(text, 1.0)])
+            for index, text in enumerate(texts)
+        ]
+    )
+
+
 class TestPageTextCorrected:
     """Tests for PageText.corrected, ReadLine.corrected and PageText.waiting."""
 
@@ -159,6 +175,33 @@ class TestPageTextCorrected:
         corrected = PAGE.corrected(corrections)
 
         assert ([line.text for line in corrected.text.lines], corrected.stale) == (['Глава I', 'Въ мірѣ ѳита.'], 0)
+
+    @pytest.mark.parametrize(
+        'reread',
+        [
+            pytest.param(('да', 'да', 'нѣтъ'), id='a-line-lost-above'),
+            pytest.param(('Глава', 'Глава', 'да', 'да', 'нѣтъ'), id='a-line-gained-above'),
+        ],
+    )
+    def test_corrections_of_lines_that_read_the_same_keep_their_order_after_a_new_reading(
+        self, reread: tuple[str, ...]
+    ) -> None:
+        """Verify two corrections of one text read never swap when the page is read with a line more or less.
+
+        :param reread: The lines of the page as Recognition read it again.
+        :type reread: tuple[str, ...]
+        """
+        corrections = TextCorrections(
+            corrections=(
+                LineCorrection(line=1, read='да', text='да,'),
+                LineCorrection(line=2, read='да', text='да!'),
+            )
+        )
+
+        corrected = page_of(*reread).corrected(corrections)
+
+        texts = [line.text for line in corrected.text.lines]
+        assert (texts[texts.index('да,') :], corrected.stale) == (['да,', 'да!', 'нѣтъ'], 0)
 
     def test_the_corrections_read_back_from_their_data(self) -> None:
         """Verify the edit the server stores gives the corrections back unchanged."""

@@ -82,6 +82,14 @@ describe('TextPanel', () => {
     expect(container.querySelectorAll('[data-testid="text-block"]')).toHaveLength(2);
   });
 
+  it('names each line by the words read on it, so a screen reader reads the text', () => {
+    render();
+
+    // A label of its own would take the place of the words of the line in the name a screen reader reads
+    expect(lines().map((line) => line.getAttribute('aria-label'))).toEqual([null, null, null]);
+    expect(lines().map((line) => line.textContent)).toEqual(['Въ городѣ', 'жилъ', 'Конецъ']);
+  });
+
   it('underlines a doubtful word in amber and a likely wrong one in red', () => {
     render();
 

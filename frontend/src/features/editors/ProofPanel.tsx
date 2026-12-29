@@ -178,17 +178,22 @@ export function ProofPanel({
   context,
   onCommit,
 }: PanelProps<TextCorrectionsShape>): React.JSX.Element {
-  const { text } = useInputText(context.bookId, context.made);
+  const { text, failed, missing } = useInputText(context.bookId, context.made);
   const [stored, choose] = useSelectedLine(selectionKeyOf(context));
   // The field of the text takes the focus once the person works in the panel, and not when the stage opens, so the keys
   // of the page still turn it until then
   const [working, setWorking] = useState(false);
-  if (text.isError) {
+
+  if (failed) {
     return <ErrorAlert message={labels.failed} />;
+  }
+  if (missing) {
+    return <p className="text-sm text-muted-foreground">{labels.noText}</p>;
   }
   if (text.data === undefined) {
     return <p className="text-sm text-muted-foreground">{labels.loading}</p>;
   }
+
   const read = text.data;
   const proof = proofTextOf(read, shape);
   const counts = proofCountsOf(proof.lines);
@@ -196,6 +201,7 @@ export function ProofPanel({
   const selected =
     stored !== null && stored < proof.lines.length ? stored : nextWaiting(proof.lines, null, 1);
   const line = selected === null ? undefined : proof.lines[selected];
+
   const select = (index: number): void => {
     setWorking(true);
     choose(index);
@@ -207,11 +213,13 @@ export function ProofPanel({
     onCommit(next);
     select(nextWaiting(proofTextOf(read, next).lines, from.index, 1) ?? from.index);
   };
+
   // A line taken back stays selected, so the person can give it another text
   const takeBack = (from: ProofLine): void => {
     onCommit(withoutCorrection(proof, from));
     select(from.index);
   };
+
   const move = (step: 1 | -1): void => {
     const found = nextWaiting(proof.lines, selected, step);
     if (found !== null) {
