@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { deskew, pageValues, stepSettings } from '@/features/processing/fixtures';
+import { deskew, layout, pageValues, stepSettings } from '@/features/processing/fixtures';
 import { ParamsForm } from '@/features/processing/ParamsForm';
 import type { PageValues } from '@/features/processing/pageSettings';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * The values a setting has for parts of the pages, under the setting in the form of its step: a chip for each value, the
@@ -33,13 +34,17 @@ describe('the values of a setting for parts of the pages', () => {
   let root: Root;
   let client: QueryClient;
 
-  function render(values: PageValues): void {
+  function render(
+    values: PageValues,
+    processor = deskew(),
+    params: Record<string, unknown> = { max_angle: 5, min_confidence: 0.3 },
+  ): void {
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
           <ParamsForm
-            processor={deskew()}
-            params={{ max_angle: 5, min_confidence: 0.3 }}
+            processor={processor}
+            params={params}
             values={{ page: values, stepId: STEP }}
             onChange={vi.fn()}
           />
@@ -250,6 +255,41 @@ describe('the values of a setting for parts of the pages', () => {
       path: { step_id: STEP, name: 'max_angle' },
       body: { scope: 'even', value: 7.5 },
     });
+  });
+
+  it('draws the list of a value in its editor in the words of the interface', async () => {
+    const place = { side: 'right', left: 0.48, top: 0.87, width: 0.03, height: 0.02 };
+
+    const layoutParams = {
+      method: 'heron',
+      confidence: 0.5,
+      overlap: 0.5,
+      protect_blocks: true,
+      trace_pictures: false,
+      book_page_numbers: true,
+      page_number_places: [],
+    };
+    const odd = {
+      scope: 'odd' as const,
+      group_label: '',
+      params: { page_number_places: [place] },
+      ...PART,
+    };
+
+    render(
+      pageValues({ stage: 'layout', settings: [stepSettings(STEP, { parts: [odd] })] }),
+      layout(),
+      layoutParams,
+    );
+
+    await openEditor('page_number_places', 0);
+
+    const editor = field('page_number_places')?.querySelector('[data-testid="value-editor"]');
+    const buttons = [...(editor?.querySelectorAll('button') ?? [])].map((button) =>
+      (button.textContent ?? '').trim(),
+    );
+    expect(buttons).toContain(MESSAGES.processing.steps.list.add);
+    expect(editor?.textContent).not.toContain('Add Item');
   });
 
   describe('with a value still waiting to be sent', () => {
