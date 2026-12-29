@@ -277,8 +277,9 @@ export const NO_SERVER_POLL_MS = 5000;
 /**
  * Read the models a step of a processor can read with, and whether each is ready on this machine.
  *
- * A model is installed once for the whole machine, so the list is read by the processor alone. The end of a job
- * that installs a model or runs a stage reads it again through the event of the job. A server the reader starts by hand
+ * The list is read by the processor alone: a model of the machine is installed once for every book, and a cloud model
+ * is ready by the keys of the signed-in account, whose save or removal reads the list again. The end of a job that
+ * installs a model or runs a stage reads it again through the event of the job. A server the reader starts by hand
  * sends no event, so the list is asked again while a server does not answer.
  *
  * @param processorKey The processor of the step.

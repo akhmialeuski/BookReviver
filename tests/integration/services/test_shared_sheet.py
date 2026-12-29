@@ -305,6 +305,7 @@ class TestLeavesFollowTheSheet:
         expect((drawn.data[VersionData.WIDTH_PX], drawn.data[VersionData.HEIGHT_PX]) != sheet_of_book)
         expect((leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(leaf.processor == PAGES_BLANK)
+
         expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(record.state is StageState.FRESH)
         expect([job.owner for job in runs] == [actor.account_id] * 2)

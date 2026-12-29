@@ -136,6 +136,7 @@ class StepRunner:
             text = None if run.text is None else await stack.enter_async_context(book.assets.readable(run.text))
 
             workdir = stack.enter_context(tempfile.TemporaryDirectory())
+
             step_input = StepInput(
                 image=image,
                 scale=run.ratio,

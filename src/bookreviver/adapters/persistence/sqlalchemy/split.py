@@ -195,11 +195,13 @@ class SharedDatabaseSplit:
                 if _count(connection, table.name):
                     err_msg = f'The catalogue holds rows of {table.name} already, so the split would mix two of them.'
                     raise SplitRefusedError(err_msg)
+
             connection.execute(BEGIN_COPY)
             # The library is filled from the books below, and the keys of the providers came after the shared database
             for table in metadata.sorted_tables:
                 if table.name not in {LIBRARY_TABLE, PROVIDER_KEYS_TABLE}:
                     _copy(connection, table, condition=None)
+
             # The entry of a book is its owner, the book joined the library when it was created, and its directory is
             # named by the text of its identifier, as the earlier releases named it
             _insert(

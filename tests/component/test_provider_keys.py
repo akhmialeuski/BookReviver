@@ -10,8 +10,7 @@ from pydantic import TypeAdapter
 from bookreviver.api.schemas.provider_keys import ProviderKeyStateSchema
 from bookreviver.api.schemas.types import PROVIDER_KEY_MAX_LENGTH
 from bookreviver.domain.processors import ModelProvider
-from bookreviver.domain.provider_keys import ProviderKey
-from tests.harness.builders.seeding import commit_account
+from tests.harness.builders.seeding import commit_account, provider_keys_of, save_provider_key
 
 if TYPE_CHECKING:
     import httpx
@@ -27,6 +26,13 @@ FIRST_KEY: str = 'sk-ant-first-key-of-a-test'
 SECOND_KEY: str = 'sk-ant-second-key-of-a-test'
 OTHER_KEY: str = 'sk-key-of-another-account'
 UNKNOWN_PROVIDER: str = 'mistral'
+# Keys a request header to the provider cannot carry: a zero-width space, a Cyrillic letter, a line break and a space
+UNSENDABLE_KEYS: tuple[str, ...] = (
+    f'{FIRST_KEY}\N{ZERO WIDTH SPACE}',
+    'sk-\N{CYRILLIC SMALL LETTER ES}-key',
+    f'{FIRST_KEY}\nsecond-line',
+    'sk-ant two-words',
+)
 STATES: TypeAdapter[list[ProviderKeyStateSchema]] = TypeAdapter(list[ProviderKeyStateSchema])
 
 
@@ -53,7 +59,7 @@ async def keys_of(catalogue: CatalogueDatabaseFactory, actor: Actor) -> dict[Mod
     :returns: The key of each provider the account saved one for.
     :rtype: dict[ModelProvider, str]
     """
-    keys = await catalogue().read(lambda repos: repos.provider_keys.keys_of(actor.account_id))
+    keys = await provider_keys_of(catalogue(), actor.account_id)
     return dict(keys.by_provider)
 
 
@@ -136,7 +142,9 @@ class TestProviderKeys:
         assert_expectations()
 
     async def test_an_unknown_provider_and_an_empty_key_are_refused(self, fx_client: httpx.AsyncClient) -> None:
-        """Verify a provider the application does not know and a key of blanks answer 422 and save nothing.
+        """Verify a provider the application does not know, a key of blanks and an unsendable key answer 422.
+
+        None of them saves anything, and the problem of an unsendable key does not repeat the key.
 
         :param fx_client: Client of the signed-in account.
         :type fx_client: httpx.AsyncClient
@@ -144,10 +152,18 @@ class TestProviderKeys:
         unknown = await fx_client.put(f'{PROVIDER_KEYS_PATH}/{UNKNOWN_PROVIDER}', json={'key': FIRST_KEY})
         removed = await fx_client.delete(f'{PROVIDER_KEYS_PATH}/{UNKNOWN_PROVIDER}')
         blank = await fx_client.put(f'{PROVIDER_KEYS_PATH}/google', json={'key': '   '})
+        unsendable = [await fx_client.put(f'{PROVIDER_KEYS_PATH}/google', json={'key': key}) for key in UNSENDABLE_KEYS]
 
         expect(unknown.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT)
         expect(removed.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT)
         expect(blank.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+        expect(
+            [answer.status_code for answer in unsendable]
+            == [status.HTTP_422_UNPROCESSABLE_CONTENT] * len(UNSENDABLE_KEYS)
+        )
+        expect(not any(key in answer.text for key, answer in zip(UNSENDABLE_KEYS, unsendable, strict=True)))
+
         expect(set((await saved_of(fx_client)).values()) == {False})
         assert_expectations()
 
@@ -188,14 +204,13 @@ class TestProviderKeys:
         :type fx_actor: Actor
         """
         other_id = await commit_account(fx_database)
-        other = ProviderKey(account_id=other_id, provider=ModelProvider.GOOGLE, key=OTHER_KEY)
-        await fx_catalogue().change(lambda repos: repos.provider_keys.save(other))
+        await save_provider_key(fx_catalogue(), other_id, OTHER_KEY, provider=ModelProvider.GOOGLE)
 
         listed = await saved_of(fx_client)
         await fx_client.put(f'{PROVIDER_KEYS_PATH}/google', json={'key': FIRST_KEY})
         await fx_client.delete(f'{PROVIDER_KEYS_PATH}/google')
 
-        others = await fx_catalogue().read(lambda repos: repos.provider_keys.keys_of(other_id))
+        others = await provider_keys_of(fx_catalogue(), other_id)
         expect(listed[ModelProvider.GOOGLE] is False)
         expect(dict(others.by_provider) == {ModelProvider.GOOGLE: OTHER_KEY})
         expect(await keys_of(fx_catalogue, fx_actor) == {})

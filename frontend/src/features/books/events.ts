@@ -11,7 +11,6 @@ import {
   invalidateEditions,
   invalidateHistory,
   invalidateJobs,
-  invalidateModels,
   invalidatePageLayers,
   invalidatePages,
   invalidateProfiles,
@@ -24,6 +23,7 @@ import {
   type VersionReady,
   versionReadyKey,
 } from '@/features/books/queries';
+import { invalidateModels } from '@/shared/http/queries';
 import { Coalescer } from '@/shared/lib/coalescer';
 
 /**

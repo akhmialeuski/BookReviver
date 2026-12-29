@@ -279,6 +279,7 @@ class TestSplit:
         report = await SharedDatabaseSplit(fx_shared.path, catalogue_db=fx_empty_catalogue, books=fx_books).run()
         catalogue = SqlAlchemyCatalogueDatabase(fx_empty_catalogue, vault=fx_vault)
         entries = await catalogue.read(lambda repos: repos.library.list_for_owner(fx_shared.owner_id, SliceRequest()))
+
         first = (
             await fx_databases()
             .open(fx_shared.first_id)
@@ -296,11 +297,13 @@ class TestSplit:
             .open(fx_shared.second_id)
             .read(lambda repos: repos.pages.list_window(SliceRequest()).total)
         )
+
         expect((report.accounts, report.books) == (1, 2))
         expect({entry.book_id for entry in entries.items} == {fx_shared.first_id, fx_shared.second_id})
         expect(
             {entry.book_id: entry.added_at for entry in entries.items}[fx_shared.first_id] == fx_shared.first.created_at
         )
+
         expect(first[0] == fx_shared.first)
         expect(first[1:3] == (PAGES_OF_FIRST, 1))
         expect(first[3] is not None)

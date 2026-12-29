@@ -554,9 +554,11 @@ class TestWithProgress:
         await fx_kit.service().start_run(
             fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
+
         mine, theirs = await books_with_progress(fx_kit, book_id, other)
         assert mine.progress is not None
         assert theirs.progress is not None
+
         expect({one.stage: one.status for one in mine.progress.stages}[Stage.GEOMETRY] is StageStatus.RUNNING)
         expect(StageStatus.RUNNING not in {one.status for one in theirs.progress.stages})
         assert_expectations()

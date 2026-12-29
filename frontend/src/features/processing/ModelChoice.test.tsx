@@ -14,6 +14,7 @@ import { processing, processor } from '@/features/processing/fixtures';
 import { ModelChoice } from '@/features/processing/ModelChoice';
 import { NO_SERVER_POLL_MS } from '@/features/processing/queries';
 import type { StepDraft } from '@/features/processing/recipe';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * The models of a step whose processor lets it choose one: each with its state, the chosen one marked, and the button
@@ -81,6 +82,7 @@ describe('ModelChoice', () => {
       params,
       enabled: true,
     };
+
     const rootRoute = createRootRoute();
     const router = createRouter({
       routeTree: rootRoute.addChildren([
@@ -88,6 +90,7 @@ describe('ModelChoice', () => {
       ]),
       history: createMemoryHistory({ initialEntries: ['/'] }),
     });
+
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
@@ -134,6 +137,7 @@ describe('ModelChoice', () => {
     render({ language: 'old' });
 
     await vi.waitFor(() => expect(rows()).toHaveLength(4));
+
     expect(sdk.models.mock.calls[0]?.[0]).toMatchObject({ path: { key: 'reader.key' } });
     expect(rows().map((row) => row.dataset.chosen)).toEqual(['true', 'false', 'false', 'false']);
 
@@ -149,6 +153,16 @@ describe('ModelChoice', () => {
     await vi.waitFor(() => expect(container.querySelector(NEEDS_KEY)).not.toBeNull());
     expect(container.querySelector<HTMLAnchorElement>(`${NEEDS_KEY} a`)?.getAttribute('href')).toBe(
       '/settings',
+    );
+  });
+
+  it('asks for the recipe to be saved before it links to the settings, since leaving the stage drops the draft', async () => {
+    render({ language: 'far' }, true);
+
+    await vi.waitFor(() => expect(container.querySelector(NEEDS_KEY)).not.toBeNull());
+    expect(container.querySelector(`${NEEDS_KEY} a`)).toBeNull();
+    expect(container.querySelector(NEEDS_KEY)?.textContent).toContain(
+      MESSAGES.processing.steps.models.saveBeforeSettings,
     );
   });
 

@@ -3,9 +3,11 @@
 The repository seals a key with the vault of the catalogue database before it writes the row, and opens it after it
 reads the row, so the ``provider_keys`` table holds tokens of Fernet only. A token that does not open, because the
 secret of the application changed since it was written, is left out of the keys of its account, which reads as no key:
-the account is asked for the key again, and the next save of it replaces the row.
+the account is asked for the key again, and the next save of it replaces the row. The log warns of each such key with
+its account and its provider, so a secret changed by mistake shows apart from one damaged row.
 """
 
+import logging
 from typing import TYPE_CHECKING, override
 
 from bookreviver.adapters.persistence.sqlalchemy.catalogue import ProviderKeyRow
@@ -20,6 +22,10 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import AccountId
     from bookreviver.domain.processors import ModelProvider
     from bookreviver.domain.provider_keys import ProviderKey
+
+UNREADABLE: str = 'The key of %s saved by the account %s does not open with the secret of the settings.'
+
+logger = logging.getLogger(__name__)
 
 
 class SqlAlchemyProviderKeyRepository(ProviderKeyRepository):
@@ -49,8 +55,16 @@ class SqlAlchemyProviderKeyRepository(ProviderKeyRepository):
         :returns: The key of each provider the account saved one for that the vault opens.
         :rtype: ProviderKeys
         """
-        opened = {row.provider: self._vault.open(row.sealed_key) for row in self._rows.get_many(account_id=account_id)}
-        return ProviderKeys(by_provider={provider: key for provider, key in opened.items() if key is not None})
+        opened: dict[ModelProvider, str] = {}
+
+        for row in self._rows.get_many(account_id=account_id):
+            key = self._vault.open(row.sealed_key)
+            if key is None:
+                logger.warning(UNREADABLE, row.provider, account_id)
+            else:
+                opened[row.provider] = key
+
+        return ProviderKeys(by_provider=opened)
 
     @override
     def save(self, entry: ProviderKey) -> None:
