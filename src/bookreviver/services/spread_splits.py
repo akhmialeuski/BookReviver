@@ -452,16 +452,19 @@ class PageSplit:
         left = stored[0]
         if left is None or left.state is not VersionState.READY:
             return None
+
         count = SplitChoice.ONE_PAGE if left.data.get(VersionData.PAGES) == SplitChoice.ONE_PAGE else len(stored)
         wanted = [version for version in stored[:count] if version is not None]
         if len(wanted) != count or any(version.state is not VersionState.READY for version in wanted):
             return None
+
         work = self.spread.work
         # A half an earlier run made may never have had its pyramid cut
         cut = [
             version if version.tiles_ready else await work.engine.runner.cut_tiles(work.book, version)
             for version in wanted
         ]
+
         return [evolve(version, step_id=self.step.step_id) for version in cut]
 
     async def _make(self, templates: Sequence[PageVersion], run: StepRun) -> list[PageVersion]:

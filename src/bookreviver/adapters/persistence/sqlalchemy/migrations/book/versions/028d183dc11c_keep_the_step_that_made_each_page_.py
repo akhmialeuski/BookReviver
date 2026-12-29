@@ -170,16 +170,19 @@ class VersionSteps:
         self.versions = {
             row.id: StoredVersion(row.id, row.page_id, row.stage, row.processor_key, row.input_id) for row in rows
         }
+
         places = connection.execute(
             sa.select(PLACE_TABLE, STEP_TABLE.c.type_key)
             .join(STEP_TABLE, STEP_TABLE.c.id == PLACE_TABLE.c.step_id)
             .order_by(PLACE_TABLE.c.recipe_id, PLACE_TABLE.c.order_key)
         )
+
         self.recipes: defaultdict[UUID, list[RecipeStep]] = defaultdict(list)
         self.stages: defaultdict[str, set[UUID]] = defaultdict(set)
         for place in places:
             self.recipes[place.recipe_id].append(RecipeStep(place.step_id, place.type_key, place.enabled))
             self.stages[place.stage].add(place.recipe_id)
+
         self.given: dict[str, UUID] = {}
 
     def follow_heads(self, connection: sa.Connection) -> None:
@@ -207,9 +210,11 @@ class VersionSteps:
         """
         records = connection.execute(sa.select(RECORD_TABLE.c.page_id, RECORD_TABLE.c.stage, RECORD_TABLE.c.recipe_id))
         run_by = {(record.page_id, record.stage): record.recipe_id for record in records}
+
         for version in self.versions.values():
             if version.id in self.given:
                 continue
+
             place = self._depth(version)
             own = run_by.get((version.page_id, version.stage))
             found = self._at(own, place, version.processor_key) if own is not None else set()
@@ -219,6 +224,7 @@ class VersionSteps:
                     for recipe_id in self.stages.get(version.stage, set())
                     for step_id in self._at(recipe_id, place, version.processor_key)
                 }
+
             if len(found) == 1:
                 self.given[version.id] = found.pop()
 
@@ -273,6 +279,7 @@ class VersionSteps:
         kinds = [version.processor_key for version in chain]
         if kinds == [step.type_key for step in enabled]:
             return [step.step_id for step in enabled]
+
         matched: list[UUID] = []
         rest = iter(steps)
         for kind in kinds:
@@ -280,6 +287,7 @@ class VersionSteps:
             if step is None:
                 break
             matched.append(step.step_id)
+
         return matched
 
     def _chain(self, head_id: str) -> list[StoredVersion]:
@@ -338,9 +346,11 @@ def data_upgrades() -> None:
     by_chain = len(steps.given)
     steps.place_the_rest(connection)
     steps.write(connection)
+
     # A book whose versions are all copies of its scans, which read no version and no step made, has nothing to tell
     if not steps.given and all(version.input_id is None for version in steps.versions.values()):
         return
+
     logger.warning(
         '%d of %d versions name their step, %d by the chain of a current version and %d by their place.',
         len(steps.given),

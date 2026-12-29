@@ -118,10 +118,12 @@ class StepVersions:
         :rtype: Self
         """
         made = frozenset(version.id for version in versions if version.stage is stage and version.step_id == step_id)
+
         readers: defaultdict[PageVersionId, list[PageVersionId]] = defaultdict(list)
         for version in versions:
             if version.input_id is not None:
                 readers[version.input_id].append(version.id)
+
         doomed = set(made)
         waiting = deque(made)
         while waiting:
@@ -129,6 +131,7 @@ class StepVersions:
                 if reader_id not in doomed:
                     doomed.add(reader_id)
                     waiting.append(reader_id)
+
         return cls(
             stage=stage,
             versions={version.id: version for version in versions},
@@ -157,18 +160,19 @@ class StepVersions:
         return depth
 
     def input_of(self, head_id: PageVersionId) -> PageVersionId | None:
-        """Give the version a page stands on once the step is cleared, which is the one the step read.
+        """Give the version a page stands on once the step is cleared, which is the first one of its chain that stays.
+
+        A run takes a version over from another step that made the same work, so the step can name several versions of
+        one chain, and the one the latest of them read is deleted as well.
 
         :param head_id: The current version of the stage, which is one of the doomed versions.
         :type head_id: PageVersionId
-        :returns: The version the step of the chain of the head read, or None when that is a version of an earlier
-                  stage, which the first step of a recipe reads, or when the chain holds no version of the step.
+        :returns: The latest version of the chain of the head the clear does not delete, or None when that is a version
+                  of an earlier stage, which the first step of a recipe reads, or when the head is not deleted.
         :rtype: PageVersionId | None
         """
-        cursor = self.versions.get(head_id)
-        while cursor is not None and cursor.id not in self.made:
+        cursor = self.versions.get(head_id) if head_id in self.doomed else None
+        while cursor is not None and cursor.id in self.doomed:
             cursor = None if cursor.input_id is None else self.versions.get(cursor.input_id)
-        if cursor is None or cursor.input_id is None:
-            return None
-        earlier = self.versions.get(cursor.input_id)
-        return earlier.id if earlier is not None and earlier.stage is self.stage else None
+
+        return cursor.id if cursor is not None and cursor.stage is self.stage else None

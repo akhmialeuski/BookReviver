@@ -20,6 +20,7 @@ from bookreviver.domain.runs import RunImpact, RunMode
 from bookreviver.domain.stages import StageState
 from bookreviver.domain.versions import VersionState
 from bookreviver.services.page_batches import PageBatch
+from bookreviver.services.step_rows import StepRows
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -176,7 +177,9 @@ class RunPlan:
         the record alone does not say either, since a change of an earlier stage leaves the later records as they are.
         A page whose recipe takes the page size or the line height from the book stays too: the boxes of the other pages
         decide its size, and a box changed on one of them leaves this record fresh. The run finds the versions it made
-        before by their identifier, so a page whose size did not change costs it no step.
+        before by their identifier, so a page whose size did not change costs it no step. A page whose head was made by
+        versions that name other steps stays as well, as after a step was removed and an equal one added: the
+        identifier of a version does not hold its step, so the page is fresh, and the run takes the versions over.
 
         :param pages: Pages the run would go over.
         :type pages: Sequence[Page]
@@ -187,23 +190,29 @@ class RunPlan:
         picked = await self._picked()
         stage = self._run.stage
 
-        def read(repos: BookRepositories) -> tuple[list[PageStage], set[PageVersionId], tuple[Stage, ...]]:
-            """Read the records of the pages, which head versions of the stage are ready and the stages before it.
+        def read(
+            repos: BookRepositories,
+        ) -> tuple[list[PageStage], dict[PageVersionId, list[StepId | None]], tuple[Stage, ...]]:
+            """Read the records of the pages, the steps that made each ready head version and the stages before it.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
-            :returns: Every record of the pages, the identifiers of the ready head versions of the stage, and the stages
-                      before it in the order of the book, from one snapshot.
-            :rtype: tuple[list[PageStage], set[PageVersionId], tuple[Stage, ...]]
+            :returns: Every record of the pages, the steps the versions that made each ready head version of the stage
+                      name, first step first, by the identifier of the head, and the stages before it in the order of
+                      the book, from one snapshot.
+            :rtype: tuple[list[PageStage], dict[PageVersionId, list[StepId | None]], tuple[Stage, ...]]
             """
             records = list(repos.page_stages.list_for_pages([page.id for page in pages]))
             heads = [record.head_version_id for record in records if record.stage is stage and record.head_version_id]
-            ready = {
-                version.id for version in repos.page_versions.list_by_ids(heads) if version.state is VersionState.READY
-            }
-            return records, ready, repos.book_record.get().stage_order.earlier(stage)
+            ready = [
+                version for version in repos.page_versions.list_by_ids(heads) if version.state is VersionState.READY
+            ]
+            chains, _ = StepRows.chains(repos, ready)
 
-        records, ready, earlier_stages = await self._book.read(read)
+            named = {head_id: [version.step_id for version in chain] for head_id, chain in chains.items()}
+            return records, named, repos.book_record.get().stage_order.earlier(stage)
+
+        records, named, earlier_stages = await self._book.read(read)
         by_page: dict[PageId, dict[Stage, PageStage]] = {}
         for record in records:
             by_page.setdefault(record.page_id, {})[record.stage] = record
@@ -213,17 +222,20 @@ class RunPlan:
 
             :param page: A page the run would go over.
             :type page: Page
-            :returns: Whether the result of the stage is fresh, ready, made from fresh earlier stages and independent of
-                      the other pages of the book.
+            :returns: Whether the result of the stage is fresh, ready, made by the steps of the run from fresh earlier
+                      stages and independent of the other pages of the book.
             :rtype: bool
             """
             stages = by_page.get(page.id, {})
             record = stages.get(stage)
+            through_step_id = self._run.through_step_id
             return (
-                not self._recipes.leaves_to_book(picked[page.id], through_step_id=self._run.through_step_id)
-                and self._is_fresh(record, picked[page.id], through_step_id=self._run.through_step_id)
+                not self._recipes.leaves_to_book(picked[page.id], through_step_id=through_step_id)
+                and self._is_fresh(record, picked[page.id], through_step_id=through_step_id)
                 and record is not None
-                and record.head_version_id in ready
+                and record.head_version_id is not None
+                and named.get(record.head_version_id)
+                == [step.step_id for _, step in picked[page.id].indexed_steps_through(through_step_id)]
                 and all(earlier.state is StageState.FRESH for key, earlier in stages.items() if key in earlier_stages)
             )
 

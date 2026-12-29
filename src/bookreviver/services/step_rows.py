@@ -129,7 +129,8 @@ class StepRows:
         found = repos.page_step_states.list_for_step(page_ids, self._stage, self._step_id)
         edited = {state.page_id for state in found if state.edit is not None}
         adjusted = {state.page_id for state in found if state.params}
-        chains, before = self._chains(repos, heads.values())
+        chains, before = self.chains(repos, heads.values())
+
         placed: dict[PageId, StepRow] = {}
         for page_id in page_ids:
             record = records.get(page_id)
@@ -143,6 +144,7 @@ class StepRows:
                 edited=page_id in edited,
             )
             placed[page_id] = row.with_settings() if page_id in adjusted else row
+
         return placed
 
     @staticmethod
@@ -165,7 +167,7 @@ class StepRows:
         )
 
     @staticmethod
-    def _chains(
+    def chains(
         repos: BookRepositories, heads: Collection[PageVersion]
     ) -> tuple[dict[PageVersionId, list[PageVersion]], dict[PageVersionId, PageVersion]]:
         """Find the versions that made each current version of a stage, and the version the first of them read.

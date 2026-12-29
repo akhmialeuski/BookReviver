@@ -92,11 +92,13 @@ class TestStepVersions:
         """
         page_id = PageId(uuid4())
         base = make_page_version(page_id=page_id)
+
         deskew = made_by(page_id, DESKEW, Stage.GEOMETRY, 1, base)
         crop = made_by(page_id, CROP, Stage.GEOMETRY, 2, deskew)
         normalize = made_by(page_id, NORMALIZE, Stage.GEOMETRY, 3, crop)
         cleanup = made_by(page_id, CLEANUP, Stage.CLEANUP, 4, normalize)
         again = made_by(page_id, CROP, Stage.GEOMETRY, 5, deskew)
+
         return [base, deskew, crop, normalize, cleanup, again]
 
     def test_a_step_has_the_versions_that_name_it_and_those_that_read_them_go_with_them(self) -> None:
@@ -113,7 +115,9 @@ class TestStepVersions:
         versions = self.book()
         _, deskew, crop, _, _, _ = versions
         other = made_by(crop.page_id, Step(processor_key=CROP_KEY), Stage.GEOMETRY, 6, deskew)
+
         chain = StepVersions.of([*versions, other], Stage.GEOMETRY, CROP.step_id)
+
         expect(other.id not in chain.made)
         expect(other.id not in chain.doomed)
         assert_expectations()
@@ -131,9 +135,37 @@ class TestStepVersions:
         versions = self.book()
         _, deskew, crop, normalize, _, again = versions
         chain = StepVersions.of(versions, Stage.GEOMETRY, CROP.step_id)
+
         expect(chain.input_of(normalize.id) == deskew.id)
         expect(chain.input_of(crop.id) == deskew.id)
         expect(chain.input_of(again.id) == deskew.id)
+        assert_expectations()
+
+    def test_a_step_named_twice_in_one_chain_leaves_the_page_on_what_its_earliest_version_read(self) -> None:
+        """Verify the page stands on no version the clear deletes when the step took a version over from another."""
+        page_id = PageId(uuid4())
+        base = make_page_version(page_id=page_id)
+        taken = made_by(page_id, CROP, Stage.GEOMETRY, 1, base)
+        crop = made_by(page_id, CROP, Stage.GEOMETRY, 2, taken)
+        normalize = made_by(page_id, NORMALIZE, Stage.GEOMETRY, 3, crop)
+
+        chain = StepVersions.of([base, taken, crop, normalize], Stage.GEOMETRY, CROP.step_id)
+
+        expect(chain.input_of(normalize.id) is None)
+        assert_expectations()
+
+    def test_the_page_stands_on_the_latest_version_of_its_chain_the_step_did_not_make(self) -> None:
+        """Verify a chain with the versions of the step after a version of another step goes back to that version."""
+        page_id = PageId(uuid4())
+        base = make_page_version(page_id=page_id)
+        deskew = made_by(page_id, DESKEW, Stage.GEOMETRY, 1, base)
+        taken = made_by(page_id, CROP, Stage.GEOMETRY, 2, deskew)
+        crop = made_by(page_id, CROP, Stage.GEOMETRY, 3, taken)
+        normalize = made_by(page_id, NORMALIZE, Stage.GEOMETRY, 4, crop)
+
+        chain = StepVersions.of([base, deskew, taken, crop, normalize], Stage.GEOMETRY, CROP.step_id)
+
+        expect(chain.input_of(normalize.id) == deskew.id)
         assert_expectations()
 
     def test_the_first_step_leaves_the_page_standing_on_nothing_of_its_stage(self) -> None:

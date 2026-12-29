@@ -914,6 +914,7 @@ class TestRunWithPageSettings:
 
         form = evolve(step, params={STRENGTH_PARAMETER: STRONGEST})
         preview = StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=(form,), step_index=0)
+
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
 
@@ -922,5 +923,6 @@ class TestRunWithPageSettings:
                 page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING
             ),
         )
+
         [version] = previews.items
         assert version.params[STRENGTH_PARAMETER] == STRONGER

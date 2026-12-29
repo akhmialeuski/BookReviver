@@ -232,19 +232,23 @@ class TestSplit:
         actor, book_id, [first] = await seed_spreads(fx_cv_kit)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+
         made = [
             await head_of(fx_cv_kit, book_id, page, Stage.PAGE_SPLIT)
             for page in await book_of(book_id, databases=fx_cv_kit.databases)
         ]
         ran = (await fx_cv_kit.recipe_of(actor, book_id, Stage.PAGE_SPLIT, RecipeKind.TEXT)).steps[0]
+
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         again = (await fx_cv_kit.recipe_of(actor, book_id, Stage.PAGE_SPLIT, RecipeKind.TEXT)).steps[0]
         written = len(fx_cv_kit.writer.calls)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
+
         found = [
             await head_of(fx_cv_kit, book_id, page, Stage.PAGE_SPLIT)
             for page in await book_of(book_id, databases=fx_cv_kit.databases)
         ]
+
         expect(again.step_id != ran.step_id)
         expect([version.step_id for version in made] == [ran.step_id, ran.step_id])
         expect([version.id for version in found] == [version.id for version in made])
