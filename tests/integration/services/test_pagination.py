@@ -1,6 +1,6 @@
 """Tests for the pagination of a stored book where a read sees an earlier write: labels, recompute, events, a race."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import anyio
 import pytest
@@ -12,12 +12,12 @@ from bookreviver.domain.changes import PageChanges
 from bookreviver.domain.errors import ConflictError, NotFoundError, ReversedRangeError
 from bookreviver.domain.page_label_rules import ROMAN_MAX, LabelStyle
 from bookreviver.domain.pages import NewPage, NewPageOrigin, PageAnchor, PageKind
-from bookreviver.domain.pagination import NumberDisplay, NumberedPage, PageNumbering, PaginationSectionDraft
+from bookreviver.domain.pagination import NumberDisplay, NumberedPage, PageNumbering
 from bookreviver.domain.sides import Side
 from bookreviver.services.page_labels import PageLabels
 from tests.harness.adapters.imports import stored_book, stored_sections
 from tests.harness.builders.domain import new_account_id
-from tests.harness.builders.pagination import FIRST_NUMBER, HAND_WRITTEN, LAYOUT, PLATES
+from tests.harness.builders.pagination import FIRST_NUMBER, HAND_WRITTEN, LAYOUT, PLATES, make_section_draft
 from tests.harness.builders.seeding import BookLayout, ensure_account, seed_book
 from tests.harness.concurrency.book_hold import hold_book_in_thread
 
@@ -83,20 +83,6 @@ async def _labels_on_read(book_id: BookId, pages: list[Page], *, databases: Loca
     return await databases.open(book_id).read(read)
 
 
-def _draft(page: Page, **fields: Any) -> PaginationSectionDraft:
-    """State a section that starts at a page, in Arabic numerals unless given another rule.
-
-    :param page: Page the section starts at.
-    :type page: Page
-    :param fields: Fields of the draft other than the first page.
-    :type fields: Any
-    :returns: The draft.
-    :rtype: PaginationSectionDraft
-    """
-    merged: dict[str, Any] = {'style': LabelStyle.ARABIC, **fields}
-    return PaginationSectionDraft(first_page_id=page.id, **merged)
-
-
 class TestSections:
     """Tests for the sections of PaginationService and the labels they give."""
 
@@ -130,12 +116,14 @@ class TestSections:
         book_id, pages = seeded.book_id, seeded.pages
 
         fx_book_changes.published.clear()
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0], style=LabelStyle.ROMAN_LOWER))
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[0], style=LabelStyle.ROMAN_LOWER)
+        )
         expect(
             await _labels_on_read(book_id, pages, databases=fx_open_book.databases)
             == ['i', ROMAN_2, ROMAN_3, ROMAN_4, 'v']
         )
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[2]))
+        await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[2]))
 
         expect(await _labels_on_read(book_id, pages, databases=fx_open_book.databases) == ['i', ROMAN_2, '1', '2', '3'])
         expect([BookResource.PAGES in parts for parts in fx_book_changes.changed_parts()] == [True, True])
@@ -167,9 +155,9 @@ class TestSections:
         )
         book_id, pages = seeded.book_id, seeded.pages
         preface = await fx_pagination().add(
-            fx_open_book(fx_actor, book_id), _draft(pages[0], style=LabelStyle.ROMAN_LOWER)
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[0], style=LabelStyle.ROMAN_LOWER)
         )
-        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[2]))
+        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[2]))
 
         await fx_pagination().remove(fx_open_book(fx_actor, book_id), body.id)
         expect(
@@ -206,11 +194,13 @@ class TestSections:
             databases=fx_open_book.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0], style=LabelStyle.ROMAN_LOWER))
-        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[2]))
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[0], style=LabelStyle.ROMAN_LOWER)
+        )
+        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[2]))
 
         updated = await fx_pagination().update(
-            fx_open_book(fx_actor, book_id), body.id, _draft(pages[3], start=5, name=SECTION_NAME)
+            fx_open_book(fx_actor, book_id), body.id, make_section_draft(pages[3], start=5, name=SECTION_NAME)
         )
 
         expect(
@@ -249,6 +239,7 @@ class TestSections:
             databases=fx_open_book.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
+
         owner = evolve(fx_actor, account_id=new_account_id())
         await ensure_account(fx_database, owner.account_id)
         seeded = await seed_book(
@@ -258,14 +249,15 @@ class TestSections:
             databases=fx_open_book.databases,
         )
         stranger, strangers_pages = seeded.book_id, seeded.pages
-        own = await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0]))
+
+        own = await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[0]))
 
         with pytest.raises(NotFoundError):
-            await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(strangers_pages[0]))
+            await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(strangers_pages[0]))
         with pytest.raises(NotFoundError):
-            await fx_pagination().add(fx_open_book(fx_actor, stranger), _draft(pages[0]))
+            await fx_pagination().add(fx_open_book(fx_actor, stranger), make_section_draft(pages[0]))
         with pytest.raises(NotFoundError):
-            await fx_pagination().update(fx_open_book(fx_actor, stranger), own.id, _draft(pages[1]))
+            await fx_pagination().update(fx_open_book(fx_actor, stranger), own.id, make_section_draft(pages[1]))
         with pytest.raises(NotFoundError):
             await fx_pagination().remove(fx_open_book(fx_actor, stranger), own.id)
 
@@ -300,12 +292,53 @@ class TestSections:
         with pytest.raises(ConflictError, match=str(ROMAN_MAX + 1)):
             await fx_pagination().add(
                 fx_open_book(fx_actor, book_id),
-                _draft(pages[0], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX - 1),
+                make_section_draft(pages[0], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX - 1),
             )
 
         expect(await stored_sections(book_id, databases=fx_open_book.databases) == [])
         expect(await _labels_on_read(book_id, pages, databases=fx_open_book.databases) == [''] * len(pages))
         assert_expectations()
+
+    async def test_an_update_or_a_removal_past_the_roman_limit_conflicts_and_stores_nothing(
+        self,
+        fx_pagination: Callable[[], PaginationService],
+        fx_catalogue: CatalogueDatabaseFactory,
+        fx_actor: Actor,
+        fx_open_book: BookOpener,
+    ) -> None:
+        """Verify a change that leaves a Roman section numbering a page 4000 is refused, and the sections stay as stored.
+
+        :param fx_pagination: Function building the service for one request.
+        :type fx_pagination: Callable[[], PaginationService]
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_actor: Account the service acts for.
+        :type fx_actor: Actor
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        seeded = await seed_book(
+            fx_catalogue(),
+            BookLayout.of_placeholders(4),
+            owner=fx_actor.account_id,
+            databases=fx_open_book.databases,
+        )
+        book_id, pages = seeded.book_id, seeded.pages
+        book = fx_open_book(fx_actor, book_id)
+        body = await fx_pagination().add(book, make_section_draft(pages[2]))
+        front = await fx_pagination().add(
+            book, make_section_draft(pages[0], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX - 1)
+        )
+
+        with pytest.raises(ConflictError, match=str(ROMAN_MAX + 1)):
+            await fx_pagination().remove(book, body.id)
+
+        with pytest.raises(ConflictError, match=str(ROMAN_MAX + 1)):
+            await fx_pagination().update(
+                book, front.id, make_section_draft(pages[0], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX)
+            )
+
+        assert await stored_sections(book_id, databases=fx_open_book.databases) == [body, front]
 
 
 class TestNumberPages:
@@ -553,7 +586,7 @@ class TestRecomputeInPageUseCases:
             databases=stores.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
-        await pagination().add(stores(owner, book_id), _draft(pages[0], **section))
+        await pagination().add(stores(owner, book_id), make_section_draft(pages[0], **section))
         return book_id, pages
 
     async def test_a_page_added_in_the_middle_renumbers_the_pages_after_it(
@@ -691,8 +724,10 @@ class TestRecomputeInPageUseCases:
             databases=fx_open_book.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0], style=LabelStyle.ROMAN_LOWER))
-        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[2]))
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[0], style=LabelStyle.ROMAN_LOWER)
+        )
+        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[2]))
 
         await fx_service().delete(fx_open_book(fx_actor, book_id), pages[2].id)
 
@@ -730,8 +765,10 @@ class TestRecomputeInPageUseCases:
             databases=fx_open_book.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
-        kept = await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0]))
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[2], style=LabelStyle.ROMAN_LOWER))
+        kept = await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[0]))
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[2], style=LabelStyle.ROMAN_LOWER)
+        )
 
         await fx_service().delete(fx_open_book(fx_actor, book_id), pages[2].id)
 
@@ -765,9 +802,14 @@ class TestRecomputeInPageUseCases:
             databases=fx_open_book.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0], style=LabelStyle.ROMAN_LOWER))
-        doomed = await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[2], start=FIRST_NUMBER))
-        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[3]))
+
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[0], style=LabelStyle.ROMAN_LOWER)
+        )
+        doomed = await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[2], start=FIRST_NUMBER)
+        )
+        body = await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[3]))
 
         await fx_service().delete(fx_open_book(fx_actor, book_id), pages[2].id)
 
@@ -811,7 +853,7 @@ class TestRecomputeInPageUseCases:
         await fx_open_book.databases.open(book_id).change(
             lambda repos, _book_record: repos.pages.update(evolve(pages[1], manual_label=HAND_WRITTEN)),
         )
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0]))
+        await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[0]))
         fx_book_changes.published.clear()
 
         moved = await fx_service().move(
@@ -891,8 +933,10 @@ class TestRecomputeInPageUseCases:
             databases=fx_open_book.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0], style=LabelStyle.ROMAN_LOWER))
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[2]))
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[0], style=LabelStyle.ROMAN_LOWER)
+        )
+        await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[2]))
 
         await fx_service().move(
             fx_open_book(fx_actor, book_id), pages[2].id, PageAnchor(page_id=pages[3].id, side=Side.AFTER)
@@ -940,7 +984,8 @@ class TestRecomputeInPageUseCases:
         )
         book_id, pages = seeded.book_id, seeded.pages
         await fx_pagination().add(
-            fx_open_book(fx_actor, book_id), _draft(pages[2], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX - 1)
+            fx_open_book(fx_actor, book_id),
+            make_section_draft(pages[2], style=LabelStyle.ROMAN_UPPER, start=ROMAN_MAX - 1),
         )
         book, anchor = fx_open_book(fx_actor, book_id), PageAnchor(page_id=pages[3].id, side=Side.AFTER)
 
@@ -985,8 +1030,10 @@ class TestRecomputeInPageUseCases:
             databases=fx_open_book.databases,
         )
         book_id, pages = seeded.book_id, seeded.pages
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0]))
-        await fx_pagination().add(fx_open_book(fx_actor, book_id), _draft(pages[0], prefix=PLATE_PREFIX, kinds=PLATES))
+        await fx_pagination().add(fx_open_book(fx_actor, book_id), make_section_draft(pages[0]))
+        await fx_pagination().add(
+            fx_open_book(fx_actor, book_id), make_section_draft(pages[0], prefix=PLATE_PREFIX, kinds=PLATES)
+        )
 
         updated = await fx_service().update(
             fx_open_book(fx_actor, book_id), pages[1].id, PageChanges(kind=PageKind.PLATE)
