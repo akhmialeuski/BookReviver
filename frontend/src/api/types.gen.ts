@@ -1531,8 +1531,9 @@ export type OrderIssueSchema = {
  *
  * How strictly the order of the steps of a recipe is kept when the recipe is saved.
  *
- * The usual order refuses a step that stands where it cannot work, and the free order lets it stand, with a warning.
- * A step that stands off its usual place is never refused, whatever the mode.
+ * The usual order refuses a step that stands where it cannot work and steps without a switched-on step every recipe of
+ * the stage keeps, and the free order saves both, with a warning. A step that stands off its usual place is never
+ * refused, whatever the mode.
  */
 export type OrderMode = 'usual' | 'free';
 
@@ -3014,7 +3015,8 @@ export type RecipeProfileName = {
  * :ivar stage: Stage whose recipes the profile can be applied to.
  * :ivar name: Name the user sees.
  * :ivar steps: The steps in the order they run, each with its parameters and its switch.
- * :ivar order: ``usual`` if the steps were saved with a step off a required place refused, ``free`` if it may stand.
+ * :ivar order: ``usual`` if a step off a required place and the lack of a step every recipe keeps were refused when
+ * the steps were saved, ``free`` if both were saved with a warning.
  * :ivar created_at: When the profile was saved.
  * :ivar updated_at: When the profile was last changed.
  */

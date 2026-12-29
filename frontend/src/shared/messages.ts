@@ -1472,7 +1472,7 @@ export const MESSAGES = {
           'Put the steps in their usual order. The settings of every step stay as they are.',
         modeLabel: 'Free order',
         modeHint:
-          'Let a step stand where it cannot work. The recipe is saved with a warning instead of being refused.',
+          'Let a step stand where it cannot work, or leave out a step every recipe keeps. The recipe is saved with a warning instead of being refused.',
         blocked:
           'A step stands where it cannot work, so the recipe cannot be saved. Restore the usual order, or switch to the free order.',
         missing: (reason: string) =>
