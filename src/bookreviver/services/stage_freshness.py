@@ -401,15 +401,18 @@ class BookChains:
         judgement = self._judgement
         book_steps = judgement.work.freshness.book_steps
         starts: dict[ChainKey, tuple[PageVersionId, int]] = {}
+
         for record in judgement.records:
             recipe = judgement.recipes.get(judgement.pages[record.page_id].recipe_kind)
             steps = () if recipe is None else judgement.steps(record, recipe)
             if record.head_version_id is None:
                 continue
+
             for place, step, _ in book_steps.first_of_each(enumerate(steps)):
                 key = (record.key, step.step_id)
                 self._reading[key] = step
                 starts[key] = (record.head_version_id, len(steps) - 1 - place)
+
         return starts
 
     def _walk(self, current: dict[ChainKey, tuple[PageVersionId, int]]) -> None:

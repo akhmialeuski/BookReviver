@@ -189,14 +189,25 @@ class ProfileFileV1(ProfileFileBody):
     steps: Annotated[list[ProfileFileStepV1], Field(min_length=1, max_length=RECIPE_STEPS_MAX_LENGTH)]
 
 
-class ProfileFileSchema(ProfileFileBody):
-    """A profile as a file that is exchanged between books: the answer of an export, and a body of an import.
+class ProfileFileV2(ProfileFileBody):
+    """A profile file of the second version, which an import still reads: Margins may hold the type of the page.
 
-    :ivar version: Version of the format of the file, the second, whose steps have no condition.
+    :ivar version: Version of the format of the file, the second.
     :ivar steps: The steps in the order they run.
     """
 
     version: Literal[ProfileFileVersion.V2]
+    steps: Annotated[list[ProfileFileStep], Field(min_length=1, max_length=RECIPE_STEPS_MAX_LENGTH)]
+
+
+class ProfileFileSchema(ProfileFileBody):
+    """A profile as a file that is exchanged between books: the answer of an export, and a body of an import.
+
+    :ivar version: Version of the format of the file, the third, whose Text size step holds the type of the page.
+    :ivar steps: The steps in the order they run.
+    """
+
+    version: Literal[ProfileFileVersion.V3]
     steps: Annotated[list[ProfileFileStep], Field(min_length=1, max_length=RECIPE_STEPS_MAX_LENGTH)]
 
     @classmethod
@@ -209,7 +220,7 @@ class ProfileFileSchema(ProfileFileBody):
         :rtype: Self
         """
         return cls(
-            version=ProfileFileVersion.V2,
+            version=ProfileFileVersion.V3,
             stage=profile.stage,
             name=profile.name,
             order=profile.order,
@@ -221,4 +232,4 @@ class ProfileFileSchema(ProfileFileBody):
 
 
 # The files an import reads, told apart by their version
-ProfileFile = Annotated[ProfileFileV1 | ProfileFileSchema, Field(discriminator='version')]
+ProfileFile = Annotated[ProfileFileV1 | ProfileFileV2 | ProfileFileSchema, Field(discriminator='version')]
