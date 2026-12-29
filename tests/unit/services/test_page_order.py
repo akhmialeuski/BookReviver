@@ -8,7 +8,7 @@ after a move, a key another page holds and a page of another book are scenarios 
 
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
-from unittest.mock import Mock, call, create_autospec
+from unittest.mock import Mock, call, create_autospec, patch
 
 import pytest
 from delayed_assert import assert_expectations, expect
@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 CASE_ARG: str = 'case'
+# The clock of the pages of the book, which a test fixes at ``MOMENT``
+CLOCK: str = 'bookreviver.services.pages_work.datetime'
+MOMENT: datetime = datetime(2026, 1, 1, tzinfo=UTC)
 # The order keys of the five pages of the book, first page first
 KEYS: tuple[str, ...] = ('a0', 'a1', 'a2', 'a3', 'a4')
 PAGES: tuple[Page, ...] = tuple(make_page(order_key=key) for key in KEYS)
@@ -79,14 +82,17 @@ class Moves:
         self.mocked = MockedBook()
         self.mocked.hold_pages(PAGES)
         stubs = self.mocked.mocks
+
         stubs.pages.count_before.return_value = POSITION
         stubs.pagination_sections.list_all.return_value = []
         stubs.page_versions.list_base_versions.return_value = []
         stubs.page_versions.list_by_ids.return_value = []
         stubs.page_stages.list_for_pages.return_value = []
         stubs.scans.list_by_ids.return_value = []
+
         self.keys: Mock = create_autospec(OrderKeys, spec_set=True, instance=True)
         self.keys.spread.side_effect = _new_keys
+
         self.service = PageService(
             keeping=PageKeeping(
                 order_keys=self.keys,
@@ -115,16 +121,6 @@ class Moves:
         :rtype: list[tuple[PageId, str]]
         """
         return [(page.id, page.order_key) for page in self.pages_written()]
-
-    def written_after(self, moment: datetime) -> bool:
-        """Say whether every page the writes of the page port were given carries an update time from a moment on.
-
-        :param moment: The moment the move was asked for.
-        :type moment: datetime
-        :returns: Whether each page written was updated at the moment or later.
-        :rtype: bool
-        """
-        return all(page.updated_at >= moment for page in self.pages_written())
 
 
 def _new_keys(*, lower: str | None, upper: str | None, count: int) -> list[str]:
@@ -169,21 +165,24 @@ class TestMove:
         ],
         ids=['after', 'before', 'beside-itself', 'before-the-first-page'],
     )
-    async def test_the_key_lies_between_the_anchor_and_its_neighbour(self, case: SideCase) -> None:
+    @patch(CLOCK, autospec=True)
+    async def test_the_key_lies_between_the_anchor_and_its_neighbour(self, clock: Mock, case: SideCase) -> None:
         """Verify the page gets a key between the anchor and the page beside it, the moved page left out of the count.
 
+        :param clock: The clock of the pages of the book, which answers ``MOMENT``.
+        :type clock: Mock
         :param case: The move and the bounds of its key.
         :type case: SideCase
         """
+        clock.now.return_value = MOMENT
         moves = Moves()
-        before = datetime.now(UTC)
 
         moved = await moves.service.move(moves.mocked.book, PAGES[case.moved].id, _anchor(case.anchor, case.side))
 
         expect(moves.keys.spread.mock_calls == [call(lower=case.lower, upper=case.upper, count=1)])
         expect(moves.mocked.writes() == [UPDATE])
         expect(moves.written() == [(PAGES[case.moved].id, NEW_KEYS[0])])
-        expect(moves.written_after(before))
+        expect([page.updated_at for page in moves.pages_written()] == [MOMENT])
         expect((moved.page.order_key, moved.position) == (NEW_KEYS[0], POSITION))
         assert_expectations()
 
@@ -200,17 +199,22 @@ class TestMove:
 class TestMoveGroup:
     """Tests for PageService.move_group()."""
 
-    async def test_the_group_keeps_its_book_order_in_one_run(self) -> None:
-        """Verify pages named out of book order get the keys of one run in the order the book has them."""
+    @patch(CLOCK, autospec=True)
+    async def test_the_group_keeps_its_book_order_in_one_run(self, clock: Mock) -> None:
+        """Verify pages named out of book order get the keys of one run in the order the book has them.
+
+        :param clock: The clock of the pages of the book, which answers ``MOMENT``.
+        :type clock: Mock
+        """
+        clock.now.return_value = MOMENT
         moves = Moves()
-        before = datetime.now(UTC)
 
         await moves.service.move_group(moves.mocked.book, [PAGES[3].id, PAGES[1].id], _anchor(4))
 
         expect(moves.keys.spread.mock_calls == [call(lower=KEYS[4], upper=None, count=2)])
         expect(moves.mocked.writes() == [UPDATE_MANY])
         expect(moves.written() == [(PAGES[1].id, NEW_KEYS[0]), (PAGES[3].id, NEW_KEYS[1])])
-        expect(moves.written_after(before))
+        expect([page.updated_at for page in moves.pages_written()] == [MOMENT, MOMENT])
         assert_expectations()
 
     async def test_an_anchor_inside_the_group_conflicts_and_writes_nothing(self) -> None:

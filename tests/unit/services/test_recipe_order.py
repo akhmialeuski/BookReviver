@@ -58,6 +58,7 @@ class TestIssues:
         """
         steps = steps_of(SECOND_KEY, FIRST_KEY)
         (issue,) = fx_order.issues(steps)
+
         expect(issue.step_id == steps[0].step_id)
         expect(issue.other_step_id == steps[1].step_id)
         expect((issue.processor_key, issue.other_key) == (SECOND_KEY, FIRST_KEY))

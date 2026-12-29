@@ -6,7 +6,7 @@ scenario of the database and stays in ``tests/integration/services/test_paginati
 """
 
 from functools import partial
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 from attrs import asdict, evolve, fields_dict
@@ -26,7 +26,7 @@ from bookreviver.services.pagination import (
 )
 from tests.harness.builders.book_mocks import MockedBook, found
 from tests.harness.builders.domain import make_page, make_section
-from tests.harness.builders.pagination import FIRST_NUMBER, HAND_WRITTEN, LAYOUT, PLATES
+from tests.harness.builders.pagination import FIRST_NUMBER, HAND_WRITTEN, LAYOUT, PLATES, make_section_draft
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -155,28 +155,17 @@ def _holding(pages: Sequence[Page], sections: Sequence[PaginationSection] = ()) 
     """
     mocked = MockedBook()
     mocked.hold_pages(pages)
+
     by_id = {section.id: section for section in sections}
     repository = mocked.mocks.pagination_sections
     repository.list_all.return_value = list(sections)
     repository.get.side_effect = partial(found, by_id)
+
     repository.add.side_effect = _stored
     repository.update.side_effect = _stored
     repository.add_many.side_effect = _as_given
+
     return mocked
-
-
-def _draft(page: Page, **values: Any) -> PaginationSectionDraft:
-    """State a section that starts at a page, in Arabic numerals unless given another rule.
-
-    :param page: Page the section starts at.
-    :type page: Page
-    :param values: Fields of the draft other than the first page.
-    :type values: Any
-    :returns: The draft.
-    :rtype: PaginationSectionDraft
-    """
-    merged: dict[str, Any] = {'style': LabelStyle.ARABIC, **values}
-    return PaginationSectionDraft(first_page_id=page.id, **merged)
 
 
 def _draft_of(section: PaginationSection) -> PaginationSectionDraft:
@@ -226,11 +215,12 @@ class TestSections:
         """Verify the section stored takes every field of the draft, comes back as stored, and writes no typed label."""
         pages = [make_page(order_key='a0'), evolve(make_page(order_key='a1'), manual_label=HAND_WRITTEN)]
         mocked = _holding(pages)
-        draft = _draft(pages[0], name=NUMBERED_PAGES, style=LabelStyle.ROMAN_LOWER, start=3, prefix=PREFIX)
+        draft = make_section_draft(pages[0], name=NUMBERED_PAGES, style=LabelStyle.ROMAN_LOWER, start=3, prefix=PREFIX)
 
         made = await PaginationService().add(mocked.book, draft)
 
         written = mocked.mocks.pagination_sections.add.call_args.args[0]
+
         expect(_draft_of(written) == draft)
         expect(made == _stored(written))
         expect(mocked.writes() == [ADD_SECTION])
@@ -247,7 +237,7 @@ class TestSections:
         """
         pages = _pages(2)
         mocked = _holding(pages, [make_section(page=pages[0], kinds=case.stored)])
-        add = PaginationService().add(mocked.book, _draft(pages[0], kinds=case.drafted))
+        add = PaginationService().add(mocked.book, make_section_draft(pages[0], kinds=case.drafted))
 
         if case.clashes:
             with pytest.raises(ConflictError, match=SECTION_CLASH):
@@ -262,7 +252,7 @@ class TestSections:
         mocked = _holding(_pages(2))
 
         with pytest.raises(NotFoundError):
-            await PaginationService().add(mocked.book, _draft(make_page()))
+            await PaginationService().add(mocked.book, make_section_draft(make_page()))
 
         assert mocked.writes() == []
 
@@ -271,11 +261,12 @@ class TestSections:
         pages = _pages(4)
         body = make_section(page=pages[2])
         mocked = _holding(pages, [body])
-        draft = _draft(pages[3], start=5, name=NUMBERED_PAGES)
+        draft = make_section_draft(pages[3], start=5, name=NUMBERED_PAGES)
 
         updated = await PaginationService().update(mocked.book, body.id, draft)
 
         written = mocked.mocks.pagination_sections.update.call_args.args[0]
+
         expect(_draft_of(written) == draft)
         expect((written.id, written.created_at) == (body.id, body.created_at))
         expect(written.updated_at > body.updated_at)
@@ -289,9 +280,22 @@ class TestSections:
         body = make_section(page=pages[0])
         mocked = _holding(pages, [body])
 
-        await PaginationService().update(mocked.book, body.id, _draft(pages[0], style=LabelStyle.ROMAN_LOWER))
+        await PaginationService().update(
+            mocked.book, body.id, make_section_draft(pages[0], style=LabelStyle.ROMAN_LOWER)
+        )
 
         assert mocked.writes() == [UPDATE_SECTION]
+
+    async def test_an_update_onto_the_page_of_another_section_is_refused(self) -> None:
+        """Verify a section of the flow cannot be moved to a page where another one starts, and nothing is written."""
+        pages = _pages(4)
+        flow, body = make_section(page=pages[0]), make_section(page=pages[2])
+        mocked = _holding(pages, [flow, body])
+
+        with pytest.raises(ConflictError, match=SECTION_CLASH):
+            await PaginationService().update(mocked.book, body.id, make_section_draft(pages[0]))
+
+        assert mocked.writes() == []
 
     async def test_a_section_the_book_lacks_cannot_be_changed_or_removed(self) -> None:
         """Verify an update and a removal of an unknown section are not found, and write nothing."""
@@ -300,7 +304,7 @@ class TestSections:
         lost = make_section(page=pages[0])
 
         with pytest.raises(NotFoundError):
-            await PaginationService().update(mocked.book, lost.id, _draft(pages[1]))
+            await PaginationService().update(mocked.book, lost.id, make_section_draft(pages[1]))
         with pytest.raises(NotFoundError):
             await PaginationService().remove(mocked.book, lost.id)
 
@@ -412,11 +416,13 @@ class TestNumberPages:
 
         flow, series, closing = _added(mocked)
         unpinned = mocked.mocks.pages.update_many.call_args.args[0]
+
         expect((flow.first_page_id, series.first_page_id) == (pages[2].id, pages[2].id))
         expect(
             (closing.first_page_id, closing.name, closing.style, closing.display, closing.kinds)
             == (pages[6].id, AFTER_NUMBERED_PAGES, LabelStyle.NONE, NumberDisplay.NOT_COUNTED, frozenset())
         )
+
         expect([page.id for page in unpinned] == [pages[2].id, pages[4].id])
         expect(all(page.manual_label is None for page in unpinned))
         expect(mocked.writes() == [ADD_SECTIONS, UNPIN_PAGES])
@@ -452,10 +458,12 @@ class TestNumberPages:
         A series inside the range goes when it takes a skipped kind and stays when it takes none.
         """
         pages = _pages(6)
+
         before = make_section(page=pages[0], style=LabelStyle.ROMAN_LOWER)
         at_first = make_section(page=pages[2])
         inside = make_section(page=pages[3])
         at_last = make_section(page=pages[5])
+
         skipped_series = make_section(page=pages[4], kinds=frozenset({PageKind.PLATE}))
         other_series = make_section(page=pages[4], kinds=frozenset({PageKind.FRONTISPIECE}))
         mocked = _holding(pages, [before, at_first, inside, at_last, skipped_series, other_series])
