@@ -499,11 +499,9 @@ describe('useEditorSession', () => {
     const [{ _id }] = listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey({
       path: { book_id: 'book', page_id: 'page', stage: 'geometry' },
     });
-    const geometry = client
-      .getQueryCache()
-      .findAll({
-        queryKey: [{ _id, path: { book_id: 'book', page_id: 'page', stage: 'geometry' } }],
-      });
+    const geometry = client.getQueryCache().findAll({
+      queryKey: [{ _id, path: { book_id: 'book', page_id: 'page', stage: 'geometry' } }],
+    });
     expect(geometry.length).toBeGreaterThan(0);
     expect(geometry.every((query) => query.state.isInvalidated)).toBe(true);
   });
