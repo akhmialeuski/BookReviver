@@ -1,5 +1,7 @@
 """Tests for the blocks of Layout, which put the lines Tesseract read in the reading order of the book."""
 
+import pytest
+
 from bookreviver.domain.geometry import LayoutRegion, Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
@@ -118,3 +120,84 @@ class TestPageBlocks:
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('caption', 0), ('joined', 1)]
         assert page.frames == {0: caption.scaled(SCALE), 1: LEFT.scaled(SCALE)}
+
+    def test_a_caption_line_a_pixel_past_its_frame_stays_in_the_caption(self) -> None:
+        """Verify a caption that holds nearly as much of its line as the picture round it takes the line."""
+        caption = Rect(left=300, top=260, width=400, height=50)
+        facts = stored((BlockKind.PICTURE, PICTURE), (BlockKind.CAPTION, caption))
+        seen = (line('caption', 0, Rect(left=299, top=270, width=400, height=30)),)
+
+        page = PageBlocks.of(facts, SCALE).arranged(seen)
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('caption', 0)]
+
+    @pytest.mark.parametrize(
+        ('column', 'box'),
+        [
+            pytest.param(
+                Rect(left=650, top=100, width=340, height=400),
+                Rect(left=400, top=200, width=340, height=30),
+                id='a-third-in-the-picture',
+            ),
+            pytest.param(
+                Rect(left=520, top=100, width=340, height=400),
+                Rect(left=130, top=200, width=730, height=30),
+                id='joined-across-the-picture-and-the-column',
+            ),
+        ],
+    )
+    def test_a_line_that_only_reaches_into_a_picture_goes_to_the_column_beside_it(
+        self, column: Rect, box: Rect
+    ) -> None:
+        """Verify a picture that holds only part of a line leaves it to the printed block, so its words are read.
+
+        :param column: The column of text beside the picture.
+        :type column: Rect
+        :param box: The line, partly in the picture and partly in the column.
+        :type box: Rect
+        """
+        picture = Rect(left=100, top=100, width=400, height=400)
+        facts = stored((BlockKind.PICTURE, picture), (BlockKind.TEXT, column))
+
+        page = PageBlocks.of(facts, SCALE).arranged((line('words', 0, box),))
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('words', 0)]
+
+    def test_the_lines_layout_missed_above_and_below_a_block_are_two_blocks(self) -> None:
+        """Verify a block of Tesseract that Layout framed in the middle gives two crops, neither of which holds it."""
+        middle = Rect(left=100, top=300, width=800, height=100)
+        seen = tuple(
+            line(text, 0, Rect(left=110, top=top, width=780, height=30))
+            for text, top in (('above-1', 100), ('above-2', 150), ('framed-1', 320), ('framed-2', 350), ('below', 500))
+        )
+
+        page = PageBlocks.of(stored((BlockKind.TEXT, middle)), SCALE).arranged(seen)
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [
+            ('framed-1', 0),
+            ('framed-2', 0),
+            ('above-1', 1),
+            ('above-2', 1),
+            ('below', 2),
+        ]
+
+    def test_a_line_mostly_outside_two_overlapping_blocks_is_loose(self) -> None:
+        """Verify the ground two blocks share is counted once, so a line they cover less than half of goes after them."""
+        text = Rect(left=100, top=100, width=400, height=400)
+        footnote = Rect(left=300, top=100, width=200, height=400)
+        facts = stored((BlockKind.TEXT, text), (BlockKind.FOOTNOTE, footnote))
+
+        page = PageBlocks.of(facts, SCALE).arranged(
+            (line('outside', 0, Rect(left=350, top=200, width=500, height=30)),)
+        )
+
+        assert (page.lines[0].block, page.frames) == (0, {})
+
+    def test_a_frame_too_narrow_for_its_line_is_widened_to_it(self) -> None:
+        """Verify a vision model is shown the whole of a line that reaches past the frame of its block."""
+        frame = Rect(left=100, top=90, width=480, height=60)
+        box = Rect(left=100, top=100, width=800, height=40)
+
+        page = PageBlocks.of(stored((BlockKind.TEXT, frame)), SCALE).arranged((line('long', 0, box),))
+
+        assert page.frames == {0: Rect.enclosing([frame, box]).scaled(SCALE)}
