@@ -58,6 +58,7 @@ from bookreviver.plugins.kit.cv_image import (
     WHITE,
     OtsuSplit,
     color_mode_of,
+    content_frame_of,
     frame_slices,
     image_data,
     line_pitch,
@@ -553,6 +554,47 @@ class FrameSearch:
         cleaned = self._ink.copy()
         cleaned[remove[labels]] = 0
         return cleaned, glyph_height
+
+
+@frozen(kw_only=True)
+class InputFrame:
+    """The frame of the content of the input of a step that reads the frame, and whether a step before recorded it.
+
+    :ivar rect: The frame in the pixels of the image the step reads.
+    :ivar confidence: How sure the step that found the frame is of it, from 0 to 1.
+    :ivar recorded: Whether a step before recorded the frame, which also measured the lines in it.
+    """
+
+    rect: Rect
+    confidence: float
+    recorded: bool
+
+
+def frame_of_input(facts: MetadataMap, image: Samples, scale: float) -> InputFrame | None:
+    """Give the frame of the content a step before recorded, else the one the search of this step finds on the image.
+
+    A recipe without Select content then works on the block of text and not on the sheet round it, as with it.
+
+    :param facts: Data of the input version.
+    :type facts: MetadataMap
+    :param image: The samples of the image the step reads.
+    :type image: Samples
+    :param scale: Size of the image over the size of the full image.
+    :type scale: float
+    :returns: The frame, or None when no step recorded one and the page has no ink that parts from its paper.
+    :rtype: InputFrame | None
+    """
+    if (recorded := content_frame_of(facts, scale)) is not None:
+        confidence = facts.get(VersionData.CONFIDENCE)
+        return InputFrame(
+            rect=recorded.scaled(scale),
+            confidence=float(confidence) if isinstance(confidence, int | float) else MANUAL_CONFIDENCE,
+            recorded=True,
+        )
+
+    if (found := FrameSearch(image, CropParams(), cut_edges_of(facts)).find()) is None:
+        return None
+    return InputFrame(rect=found.rect, confidence=found.confidence, recorded=False)
 
 
 class Crop(ModelProcessor, ModelUser):

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepKey
     from bookreviver.domain.pages import Page
+    from bookreviver.domain.recipes import ProfileFileVersion
     from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories, RecipeRepository
     from bookreviver.services.recipe_order import RecipeOrder
@@ -401,6 +402,21 @@ class RecipeBook:
         :rtype: bool
         """
         return self._offers(step.processor_key) and self._processors.get(step.processor_key).spec.unattended
+
+    def steps_of_file(self, steps: Sequence[Step], version: ProfileFileVersion) -> list[Step]:
+        """Read the steps of a profile file as the current format states them, through every installed processor.
+
+        :param steps: The steps of the file, in their order.
+        :type steps: Sequence[Step]
+        :param version: Version of the format the file was written in.
+        :type version: ProfileFileVersion
+        :returns: The steps with the parameters each processor moved where the current format keeps them.
+        :rtype: list[Step]
+        """
+        for spec in self._processors.specs():
+            steps = self._processors.get(spec.key).steps_of_file(steps, version)
+
+        return list(steps)
 
     def installed(self, steps: Sequence[Step]) -> tuple[tuple[Step, ...], tuple[str, ...]]:
         """Split steps into those whose processor the catalogue offers and the keys of the processors it does not.

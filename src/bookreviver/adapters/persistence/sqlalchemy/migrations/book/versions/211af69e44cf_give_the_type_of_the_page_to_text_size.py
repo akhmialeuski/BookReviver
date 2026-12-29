@@ -3,16 +3,19 @@
 Margins kept the targets of the type in its parameters: the resolution of the book, the height of the letter and of
 the line, whether a page keeps its type and how far it may change. Text size now owns them and chooses the factor of the
 type, which Margins applies. The schema stays as it is, and the fields move in every place a step keeps its settings:
-the parameters of the recipes and of the profiles, the settings a page changes and the values of the odd pages, the
-even pages and the groups.
+the parameters of the recipes and of the profiles, the settings a page changes, the values of the odd pages, the even
+pages and the groups, and the changes of the history of the pages, so an undo finds each layer as its change left it.
+A change that held the type and other fields too becomes two changes of one batch, one for each step, which one undo
+takes back together.
 
 A Geometry recipe whose Margins step has no Text size step before it gets one, which measures the type by the ink of the
-block, as Margins did, and a Text size step that was off is turned on with that measure. A Text size step placed after
-Margins is put right before it. The downgrade moves the fields back to Margins and drops the measure from Text size. A
-Text size step that measured by the lines is turned off, which is how the earlier release measured the type by the ink,
-and the steps the upgrade added stay in their recipes, off. Both directions take the fields out of the parameters the
-recipes keep for the types a step had before, which the release on the other side refuses. Both directions log what
-they changed.
+block, as Margins did, and a Text size step that was off is turned on with that measure. Such a step leaves behind the
+settings of the scan it held without effect, which the measure would apply and which would change the placement of the
+book. A Text size step placed after Margins is put right before it. The downgrade moves the fields back to Margins and
+drops the measure from Text size. A Text size step that measured by the lines is turned off, which is how the earlier
+release measured the type by the ink, and the steps the upgrade added stay in their recipes, off. Both directions take
+the fields out of the parameters the recipes keep for the types a step had before, which the release on the other side
+refuses. Both directions log what they changed.
 
 Revision ID: 211af69e44cf
 Revises: 905792d03dba
@@ -52,9 +55,15 @@ MARGINS: Final = 'geometry.normalize'
 TEXT_SIZE: Final = 'geometry.text_size'
 # The parameters of the type that move from Margins to Text size
 TYPE_FIELDS: Final = ('book_dpi', 'letter_height', 'keep_type', 'line_height', 'max_scale_change')
+# What a Text size step that was off held without effect, and the measure by the lines would apply
+DORMANT_FIELDS: Final = ('source_dpi', 'max_note_reduction')
 # The measure of Text size, and the one by the ink of the block that Margins made
 METHOD: Final = 'method'
 BY_THE_LINES: Final = 'lines'
+# The layer of the settings in the history of a page, the one that holds the fields of the type, and the scope of the
+# changes of one page
+SETTINGS: Final = 'settings'
+PAGES_SCOPE: Final = 'pages'
 # The keys of a step in the JSON list of a profile
 PROCESSOR_KEY: Final = 'processor_key'
 PARAMS: Final = 'params'
@@ -155,6 +164,25 @@ GROUP_VALUES: Final = sa.table(
 PROFILES: Final = sa.table(
     'recipe_profiles', sa.column('id', _GUID), sa.column('stage', sa.String()), sa.column('steps', sa.JSON())
 )
+CHANGES: Final = sa.table(
+    'step_changes',
+    sa.column('id', _GUID),
+    sa.column('stage', sa.String()),
+    sa.column('step_id', _GUID),
+    sa.column('type_key', sa.String()),
+    sa.column('layer', sa.String()),
+    sa.column('scope', sa.String()),
+    sa.column('group_id', sa.Integer()),
+    sa.column('before', sa.JSON()),
+    sa.column('after', sa.JSON()),
+    sa.column('source', sa.String()),
+    sa.column('batch_id', _GUID),
+    sa.column('undoes_id', _GUID),
+    sa.column('created_at', _MOMENT),
+)
+HISTORY: Final = sa.table(
+    'page_history', sa.column('page_id', _GUID), sa.column('sequence', sa.Integer()), sa.column('change_id', _GUID)
+)
 # The column that tells the rows of a layer of values apart, besides the step and its type
 LAYERS: Final = ((STEP_VALUES, 'scope'), (GROUP_VALUES, 'group_id'))
 
@@ -186,11 +214,18 @@ def schema_downgrades() -> None:
 def data_upgrades() -> None:
     """Move the fields of the type from Margins to Text size, adding the Text size step a recipe lacks."""
     move = TypeMove(op.get_bind(), source=MARGINS, target=TEXT_SIZE)
+    dormant = move.off_everywhere(TEXT_SIZE)
+
     pairs = move.recipes_up()
     move.strip(MARGINS, TYPE_FIELDS)
     move.layers(pairs)
+    move.history(pairs)
+
+    move.forget(dormant, DORMANT_FIELDS)
+
     for profile_id, steps in move.profiles():
         move.save_profile(profile_id, profile_up(steps))
+
     logger.info('Gave the type of the page to Text size in %d recipes', len(pairs))
 
 
@@ -200,8 +235,11 @@ def data_downgrades() -> None:
     pairs = move.recipes_down()
     move.strip(TEXT_SIZE, (*TYPE_FIELDS, METHOD))
     move.layers(pairs)
+    move.history(pairs)
+
     for profile_id, steps in move.profiles():
         move.save_profile(profile_id, profile_down(steps))
+
     logger.info('Gave the type of the page back to Margins in %d recipes', len(pairs))
 
 
@@ -230,10 +268,12 @@ def profile_up(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     keys = [step.get(PROCESSOR_KEY) for step in steps]
     if MARGINS not in keys:
         return steps
+
     margins = keys.index(MARGINS)
     kept, moved = split(dict(steps[margins].get(PARAMS, {})), TYPE_FIELDS)
     result = [dict(step) for step in steps]
     result[margins] = {**result[margins], PARAMS: kept}
+
     if TEXT_SIZE not in keys:
         added = {
             PROCESSOR_KEY: TEXT_SIZE,
@@ -242,10 +282,13 @@ def profile_up(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
             STEP_ID: str(uuid4()),
         }
         return [*result[:margins], added, *result[margins:]]
+
     text = keys.index(TEXT_SIZE)
     params = {**result[text].get(PARAMS, {}), **moved}
     if result[text].get(ENABLED) is False:
+        params, _ = split(params, DORMANT_FIELDS)
         params[METHOD] = BY_THE_LINES
+
     measure = {**result[text], PARAMS: params, ENABLED: True}
     others = [step for index, step in enumerate(result) if index != text]
     place = others.index(result[margins])
@@ -263,16 +306,20 @@ def profile_down(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     keys = [step.get(PROCESSOR_KEY) for step in steps]
     if TEXT_SIZE not in keys:
         return steps
+
     text = keys.index(TEXT_SIZE)
     kept, moved = split(dict(steps[text].get(PARAMS, {})), TYPE_FIELDS)
     by_the_lines = kept.pop(METHOD, None) == BY_THE_LINES
+
     result = [dict(step) for step in steps]
     result[text] = {**result[text], PARAMS: kept}
     if by_the_lines:
         result[text][ENABLED] = False
+
     if MARGINS in keys:
         margins = keys.index(MARGINS)
         result[margins] = {**result[margins], PARAMS: {**result[margins].get(PARAMS, {}), **moved}}
+
     return result
 
 
@@ -310,17 +357,23 @@ class TypeMove:
             margins = next((place for place in places if place.type_key == MARGINS), None)
             if margins is None:
                 continue
+
             moved = self._take(recipe_id, margins.step_id, MARGINS, TYPE_FIELDS)
             text = next((place for place in places if place.type_key == TEXT_SIZE), None)
+
             if text is None:
                 text_id = self._add_text_size(recipe_id, places, margins)
                 self._insert_params(recipe_id, text_id, {METHOD: BY_THE_LINES, **moved})
             else:
                 text_id = text.step_id
                 self._place_before(recipe_id, places, text, margins)
+                if not text.enabled:
+                    self._take(recipe_id, text_id, TEXT_SIZE, DORMANT_FIELDS)
                 extra = {} if text.enabled else {METHOD: BY_THE_LINES}
                 self._give(recipe_id, text_id, TEXT_SIZE, {**moved, **extra})
+
             pairs[recipe_id, margins.step_id] = text_id
+
         return pairs
 
     def recipes_down(self) -> dict[tuple[UUID, UUID], UUID]:
@@ -334,13 +387,16 @@ class TypeMove:
             text = next((place for place in places if place.type_key == TEXT_SIZE), None)
             if text is None:
                 continue
+
             moved = self._take(recipe_id, text.step_id, TEXT_SIZE, (*TYPE_FIELDS, METHOD))
             if moved.pop(METHOD, None) == BY_THE_LINES:
                 self._switch(recipe_id, text.step_id, enabled=False)
+
             margins = next((place for place in places if place.type_key == MARGINS), None)
             if margins is not None:
                 self._give(recipe_id, margins.step_id, MARGINS, moved)
                 pairs[recipe_id, text.step_id] = margins.step_id
+
         return pairs
 
     def layers(self, pairs: dict[tuple[UUID, UUID], UUID]) -> None:
@@ -352,19 +408,95 @@ class TypeMove:
         :param pairs: The step that takes the fields, by recipe and by the step that gives them up.
         :type pairs: dict[tuple[UUID, UUID], UUID]
         """
-        by_step: dict[UUID, set[UUID]] = defaultdict(set)
-        for (_, step_id), target_id in pairs.items():
-            by_step[step_id].add(target_id)
-        query = sa.select(RECORDS.c.page_id, RECORDS.c.recipe_id).where(RECORDS.c.stage == GEOMETRY)
-        recipes: dict[UUID, UUID] = dict(self._connection.execute(query).all())
+        takers = Takers(self._connection, pairs)
+
         for row in self._rows(PAGE_STATES, 'page_id'):
-            recipe_id = recipes.get(row.owner)
-            chosen = None if recipe_id is None else pairs.get((recipe_id, row.step_id))
-            targets = {chosen} if chosen is not None else by_step.get(row.step_id, set())
-            self._move_row(PAGE_STATES, row, 'page_id', targets)
+            self._move_row(PAGE_STATES, row, 'page_id', takers.of_page(row.owner, row.step_id))
+
         for table, column in LAYERS:
             for row in self._rows(table, column):
-                self._move_row(table, row, column, by_step.get(row.step_id, set()))
+                self._move_row(table, row, column, takers.of_step(row.step_id))
+
+    def history(self, pairs: dict[tuple[UUID, UUID], UUID]) -> None:
+        """Move the fields of the type in the changes of the settings that the history of the pages keeps.
+
+        A change that held only fields of the type goes to the step that takes them. A change that held other fields
+        too keeps them, and a change of the step that takes the fields joins it in one batch and in the history of each
+        page it reached, right after it, so one undo takes both back. An undo of a change names the change that took
+        the fields of the type of that change.
+
+        :param pairs: The step that takes the fields, by recipe and by the step that gives them up.
+        :type pairs: dict[tuple[UUID, UUID], UUID]
+        """
+        split_history = HistorySplit(self._connection, Takers(self._connection, pairs), self)
+        columns = CHANGES.c
+        query = (
+            sa.select(CHANGES)
+            .where(columns.stage == GEOMETRY, columns.type_key == self.source, columns.layer == SETTINGS)
+            .order_by(columns.created_at)
+        )
+
+        for row in self._connection.execute(query).all():
+            split_history.split(row)
+
+        split_history.write()
+
+    def off_everywhere(self, type_key: str) -> set[UUID]:
+        """Find the steps of a type that are off in every Geometry recipe that holds them.
+
+        :param type_key: The type.
+        :type type_key: str
+        :returns: The steps.
+        :rtype: set[UUID]
+        """
+        held: dict[UUID, bool] = {}
+        for places in self._places().values():
+            for place in places:
+                if place.type_key == type_key:
+                    held[place.step_id] = held.get(place.step_id, False) or place.enabled
+
+        return {step_id for step_id, enabled in held.items() if not enabled}
+
+    def forget(self, step_ids: set[UUID], names: Iterable[str]) -> None:
+        """Take fields out of what the pages, the parts, the groups and the history give steps of the target type.
+
+        :param step_ids: The steps, each of the type of the target.
+        :type step_ids: set[UUID]
+        :param names: The names of the fields.
+        :type names: Iterable[str]
+        """
+        names = tuple(names)
+        for table, column in ((PAGE_STATES, 'page_id'), *LAYERS):
+            for row in self._rows(table, column, type_key=self.target):
+                kept, taken = split(dict(row.params), names)
+                if row.step_id in step_ids and taken:
+                    key = self._layer_key(table, column, row.owner, row.step_id, self.target)
+                    self._connection.execute(sa.update(table).where(*key).values(params=kept, updated_at=self._now))
+
+        columns = CHANGES.c
+        query = sa.select(columns.id, columns.before, columns.after).where(
+            columns.stage == GEOMETRY,
+            columns.type_key == self.target,
+            columns.layer == SETTINGS,
+            columns.step_id.in_(step_ids),
+        )
+
+        for change_id, before, after in self._connection.execute(query).all():
+            values = {
+                'before': split(dict(before or {}), names)[0] or None,
+                'after': split(dict(after or {}), names)[0] or None,
+            }
+            self._connection.execute(sa.update(CHANGES).where(columns.id == change_id).values(values))
+
+        logger.info('Left behind %s of %d Text size steps that were off', ', '.join(names), len(step_ids))
+
+    def names(self) -> tuple[str, ...]:
+        """Name the fields the step that gives them up loses, the measure of Text size among them on the way down.
+
+        :returns: The names.
+        :rtype: tuple[str, ...]
+        """
+        return TYPE_FIELDS if self.source == MARGINS else (*TYPE_FIELDS, METHOD)
 
     def profiles(self) -> list[tuple[UUID, list[dict[str, Any]]]]:
         """Read the steps of every Geometry profile of the book.
@@ -549,6 +681,7 @@ class TypeMove:
             step_id = self._added[margins.step_id] = uuid4()
             step = {'id': step_id, 'stage': GEOMETRY, 'type_key': TEXT_SIZE, 'created_at': self._now}
             self._connection.execute(sa.insert(STEPS).values(step))
+
         place = {
             'recipe_id': recipe_id,
             'step_id': step_id,
@@ -556,6 +689,7 @@ class TypeMove:
             'order_key': self._key_before(places, margins),
             'enabled': margins.enabled,
         }
+
         self._connection.execute(sa.insert(PLACES).values(place))
         return step_id
 
@@ -573,11 +707,14 @@ class TypeMove:
         """
         if text.order_key < margins.order_key:
             return
+
         others = [place for place in places if place.step_id != text.step_id]
         key = self._key_before(others, margins)
+
         places_c = PLACES.c
         move = sa.update(PLACES).where(places_c.recipe_id == recipe_id, places_c.step_id == text.step_id)
         self._connection.execute(move.values(order_key=key))
+
         logger.info('Put the Text size step of recipe %s before its Margins step', recipe_id)
 
     @staticmethod
@@ -595,19 +732,21 @@ class TypeMove:
         before = places[index - 1].order_key if index else None
         return generate_key_between(before, margins.order_key)
 
-    def _rows(self, table: sa.TableClause, column: str) -> list[Layer]:
-        """Read the rows of a layer that the step giving the fields up has in the Geometry stage.
+    def _rows(self, table: sa.TableClause, column: str, *, type_key: str | None = None) -> list[Layer]:
+        """Read the rows of a layer that the steps of a type have in the Geometry stage.
 
         :param table: The table of the layer.
         :type table: sa.TableClause
         :param column: The column that tells its rows apart besides the step.
         :type column: str
+        :param type_key: The type, or None for the type of the step that gives the fields up.
+        :type type_key: str | None
         :returns: The rows.
         :rtype: list[Layer]
         """
         columns = table.c
         query = sa.select(columns[column], columns.step_id, columns.params).where(
-            columns.stage == GEOMETRY, columns.type_key == self.source
+            columns.stage == GEOMETRY, columns.type_key == (type_key or self.source)
         )
         return list(starmap(Layer, self._connection.execute(query)))
 
@@ -624,17 +763,19 @@ class TypeMove:
         :type targets: Iterable[UUID]
         """
         params = dict(row.params)
-        names = TYPE_FIELDS if self.source == MARGINS else (*TYPE_FIELDS, METHOD)
-        kept, moved = split(params, names)
+        kept, moved = split(params, self.names())
         moved.pop(METHOD, None)
         if len(kept) == len(params):
             return
+
         owner = row.owner
         source = self._layer_key(table, column, owner, row.step_id, self.source)
         self._connection.execute(sa.update(table).where(*source).values(params=kept, updated_at=self._now))
+
         for target_id in targets:
             target = self._layer_key(table, column, owner, target_id, self.target)
             found = self._connection.execute(sa.select(table.c.params).where(*target)).first()
+
             if found is None:
                 values = {column: owner, 'step_id': target_id, 'type_key': self.target, 'stage': GEOMETRY}
                 self._connection.execute(sa.insert(table).values({**values, 'params': moved, 'updated_at': self._now}))
@@ -668,3 +809,207 @@ class TypeMove:
             columns.type_key == type_key,
             columns.stage == GEOMETRY,
         )
+
+
+class Takers:
+    """The steps that take the fields of the type, for a page and for the step that gives them up."""
+
+    def __init__(self, connection: sa.Connection, pairs: dict[tuple[UUID, UUID], UUID]) -> None:
+        """Read the recipe of the Geometry stage of every page.
+
+        :param connection: Connection of the migration.
+        :type connection: sa.Connection
+        :param pairs: The step that takes the fields, by recipe and by the step that gives them up.
+        :type pairs: dict[tuple[UUID, UUID], UUID]
+        """
+        self._pairs = pairs
+        self._by_step: dict[UUID, set[UUID]] = defaultdict(set)
+        for (_, step_id), target_id in pairs.items():
+            self._by_step[step_id].add(target_id)
+
+        query = sa.select(RECORDS.c.page_id, RECORDS.c.recipe_id).where(RECORDS.c.stage == GEOMETRY)
+        self._recipes: dict[UUID, UUID] = dict(connection.execute(query).all())
+
+    def of_step(self, step_id: UUID) -> set[UUID]:
+        """Give the steps that take the fields of a step in any recipe that holds it.
+
+        :param step_id: The step that gives the fields up.
+        :type step_id: UUID
+        :returns: The steps that take them.
+        :rtype: set[UUID]
+        """
+        return set(self._by_step.get(step_id, set()))
+
+    def of_page(self, page_id: UUID, step_id: UUID) -> set[UUID]:
+        """Give the step that takes the fields of a step in the recipe of a page, or every one without a recipe.
+
+        :param page_id: The page.
+        :type page_id: UUID
+        :param step_id: The step that gives the fields up.
+        :type step_id: UUID
+        :returns: The steps that take them.
+        :rtype: set[UUID]
+        """
+        recipe_id = self._recipes.get(page_id)
+        chosen = None if recipe_id is None else self._pairs.get((recipe_id, step_id))
+        return {chosen} if chosen is not None else self.of_step(step_id)
+
+
+class HistorySplit:
+    """The changes of the history that move the fields of the type, and the history of every page they reached."""
+
+    def __init__(self, connection: sa.Connection, takers: Takers, move: TypeMove) -> None:
+        """Read which pages every change reached.
+
+        :param connection: Connection of the migration.
+        :type connection: sa.Connection
+        :param takers: The steps that take the fields.
+        :type takers: Takers
+        :param move: The move of the fields, which names them and the types on both sides.
+        :type move: TypeMove
+        """
+        self._connection = connection
+        self._takers = takers
+        self._move = move
+        self._reached: dict[UUID, list[UUID]] = defaultdict(list)
+        for page_id, change_id in connection.execute(sa.select(HISTORY.c.page_id, HISTORY.c.change_id)):
+            self._reached[change_id].append(page_id)
+
+        # The change that holds the fields of the type of a change for each step that takes them, and the twins
+        self._holders: dict[UUID, dict[UUID, UUID]] = {}
+        # The step a change of one page gave the fields up from, and None for a change of a part of the book
+        self._origins: dict[UUID, UUID | None] = {}
+        self._twins: list[dict[str, Any]] = []
+        self._undoing: dict[UUID, UUID] = {}
+
+    def split(self, row: sa.Row[Any]) -> None:
+        """Move the fields of the type of one change, to the change itself or to the twins of it.
+
+        :param row: The change, a change of the settings of a step that gives the fields up.
+        :type row: sa.Row[Any]
+        """
+        before, type_before = split(dict(row.before or {}), self._move.names())
+        after, type_after = split(dict(row.after or {}), self._move.names())
+        if not (type_before or type_after):
+            return
+
+        type_before.pop(METHOD, None)
+        type_after.pop(METHOD, None)
+        targets = sorted(self._targets(row))
+        values: dict[str, Any] = {'before': before or None, 'after': after or None}
+        self._holders[row.id] = {}
+        self._origins[row.id] = row.step_id if row.scope == PAGES_SCOPE else None
+
+        if (type_before or type_after) and targets and not (before or after):
+            first, *targets = targets
+            moved = {'before': type_before or None, 'after': type_after or None}
+            values = {**moved, 'step_id': first, 'type_key': self._move.target}
+            self._holders[row.id][first] = row.id
+            if row.undoes_id is not None:
+                self._undoing[row.id] = row.undoes_id
+
+        if (type_before or type_after) and targets:
+            batch_id = row.batch_id or uuid4()
+            values['batch_id'] = batch_id
+            for target_id in targets:
+                twin_id = uuid4()
+                self._holders[row.id][target_id] = twin_id
+
+                self._twins.append(
+                    {
+                        **row._asdict(),
+                        'id': twin_id,
+                        'step_id': target_id,
+                        'type_key': self._move.target,
+                        'before': type_before or None,
+                        'after': type_after or None,
+                        'batch_id': batch_id,
+                    }
+                )
+
+        self._connection.execute(sa.update(CHANGES).where(CHANGES.c.id == row.id).values(values))
+
+    def write(self) -> None:
+        """Store the twins, name the changes their undos take back, and put the twins in the history of the pages."""
+        for twin in self._twins:
+            undone = twin['undoes_id']
+            if undone is not None:
+                twin['undoes_id'] = self._holders.get(undone, {}).get(twin['step_id'])
+
+        for change_id, undone in self._undoing.items():
+            holder = self._holders.get(undone, {}).get(self._holder_step(change_id), undone)
+            self._connection.execute(sa.update(CHANGES).where(CHANGES.c.id == change_id).values(undoes_id=holder))
+
+        if self._twins:
+            self._connection.execute(sa.insert(CHANGES), self._twins)
+
+        for page_id, after in self._twins_by_page().items():
+            self._renumber(page_id, after)
+
+        logger.info('Moved the type in %d changes of the history, adding %d', len(self._holders), len(self._twins))
+
+    def _targets(self, row: sa.Row[Any]) -> set[UUID]:
+        """Give the steps that take the fields of the type of a change.
+
+        :param row: The change.
+        :type row: sa.Row[Any]
+        :returns: The step of the recipe of each page a change of a page reached, or every step that takes the fields of
+                  the step for a change of a part of the book.
+        :rtype: set[UUID]
+        """
+        pages = self._reached.get(row.id, [])
+        if row.scope != PAGES_SCOPE or not pages:
+            return self._takers.of_step(row.step_id)
+        return {target for page_id in pages for target in self._takers.of_page(page_id, row.step_id)}
+
+    def _holder_step(self, change_id: UUID) -> UUID:
+        """Give the step a change that moved whole now belongs to.
+
+        :param change_id: The change.
+        :type change_id: UUID
+        :returns: The step.
+        :rtype: UUID
+        """
+        return next(step_id for step_id, holder in self._holders[change_id].items() if holder == change_id)
+
+    def _twins_by_page(self) -> dict[UUID, dict[UUID, list[UUID]]]:
+        """Give the twins each page reached by a change takes right after it.
+
+        A change of a page takes the twin of the step its recipe gives the fields to, none when the change itself moved
+        to that step, and every twin when no recipe of the page names a step. The values of a part of the book reach
+        every page of the part, whatever its recipe, so a change of them takes every twin.
+
+        :returns: The twins of each change, by page.
+        :rtype: dict[UUID, dict[UUID, list[UUID]]]
+        """
+        steps = {twin['id']: twin['step_id'] for twin in self._twins}
+        by_page: dict[UUID, dict[UUID, list[UUID]]] = defaultdict(dict)
+        for change_id, holders in self._holders.items():
+            twins = [holder for holder in holders.values() if holder != change_id]
+            origin = self._origins[change_id]
+            for page_id in self._reached.get(change_id, []):
+                wanted = None if origin is None else self._takers.of_page(page_id, origin)
+                chosen = twins if wanted is None else [twin for twin in twins if steps[twin] in wanted]
+                if chosen:
+                    by_page[page_id][change_id] = chosen
+
+        return by_page
+
+    def _renumber(self, page_id: UUID, after: dict[UUID, list[UUID]]) -> None:
+        """Write the history of a page again with the twins right after the changes they came from.
+
+        :param page_id: The page.
+        :type page_id: UUID
+        :param after: The twins of each change of the page.
+        :type after: dict[UUID, list[UUID]]
+        """
+        columns = HISTORY.c
+        query = sa.select(columns.change_id).where(columns.page_id == page_id).order_by(columns.sequence)
+        changes: list[UUID] = list(self._connection.execute(query).scalars())
+        order = [held for change_id in changes for held in (change_id, *after.get(change_id, ()))]
+
+        self._connection.execute(sa.delete(HISTORY).where(columns.page_id == page_id))
+        rows = [
+            {'page_id': page_id, 'sequence': place, 'change_id': change_id} for place, change_id in enumerate(order, 1)
+        ]
+        self._connection.execute(sa.insert(HISTORY), rows)

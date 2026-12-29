@@ -217,8 +217,10 @@ def typed(
     facts = extras.get('facts', {})
     type_params = {name: value for name, value in params.items() if name in TYPE_NAMES}
     margins = {name: value for name, value in params.items() if name not in TYPE_NAMES}
+
     if not type_params:
         return margins, facts
+
     measured = run_on(
         TextSize(),
         image,
@@ -227,6 +229,7 @@ def typed(
         facts=facts,
         scale=extras.get('scale', 1.0),
     )
+
     return margins, measured.data
 
 
@@ -736,19 +739,17 @@ class TestNormalize:
         with pytest.raises(InvalidParametersError, match=KEY_PATTERN):
             fx_normalize.validate_params({**PAGE, **raw})
 
-    def test_the_type_parameters_of_an_older_release_are_dropped(self, fx_normalize: Processor) -> None:
-        """Verify the parameters of the type, which the step had before Text size took them, are read and left out.
+    @pytest.mark.parametrize('name', [TypeParam.LINE_HEIGHT, TypeParam.KEEP_TYPE, TypeParam.BOOK_DPI])
+    def test_a_parameter_of_the_type_is_refused(self, fx_normalize: Processor, name: TypeParam) -> None:
+        """Verify the type belongs to Text size, which takes it from the books and the files of an earlier release.
 
         :param fx_normalize: The processor under test.
         :type fx_normalize: Processor
+        :param name: The parameter of the type.
+        :type name: TypeParam
         """
-        legacy: MetadataMap = {
-            TypeParam.LINE_HEIGHT: TARGET_LINE_PX,
-            TypeParam.KEEP_TYPE: True,
-            TypeParam.BOOK_DPI: BOOK_DPI,
-        }
-
-        assert fx_normalize.validate_params({**PAGE, **legacy}) == fx_normalize.validate_params(PAGE)
+        with pytest.raises(InvalidParametersError, match=name):
+            fx_normalize.validate_params({**PAGE, name: True})
 
     def test_a_missing_image_is_refused(self, fx_normalize: Processor, tmp_path: Path) -> None:
         """Verify a step with no image says so.
@@ -924,8 +925,8 @@ class TestNormalizeContentBox:
     ) -> None:
         """Verify the step finds the block on a sheet when no Select content cut it, and puts that block on the page.
 
-        The sheet is much larger than the block, and the block is at the target line height, so it is placed as it is
-        at the top margin and its width is the width it has on the sheet.
+        The sheet is much larger than the block, and no Text size scales it, so it is placed as it is at the top margin
+        and its width is the width it has on the sheet.
 
         :param fx_normalize: The processor under test.
         :type fx_normalize: Processor
@@ -934,13 +935,15 @@ class TestNormalizeContentBox:
         """
         block = text_block()
         sheet = sheet_with(block)
+
         output = run_on(
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX, ALIGN_Y: VerticalAlign.TOP},
+            params={**PAGE, ALIGN_Y: VerticalAlign.TOP},
             facts=SCAN,
         )
+
         assert output.image is not None
         left, top, right, bottom = ink_box(output.image)
         found = Rect.from_data(output.data[VersionData.CONTENT_BOX])
@@ -954,6 +957,7 @@ class TestNormalizeContentBox:
         expect(output.data[VersionData.BLOCK_SCALE] == pytest.approx(1.0, rel=LINE_TOLERANCE))
         expect(output.review is None)
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == SHEET_SIZE_PX[0])
+
         assert_expectations()
 
     def test_a_sheet_with_no_ink_fits_the_frame_and_is_marked(self, fx_normalize: Processor, tmp_path: Path) -> None:
@@ -970,7 +974,7 @@ class TestNormalizeContentBox:
             fx_normalize,
             save(blank, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=SCAN,
         )
 
@@ -981,6 +985,7 @@ class TestNormalizeContentBox:
         expect(placed.width / placed.height == pytest.approx(SHEET_SIZE_PX[0] / SHEET_SIZE_PX[1]))
         expect(VersionData.CONTENT_BOX not in output.data)
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(0.0))
+
         assert_expectations()
 
     def test_the_box_of_the_user_replaces_the_one_that_is_found_and_the_rest_of_the_sheet_is_dropped(
@@ -998,20 +1003,23 @@ class TestNormalizeContentBox:
         block = text_block()
         sheet = sheet_with(block)
         edit = ContentBox(left=BLOCK_AT_PX[0], top=BLOCK_AT_PX[1], width=block.width // 2, height=block.height)
+
         output = run_on(
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=SCAN,
             edit=edit,
         )
+
         assert output.image is not None
         left, _top, right, _bottom = ink_box(output.image)
         expect(Rect.from_data(output.data[VersionData.CONTENT_BOX]) == Rect(**edit.to_data()))
         expect(right - left <= edit.width + EDGE_TOLERANCE_PX)
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(1.0))
         expect(output.review is None)
+
         assert_expectations()
 
     def test_a_frame_of_the_old_kind_is_not_a_box_of_the_content(self, fx_normalize: Processor, tmp_path: Path) -> None:
@@ -1023,15 +1031,17 @@ class TestNormalizeContentBox:
         :type tmp_path: Path
         """
         block = text_block()
+
         output = run_on(
             fx_normalize,
             save(sheet_with(block), tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=SCAN,
             edit=Rect(left=0, top=0, width=50, height=50),
         )
         expect(abs(Rect.from_data(output.data[VersionData.CONTENT_BOX]).width - block.width) <= SEARCH_TOLERANCE_PX)
+
         assert_expectations()
 
     def test_the_box_grown_by_the_margins_is_recorded_in_the_pixels_of_the_input(
@@ -1065,6 +1075,7 @@ class TestNormalizeContentBox:
         expect(grown.top == pytest.approx(-MARGIN_TOP_PX / factor, abs=1))
         expect(grown.width == pytest.approx(block.width + (MARGIN_INNER_PX + MARGIN_OUTER_PX) / factor, abs=1))
         expect(grown.height == pytest.approx(block.height + (MARGIN_TOP_PX + MARGIN_BOTTOM_PX) / factor, abs=1))
+
         assert_expectations()
 
     @pytest.mark.parametrize(
@@ -1151,19 +1162,22 @@ class TestNormalizeUncutInput:
             VersionData.CONTENT_FRAME: frame.to_data(),
             VersionData.CONFIDENCE: 0.9,
         }
+
         output = run_on(
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=facts,
         )
+
         assert output.image is not None
         left, _top, right, _bottom = ink_box(output.image)
         expect(Rect.from_data(output.data[VersionData.CONTENT_BOX]) == frame)
         expect(right - left <= frame.width + EDGE_TOLERANCE_PX)
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(0.9))
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == sheet.width)
+
         assert_expectations()
 
     def test_a_preview_of_the_whole_page_takes_the_frame_in_the_pixels_of_the_preview(
@@ -1186,17 +1200,20 @@ class TestNormalizeUncutInput:
             VersionData.HEIGHT_PX: half.height,
             VersionData.CONTENT_FRAME: frame.to_data(),
         }
+
         output = run_on(
             fx_normalize,
             save(half, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=facts,
             scale=HALF_SCALE,
         )
+
         found = Rect.from_data(output.data[VersionData.CONTENT_BOX])
         expect(found.left == pytest.approx(frame.left, abs=1))
         expect(found.width == pytest.approx(frame.width, abs=1))
+
         assert_expectations()
 
     @pytest.mark.parametrize('anchor', [VerticalAlign.TOP, VerticalAlign.CENTER, VerticalAlign.BOTTOM])
@@ -1264,12 +1281,7 @@ class TestNormalizeUncutInput:
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={
-                **PAGE,
-                TypeParam.BOOK_DPI: TEST_DPI,
-                LINE_HEIGHT: TARGET_LINE_PX,
-                ALIGN_X: HorizontalAlign.OUTER,
-            },
+            params={**PAGE, ALIGN_X: HorizontalAlign.OUTER},
             facts=facts,
             side=PageSide.RIGHT,
         )
