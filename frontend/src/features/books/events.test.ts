@@ -300,16 +300,19 @@ describe('applyBookEvent', () => {
     ]);
   });
 
-  it('reads the models of the steps again when a job that installs one ends', () => {
-    applyBookEvent(
-      queryClient,
-      BOOK_ID,
-      { event: EventName.JobChanged, data: { ...job('succeeded', 4), kind: 'install-model' } },
-      sync,
-    );
+  it.each(['install-model', 'run-stage'] as const)(
+    'reads the models of the steps again when a %s job ends, which can install one',
+    (kind) => {
+      applyBookEvent(
+        queryClient,
+        BOOK_ID,
+        { event: EventName.JobChanged, data: { ...job('succeeded', 4), kind } },
+        sync,
+      );
 
-    expect(invalidated()).toContain(BY_PREDICATE);
-  });
+      expect(invalidated()).toContain(BY_PREDICATE);
+    },
+  );
 
   it('marks the jobs stale at the start and at the end of a burst of progress events of a running job', () => {
     const JOBS_READ = 'listBookJobsApiV1BooksBookIdJobsGet';

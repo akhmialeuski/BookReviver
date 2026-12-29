@@ -816,9 +816,9 @@ class LineCorrection:
     READ_KEY: ClassVar[str] = 'read'
     TEXT_KEY: ClassVar[str] = 'text'
 
-    line: int = field(validator=validators.ge(0))
-    read: str = field(validator=validators.min_len(1))
-    text: str
+    line: int = field(validator=[validators.instance_of(int), validators.ge(0)])
+    read: str = field(validator=validators.and_(validators.instance_of(str), validators.min_len(1)))
+    text: str = field(validator=validators.instance_of(str))
 
     def to_data(self) -> dict[str, Any]:
         """Return the correction as JSON data.
@@ -844,10 +844,11 @@ class LineCorrection:
 class TextCorrections:
     """The lines of the text of a page a person corrected or confirmed in Proofreading.
 
-    A correction finds its line by the text the line was read as and then by the nearest place, so two corrections may
-    name one place after the page was read again with a line more or less, and each still finds its own line.
+    A correction finds its line by the text the line was read as and then by the nearest place, and corrections of
+    lines that read the same take them in the order of their lines, so after the page was read again with a line more
+    or less each still finds its own line.
 
-    :ivar corrections: The corrections, in the order the person made them, which is the order they take their lines in.
+    :ivar corrections: The corrections, in the order the person made them.
     """
 
     CORRECTIONS_KEY: ClassVar[str] = 'corrections'

@@ -71,11 +71,13 @@ class PageWork:
         """
         if self.stage is Stage.PAGE_SPLIT:
             return await self._scan_source(scale)
+
         await self._refresh_earlier()
         page_id, stage = self.page.id, self.stage
         read = await self.work.book.read(lambda repos: BookContent(repos).pages.inputs(stage, [page_id]).get(page_id))
         if read is None:
             return None
+
         engine = self.work.engine
         return StepSource.of_version(read, scale, engine.preview_long_side_px, keeps_text=engine.keeps_text(read))
 

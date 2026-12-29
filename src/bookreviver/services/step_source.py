@@ -109,12 +109,15 @@ class StepSource:
         :raises ValueError: If the version has no image.
         """
         text = cls._text_of(version, keeps_text=keeps_text)
+
         if scale is VersionScale.FULL:
             return cls(
                 version_id=version.id, image=cls._image_of(version, scale), data=version.data, scale=scale, text=text
             )
+
         size = PageSize.from_data(version.data)
         ratio = 1.0 if size is None else cls.preview_ratio(size.width_px, size.height_px, preview_long_side_px)
+
         return cls(
             version_id=version.id,
             image=cls._image_of(version, scale),

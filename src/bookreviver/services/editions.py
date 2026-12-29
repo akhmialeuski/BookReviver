@@ -118,6 +118,7 @@ class SetPages:
         """
         settings = [None if version is None else opened[version.id] for version in self.versions]
         pages: list[BoundPage] = []
+
         for index, (version, directory) in enumerate(zip(self.versions, settings, strict=True)):
             if version is not None and directory is not None:
                 image = directory / (version.renditions or Renditions()).full
@@ -127,8 +128,10 @@ class SetPages:
                     )
                 )
                 continue
+
             nearest = next(path for path in [*reversed(settings[:index]), *settings[index:]] if path is not None)
             pages.append(BoundPage(setting=nearest / Rendition.SETTING))
+
         return pages
 
     @staticmethod
@@ -298,14 +301,19 @@ class Editions:
                 versions=binding.pages.ids,
                 digest=binding.digest,
             )
+
+            # A cancel while the file was written stops the job before the book keeps it in place of the last edition
+            await control.report(done=0, total=1)
             replaced = await book.change(partial(_keep, edition))
         except BaseException:
             # The file of an edition the book does not keep is of no use, whatever stopped the job
             with anyio.CancelScope(shield=True):
                 await book.assets.delete_prefix(BookKeys.edition_directory(edition_id))
             raise
+
         if replaced is not None:
             await book.assets.delete_prefix(BookKeys.edition_directory(replaced.id))
+
         await control.task_done()
         return JobEnd(state=JobState.SUCCEEDED)
 

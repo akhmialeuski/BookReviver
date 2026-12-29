@@ -99,6 +99,7 @@ function lineOf(value: unknown): ReadLine | null {
   if (box === null || typeof block !== 'number' || !Array.isArray(record?.words)) {
     return null;
   }
+
   const words = record.words.map(wordOf).filter((word) => word !== null);
   const suggestion = typeof record.suggestion === 'string' ? record.suggestion : null;
   return { block, box, words, suggestion, checked: record.checked === true };

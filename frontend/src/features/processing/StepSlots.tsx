@@ -125,7 +125,8 @@ export function StepSettings({
         <MeasureBook processing={processing} step={draft} />
       ) : null}
       {processor.model_parameter !== '' ? (
-        <ModelChoice processing={processing} step={draft} processor={processor} />
+        // Keyed by the step, so the panel of another step holds nothing of the install of this one
+        <ModelChoice key={draft.id} processing={processing} step={draft} processor={processor} />
       ) : null}
     </>
   );

@@ -1,7 +1,7 @@
 """The running of the background jobs: one runner for every job, and the worker each kind of job is done by.
 
 A job is what was asked for, a step or a stage with its pages and its parameters, and a worker is the one method of a
-service that does it. ``job_workers`` names the worker of each ``JobKind``, and every worker takes the same three
+service that does it. ``JobWorkers`` names the worker of each ``JobKind``, and every worker takes the same three
 things: the book of the queue the job was taken from, the job and its control. ``job_runner`` is the runner the board
 is built with, the same for every job: it opens a request scope, so a job gets its own catalogue database like an HTTP
 request, opens the book of the queue from the name of its directory, asks the scope for the workers, and runs the one
@@ -16,8 +16,6 @@ trace has the same shape however the job was put.
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
-
-from attrs import frozen
 
 from bookreviver.core.book import Book
 from bookreviver.domain.jobs import JobKind
@@ -44,30 +42,9 @@ if TYPE_CHECKING:
 type JobWorker = Callable[[Book, Job, JobControl], Awaitable[JobEnd]]
 
 
-@frozen
-class JobWorkers:
-    """The worker of each kind of job, built for the request scope one job runs in.
-
-    :ivar by_kind: The worker of each kind.
-    """
-
-    by_kind: Mapping[JobKind, JobWorker]
-
-    def of(self, kind: JobKind) -> JobWorker:
-        """Give the worker of a kind of job.
-
-        :param kind: What the job does.
-        :type kind: JobKind
-        :returns: The worker.
-        :rtype: JobWorker
-        :raises KeyError: If no worker is named for the kind.
-        """
-        return self.by_kind[kind]
-
-
 @dataclass(frozen=True, kw_only=True)
-class JobServices:
-    """The services of the request scope one job runs in, whose methods do the jobs.
+class JobWorkers:
+    """The services of the request scope one job runs in, and the method of one of them that does each kind of job.
 
     A dataclass rather than an attrs class, because the container builds it from the types of its fields, which a
     dataclass keeps for it at run time.
@@ -88,35 +65,36 @@ class JobServices:
     history: PageHistoryService
     editions: Editions
 
-
-def job_workers(services: JobServices) -> JobWorkers:
-    """Name the worker of every kind of job, each one method of a service of the request scope.
-
-    :param services: The services of the scope.
-    :type services: JobServices
-    :returns: The workers by the kind of job.
-    :rtype: JobWorkers
-    """
-    imports, pages, processing = services.imports, services.pages, services.processing
-    choices, history, editions = services.choices, services.history, services.editions
-    return JobWorkers(
-        MappingProxyType(
+    @property
+    def by_kind(self) -> Mapping[JobKind, JobWorker]:
+        """The worker of each kind of job, one method of a service of the scope."""
+        return MappingProxyType(
             {
-                JobKind.IMPORT_SOURCE: imports.run_import,
-                JobKind.PREPARE_PAGES: pages.prepare_images,
-                JobKind.RUN_STAGE: processing.run_stage,
-                JobKind.PREVIEW_STEP: processing.preview_step,
-                JobKind.CUT_TILES: processing.cut_tiles,
-                JobKind.COLLECT_VERSIONS: processing.collect_versions,
-                JobKind.MEASURE_BOOK: processing.measure_book,
-                JobKind.DETECT_CONTENT: processing.detect_content,
-                JobKind.CLEAR_STEP: history.clear_step,
-                JobKind.CHOOSE_VERSION: choices.make_current,
-                JobKind.INSTALL_MODEL: choices.install_model,
-                JobKind.BIND_EDITION: editions.bind,
+                JobKind.IMPORT_SOURCE: self.imports.run_import,
+                JobKind.PREPARE_PAGES: self.pages.prepare_images,
+                JobKind.RUN_STAGE: self.processing.run_stage,
+                JobKind.PREVIEW_STEP: self.processing.preview_step,
+                JobKind.CUT_TILES: self.processing.cut_tiles,
+                JobKind.COLLECT_VERSIONS: self.processing.collect_versions,
+                JobKind.MEASURE_BOOK: self.processing.measure_book,
+                JobKind.DETECT_CONTENT: self.processing.detect_content,
+                JobKind.CLEAR_STEP: self.history.clear_step,
+                JobKind.CHOOSE_VERSION: self.choices.make_current,
+                JobKind.INSTALL_MODEL: self.choices.install_model,
+                JobKind.BIND_EDITION: self.editions.bind,
             }
         )
-    )
+
+    def of(self, kind: JobKind) -> JobWorker:
+        """Give the worker of a kind of job.
+
+        :param kind: What the job does.
+        :type kind: JobKind
+        :returns: The worker.
+        :rtype: JobWorker
+        :raises KeyError: If no worker is named for the kind.
+        """
+        return self.by_kind[kind]
 
 
 def job_runner(container: AsyncContainer) -> JobRunner:
