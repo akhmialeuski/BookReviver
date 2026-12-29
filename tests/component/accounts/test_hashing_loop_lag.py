@@ -95,6 +95,7 @@ class LagWatch:
         probe = LoopLagProbe(tracer=self._span_file.tracer, interval_seconds=PROBE_INTERVAL_S)
         asleep = self._starts.ask_after(1, name=SpanName.LOOP_LAG)
         responses: list[httpx.Response] = []
+
         async with anyio.create_task_group() as group:
             group.start_soon(probe.run)
             await asleep.wait()
@@ -102,6 +103,7 @@ class LagWatch:
             ended = self._starts.ask_after(1, name=SpanName.LOOP_LAG)
             await ended.wait()
             group.cancel_scope.cancel()
+
         # The tick that started last was still asleep when the probe was cancelled, so it never ended and is not written
         ticks = self._span_file.spans(SpanName.LOOP_LAG)
         return responses[0], [float(tick.attributes[SpanAttribute.LAG_MS]) for tick in ticks]

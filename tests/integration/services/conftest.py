@@ -8,29 +8,16 @@ import pytest
 from bookreviver.core.book import Book
 from bookreviver.domain.accounts import Actor
 from bookreviver.domain.jobs import JobEnd, JobKind, JobState
-from bookreviver.plugins.background.paper import Paper
-from bookreviver.plugins.cleanup.binarize import Binarize
-from bookreviver.plugins.cleanup.despeckle import Despeckle
-from bookreviver.plugins.cleanup.eraser import Eraser
-from bookreviver.plugins.cleanup.thickness import Thickness
-from bookreviver.plugins.geometry.crop import Crop
-from bookreviver.plugins.geometry.deskew import Deskew
-from bookreviver.plugins.geometry.dewarp import Dewarp
-from bookreviver.plugins.geometry.normalize import Normalize
-from bookreviver.plugins.geometry.perspective import Perspective
-from bookreviver.plugins.geometry.text_size import TextSize
-from bookreviver.plugins.layout.blocks import Layout
-from bookreviver.plugins.split.split_auto import SplitAuto
 from bookreviver.plugins.split.split_none import SplitNone
-from bookreviver.plugins.split.split_spread import SplitSpread
 from bookreviver.services.pagination import PaginationService
 from tests.harness.adapters.imaging import WriterSpies
 from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.page_stage_writes import PageStageWrites
 from tests.harness.adapters.page_writes import PageWrites
+from tests.harness.builders.cv_kits import make_cv_kit
 from tests.harness.builders.domain import new_account_id
 from tests.harness.builders.page_services import make_page_service
-from tests.harness.builders.processing import CV_DEFAULTS, ProcessingKit
+from tests.harness.builders.processing import ProcessingKit
 from tests.harness.fakes.processors import (
     CleanupProcessor,
     FakeProcessor,
@@ -47,7 +34,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookDirectoryName, BookId
     from bookreviver.domain.jobs import Job
     from bookreviver.ports.runtime import JobControl
-    from bookreviver.ports.tracing import Tracer
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.recording_events import RecordingEventBus
     from tests.harness.adapters.tracers import SpanFile
@@ -159,44 +145,6 @@ def fx_pagination() -> Callable[[], PaginationService]:
     return PaginationService
 
 
-def cv_kit(database: SqlDatabase, opener: BookOpener, tracer: Tracer | None = None) -> ProcessingKit:
-    """Build the processing kit with the real OpenCV plugins.
-
-    :param database: Database of the test.
-    :type database: SqlDatabase
-    :param opener: Opens the books of the test with their databases.
-    :type opener: BookOpener
-    :param tracer: Tracer of the runs of the kit, or None for the null tracer.
-    :type tracer: Tracer | None
-    :returns: The kit whose catalogue has ``split.none``, ``split.spread``, ``split.auto``, the six geometry
-              processors, Layout, four cleanup processors and the Background paper step.
-    :rtype: ProcessingKit
-    """
-    return ProcessingKit(
-        database,
-        opener,
-        processors=[
-            SplitNone(),
-            SplitSpread(),
-            SplitAuto(),
-            Perspective(),
-            Deskew(),
-            Dewarp(),
-            Crop(),
-            TextSize(),
-            Normalize(),
-            Layout(),
-            Binarize(),
-            Despeckle(),
-            Thickness(),
-            Eraser(),
-            Paper(),
-        ],
-        defaults=CV_DEFAULTS,
-        tracer=tracer,
-    )
-
-
 @pytest.fixture
 def fx_cv_kit(fx_database: SqlDatabase, fx_open_book: BookOpener) -> ProcessingKit:
     """Build the processing kit with the real OpenCV plugins.
@@ -205,10 +153,10 @@ def fx_cv_kit(fx_database: SqlDatabase, fx_open_book: BookOpener) -> ProcessingK
     :type fx_database: SqlDatabase
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
-    :returns: The kit of ``cv_kit``, whose runs are not timed.
+    :returns: The kit of ``make_cv_kit``, whose runs are not timed.
     :rtype: ProcessingKit
     """
-    return cv_kit(fx_database, fx_open_book)
+    return make_cv_kit(fx_database, fx_open_book)
 
 
 @pytest.fixture
@@ -221,10 +169,10 @@ def fx_traced_cv_kit(fx_database: SqlDatabase, fx_open_book: BookOpener, fx_span
     :type fx_open_book: BookOpener
     :param fx_span_file: The tracer of the test with the file of its spans.
     :type fx_span_file: SpanFile
-    :returns: The kit of ``cv_kit``, whose runs write their spans into the file of the test.
+    :returns: The kit of ``make_cv_kit``, whose runs write their spans into the file of the test.
     :rtype: ProcessingKit
     """
-    return cv_kit(fx_database, fx_open_book, tracer=fx_span_file.tracer)
+    return make_cv_kit(fx_database, fx_open_book, tracer=fx_span_file.tracer)
 
 
 @pytest.fixture
