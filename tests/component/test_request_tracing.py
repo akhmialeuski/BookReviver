@@ -116,6 +116,7 @@ class TestRequestSpan:
         book_id = await store_book(fx_catalogue(), make_record(), owner=fx_actor.account_id, databases=fx_databases())
         response = await fx_client.get(f'{BOOKS_PATH}/{book_id}')
         (span,) = fx_span_file.spans(SpanName.HTTP_REQUEST)
+
         expect(response.status_code == status.HTTP_200_OK)
         expect(span.attributes[SpanAttribute.ROUTE] == BOOK_TEMPLATE)
         expect(span.attributes[SpanAttribute.METHOD] == 'GET')
@@ -161,6 +162,7 @@ class TestLoopLagProbe:
         second_tick = fx_span_starts.ask_after(2, name=SpanName.LOOP_LAG)
         with anyio.fail_after(TICK_LIMIT_SECONDS):
             await second_tick.wait()
+
         ticks = fx_span_file.spans(SpanName.LOOP_LAG)
         expect(len(ticks) > 0, 'No tick was recorded.')
         expect(all(SpanAttribute.LAG_MS in tick.attributes for tick in ticks))

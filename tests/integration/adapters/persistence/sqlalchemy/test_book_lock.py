@@ -93,10 +93,12 @@ class TestMoveAgainstJobWrite:
         async with anyio.create_task_group() as group:
             group.start_soon(partial(database.change, move_the_group))
             await entered.wait()
+
             job_asking = fx_span_starts.ask_after(1)
             group.start_soon(partial(database.change, job_writes_content))
             await job_asking.wait()
             await anyio.wait_all_tasks_blocked()
+
             expect(not seen_by_job)
             proceed.set()
 

@@ -89,6 +89,7 @@ class TestWriteBlockSpan:
         """
         page = make_page()
         await fx_traced_databases().open(fx_book).change(lambda repos, _book_record: repos.pages.add(page))
+
         (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
         expect(span.attributes[SpanAttribute.BLOCK_KIND] == BlockKind.BOOK)
         expect(span.attributes[SpanAttribute.BOOK] == str(fx_book))
@@ -129,12 +130,15 @@ class TestWriteBlockSpan:
 
         await book.change(lambda repos, _book_record: repos.pages.add(one))
         await book.change(add_two)
+
         small, large = fx_span_file.spans(SpanName.WRITE_BLOCK)
         fewer, more = small.attributes[SpanAttribute.SQL_COUNT], large.attributes[SpanAttribute.SQL_COUNT]
         assert isinstance(fewer, int)
         assert isinstance(more, int)
+
         expect(fewer > 0, 'The block of one page counted no statement.')
         expect(more > fewer, f'Two pages and a read ran {more} statements, one page {fewer}.')
+
         spent = milliseconds(large, SpanAttribute.SQL_MS)
         total = milliseconds(large, SpanAttribute.HOLD_MS) + milliseconds(large, SpanAttribute.COMMIT_MS)
         expect(0 < spent <= total, f'The statements took {spent} ms of a block of {total} ms.')
@@ -189,6 +193,7 @@ class TestWriteBlockSpan:
 
         with pytest.raises(RuntimeError, match=FAILED_BLOCK):
             await fx_traced_databases().open(fx_book).change(write_then_fail)
+
         (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
         expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.ROLLED_BACK)
         expect(SpanAttribute.COMMIT_MS not in span.attributes)
@@ -333,9 +338,11 @@ class TestWaitForTheWriter:
         """
         holder = fx_traced_databases() if refuser is Refuser.SQLITE else fx_impatient_databases()
         asker = fx_impatient_databases(wait_seconds=IMPATIENT_SECONDS)
+
         async with hold_book_in_thread(holder.open(fx_book)):
             with pytest.raises(BookBusyError):
                 await asker.open(fx_book).change(lambda _repos, _book_record: None)
+
         refused, held = fx_span_file.spans(SpanName.WRITE_BLOCK)
         expect(refused.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.NOT_BEGUN)
         expect(milliseconds(refused, SpanAttribute.WAIT_MS) > 0 or refuser is Refuser.SQLITE)

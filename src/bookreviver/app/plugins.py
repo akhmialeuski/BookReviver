@@ -10,7 +10,8 @@ cannot be imported is a broken installation and stops the application from start
 cannot be imported, because something it needs is not installed on this machine, is left out with a warning, so the
 application offers the processors that can run there. A processor of a pool this process does not serve is left out
 too. A key registered under a name that is not the key of its processor is an error, since a recipe would address it by
-one name and the version records the other.
+one name and the version records the other. Two processors of one key, which two packages can register, are an error
+that names the classes of both, since a recipe could not tell them apart.
 """
 
 import logging
@@ -71,6 +72,7 @@ class EntryPointCatalog(ProcessorCatalog):
                     exc_info=True,
                 )
                 continue
+
             processor = processor_class()
             if not isinstance(processor, Processor):
                 err_msg = f'The entry point {entry_point.name} registers {processor_class}, which is no processor.'
@@ -78,10 +80,12 @@ class EntryPointCatalog(ProcessorCatalog):
             if processor.spec.key != entry_point.name:
                 err_msg = f'The entry point {entry_point.name} registers the processor {processor.spec.key}.'
                 raise ValueError(err_msg)
+
             if processor.spec.pool in pools:
                 if settings is not None:
                     processor.configure(settings)
                 loaded.append(processor)
+
         super().__init__(loaded)
 
 
