@@ -32,6 +32,8 @@ const BINARIZE_READS_BACKGROUND =
   'Binarization thresholds the paper Background evened, so its shadows do not turn into ink.';
 // The usual rule of the paper step, which keeps the ink of the blocks Layout found
 const PAPER_READS_LAYOUT = 'Paper and illumination keeps the ink of the blocks Layout found.';
+// The recipes of every kind of page hold both steps, so each issue names all the kinds
+const EVERY_KIND = Object.values(MESSAGES.processing.recipe.kinds);
 // The image stages in the bar once Cleanup stands between Layout and Background
 const SAVED_ORDER = ['stage-geometry', 'stage-layout', 'stage-cleanup', 'stage-background'];
 const PAGES = 2;
@@ -74,7 +76,7 @@ test('a reader puts Cleanup between Layout and Background', async ({ page }) => 
     await dialog.getByTestId('stage-order-save').click();
 
     await expect(dialog.getByTestId('stage-order-issue')).toHaveText(
-      labels.issue('Binarization', 'Cleanup', 'Background', BINARIZE_READS_BACKGROUND),
+      labels.issue('Binarization', 'Cleanup', 'Background', EVERY_KIND, BINARIZE_READS_BACKGROUND),
     );
     await expect(dialog.getByTestId('stage-order-save')).toBeDisabled();
     // The bar behind the window follows the saved order without a reload
@@ -134,10 +136,17 @@ test('Background put before Layout is saved with a warning and puts the pages of
       await dialog.getByTestId('stage-order-save').click();
 
       await expect(dialog.getByTestId('stage-order-issue')).toHaveText(
-        labels.issue('Paper and illumination', 'Background', 'Layout', PAPER_READS_LAYOUT),
+        labels.issue(
+          'Paper and illumination',
+          'Background',
+          'Layout',
+          EVERY_KIND,
+          PAPER_READS_LAYOUT,
+        ),
       );
       await expect(dialog.getByTestId('stage-order-issues-usual')).toBeVisible();
       await expect(dialog.getByTestId('stage-order-save')).toBeDisabled();
+
       await dialog.getByRole('button', { name: labels.done }).click();
       await expect(dialog).toHaveCount(0);
     });
