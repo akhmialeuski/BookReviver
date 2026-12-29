@@ -203,7 +203,7 @@ test('a reader works through the stages of a book', async ({ page }) => {
     // The import queues a run of the Split stage and its collection after itself, so it is not the newest job
     const imported = page
       .getByTestId('activity-job')
-      .filter({ hasText: MESSAGES.stages.names.import });
+      .filter({ hasText: MESSAGES.activity.kinds['import-source'] });
     await expect(imported.first()).toHaveAttribute('data-state', 'succeeded');
     await page.keyboard.press('Escape');
   });

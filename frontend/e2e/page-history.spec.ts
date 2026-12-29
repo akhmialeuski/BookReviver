@@ -439,7 +439,7 @@ test('a reader reads the changes and the results of a step in one timeline that 
     await expect(rows.nth(1)).toHaveAttribute('data-kind', 'change');
     await expect(rows.nth(2)).toHaveAttribute('data-kind', 'result');
     await expect(rows.nth(0).getByTestId('page-history-origin')).toHaveText(
-      MESSAGES.processing.timeline.layers.hand,
+      MESSAGES.processing.history.origin.hand,
     );
     await expect(rows.nth(1)).toContainText(MESSAGES.processing.timeline.layers.hand);
     await expect(rows.nth(1)).toContainText(withAnyNumber(timeline.hand.frame));
@@ -508,7 +508,7 @@ test('a reader reads the changes and the results of a step in one timeline that 
   await test.step('a stage that cannot be worked in yet shows the section grey, with the reason', async () => {
     await page.goto(`${bookPath}/stages/recognition`);
     await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.recognition);
-    await expect(page.getByTestId('stage-panel')).toContainText(MESSAGES.processing.soon.label);
+    await expect(page.getByTestId('stage-panel')).toContainText(MESSAGES.stages.status.unavailable);
     await expect(history).toHaveAttribute('aria-disabled', 'true');
     await expect(history.getByTestId('page-history-reason')).toContainText(historyTexts.noHistory);
     await expect(area.locator(':scope > *').last()).toHaveAttribute('data-testid', 'page-history');

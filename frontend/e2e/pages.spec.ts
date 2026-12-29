@@ -7,6 +7,7 @@ import {
   openImportStage,
   openLibrary,
   openOrderStage,
+  uploadedPageName,
   uploadFolder,
   writePagesFolder,
 } from './support/account';
@@ -25,7 +26,6 @@ import { withAnyText } from './support/texts';
 const PAGES = 5;
 const IMAGE_TIMEOUT_MS = 30_000;
 const SCENARIO_TIMEOUT_MS = 180_000;
-// The reason the server gives for a move it refused, which the scenario sends in its place
 
 /** The ids of the tiles of the grid in the order they stand. */
 async function tileOrder(page: Page): Promise<string[]> {
@@ -81,15 +81,15 @@ test('a reader arranges the pages of a book', async ({ page }) => {
     await expect(tiles).toHaveCount(PAGES);
     // The scans and the files are on the Import stage, where a scan opens large in place
     await openImportStage(page);
-    await sourceRow(page, 'book/page-02.png').click();
+    await sourceRow(page, uploadedPageName(2)).click();
     await page.getByTestId('scan-tile').first().click();
     await expect(page).toHaveURL(/[?&]scan=/);
     // The large scan takes the place of the list, and the address brings the list back
     await page.goBack();
-    await expect(sourceRow(page, 'book/page-04.png')).toBeVisible();
+    await expect(sourceRow(page, uploadedPageName(4))).toBeVisible();
 
     // A file leads to its pages, selected on the Order stage
-    await sourceRow(page, 'book/page-04.png').click();
+    await sourceRow(page, uploadedPageName(4)).click();
     await page.getByRole('link', { name: MESSAGES.import.panel.showInOrder }).click();
     await expect(page).toHaveURL(/stages\/page-order\?.*source=/);
     await expect(tile(page, ids[3] ?? '')).toHaveAttribute('data-selected', 'true');
@@ -244,7 +244,7 @@ test('a reader arranges the pages of a book', async ({ page }) => {
   await test.step('move every page of a file to the start of the book', async () => {
     // The file's action opens the Order stage with the pages of the file selected, and they move like any selection
     await openImportStage(page);
-    await sourceRow(page, 'book/page-02.png').click();
+    await sourceRow(page, uploadedPageName(2)).click();
     await page.getByRole('link', { name: MESSAGES.import.panel.moveElsewhere }).click();
     await expect(page).toHaveURL(/stages\/page-order\?.*source=/);
     await expect(tile(page, ids[1] ?? '')).toHaveAttribute('data-selected', 'true');
@@ -261,7 +261,7 @@ test('a reader arranges the pages of a book', async ({ page }) => {
 
   await test.step('delete a file after the confirmation, and keep its page', async () => {
     await openImportStage(page);
-    await sourceRow(page, 'book/page-03.png').click();
+    await sourceRow(page, uploadedPageName(3)).click();
     await page.getByRole('button', { name: MESSAGES.book.sources.remove }).click();
     await expect(page.getByText(MESSAGES.book.sources.removeTitle)).toBeVisible();
     await page.getByRole('button', { name: MESSAGES.book.sources.removeSubmit }).click();

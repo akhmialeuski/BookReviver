@@ -23,7 +23,7 @@ import { withAnyText } from './support/texts';
 const PAGES = 6;
 const SCENARIO_TIMEOUT_MS = 180_000;
 const SAME_PLACE = 5;
-// The numbers that numbering from 10 gives the pages, and the reason the server gives for a move it refused
+// The numbers that numbering from 10 gives the pages
 const NEW_NUMBERS = ['10', '11', '12', '13', '14'];
 const tileTexts = MESSAGES.order.tile;
 const panelTexts = MESSAGES.order.panel;
@@ -263,7 +263,7 @@ test('a reader numbers pages with a preview and finds the pages that are missing
   });
 
   await test.step('the preview shows the new numbers in blue and saves nothing', async () => {
-    await page.getByRole('button', { name: MESSAGES.order.numbering.title }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.number }).click();
     await expect(panel).toBeVisible();
     await page.getByLabel(MESSAGES.order.numbering.first, { exact: true }).selectOption(firstId);
     await page.getByLabel(MESSAGES.order.numbering.last, { exact: true }).selectOption(lastId);
@@ -286,7 +286,7 @@ test('a reader numbers pages with a preview and finds the pages that are missing
 
   let shown: string[] = [];
   await test.step('the numbers that are saved are the numbers that were shown', async () => {
-    await page.getByRole('button', { name: MESSAGES.order.numbering.title }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.number }).click();
     await page.getByLabel(MESSAGES.order.numbering.first, { exact: true }).selectOption(firstId);
     await page.getByLabel(MESSAGES.order.numbering.start).fill('10');
     // Until the server has answered for this number, the grid still shows the numbers of the one before it
@@ -324,7 +324,7 @@ test('a reader numbers pages with a preview and finds the pages that are missing
   });
 
   await test.step('numbering straight through would hide the gap, and says so', async () => {
-    await page.getByRole('button', { name: MESSAGES.order.numbering.title }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.number }).click();
     await page.getByLabel(MESSAGES.order.numbering.first, { exact: true }).selectOption(firstId);
     await page.getByLabel(MESSAGES.order.numbering.last, { exact: true }).selectOption(lastId);
     await page.getByLabel(MESSAGES.order.numbering.start).fill('1');

@@ -71,6 +71,7 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
         timeout: RUN_TIMEOUT_MS,
       },
     );
+
     // A run on all pages takes the book through Margins twice, once to size the pages by the book, so the summary can
     // read up to date while the job still places the pages
     await waitForIdleJobs(page, openBookId(page));

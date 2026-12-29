@@ -35,6 +35,8 @@ const PLATES_SECTION = 'Plates';
 const TITLE_SECTION = 'Half title and title';
 const TEXT_SECTION = 'Text';
 const SECTION_NAMES = [COVER_SECTION, PLATES_SECTION, TITLE_SECTION];
+// The name the server gives the section that Number pages makes
+const NUMBERED_SECTION = 'Numbered pages';
 // The prefix the plates take before their Roman number, and the number the first plate is printed with
 const PLATE_PREFIX = 'Plate ';
 const FIRST_PLATE_NUMBER = `${PLATE_PREFIX}I`;
@@ -215,13 +217,13 @@ test('a reader numbers a book by sections, sees them on the thumbnails and chang
   });
 
   await test.step('"Number pages" makes a section that the panel lists', async () => {
-    await page.getByRole('button', { name: MESSAGES.order.numbering.title }).click();
+    await page.getByRole('button', { name: MESSAGES.order.toolbar.number }).click();
     await expect(page.getByTestId('panel-step')).toContainText(
       MESSAGES.order.numbering.description,
     );
     await page.getByRole('button', { name: MESSAGES.order.numbering.apply }).click();
     await expect(page.getByTestId('numbering-panel')).toHaveCount(0);
 
-    await expect(rowNamed('Numbered pages')).toBeVisible();
+    await expect(rowNamed(NUMBERED_SECTION)).toBeVisible();
   });
 });

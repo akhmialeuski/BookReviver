@@ -156,12 +156,12 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
 
   await test.step('the Check filter says why under each page and offers the way out on the page', async () => {
     await expect(page.getByTestId('strip-reason').first()).toContainText(
-      MESSAGES.processing.thisPage.left,
+      MESSAGES.processing.reasons.notApplied(null),
     );
     await expect(page.getByTestId('strip-reason')).toHaveCount(PAGES);
     await page.getByTestId('strip-page').first().click();
     await expect(page.getByTestId('this-page-review')).toContainText(
-      MESSAGES.processing.thisPage.left,
+      MESSAGES.processing.thisPage.reviewTitle['not-applied'],
     );
     await expect(page.getByTestId('this-page-facts')).toContainText(
       MESSAGES.processing.thisPage.confidence,
@@ -194,8 +194,8 @@ test('a reader runs and checks the Geometry stage', async ({ page }) => {
       .getByTestId('panel-settings')
       .getByRole('spinbutton', { name: SETTING_TITLES.topMargin, exact: true })
       .fill('12');
-    await expect(page.getByTestId('recipe-stale-warning')).toContainText(
-      MESSAGES.processing.footer.outOfDate(PAGES),
+    await expect(page.getByTestId('recipe-stale-warning')).toHaveText(
+      MESSAGES.processing.save.staleWarning(PAGES),
     );
     await expect(page.getByTestId('panel-bar').getByTestId('recipe-save-bar')).toBeVisible();
     await snap(page, 'recipe-bar-unsaved');
@@ -305,6 +305,7 @@ test('the choice of one page or two is kept through a run on all pages, and Auto
   const folder = await writeScansFolder(WIDE_SCANS);
   const total = WIDE_SCANS * 2 + 1;
   const strip = page.getByTestId('strip-page');
+
   const runAll = async (): Promise<void> => {
     await runPages(page);
     await expect(page.getByTestId('run-summary')).toContainText(

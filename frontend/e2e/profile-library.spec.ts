@@ -119,6 +119,7 @@ test('the library applies, copies, exports and imports the profiles of a book', 
       MESSAGES.profiles.library.imported(PROFILE_NAME),
     );
     await expect(cardsOf(page, PROFILE_NAME)).toHaveCount(2);
+
     await page.getByTestId('profile-import-file').setInputFiles({
       name: 'notes.json',
       mimeType: 'application/json',

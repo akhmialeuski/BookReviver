@@ -244,7 +244,10 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
     await page.keyboard.press('Escape');
 
     const before = await readStageRows(page);
-    await runPages(page, { ownWork: 'skip-own-work', button: 'all 3 pages' });
+    await runPages(page, {
+      ownWork: 'skip-own-work',
+      button: MESSAGES.processing.runMenu.onAll(PAGES - 1),
+    });
     const after = await readStageRows(page);
     expect(changedPages(before, after)).toEqual([FIRST, THIRD, FOURTH]);
     expect(after[SECOND]?.status).toBe('stale');
@@ -273,13 +276,19 @@ test('the footer runs exactly the pages it names, and leaves the pages with work
     await makeStale(EVERY_PAGE);
     await page.getByTestId('strip-page').nth(THIRD).click();
     await expect(page.getByTestId('strip-page').nth(THIRD)).toHaveAttribute('aria-pressed', 'true');
-    expect(await runAndCompare('from-page', '2 pages from this page on')).toEqual([THIRD, FOURTH]);
+    expect(await runAndCompare('from-page', MESSAGES.processing.runMenu.onFromPage(2))).toEqual([
+      THIRD,
+      FOURTH,
+    ]);
   });
 
   await test.step('a run on the selected pages changes the pages that are selected', async () => {
     await makeStale(EVERY_PAGE);
     await selectPagesInGrid(page, [FIRST, THIRD]);
-    expect(await runAndCompare('selected', '2 selected pages')).toEqual([FIRST, THIRD]);
+    expect(await runAndCompare('selected', MESSAGES.processing.runMenu.onSelected(2))).toEqual([
+      FIRST,
+      THIRD,
+    ]);
   });
 
   await test.step('a run on the pages that are out of date takes the two that were left', async () => {

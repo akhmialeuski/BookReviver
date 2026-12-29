@@ -47,12 +47,16 @@ const SCENARIO_TIMEOUT_MS = 300_000;
 const RUN_TIMEOUT_MS = 120_000;
 const BRUSH_FROM = { x: 120, y: 150 };
 const BRUSH_BY = { x: 160, y: 40 };
+// The titles the plugin gives its methods, which the server sends with the schema of the step
+const OTSU = 'Otsu';
+const SAUVOLA = 'Sauvola';
+const SU = 'Su';
 const METHODS = [
-  'Otsu',
-  'Sauvola',
+  OTSU,
+  SAUVOLA,
   'Wolf',
   'ISauvola',
-  'Su',
+  SU,
   'Gatos',
   'NICK',
   'Bradley',
@@ -204,7 +208,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await expect(ink).toHaveValue('#000000');
     await stain.fill('#BB5D38');
 
-    await expect(method).toHaveText(textOf(MESSAGES.processing.thisPage.methods, 'sauvola'));
+    await expect(method).toHaveText(SAUVOLA);
     await page.getByRole('slider', { name: COEFFICIENT_TITLE }).scrollIntoViewIfNeeded();
     await snap(page, 'cleanup-method-form');
 
@@ -215,7 +219,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
 
     await page
       .getByRole('option', {
-        name: textOf(MESSAGES.processing.thisPage.methods, 'su'),
+        name: SU,
         exact: true,
       })
       .click();
@@ -225,7 +229,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await method.click();
     await page
       .getByRole('option', {
-        name: textOf(MESSAGES.processing.thisPage.methods, 'otsu'),
+        name: OTSU,
         exact: true,
       })
       .click();
@@ -236,7 +240,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     await method.click();
     await page
       .getByRole('option', {
-        name: textOf(MESSAGES.processing.thisPage.methods, 'sauvola'),
+        name: SAUVOLA,
         exact: true,
       })
       .click();

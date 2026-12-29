@@ -46,6 +46,7 @@ test('a reader corrects a block label and the reading order on a real scan', asy
     name: MESSAGES.editors.regions.blockType,
     exact: true,
   });
+
   const settled = async () => {
     await expect(page.getByTestId('editor-busy')).toHaveCount(0);
     await waitForIdleJobs(page, id);
