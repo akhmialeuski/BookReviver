@@ -1,12 +1,13 @@
 """Measuring the type of a page and choosing the factor that brings it to the type of the book.
 
 ``geometry.text_size`` stands between Select content and Margins and leaves its image as it is. It measures the type in
-the frame Select content found: the height of a reference letter, read by Tesseract in the body text or, without
-recognition, taken from the ink of the block, and the distance between the lines. It then chooses one factor: the
-conversion of the scan to the resolution of the book, followed by the correction of the type to the target of the book,
-which the half of the step that reads the book (``TextSizeBook``) gives a run where the parameters leave it at 0.
-Margins applies the factor in the resampling that places the page, so the strokes are interpolated once. A page whose
-type is kept, such as a plate, is only converted to the resolution of the book.
+the frame Select content found, or without Select content in the frame its search finds, as Margins does: the height
+of a reference letter, read by Tesseract in the body text or, without recognition, taken from the ink of the block, and
+the distance between the lines. It then chooses one factor: the conversion of the scan to the resolution of the book,
+followed by the correction of the type to the target of the book, which the half of the step that reads the book
+(``TextSizeBook``) gives a run where the parameters leave it at 0. Margins applies the factor in the resampling that
+places the page, so the strokes are interpolated once. A page whose type is kept, such as a plate, is only converted to
+the resolution of the book.
 """
 
 from statistics import median
@@ -32,12 +33,13 @@ from bookreviver.domain.text_scale import (
 )
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.geometry.body_height import body_height
+from bookreviver.plugins.geometry.crop import frame_of_input
 from bookreviver.plugins.geometry.text_size_book import BOOK_FIELDS, TextSizeBook
+from bookreviver.plugins.geometry.text_size_file import steps_of_file
 from bookreviver.plugins.kit.base import ModelProcessor, labelled
 from bookreviver.plugins.kit.cv_image import (
     NO_IMAGE,
     color_mode_of,
-    content_frame_of,
     letter_height,
     line_pitch,
     read_samples,
@@ -57,9 +59,12 @@ from bookreviver.plugins.kit.tess import (
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from numpy.typing import NDArray
     from tesserocr import PyTessBaseAPI
 
+    from bookreviver.domain.recipes import ProfileFileVersion, Step
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.plugins.kit.heron import Block
     from bookreviver.ports.processing import StepInput
@@ -359,7 +364,9 @@ class PageType:
         self.data = data
 
     def measure(self, page: Image.Image, samples: Samples) -> TypeMeasure:
-        """Measure the type in the frame Select content found, or on the whole page without one.
+        """Measure the type in the frame Select content found, else in the one its search finds, else on the whole page.
+
+        The frame Margins places is found the same way, so the type and the box come from one area of the page.
 
         :param page: The image of the page, which Tesseract and Docling Heron read.
         :type page: Image.Image
@@ -368,27 +375,31 @@ class PageType:
         :returns: The letter height and the distance between the lines.
         :rtype: TypeMeasure
         """
-        params, scale = self._params, self._input.scale
-        frame = content_frame_of(self.data, scale)
+        scale = self._input.scale
+        frame = frame_of_input(self.data, samples, scale)
+        recorded = frame is not None and frame.recorded
         left, top, right, bottom = 0, 0, page.width, page.height
+
         if frame:
-            left, top, right, bottom = frame.scaled(scale).pixel_bounds(*page.size)
+            left, top, right, bottom = frame.rect.pixel_bounds(*page.size)
+
         if not (left < right and top < bottom):
             if self._reads_letters:
                 self._record(GlyphEvidence())
             return TypeMeasure(letters=0.0, pitch=None, sufficient=not self._reads_letters)
 
-        selected = Rect(left=left, top=top, width=right - left, height=bottom - top)
-        estimate = params.max_note_reduction > 0 and frame is not None
-        wanted = (params.body_only and self._reads_letters) or estimate
-        regions = detect(page, self._processor.settings) if wanted else []
+        # The reserve of the notes is measured only in the frame Select content chose
+        estimate = self._params.max_note_reduction > 0 and recorded
+        detects = (self._params.body_only and self._reads_letters) or estimate
+        regions = detect(page, self._processor.settings) if detects else []
         if estimate:
-            self.data.update(_note_fields(regions, selected, scale, params.max_note_reduction))
+            selected = Rect(left=left, top=top, width=right - left, height=bottom - top)
+            self.data.update(_note_fields(regions, selected, scale, self._params.max_note_reduction))
 
         block = samples[top:bottom, left:right]
-        pitch = self._pitch(block, framed=frame is not None)
+        pitch = self._pitch(block, framed=recorded)
         if not self._reads_letters:
-            letters = 0.0 if params.keep_type else letter_height(block=block, scale=scale, pitch=pitch)
+            letters = 0.0 if self._params.keep_type else letter_height(block=block, scale=scale, pitch=pitch)
             return TypeMeasure(letters=letters, pitch=pitch)
 
         sufficient, letters = self._read_letters(page, (left, top, right, bottom) if frame else None, regions)
@@ -493,11 +504,15 @@ class PageType:
             VersionData.SCAN_DPI: dpi,
             VersionData.DPI_CORRECTED: corrected,
             VersionData.MATCH_TYPE: match,
+            # The page was measured, whatever the step before it left unchanged
+            VersionData.SKIPPED: False,
         }
+
         if measure.pitch is None:
             data.pop(VersionData.LINE_HEIGHT_PX, None)
         else:
             data[VersionData.LINE_HEIGHT_PX] = measure.pitch
+
         return review or (None if measure.sufficient else ReviewReason.LOW_CONFIDENCE)
 
 
@@ -517,6 +532,19 @@ class TextSize(ModelProcessor, ModelUser):
         book_fields=tuple(name.value for name in BOOK_FIELDS),
         requires_after=(OrderRule(processor_key='geometry.crop', reason='Measure only the selected text.'),),
     )
+
+    @override
+    def steps_of_file(self, steps: Sequence[Step], version: ProfileFileVersion, /) -> Sequence[Step]:
+        """Move the type of the page from the Margins step of a file of an earlier format into the Text size step.
+
+        :param steps: The steps of the file, in their order.
+        :type steps: Sequence[Step]
+        :param version: Version of the format the file was written in.
+        :type version: ProfileFileVersion
+        :returns: The steps as the current format states them.
+        :rtype: Sequence[Step]
+        """
+        return steps_of_file(self.spec.key, steps, version)
 
     @override
     def install_models(self) -> None:
