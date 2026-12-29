@@ -219,10 +219,10 @@ def test_a_processor_given_no_settings_refuses_to_download(processor: ModelUser)
 
 
 @pytest.mark.usefixtures('fx_pinned_test_models')
-def test_the_layout_step_installs_what_both_of_its_methods_read(
+def test_the_layout_step_installs_heron_and_the_data_of_the_page_numbers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify the layout step downloads the Heron model and the trained data of Tesseract, so either method runs offline.
+    """Verify the layout step downloads the Heron model and the trained data its page numbers are read with.
 
     :param tmp_path: Temporary directory of the test, which is the models directory.
     :type tmp_path: Path
@@ -236,7 +236,7 @@ def test_the_layout_step_installs_what_both_of_its_methods_read(
     processor.install_models()
 
     expect((tmp_path / heron.MODEL_NAME).read_bytes() == MODEL_BYTES)
-    expect((tmp_path / tess.TESSDATA / TRAINED_DATA).read_bytes() == MODEL_BYTES)
+    expect((tmp_path / tess.TESSDATA / NUMBER_DATA).read_bytes() == MODEL_BYTES)
     assert_expectations()
 
 

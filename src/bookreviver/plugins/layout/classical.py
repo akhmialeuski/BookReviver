@@ -18,7 +18,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind, LayoutMethod
 from bookreviver.plugins.kit.base import METHOD_TITLE
 from bookreviver.plugins.kit.heron import Block
-from bookreviver.plugins.kit.tess import BLOCK_LEVEL, LINE_LEVEL, LanguageParams, tesseract
+from bookreviver.plugins.kit.tess import BLOCK_LEVEL, LINE_LEVEL, layout_engine
 from bookreviver.plugins.layout.layout_params import BlocksParams
 
 if TYPE_CHECKING:
@@ -39,7 +39,8 @@ KINDS = cast(
     'dict[int, BlockKind]',
     {
         PT.FLOWING_TEXT: BlockKind.TEXT,
-        PT.HEADING_TEXT: BlockKind.SECTION_HEADER,
+        # Tesseract names so running text wider than a column, whatever it is, so it is measured as the rest
+        PT.HEADING_TEXT: BlockKind.TEXT,
         PT.PULLOUT_TEXT: BlockKind.TEXT,
         PT.EQUATION: BlockKind.FORMULA,
         PT.INLINE_EQUATION: BlockKind.FORMULA,
@@ -55,7 +56,7 @@ KINDS = cast(
 )
 
 # The types whose lines are the running text the body is measured on
-BODY_TYPES = cast('frozenset[int]', frozenset({PT.FLOWING_TEXT, PT.PULLOUT_TEXT}))
+BODY_TYPES = cast('frozenset[int]', frozenset({PT.FLOWING_TEXT, PT.HEADING_TEXT, PT.PULLOUT_TEXT}))
 
 # The kinds whose small blocks are fragments of ink rather than pictures or rules
 DRAWN_KINDS: frozenset[BlockKind] = BlockKind.artwork() | {BlockKind.RULE}
@@ -76,7 +77,7 @@ FOOTNOTE_SHARE: float = 0.9
 FRAGMENT_LINES: float = 3.0
 
 
-class ClassicalParams(BlocksParams, LanguageParams):
+class ClassicalParams(BlocksParams):
     """The blocks found by the page layout analysis of Tesseract.
 
     :ivar method: The page layout analysis of Tesseract.
@@ -109,18 +110,30 @@ class ClassicalParams(BlocksParams, LanguageParams):
         'fragment of ink.',
     )
 
-    def detect(self, page: Image.Image, settings: ProcessorSettings | None) -> list[Block]:
+    def detect(self, page: Image.Image, _settings: ProcessorSettings | None) -> list[Block]:
         """Find the blocks of a page with the layout analysis of Tesseract.
 
         :param page: The page, at the scale of the run.
         :type page: Image.Image
-        :param settings: Where the models of the processors are kept, which hold the trained data of Tesseract.
-        :type settings: ProcessorSettings | None
+        :param _settings: Where the models of the processors are kept, which the analysis does not read.
+        :type _settings: ProcessorSettings | None
         :returns: The blocks, footnotes named by the size of their type and fragments left out.
         :rtype: list[Block]
-        :raises ConflictError: If the trained data is not configured or cannot be downloaded.
         """
-        return ClassicalPage(page, settings, self).blocks()
+        return ClassicalPage(page, self).blocks()
+
+
+def _overlap(rect: Rect, other: Rect) -> bool:
+    """Tell two blocks that share a column, whatever their heights.
+
+    :param rect: One block.
+    :type rect: Rect
+    :param other: The other block.
+    :type other: Rect
+    :returns: Whether some of the width of each lies over the width of the other.
+    :rtype: bool
+    """
+    return min(rect.left + rect.width, other.left + other.width) > max(rect.left, other.left)
 
 
 def _rect(box: tuple[int, int, int, int] | None) -> Rect | None:
@@ -183,19 +196,38 @@ class FoundBlock:
         """
         return Block(kind or self.kind, self.rect, ANALYSIS_SCORE)
 
-    def cut(self, start: int) -> list[Block]:
-        """Split the block above its line ``start``, the text above and a footnote below.
+    def split(self, start: int) -> list[Block]:
+        """Give the block the step records, the lines from ``start`` on a footnote.
 
-        :param start: The first line of the footnote.
+        :param start: The first line of the footnote, the number of lines of the block when it holds none.
         :type start: int
-        :returns: The text and the footnote, each as wide as the block.
+        :returns: The block itself, the block as a footnote, or the text above and the footnote below, each as wide as
+                  the block.
         :rtype: list[Block]
         """
+        if start == len(self.lines):
+            return [self.block()]
+
+        if start == 0:
+            return [self.block(BlockKind.FOOTNOTE)]
+
         rect, last = self.rect, self.lines[start - 1].rect
         top = self.lines[start].rect.top
         above = evolve(rect, height=last.top + last.height - rect.top)
         below = evolve(rect, top=top, height=rect.top + rect.height - top)
         return [Block(self.kind, above, ANALYSIS_SCORE), Block(BlockKind.FOOTNOTE, below, ANALYSIS_SCORE)]
+
+
+@frozen
+class Note:
+    """A footnote of the page, which a line the analysis set apart may belong to.
+
+    :ivar rect: The block the footnote was found in, as wide as its column.
+    :ivar lines: The lines of the footnote from the top down.
+    """
+
+    rect: Rect
+    lines: tuple[Line, ...]
 
 
 @frozen
@@ -259,14 +291,16 @@ class MeasuredLayout:
         :rtype: list[Block]
         """
         kept = [item for item in self.layout.found if not self._fragment(item)]
-        split = [self._footnote(item) for item in kept]
-        notes = [block.rect for blocks in split for block in blocks if block.kind is BlockKind.FOOTNOTE]
+        starts = [self._note_start(item) if self._may_hold_note(item) else len(item.lines) for item in kept]
+        notes = [
+            Note(item.rect, item.lines[start:]) for item, start in zip(kept, starts, strict=True) if item.lines[start:]
+        ]
 
         # The analysis may set a line of a footnote apart, which has no pitch of its own to be measured by
         return [
             evolve(block, kind=BlockKind.FOOTNOTE) if self._beside(item, block, notes) else block
-            for item, blocks in zip(kept, split, strict=True)
-            for block in blocks
+            for item, start in zip(kept, starts, strict=True)
+            for block in item.split(start)
         ]
 
     def _fragment(self, item: FoundBlock) -> bool:
@@ -285,33 +319,36 @@ class MeasuredLayout:
         line = self.body.height
         return long < self.layout.params.fragment_lines * line or (item.kind is not BlockKind.RULE and short < line)
 
-    def _small(self, line: Line) -> bool:
-        """Tell a line lower than the body that stands in the lower half of the page, as a line of a footnote does.
+    @property
+    def _close(self) -> float:
+        """Give the pitch below which lines are set closer than the body, as the lines of a footnote are.
 
-        :param line: A line of a text block.
-        :type line: Line
-        :returns: Whether the line is lower than the median line of the body and below the middle of the page.
-        :rtype: bool
+        :returns: The share of the footnote pitch of the pitch of the body.
+        :rtype: float
         """
-        return line.rect.height < self.body.height and line.rect.top >= self.layout.height / 2
+        return self.layout.params.footnote_share * self.body.pitch
 
-    def _footnote(self, item: FoundBlock) -> list[Block]:
-        """Split off the lines at the foot of a text block in the lower half of the page set closer than the body.
+    def _may_hold_note(self, item: FoundBlock) -> bool:
+        """Tell a block of running text at the foot of its column, which a footnote may end.
 
         :param item: The block the analysis found.
         :type item: FoundBlock
-        :returns: The block itself, the block as a footnote, or the text above and the footnote below.
-        :rtype: list[Block]
+        :returns: Whether the block is running text and no running text set at the pitch of the body stands below it
+                  in its column, as it does below a paragraph whose last baseline the analysis fitted high.
+        :rtype: bool
         """
         if item.kind is not BlockKind.TEXT or not item.body:
-            return [item.block()]
+            return False
 
-        start = self._note_start(item)
-
-        if start == len(item.lines):
-            return [item.block()]
-
-        return [item.block(BlockKind.FOOTNOTE)] if start == 0 else item.cut(start)
+        rect = item.rect
+        return not any(
+            other.body
+            and len(other.lines) > FOOTNOTE_LINES
+            and median(other.pitches()) >= self._close
+            and other.rect.top >= rect.top + rect.height
+            and _overlap(rect, other.rect)
+            for other in self.layout.found
+        )
 
     def _note_start(self, item: FoundBlock) -> int:
         """Find the first line of the footnote at the foot of a block.
@@ -319,8 +356,9 @@ class MeasuredLayout:
         The footnote is the longest run of lines at the foot of the block, all in the lower half of the page, whose
         first two lines are set closer than the body and whose other pitches are too, but for one baseline the
         analysis fitted badly. The first pitch keeps the gap above a footnote out of it, and the allowance of one
-        keeps a misfitted line of the body from carrying the body below it in. A lone line of small type above the
-        run is the first line of the footnote whose baseline the analysis misfitted.
+        keeps a misfitted line of the body from carrying the body below it in. The first line of the block, when it
+        stands no further from the run than a line of the body, is the first line of the footnote whose baseline the
+        analysis misfitted, since a line of the body above a footnote is set apart by a wider gap.
 
         :param item: A text block of running text the analysis found.
         :type item: FoundBlock
@@ -328,7 +366,7 @@ class MeasuredLayout:
         :rtype: int
         """
         lines, pitches = item.lines, item.pitches()
-        close = self.layout.params.footnote_share * self.body.pitch
+        close = self._close
         middle = self.layout.height / 2
         lower = next((i for i, line in enumerate(lines) if line.rect.top >= middle), len(lines))
 
@@ -336,33 +374,30 @@ class MeasuredLayout:
             run = pitches[start:]
             wide = sum(pitch >= close for pitch in run)
             if run[0] < close and wide <= MISFITTED_BASELINES and median(run) < close:
-                return 0 if start == 1 and self._small(lines[0]) else start
+                return 0 if start == 1 and lower == 0 and pitches[0] <= self.body.pitch else start
 
         return len(lines)
 
-    def _beside(self, item: FoundBlock, block: Block, notes: list[Rect]) -> bool:
+    def _beside(self, item: FoundBlock, block: Block, notes: list[Note]) -> bool:
         """Tell a line of a footnote the analysis set apart as a text block of its own.
 
         :param item: The block the analysis found.
         :type item: FoundBlock
         :param block: What the step made of it.
         :type block: Block
-        :param notes: The footnotes of the page.
-        :type notes: list[Rect]
-        :returns: Whether the block is too short to be measured, its lines are small and in the lower half of the page,
-                  and it sits right above or below a footnote in its column.
+        :param notes: The footnotes of the page with their lines.
+        :type notes: list[Note]
+        :returns: Whether the block is too short to be measured and its baseline stands closer to a baseline of a
+                  footnote in its column than the lines of the body stand to each other.
         :rtype: bool
         """
         if block.kind is not BlockKind.TEXT or len(item.lines) >= FOOTNOTE_LINES:
             return False
 
-        if not all(self._small(line) for line in item.lines):
-            return False
-
-        rect, gap = block.rect, self.body.height
+        close = self._close
         return any(
-            min(rect.left + rect.width, note.left + note.width) > max(rect.left, note.left)
-            and max(rect.top, note.top) - min(rect.top + rect.height, note.top + note.height) <= gap
+            _overlap(block.rect, note.rect)
+            and any(abs(line.baseline - other.baseline) < close for line in item.lines for other in note.lines)
             for note in notes
         )
 
@@ -370,18 +405,15 @@ class MeasuredLayout:
 class ClassicalPage:
     """The layout analysis of Tesseract on one page."""
 
-    def __init__(self, page: Image.Image, settings: ProcessorSettings | None, params: ClassicalParams) -> None:
+    def __init__(self, page: Image.Image, params: ClassicalParams) -> None:
         """Hold the page and how it is analysed.
 
         :param page: The page, at the scale of the run.
         :type page: Image.Image
-        :param settings: Where the trained data of Tesseract is kept.
-        :type settings: ProcessorSettings | None
-        :param params: The language, the share of the footnote type and the size of a fragment.
+        :param params: The share of the footnote pitch and the size of a fragment.
         :type params: ClassicalParams
         """
         self._page = page
-        self._settings = settings
         self._params = params
 
     def blocks(self) -> list[Block]:
@@ -389,9 +421,8 @@ class ClassicalPage:
 
         :returns: The blocks in the order the analysis found them, footnotes split off and fragments left out.
         :rtype: list[Block]
-        :raises ConflictError: If the trained data is not configured or cannot be downloaded.
         """
-        with tesseract(self._settings, self._params.language) as engine:
+        with layout_engine() as engine:
             engine.SetPageSegMode(LAYOUT_ONLY)
             engine.SetImage(self._page)
 
