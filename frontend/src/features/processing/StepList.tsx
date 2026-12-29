@@ -214,6 +214,9 @@ export function StepList({
   progress?: StepProgress;
 }): React.JSX.Element {
   const { steps, catalogue } = processing;
+  // The save bar names a missing step while the draft is changed, and the list names it otherwise, so it is never hidden
+  const free = processing.orderMode === 'free';
+
   return (
     <>
       <div className="flex min-h-6 items-center justify-between gap-2">
@@ -224,10 +227,10 @@ export function StepList({
         >
           <span>{labels.order.modeLabel}</span>
           <Switch
-            checked={processing.orderMode === 'free'}
+            checked={free}
             aria-label={labels.order.modeLabel}
             data-testid="order-free"
-            onCheckedChange={(free) => processing.setOrderMode(free ? 'free' : 'usual')}
+            onCheckedChange={(checked) => processing.setOrderMode(checked ? 'free' : 'usual')}
           />
         </div>
       </div>
@@ -258,13 +261,13 @@ export function StepList({
           )}
         </StepSorter>
       )}
-      {(processing.orderMode === 'free' ? processing.missing : []).map((step) => (
+      {(free || !processing.dirty ? processing.missing : []).map((step) => (
         <p
           key={step.processor_key}
-          className="text-sm text-status-attention"
-          data-testid="recipe-step-missing-free"
+          className={cn('text-sm', free ? 'text-status-attention' : 'text-destructive')}
+          data-testid={free ? 'recipe-step-missing-free' : 'recipe-step-missing'}
         >
-          {labels.order.missingFree(step.reason)}
+          {free ? labels.order.missingFree(step.reason) : labels.order.missing(step.reason)}
         </p>
       ))}
       {processing.orderIssues.size === 0 ? null : (

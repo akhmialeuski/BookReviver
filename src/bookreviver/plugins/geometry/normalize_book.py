@@ -24,12 +24,12 @@ recipe follows, and runs nothing.
 
 import math
 import statistics
-from collections import Counter
 from typing import TYPE_CHECKING, ClassVar, Self, override
 
 import numpy as np
 from attrs import evolve, frozen
 
+from bookreviver.core.pages import BookPages
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
@@ -73,6 +73,20 @@ def wants_the_book(params: MetadataMap) -> bool:
     :rtype: bool
     """
     return not (params.get(NormalizeParam.PAGE_WIDTH) and params.get(NormalizeParam.PAGE_HEIGHT))
+
+
+def sheet_of(params: MetadataMap) -> tuple[int, int] | None:
+    """Read the size of the page the normalize step places every page on, once the parameters hold one.
+
+    :param params: Parameters of the step, as a recipe stores them or as a version ran with them.
+    :type params: MetadataMap
+    :returns: The width and the height in pixels, or None while either is 0 or missing.
+    :rtype: tuple[int, int] | None
+    """
+    width, height = (params.get(name) for name in (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT))
+    if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0:
+        return width, height
+    return None
 
 
 @frozen(kw_only=True)
@@ -147,46 +161,6 @@ def type_scale(data: MetadataMap) -> float:
     """
     factor = data.get(VersionData.TYPE_SCALE)
     return float(factor) if isinstance(factor, int | float) and factor > 0 else 1.0
-
-
-@frozen(kw_only=True)
-class PageSetting:
-    """The page size a page of the book was placed by.
-
-    :ivar width: Width of the page in pixels.
-    :ivar height: Height of the page in pixels.
-    :ivar dpi: Resolution of the page, or zero when it has none.
-    """
-
-    width: int
-    height: int
-    dpi: float = 0.0
-
-    @classmethod
-    def of(cls, version: PageVersion) -> Self | None:
-        """Read the page a version of the normalize step was placed on, from the parameters it ran with.
-
-        :param version: The version the step made.
-        :type version: PageVersion
-        :returns: The setting, or None unless both page dimensions were set.
-        :rtype: Self | None
-        """
-        width, height = (version.params.get(name) for name in (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT))
-        if not (isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0):
-            return None
-        return cls(width=width, height=height, dpi=physical_dpi(version.data.get(VersionData.DPI)) or 0.0)
-
-    @classmethod
-    def retained(cls, versions: Sequence[PageVersion]) -> Self | None:
-        """Select the sheet most pages outside a run were placed on.
-
-        :param versions: Pages outside the current run, in book order.
-        :type versions: Sequence[PageVersion]
-        :returns: The most common sheet, or None when no page was placed on one yet.
-        :rtype: Self | None
-        """
-        sheets = Counter(setting for version in versions if (setting := cls.of(version)) is not None)
-        return sheets.most_common(1)[0][0] if sheets else None
 
 
 @frozen(kw_only=True)
@@ -548,8 +522,8 @@ class BookBlocks:
         others = self._versions(stage, participating)
 
         # A run of some pages keeps the sheet of the other pages of the book, even if a new box needs to shrink to fit
-        if fresh and (previous := PageSetting.retained(others)):
-            held = {NormalizeParam.PAGE_WIDTH.value: previous.width, NormalizeParam.PAGE_HEIGHT.value: previous.height}
+        if fresh and (previous := BookPages.common_sheet(others, sheet_of)):
+            held = {NormalizeParam.PAGE_WIDTH.value: previous[0], NormalizeParam.PAGE_HEIGHT.value: previous[1]}
             return [{name: value for name, value in held.items() if not params.get(name)} for params in steps]
 
         versions = [*others, *fresh.values()]
@@ -733,7 +707,4 @@ class NormalizeBook(BookStep):
         :returns: The width and the height in pixels, or None while either is 0 or missing.
         :rtype: tuple[int, int] | None
         """
-        width, height = (params.get(name) for name in (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT))
-        if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0:
-            return width, height
-        return None
+        return sheet_of(params)
