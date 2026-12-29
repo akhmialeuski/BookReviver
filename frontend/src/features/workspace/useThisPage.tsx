@@ -1,5 +1,5 @@
 import { TriangleAlertIcon } from 'lucide-react';
-import type { CarryOverSchema, StepPageSchema } from '@/api';
+import type { CarryOverSchema, StepRowSchema } from '@/api';
 import { EditorControls } from '@/features/editors/EditorControls';
 import type { EditorSession } from '@/features/editors/session';
 import { barStepsOf } from '@/features/processing/barSteps';
@@ -31,7 +31,7 @@ export interface OpenStep {
   /** The identifier of the open step. */
   stepId: string;
   /** What the step read and made on the open page, or null while it is read. */
-  page: StepPageSchema | null;
+  page: StepRowSchema | null;
   /** The pages selected in the grid, which a shape set by hand can be carried over to. */
   selected: ReadonlySet<string>;
   /** What the last carry-over of the step did, kept above the page so that it outlives it, or null when there is none. */

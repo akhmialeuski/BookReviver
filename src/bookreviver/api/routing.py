@@ -1,4 +1,4 @@
-"""The routers of the API, most of them objects of the book, in the order the application includes them and where."""
+"""The routers of the API, in the order the application includes them, and where they are mounted."""
 
 from fastapi import APIRouter, Depends, FastAPI
 
