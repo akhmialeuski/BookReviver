@@ -134,6 +134,7 @@ describe('ProfileLibrary', () => {
     for (const fake of [...Object.values(sdk), files.save, chooseRecipe]) {
       fake.mockReset();
     }
+
     sdk.list.mockResolvedValue(profilePage(PROFILES));
     sdk.processors.mockResolvedValue({
       data: {
@@ -148,13 +149,15 @@ describe('ProfileLibrary', () => {
         pages: 1,
       },
     });
+
     sdk.jobs.mockResolvedValue(EMPTY_PAGE);
     sdk.recipes.mockResolvedValue(EMPTY_PAGE);
     sdk.apply.mockResolvedValue(applied());
+
     sdk.duplicate.mockResolvedValue({ data: profile('p4', { name: 'Clean flatbed scan (copy)' }) });
     sdk.exporter.mockResolvedValue({
       data: {
-        version: 2,
+        version: 3,
         stage: 'geometry',
         name: 'Clean flatbed scan',
         order: 'usual',
@@ -162,6 +165,7 @@ describe('ProfileLibrary', () => {
       },
     });
     sdk.importer.mockResolvedValue({ data: profile('p5', { name: 'From a file' }) });
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -246,7 +250,7 @@ describe('ProfileLibrary', () => {
 
     it('reads just the chosen book, then imports the snapshot into the open book without applying it', async () => {
       const snapshot = {
-        version: 2,
+        version: 3,
         name: source.details.title,
         stage: 'geometry',
         order: 'free',
@@ -333,7 +337,7 @@ describe('ProfileLibrary', () => {
       });
       await act(async () => {
         answer({
-          data: { version: 2, name: 'Snapshot', stage: 'geometry', order: 'free', steps: [] },
+          data: { version: 3, name: 'Snapshot', stage: 'geometry', order: 'free', steps: [] },
         });
       });
       await flush();
@@ -638,7 +642,7 @@ describe('ProfileLibrary', () => {
       );
       expect(files.save).toHaveBeenCalledWith(
         'clean-flatbed-scan.bookreviver-profile.json',
-        expect.stringContaining('"version": 2'),
+        expect.stringContaining('"version": 3'),
       );
     });
 

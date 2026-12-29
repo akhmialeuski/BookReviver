@@ -18,7 +18,7 @@ export type ProfileFile = ImportProfileApiV1BooksBookIdRecipeProfilesImportPostD
  * The versions of the format the server imports, which the server's `ProfileFileVersion` names. Each is checked against
  * the body of the import, so a version the server stops reading stops the build until it is taken out here too.
  */
-const FILE_VERSIONS: ReadonlySet<number> = new Set([1, 2] satisfies ProfileFile['version'][]);
+const FILE_VERSIONS: ReadonlySet<number> = new Set([1, 2, 3] satisfies ProfileFile['version'][]);
 const FILE_SUFFIX = '.bookreviver-profile.json';
 const FALLBACK_NAME = 'profile';
 const MEDIA_TYPE = 'application/json';

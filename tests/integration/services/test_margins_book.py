@@ -220,7 +220,7 @@ class TestOnePageSizeForTheBook:
                 if key == NORMALIZE and recipe_kind == RecipeKind.COLOR_PICTURE:
                     params[NormalizeParam.MARGIN_TOP.value] = MARGIN_TOP_BY_HAND
                     if fixed_plate:
-                        params.update(page_width=SHEET_SIZE_PX[0], page_height=SHEET_SIZE_PX[1], line_height=30.0)
+                        params.update(page_width=SHEET_SIZE_PX[0], page_height=SHEET_SIZE_PX[1])
                 draft = RecipeDraft(steps=[Step(processor_key=key, params=params)])
                 await fx_cv_kit.edit_recipe(actor, book_id, stage, draft, kind=recipe_kind)
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=stage))
