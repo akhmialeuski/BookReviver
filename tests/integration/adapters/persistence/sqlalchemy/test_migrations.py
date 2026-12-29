@@ -53,7 +53,7 @@ from bookreviver.domain.spans import BlockKind
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
-from tests.harness.adapters.database import copy_schema_template
+from tests.harness.adapters.database import copy_schema_template, schema_file
 from tests.harness.builders.domain import (
     DESKEW,
     EPOCH,
@@ -227,12 +227,9 @@ def fx_migrated_book_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     :rtype: Path
     """
     path = tmp_path_factory.mktemp(TEMPLATE_DIRECTORY) / KeySegment.DATABASE
-    database = SqlDatabase(f'sqlite:///{path}', schema=Schema.BOOK, tracer=NullTracer())
-    try:
+    with schema_file(path, Schema.BOOK) as database:
         database.migrations.upgrade(HEAD)
-    finally:
-        database.engine.dispose()
-        database.read_engine.dispose()
+
     return path
 
 
@@ -708,16 +705,19 @@ class TestBookKeyRevision:
             book=directory_of(BOOK_ID),
             wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS,
         )
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_BOOK_KEYS)
         with _session(fx_migrated_book) as session:
             for table in BOOK_KEYED:
                 named = session.scalars(text(f'SELECT DISTINCT project_id FROM "{table}"')).all()
                 expect(named == [BOOK_ID.bytes], table)
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
         with _session(fx_migrated_book) as session:
             for row_table in BOOK_TABLES:
                 expect(session.scalar(select(func.count()).select_from(row_table)) == 1, row_table.__tablename__)
             expect(session.scalars(text('SELECT id FROM book_places')).all() == [1])
+
         assert_expectations()
 
     async def test_the_database_refuses_a_second_place(self, fx_migrated_book: SqlDatabase) -> None:
@@ -826,6 +826,7 @@ class TestHistoryRevision:
         await _commit_book(fx_migrated_book)
         with _session(fx_migrated_book) as session:
             page_id = PageId(session.scalars(select(PageRow.id)).one())
+
         entry = make_page_history_entry(page_id=page_id)
         await fx_migrated_book.write(
             lambda session: SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys()).page_history.add(
@@ -835,12 +836,15 @@ class TestHistoryRevision:
             book=directory_of(BOOK_ID),
             wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS,
         )
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_HISTORY)
         with _session(fx_migrated_book) as session:
             expect(session.scalar(text('SELECT count(*) FROM page_step_changes')) == 1)
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
         with _session(fx_migrated_book) as session:
             expect(session.scalars(select(PageHistoryRow.change_id)).all() == [entry.id])
+
         assert_expectations()
 
 
@@ -887,6 +891,7 @@ class TestGroupsRevision:
         :type fx_migrated_book: SqlDatabase
         """
         page_id = await self._grouped_book(fx_migrated_book)
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_GROUPS)
         with _session(fx_migrated_book) as session:
             expect(session.scalars(text('SELECT group_label FROM pages')).all() == [GROUP])
@@ -895,9 +900,11 @@ class TestGroupsRevision:
                 session.execute(text('SELECT scope, group_label FROM step_values ORDER BY scope')).all()
                 == [('group', GROUP), ('odd', '')]
             )
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
         with _session(fx_migrated_book) as session:
             repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+
             expect(session.scalars(text('SELECT label FROM page_groups')).all() == [GROUP])
             expect(repos.pages.get(page_id).group_label == GROUP)
             expect([entry.group_label for entry in repos.page_history.list_for_page(page_id)] == [GROUP])
@@ -905,6 +912,7 @@ class TestGroupsRevision:
                 [(values.scope, values.group_label) for values in repos.step_values.list_all()]
                 == [(ValueScope.GROUP, GROUP), (ValueScope.ODD, '')]
             )
+
         assert_expectations()
 
     async def test_a_change_of_a_group_without_a_label_stops_the_revision(self, fx_migrated_book: SqlDatabase) -> None:
@@ -942,6 +950,7 @@ class TestChangesRevision:
         second = make_page(order_key=SECOND_ORDER_KEY)
         with _session(fx_migrated_book) as session:
             pages = sorted([PageId(session.scalars(select(PageRow.id)).one()), second.id])
+
         values = make_step_values(scope=ValueScope.ODD)
         batch, undo_batch, undo_id = ChangeBatchId(uuid4()), ChangeBatchId(uuid4()), PageHistoryEntryId(uuid4())
         changed = PageHistoryEntry.of_values(pages, values, evolve(values, params=ANGLE), ChangeSource.USER)
@@ -961,23 +970,28 @@ class TestChangesRevision:
         await fx_migrated_book.write(
             record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
         )
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_CHANGES)
         with _session(fx_migrated_book) as session:
             rows = session.execute(text('SELECT id, page_id, undoes_id FROM page_history')).all()
         entries = {UUID(bytes=row.page_id): UUID(bytes=row.id) for row in rows if row.undoes_id is None}
         undoing = {UUID(bytes=row.page_id): UUID(bytes=row.undoes_id) for row in rows if row.undoes_id is not None}
+
         expect(len({row.id for row in rows}) == len(rows) == 2 * len(pages))
         expect(entries[pages[0]] == change[0].id)
         expect(undoing == entries)
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
         with _session(fx_migrated_book) as session:
             repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
             expect(session.scalar(text('SELECT count(*) FROM step_changes')) == 2)
             histories = [repos.page_history.list_for_page(page) for page in pages]
+
         expect(
             [[(entry.id, entry.undoes) for entry in history] for history in histories]
             == [[(change[0].id, None), (undo_id, change[0].id)]] * 2
         )
+
         assert_expectations()
 
 
@@ -1199,10 +1213,12 @@ class TestStepsRevision:
         :type caplog: pytest.LogCaptureFixture
         """
         book = await _listed_book(fx_migrated_book)
+
         caplog.set_level(logging.WARNING)
         caplog.clear()
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
         upgrade_log = [record.getMessage() for record in caplog.records]
+
         with _session(fx_migrated_book) as session:
             places = {
                 (UUID(bytes=row.recipe_id), UUID(bytes=row.step_id)): row.enabled
@@ -1210,34 +1226,43 @@ class TestStepsRevision:
                     text('SELECT recipe_id, step_id, enabled FROM recipe_steps ORDER BY order_key')
                 )
             }
+
             steps = {
                 UUID(bytes=row.id): (row.stage, row.type_key, row.removed_at is not None)
                 for row in session.execute(text('SELECT id, stage, type_key, removed_at FROM steps'))
             }
+
             stops: dict[str, bytes | None] = {
                 row.stage: row.through_step_id
                 for row in session.execute(text('SELECT stage, through_step_id FROM page_stages'))
             }
+
             settings = sorted(
                 (row.stage, row.step_id) for row in session.execute(text('SELECT stage, step_id FROM page_step_states'))
             )
+
             changed = session.scalars(text('SELECT step_id FROM step_changes')).all()
             recipes = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys()).recipes.list_all()
+
         renamed = next(step_id for recipe_id, step_id in places if recipe_id == book.cleanup and step_id != book.own)
+
         expect([step.step_id for step in recipes[0].steps] == list(book.steps))
         expect([step.step_id for step in recipes[1].steps] == [renamed, book.own])
         expect([step.enabled for step in recipes[0].steps] == [True, False, True])
         expect([step.params for step in recipes[1].steps] == [{'angle': 4}, {'angle': 5}])
+
         expect(renamed not in {book.shared, *book.steps})
         expect(steps[book.shared] == ('geometry', 'geometry.deskew', False))
         expect(steps[renamed] == ('cleanup', 'cleanup.despeckle', False))
         expect(steps[book.unheld] == ('geometry', '', True))
+
         expect(stops == {'geometry': book.steps[1].bytes, 'cleanup': renamed.bytes, 'layout': None})
         expect(
             settings
             == sorted([('cleanup', renamed.bytes), ('geometry', book.shared.bytes), ('geometry', book.unheld.bytes)])
         )
         expect(changed == [renamed.bytes])
+
         expect(
             upgrade_log
             == [
@@ -1246,6 +1271,7 @@ class TestStepsRevision:
                 '2 records name the step they stopped at; 1 could not be translated and lost it.',
             ]
         )
+
         caplog.clear()
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_STEPS)
         with _session(fx_migrated_book) as session:
@@ -1253,10 +1279,12 @@ class TestStepsRevision:
                 UUID(bytes=row.id): json.loads(row.steps)
                 for row in session.execute(text('SELECT id, steps FROM recipes'))
             }
+
             indexes: dict[str, int | None] = {
                 row.stage: row.through_step
                 for row in session.execute(text('SELECT stage, through_step FROM page_stages'))
             }
+
         expect(lists == {book.geometry: book.geometry_list(), book.cleanup: book.cleanup_list(renamed)})
         expect(indexes == {'geometry': 1, 'cleanup': 0, 'layout': None})
         expect(
@@ -1266,6 +1294,7 @@ class TestStepsRevision:
                 '1 steps no recipe holds were dropped with the types and origins of every step; rows still name them.',
             ]
         )
+
         assert_expectations()
 
 
@@ -1331,15 +1360,18 @@ class TestTypesRevision:
             shown = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys()).page_history.list_for_page(
                 page
             )
+
         caplog.set_level(logging.WARNING)
         caplog.clear()
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.downgrade, BEFORE_TYPES)
+
         with _session(fx_migrated_book) as session:
             kept: list[str] = list(session.execute(text('SELECT params FROM page_step_states')).scalars())
             values = session.scalar(text('SELECT count(*) FROM step_values'))
             changes = session.scalar(text('SELECT count(*) FROM step_changes'))
             links = session.scalar(text('SELECT count(*) FROM page_history'))
         downgrade_log = [record.getMessage() for record in caplog.records]
+
         await _migrate(fx_migrated_book, fx_migrated_book.migrations.upgrade, HEAD)
         with _session(fx_migrated_book) as session:
             upgraded = [tuple(row) for row in session.execute(text('SELECT type_key, params FROM page_step_states'))]
@@ -1598,11 +1630,14 @@ class TestEnv:
         """
         await _commit_book(fx_migrated_book)
         checks = _checks(fx_migrated_book)[PageRow.__tablename__]
+
         migrations = _migrations_with_revision(fx_migrated_book, tmp_path / COPIED_MIGRATIONS, REBUILD_PAGES)
         await _migrate(fx_migrated_book, migrations.upgrade, HEAD)
+
         with _session(fx_migrated_book) as session:
             for table in BOOK_TABLES:
                 expect(session.scalar(select(func.count()).select_from(table)) == 1, table.__tablename__)
+
         expect(checks and _checks(fx_migrated_book)[PageRow.__tablename__] == checks)
         assert_expectations()
 
@@ -1621,14 +1656,18 @@ class TestEnv:
         """
         await _commit_book(fx_migrated_book)
         baseline = await fx_migrated_book.current_revisions()
+
         migrations = _migrations_with_revision(fx_migrated_book, tmp_path / COPIED_MIGRATIONS, ORPHAN_THE_VERSIONS)
         with pytest.raises(RuntimeError, match='foreign key to no row'):
             await _migrate(fx_migrated_book, migrations.upgrade, HEAD)
+
         with _session(fx_migrated_book) as session:
             for table in BOOK_TABLES:
                 expect(session.scalar(select(func.count()).select_from(table)) == 1, table.__tablename__)
+
         with fx_migrated_book.engine.connect() as connection:
             columns = inspect(connection).get_columns(PageRow.__tablename__)
+
         expect(REBUILT_COLUMN not in {column['name'] for column in columns})
         expect(await fx_migrated_book.current_revisions() == baseline)
         assert_expectations()
