@@ -155,6 +155,24 @@ class PageLabelRule:
         return style is LabelStyle.NONE or number == self.start + index - self.first_index
 
 
+def rule_labels(rules: Sequence[PageLabelRule], count: int) -> list[str]:
+    """Write the label the rules give each page of a file.
+
+    :param rules: Page label rules in the order of their first pages.
+    :type rules: Sequence[PageLabelRule]
+    :param count: Number of pages of the file.
+    :type count: int
+    :returns: The label of every page in order, empty for a page no rule governs, such as every page without rules.
+    :rtype: list[str]
+    """
+    labels = [''] * count
+    bounds = [*(rule.first_index for rule in rules), count]
+    for rule, end in zip(rules, bounds[1:], strict=True):
+        for index in range(rule.first_index, end):
+            labels[index] = rule.label_at(index)
+    return labels
+
+
 @frozen(kw_only=True)
 class PrintedNumber:
     """The number printed on one page of the book, as an EPUB page list names it.

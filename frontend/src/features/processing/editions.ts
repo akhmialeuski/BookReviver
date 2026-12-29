@@ -16,7 +16,7 @@ import { invalidateJobs } from '@/features/books/queries';
  */
 
 /** The formats a book is bound in, in the order the panel offers them. */
-export const EDITION_FORMATS: readonly EditionFormat[] = ['pdf', 'epub'];
+export const EDITION_FORMATS: readonly EditionFormat[] = ['pdf', 'epub', 'djvu'];
 
 /** The kind of the job that binds an edition. */
 export const BIND_EDITION = 'bind-edition';

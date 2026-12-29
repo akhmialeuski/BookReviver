@@ -29,27 +29,25 @@ if TYPE_CHECKING:
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
 
-NOTHING_TO_MEASURE: str = (
-    'Text size has not measured any page of the book yet, so there is nothing to measure. Run the Geometry stage first.'
-)
 # The fields of the Text size step that are 0 until the book gives them a value
 BOOK_FIELDS: tuple[TypeParam, ...] = (TypeParam.LINE_HEIGHT, TypeParam.BOOK_DPI, TypeParam.LETTER_HEIGHT)
 
 
 def wants_the_book(params: MetadataMap) -> bool:
-    """Tell whether the step leaves the height of the type to the book, which fills it in when the step runs.
+    """Tell whether the step leaves the height of the type or the resolution to the book, which fills it in on a run.
 
     The parameters may be read as a recipe stores them: a field they lack takes the default of the processor, which is
-    0 for every field the book fills in. One height of the type settles the book. A resolution of 0 after the measure
-    means that no page had one, which the target takes as no conversion, so it leaves nothing to the book: a book of
-    photographs would otherwise be measured on every run.
+    0 for every field the book fills in. One height of the type settles the type, and the resolution of the book is
+    left to it until it has a value, since the factor of a page converts its scan to that resolution. A book none of
+    whose pages has a resolution is asked on every run, and gives nothing, so the versions of the first run are kept.
 
     :param params: The parameters of the step.
     :type params: MetadataMap
-    :returns: Whether the height of the type is left to the book.
+    :returns: Whether a field is left to the book.
     :rtype: bool
     """
-    return not (params.get(TypeParam.LETTER_HEIGHT) or params.get(TypeParam.LINE_HEIGHT))
+    height = params.get(TypeParam.LETTER_HEIGHT) or params.get(TypeParam.LINE_HEIGHT)
+    return not (height and params.get(TypeParam.BOOK_DPI))
 
 
 def sample_of(version: PageVersion) -> TypeSample | None:
@@ -101,16 +99,22 @@ def retained(versions: Sequence[PageVersion]) -> TypeSetting | None:
     """
     body: Counter[TypeSetting] = Counter()
     dpis: Counter[float] = Counter()
+
     for version in versions:
         setting = setting_of(version)
+
         if setting.dpi:
             dpis[setting.dpi] += 1
+
         if not version.params.get(TypeParam.KEEP_TYPE) and (setting.letters or setting.line_height):
             body[setting] += 1
+
     if body:
         return body.most_common(1)[0][0]
+
     if dpis:
         return TypeSetting(dpi=dpis.most_common(1)[0][0])
+
     return None
 
 
@@ -143,7 +147,7 @@ class TextSizeBook(BookStep):
 
     @override
     def leaves_to_book(self, params: MetadataMap) -> bool:
-        """Tell whether the height of the type is 0, which the book fills in when the step runs.
+        """Tell whether the height of the type or the resolution is 0, which the book fills in when the step runs.
 
         :param params: Parameters of the step, as a recipe stores them or with the defaults filled in.
         :type params: MetadataMap
@@ -211,13 +215,16 @@ class TextSizeBook(BookStep):
         :type stage: Stage
         :param steps: Parameters of the Text size step in each recipe of the stage that has one.
         :type steps: Sequence[MetadataMap]
-        :returns: The resolution, the letter height and the line height of the book for each of the steps.
+        :returns: The resolution, the letter height and the line height of the book for each of the steps, none for any
+                  step when the step has measured no page of the book.
         :rtype: Sequence[MetadataMap]
-        :raises ConflictError: If the step has measured no page of the book yet.
         """
         samples = [sample for version in self._versions(content, stage, ()) if (sample := sample_of(version))]
         if not samples:
-            raise ConflictError(NOTHING_TO_MEASURE)
+            # The step may be off, or stand only in recipes of kinds of page the book lacks, while Margins still
+            # measures the sheet
+            return [{} for _ in steps]
+
         shared = self.common_inputs(steps)
         book = BookType(samples)
         return [book.settings({**params, **shared}) for params in steps]
@@ -235,7 +242,9 @@ class TextSizeBook(BookStep):
 
     @staticmethod
     def _unset(settings: MetadataMap, params: MetadataMap) -> MetadataMap:
-        """Keep the targets the parameters leave at 0, and of a page that keeps its type only the resolution.
+        """Keep the targets the parameters leave at 0, and only the resolution when the type is settled.
+
+        A page that keeps its type and a step with a height of the type set by hand use no other target of the book.
 
         :param settings: The targets of the book.
         :type settings: MetadataMap
@@ -244,7 +253,10 @@ class TextSizeBook(BookStep):
         :returns: The fields to lay over the parameters.
         :rtype: MetadataMap
         """
-        names = (TypeParam.BOOK_DPI,) if params.get(TypeParam.KEEP_TYPE) else BOOK_FIELDS
+        settled = (
+            params.get(TypeParam.KEEP_TYPE) or params.get(TypeParam.LETTER_HEIGHT) or params.get(TypeParam.LINE_HEIGHT)
+        )
+        names = (TypeParam.BOOK_DPI,) if settled else BOOK_FIELDS
         return {name.value: settings[name] for name in names if name in settings and not params.get(name)}
 
     def _versions(self, content: BookContent, stage: Stage, leaving_out: Collection[PageId]) -> list[PageVersion]:

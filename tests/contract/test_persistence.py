@@ -233,7 +233,7 @@ class TestBookRecordRepository:
     async def test_the_editions_of_a_book_are_stored_and_a_new_book_has_none(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
     ) -> None:
-        """Verify a new book keeps no edition, and an update keeps the editions it is given, each as it was.
+        """Verify a new book keeps no edition, and an update keeps the editions it is given, an empty page among them.
 
         :param fx_catalogue: Function opening a new catalogue database over the catalogue and the books of the test.
         :type fx_catalogue: CatalogueDatabaseFactory
@@ -249,7 +249,7 @@ class TestBookRecordRepository:
                 format=EditionFormat.EPUB,
                 built_at=EPOCH,
                 size_bytes=1024,
-                versions=(PageVersionId('a1b2c3'), PageVersionId('d4e5f6')),
+                versions=(PageVersionId('a1b2c3'), None, PageVersionId('d4e5f6')),
                 digest='c0ffee',
             ),
         )
