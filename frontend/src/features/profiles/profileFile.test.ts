@@ -13,7 +13,7 @@ import {
  */
 
 const FILE: ProfileFileSchema = {
-  version: 2,
+  version: 3,
   stage: 'geometry',
   name: 'Photographed book',
   order: 'usual',
@@ -38,7 +38,7 @@ describe('writeProfileFile and readProfileFile', () => {
     const text = writeProfileFile(FILE);
 
     expect(text.endsWith('}\n')).toBe(true);
-    expect(text).toContain('\n  "version": 2,');
+    expect(text).toContain('\n  "version": 3,');
   });
 });
 
@@ -67,6 +67,12 @@ describe('readProfileFile', () => {
     };
 
     expect(readProfileFile(JSON.stringify(first))).toEqual({ ok: true, file: first });
+  });
+
+  it('passes on a file of the second version, whose Margins may hold the type of the page, for the server to read', () => {
+    const second = { ...FILE, version: 2 };
+
+    expect(readProfileFile(JSON.stringify(second))).toEqual({ ok: true, file: second });
   });
 
   it('turns away a version of the format it does not know', () => {

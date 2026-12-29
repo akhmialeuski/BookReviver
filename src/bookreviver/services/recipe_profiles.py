@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from bookreviver.core.book import Book
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.pages import RecipeKind
-    from bookreviver.domain.recipes import ProfileDraft, Recipe, Step
+    from bookreviver.domain.recipes import ProfileDraft, ProfileFileVersion, Recipe, Step
     from bookreviver.domain.slices import SliceRequest
     from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories
@@ -175,8 +175,12 @@ class RecipeProfiles:
 
         return await book.change(work)
 
-    async def import_profile(self, book: Book, stage: Stage, draft: ProfileDraft) -> RecipeProfile:
+    async def import_profile(
+        self, book: Book, stage: Stage, draft: ProfileDraft, version: ProfileFileVersion
+    ) -> RecipeProfile:
         """Save the profile a file holds, which gets new identifiers for its steps.
+
+        The steps of a file of an earlier format are first read as the current format states them.
 
         :param book: The open book.
         :type book: Book
@@ -184,6 +188,8 @@ class RecipeProfiles:
         :type stage: Stage
         :param draft: Name, steps and order read from the file, which are checked as ``save`` checks them.
         :type draft: ProfileDraft
+        :param version: Version of the format the file was written in.
+        :type version: ProfileFileVersion
         :returns: The profile as stored.
         :rtype: RecipeProfile
         :raises InvalidParametersError: If the file needs a processor that is not installed, a step does not fit its
@@ -191,7 +197,9 @@ class RecipeProfiles:
         """
         if missing := self._recipes.installed(draft.steps)[1]:
             raise InvalidParametersError(MISSING_IN_FILE.format(keys=KEY_SEPARATOR.join(missing)))
-        return await self.save(book, stage, draft)
+
+        current = evolve(draft, steps=self._recipes.steps_of_file(draft.steps, version))
+        return await self.save(book, stage, current)
 
     async def save(self, book: Book, stage: Stage, draft: ProfileDraft) -> RecipeProfile:
         """Save the steps of a recipe as a new profile of a book.

@@ -1610,10 +1610,11 @@ export const createProfileApiV1BooksBookIdRecipeProfilesPostMutation = (options?
  *
  * Save the profile a file holds as a profile of the book.
  *
- * The file is checked as a saved profile is. A file of the first version is read as well, and the condition its
- * steps name is dropped. A file of another version of the format, a step whose parameters do not
- * fit, and a step that stands where it cannot work, unless the file asks for the free order, answer 422, and so does
- * a file that needs a processor that is not installed, which the answer names.
+ * The file is checked as a saved profile is. Files of the earlier versions are read as well: the condition the steps
+ * of the first name is dropped, and each installed processor moves the parameters an earlier version kept elsewhere,
+ * such as the type of the page, which Text size takes from Margins. A file of another version of the format, a step
+ * whose parameters do not fit, and a step that stands where it cannot work, unless the file asks for the free order,
+ * answer 422, and so does a file that needs a processor that is not installed, which the answer names.
  */
 export const importProfileApiV1BooksBookIdRecipeProfilesImportPostMutation = (options?: Partial<Options<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostData>>): UseMutationOptions<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostResponse, ImportProfileApiV1BooksBookIdRecipeProfilesImportPostError, Options<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostData>> => {
     const mutationOptions: UseMutationOptions<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostResponse, ImportProfileApiV1BooksBookIdRecipeProfilesImportPostError, Options<ImportProfileApiV1BooksBookIdRecipeProfilesImportPostData>> = {
