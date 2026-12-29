@@ -100,7 +100,11 @@ class VersionData(LabeledStrEnum):
     MARGIN_BOX = 'margin_box', 'Content box grown by the margins of the page, in the pixels of the full image read'
     SHEET_BOX = (
         'sheet_box',
-        'Page of the book as the step made it, round the content box where it was placed, in the pixels of the input',
+        'Page of the book as the step made it, round the content box, in the pixels of the full image read',
+    )
+    SHEET_ANCHORS = (
+        'sheet_anchors',
+        'Where the alignment laid the content box in the room the margins leave, across then down: start, center, end',
     )
     MARGIN_PARAMS = (
         'margin_params',

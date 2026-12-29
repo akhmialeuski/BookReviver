@@ -88,6 +88,7 @@ describe('readResult', () => {
       contentBox: null,
       marginBox: null,
       sheetBox: null,
+      sheetAnchors: null,
       marginPixelsPerMm: null,
       marginSettings: null,
     });
@@ -99,6 +100,7 @@ describe('readResult', () => {
         content_box: { left: 100, top: 200, width: 300, height: 400 },
         margin_box: { left: 50, top: 150, width: 400, height: 520 },
         sheet_box: { left: 50, top: 150, width: 400, height: 700 },
+        sheet_anchors: ['center', 'start'],
         margin_pixels_per_mm: 4,
         margin_params: {
           left: 'margin_inner',
@@ -112,6 +114,7 @@ describe('readResult', () => {
     expect(result.contentBox).toEqual({ left: 100, top: 200, width: 300, height: 400 });
     expect(result.marginBox).toEqual({ left: 50, top: 150, width: 400, height: 520 });
     expect(result.sheetBox).toEqual({ left: 50, top: 150, width: 400, height: 700 });
+    expect(result.sheetAnchors).toEqual({ across: 'center', down: 'start' });
     expect(result.marginPixelsPerMm).toBe(4);
     expect(result.marginSettings).toEqual({
       left: 'margin_inner',
