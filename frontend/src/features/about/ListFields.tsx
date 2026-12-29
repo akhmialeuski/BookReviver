@@ -1,6 +1,6 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { ContributorSchema, IdentifierSchema } from '@/api';
+import type { BookIdentifierSchema, ContributorSchema } from '@/api';
 import { EnumSelect } from '@/features/about/EnumSelect';
 import { isEqual, parseCodes, parseLines } from '@/features/about/fields';
 import { MESSAGES } from '@/shared/messages';
@@ -192,12 +192,12 @@ export function IdentifiersField({
   value,
   onChange,
 }: {
-  value: readonly IdentifierSchema[];
-  onChange: (value: IdentifierSchema[]) => void;
+  value: readonly BookIdentifierSchema[];
+  onChange: (value: BookIdentifierSchema[]) => void;
 }): React.JSX.Element {
   const messages = MESSAGES.about.identifiers;
   return (
-    <RowsField<IdentifierSchema>
+    <RowsField<BookIdentifierSchema>
       legend={MESSAGES.about.fields.identifiers}
       value={value}
       onChange={onChange}
