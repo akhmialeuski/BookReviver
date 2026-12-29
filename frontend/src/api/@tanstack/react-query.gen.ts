@@ -2221,9 +2221,10 @@ export const listEditionsApiV1BooksBookIdEditionsGetOptions = (options: Options<
  * Bind an edition of the book in the background, and answer with the queued job.
  *
  * The pages kept in the book are bound in book order from the current version of their Typesetting stage, with the
- * numbering of the book: a PDF keeps its page labels and an EPUB the page list of the paper book. The answer is 409
- * when a page kept in the book is not set, or its setting is out of date or failed. The job waits behind a job of the
- * book that is queued or running, and its edition takes the place of the last one of its format.
+ * numbering of the book: a PDF keeps its page labels, an EPUB the page list of the paper book and a DjVu the titles
+ * of its pages. A page not set, or whose setting is out of date or failed, is bound as an empty page. The answer is
+ * 409 when no page kept in the book is set, or the server has no tools for the format. The job waits behind a job of
+ * the book that is queued or running, and its edition takes the place of the last one of its format.
  */
 export const bindEditionApiV1BooksBookIdEditionsPostMutation = (options?: Partial<Options<BindEditionApiV1BooksBookIdEditionsPostData>>): UseMutationOptions<BindEditionApiV1BooksBookIdEditionsPostResponse, BindEditionApiV1BooksBookIdEditionsPostError, Options<BindEditionApiV1BooksBookIdEditionsPostData>> => {
     const mutationOptions: UseMutationOptions<BindEditionApiV1BooksBookIdEditionsPostResponse, BindEditionApiV1BooksBookIdEditionsPostError, Options<BindEditionApiV1BooksBookIdEditionsPostData>> = {

@@ -42,6 +42,12 @@ NO_SERVER: str = (
 NOT_PULLED: str = 'The model {model} is not installed. Install it from the panel of the step and run the page again.'
 ASK_FAILED: str = 'The Ollama server could not answer with {model}: {error}'
 PULL_FAILED: str = 'The Ollama server could not install {model}: {error}. A newer Ollama may be needed for it.'
+# What a request to the server raises when the server cannot be reached, takes too long or drops the connection. The
+# client turns a refused connection into the builtin error for a plain request only, never for a stream, and no other
+# error of the transport at all
+UNREACHABLE: tuple[type[Exception], ...] = (RequestError, ConnectionError, httpx.TransportError)
+# What a request for the list of models raises when the server refuses it too, which marks every model the same
+UNLISTED: tuple[type[Exception], ...] = (ResponseError, *UNREACHABLE)
 
 
 class OllamaModels(Processor, ABC):
@@ -58,7 +64,7 @@ class OllamaModels(Processor, ABC):
         """
         try:
             pulled = {model.model for model in self._client(LIST_SECONDS).list().models}
-        except ResponseError, RequestError, ConnectionError, httpx.TimeoutException:
+        except UNLISTED:
             return [ModelChoice(name=m.value, title=m.label, state=ModelState.NO_SERVER) for m in choices]
         return [
             ModelChoice(
@@ -89,7 +95,7 @@ class OllamaModels(Processor, ABC):
                 pulled.step(step.digest, step.completed, step.total)
         except ResponseError as error:
             raise ConflictError(PULL_FAILED.format(model=choices(name).label, error=error.error)) from error
-        except (RequestError, ConnectionError, httpx.TimeoutException) as error:
+        except UNREACHABLE as error:
             raise ConflictError(NO_SERVER.format(url=self._url(), error=error)) from error
 
     def ask_local(
@@ -118,7 +124,7 @@ class OllamaModels(Processor, ABC):
             if error.status_code == HTTPStatus.NOT_FOUND:
                 raise ConflictError(NOT_PULLED.format(model=model.label)) from error
             raise ConflictError(ASK_FAILED.format(model=model.label, error=error.error)) from error
-        except (RequestError, ConnectionError, httpx.TimeoutException) as error:
+        except UNREACHABLE as error:
             raise ConflictError(NO_SERVER.format(url=self._url(), error=error)) from error
 
     def _url(self) -> str:

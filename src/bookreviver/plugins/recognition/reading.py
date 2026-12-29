@@ -41,7 +41,8 @@ if TYPE_CHECKING:
 
 # The file of its working directory a step writes the text into
 TEXT_FILE: str = 'text.json'
-# Share of the words of a page a step likely misread above which the page is marked for a second look
+# Share of the words of a page a step likely misread or left out above which the page is marked for a second look, for
+# a reader whose doubt is the agreement of a vision model with Tesseract
 REVIEW_WRONG_SHARE: float = 0.05
 # The colour mode Tesseract and the vision models read a page in
 GRAY_MODE: str = 'L'
@@ -112,9 +113,12 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
     and installs one at a time.
 
     :cvar params_model: The parameters of the step, ``ReadingParams`` or a subclass of it.
+    :cvar review_share: Share of the words likely wrong or left out above which the page is marked for a second look,
+                        which depends on what the doubt of the reader measures.
     """
 
     params_model: ClassVar[type[ReadingParams]]
+    review_share: ClassVar[float] = REVIEW_WRONG_SHARE
 
     @override
     def install_models(self) -> None:
@@ -190,8 +194,7 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
         return StepResult(outputs=[output])
 
-    @staticmethod
-    def _counted(data: dict[str, object], text: PageText, reading: Reading) -> ReviewReason | None:
+    def _counted(self, data: dict[str, object], text: PageText, reading: Reading) -> ReviewReason | None:
         """Record in the data of the version how many lines and doubtful words the text has, and judge the page.
 
         :param data: Data of the version being made, to which the counts are added.
@@ -200,19 +203,20 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         :type text: PageText
         :param reading: What the reader found, with the tokens it took and the words it left out.
         :type reading: Reading
-        :returns: Low confidence when more of the words than ``REVIEW_WRONG_SHARE`` are likely wrong or left out, else
-                  None.
+        :returns: Low confidence when more of the words than ``review_share`` are likely wrong or left out, else None.
         :rtype: ReviewReason | None
         """
         wrong = text.count(WordDoubt.LIKELY_WRONG) + reading.left_out
         words = sum(len(line.words) for line in text.lines) + reading.left_out
+
         data[VersionData.READ_LINES] = len(text.lines)
         data[VersionData.DOUBTFUL_WORDS] = text.count(WordDoubt.DOUBTFUL)
         data[VersionData.LIKELY_WRONG_WORDS] = text.count(WordDoubt.LIKELY_WRONG)
         data[VersionData.LEFT_OUT_WORDS] = reading.left_out
         if reading.tokens is not None:
             data[VersionData.MODEL_TOKENS] = reading.tokens
-        return ReviewReason.LOW_CONFIDENCE if words and wrong / words > REVIEW_WRONG_SHARE else None
+
+        return ReviewReason.LOW_CONFIDENCE if words and wrong / words > self.review_share else None
 
     @staticmethod
     def _text(seen: Sequence[SeenLine], reading: Reading, params: ReadingParams, scale: float) -> PageText:
@@ -233,6 +237,7 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         for line, words in zip(seen, reading.lines, strict=True):
             if not words:
                 continue
+
             read = [
                 ReadWord(
                     text=word,
@@ -243,7 +248,9 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
                 )
                 for word, confidence in words
             ]
+
             lines.append(ReadLine(block=line.block, box=line.box.scaled(1 / scale), words=read))
+
         return PageText(lines=lines)
 
 

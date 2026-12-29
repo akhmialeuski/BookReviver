@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 # The tags of SequenceMatcher for a run of characters both texts hold, and for one only Tesseract read
 EQUAL: str = 'equal'
 DELETE: str = 'delete'
+REPLACE: str = 'replace'
 # A word of a line: a run of characters that are not white space
 WORD: re.Pattern[str] = re.compile(r'\S+')
 # A run of white space inside a line, which the text of a model may hold more of than one space
@@ -100,26 +101,13 @@ class _Gap:
             return self.joined[self.start : self.start + shift] == self.joined[self.end : self.end + shift]
         return self.joined[self.start + shift : self.start] == self.joined[self.end + shift : self.end]
 
-    def _pieces(self) -> list[tuple[str, bool]]:
-        """Give the words of the run, each with whether it goes on into a word of Tesseract beyond the run.
-
-        :returns: Each word of the run, cut at the ends of the run, with whether it is a part of a longer word.
-        :rtype: list[tuple[str, bool]]
-        """
-        pieces: list[tuple[str, bool]] = []
-        for match in WORD.finditer(self.joined, self.start, self.end):
-            goes_on_before = match.start() == self.start > 0 and not self.joined[self.start - 1].isspace()
-            goes_on_after = match.end() == self.end < len(self.joined) and not self.joined[self.end].isspace()
-            pieces.append((match.group(), goes_on_before or goes_on_after))
-        return pieces
-
     def cut_letters(self) -> int:
         """Count the letters of the run that belong to a word of Tesseract the model wrote.
 
         :returns: The letters of the pieces of the run that go on beyond it.
         :rtype: int
         """
-        return sum(len(text) for text, cut in self._pieces() if cut)
+        return sum(len(text) for text, cut in _pieces(self.joined, self.start, self.end) if cut)
 
     def whole_words(self) -> int:
         """Count the words of Tesseract the run holds whole.
@@ -127,7 +115,43 @@ class _Gap:
         :returns: The words of the run that do not go on beyond it.
         :rtype: int
         """
-        return sum(not cut for _text, cut in self._pieces())
+        return _whole_words(self.joined, self.start, self.end)
+
+
+def _pieces(text: str, start: int, end: int) -> list[tuple[str, bool]]:
+    """Give the words of a run of a text, each with whether it goes on into a word of the text beyond the run.
+
+    :param text: The text.
+    :type text: str
+    :param start: First index of the run.
+    :type start: int
+    :param end: Index past its end.
+    :type end: int
+    :returns: Each word of the run, cut at the ends of the run, with whether it is a part of a longer word.
+    :rtype: list[tuple[str, bool]]
+    """
+    pieces: list[tuple[str, bool]] = []
+    for match in WORD.finditer(text, start, end):
+        goes_on_before = match.start() == start > 0 and not text[start - 1].isspace()
+        goes_on_after = match.end() == end < len(text) and not text[end].isspace()
+        pieces.append((match.group(), goes_on_before or goes_on_after))
+
+    return pieces
+
+
+def _whole_words(text: str, start: int, end: int) -> int:
+    """Count the words a run of a text holds whole.
+
+    :param text: The text.
+    :type text: str
+    :param start: First index of the run.
+    :type start: int
+    :param end: Index past its end.
+    :type end: int
+    :returns: The words of the run that do not go on beyond it.
+    :rtype: int
+    """
+    return sum(not cut for _text, cut in _pieces(text, start, end))
 
 
 class Agreement:
@@ -148,6 +172,7 @@ class Agreement:
         """
         self.reference = tuple(reference)
         self.text = normalised(text)
+
         joined = LINE_SEPARATOR.join(self.reference)
         self._opcodes = SequenceMatcher(None, joined, self.text, autojunk=False).get_opcodes()
         self._agreed = bytearray(len(self.text))
@@ -155,11 +180,16 @@ class Agreement:
         # were left out at
         self._missed = [0] * (len(self.text) + 1)
         self.left_out = 0
+
         for index, (tag, i1, i2, j1, j2) in enumerate(self._opcodes):
             if tag == EQUAL:
                 self._agreed[j1:j2] = b'\x01' * (j2 - j1)
             elif tag == DELETE:
                 self._left_out(_Gap(joined=joined, start=i1, end=i2, place=j1, room=self._room(index)))
+            elif tag == REPLACE:
+                # A misread word still stands for the word of the model, so only the whole words of Tesseract beyond
+                # those the model wrote in their place stand for nothing in its text
+                self.left_out += max(_whole_words(joined, i1, i2) - _whole_words(self.text, j1, j2), 0)
 
     def _room(self, index: int) -> range:
         """Give how far a run the model left out may slide inside the runs both texts hold on either side of it.
