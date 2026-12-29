@@ -1,18 +1,22 @@
 """The page numbers of a page: the numbers read in its top and bottom bands, and the places the book prints them in.
 
 A detector names a page number a running head, a footer or a line of text, and on a page of an old book it often joins
-the number with the ornament it stands against. The step therefore reads the small blocks at the head and the foot of
-the page as numbers with Tesseract, and keeps what it read in the data of the version. The book learns from those reads
-where its numbers stand (``LayoutBook``), and hands the places back to the step, which then names the block it finds
-in a place a page number and cuts a number joined to another block out of it. A number is joined to a block when the
-detector drew one frame round both; ink of the number that touches the ink of the ornament is not told apart.
+the number with the ornament it stands against. The step therefore reads the glyphs in the small blocks at the head and
+the foot of the page as numbers with Tesseract, leaving out the dashes and the rules beside them, and keeps what it read
+and where its glyphs stand in the data of the version. The book learns from those reads where its numbers stand
+(``LayoutBook``), and hands the places back to the step, which then names the block it finds in a place a page number
+and cuts a number joined to another block out of it, keeping only the parts of the block that hold ink. A number is
+joined to a block when the detector drew one frame round both; ink of the number that touches the ink of the ornament
+is not told apart.
 """
 
 import re
+from functools import cached_property
 from typing import TYPE_CHECKING, ClassVar, Final, Self, cast
 
 import cv2
 import numpy as np
+from attrs import frozen
 from pydantic import Field
 from tesserocr import PSM
 
@@ -27,6 +31,7 @@ from bookreviver.plugins.kit.tess import tesseract
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from types import TracebackType
 
     from PIL import Image
     from tesserocr import PyTessBaseAPI
@@ -65,6 +70,20 @@ ACROSS_REACH: float = 2.0
 UPRIGHT_REACH: float = 1.0
 # The score of a number the book pass named, which the editor needs to offer to pin it
 BOOK_SCORE: float = 1.0
+# The least share of the pixels of a part of a block cut round a number that is ink, below which the part is blank paper
+MIN_INK_SHARE: float = 0.01
+
+
+@frozen
+class NumberRead:
+    """A number read on a page.
+
+    :ivar text: The number, as Tesseract read it.
+    :ivar rect: The frame of its glyphs, in the pixels of the run.
+    """
+
+    text: str
+    rect: Rect
 
 
 class NumberPlace(Params):
@@ -181,6 +200,7 @@ def trimmed(block: Block, number: Rect) -> list[Block]:
     right, bottom = rect.left + rect.width, rect.top + rect.height
     number_right, number_bottom = number.left + number.width, number.top + number.height
     rows_top, rows_bottom = max(number.top, rect.top), min(number_bottom, bottom)
+
     # Each part as its left, top, right and bottom, so that the parts share no pixel
     parts = [
         (rect.left, rect.top, right, min(number.top, bottom)),
@@ -188,6 +208,7 @@ def trimmed(block: Block, number: Rect) -> list[Block]:
         (rect.left, rows_top, min(number.left, right), rows_bottom),
         (max(number_right, rect.left), rows_top, right, rows_bottom),
     ]
+
     return [
         Block(block.kind, Rect(left=left, top=top, width=last_x - left, height=last_y - top), block.score)
         for left, top, last_x, last_y in parts
@@ -226,7 +247,7 @@ class PageNumbers:
         self._page = page.convert('L')
         self._places = [place.on(*page.size) for place in places if place.side is side]
         self._settings = settings
-        self._read: dict[tuple[int, int, int, int], str | None] = {}
+        self._read: dict[tuple[int, int, int, int], NumberRead | None] = {}
         self._opened: PyTessBaseAPI | None = None
 
     def __enter__(self) -> Self:
@@ -237,8 +258,18 @@ class PageNumbers:
         """
         return self
 
-    def __exit__(self, *_: object) -> None:
-        """End Tesseract when the page read a number with it."""
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc_value: BaseException | None, traceback: TracebackType | None
+    ) -> None:
+        """End Tesseract when the page read a number with it.
+
+        :param exc_type: Type of the exception leaving the context, or None.
+        :type exc_type: type[BaseException] | None
+        :param exc_value: Exception leaving the context, or None.
+        :type exc_value: BaseException | None
+        :param traceback: Traceback of the exception leaving the context, or None.
+        :type traceback: TracebackType | None
+        """
         if self._opened is not None:
             self._opened.End()
 
@@ -254,6 +285,18 @@ class PageNumbers:
             self._opened.SetPageSegMode(ONE_LINE)
             self._opened.SetVariable(WHITELIST_VARIABLE, NUMBER_SYMBOLS)
         return self._opened
+
+    @cached_property
+    def _dark(self) -> np.ndarray:
+        """Find the ink of the whole page once, whose threshold a blank part of it cannot shift.
+
+        :returns: The ink of the page, white on black.
+        :rtype: np.ndarray
+        """
+        _, ink = cv2.threshold(
+            np.asarray(self._page, dtype=np.uint8), 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU
+        )
+        return ink
 
     def named(self, found: list[Block], pinned: Sequence[Block]) -> list[Block]:
         """Name the block in each place of the book a page number, cutting the number out of a block it is joined to.
@@ -280,58 +323,59 @@ class PageNumbers:
         :type blocks: Sequence[Block]
         :param scale: Ratio of the pixels of the version to the pixels of the run.
         :type scale: float
-        :returns: The frame in the pixels of the version and the number of each block read as one.
+        :returns: The frame of the glyphs in the pixels of the version and the number of each block read as one.
         :rtype: list[dict[str, object]]
         """
-        found = ((block.rect, self.read(block.rect)) for block in blocks if self._candidate(block))
+        found = (self.read(block.rect) for block in blocks if self._candidate(block))
         return [
-            {self.RECT_KEY: rect.scaled(scale).to_data(), self.READ_KEY: text}
-            for rect, text in found
-            if text is not None
+            {self.RECT_KEY: number.rect.scaled(scale).to_data(), self.READ_KEY: number.text}
+            for number in found
+            if number is not None
         ]
 
-    def read(self, rect: Rect) -> str | None:
-        """Read a rectangle of the page as a page number, once for each rectangle.
+    def read(self, rect: Rect) -> NumberRead | None:
+        """Read the glyphs of a number in a rectangle of the page, once for each rectangle.
+
+        The glyphs are the ink of the height of the rectangle, so a dash or a rule beside a number is not read with
+        it.
 
         :param rect: The rectangle, in the pixels of the run.
         :type rect: Rect
-        :returns: The number, or None when Tesseract is not sure of one or the ink is too wide for its glyphs.
-        :rtype: str | None
+        :returns: The number and the frame of its glyphs, or None when no glyphs stand there, Tesseract is not sure of
+                  a number, or the glyphs are too wide for it.
+        :rtype: NumberRead | None
         """
-        margin = rect.height * READ_MARGIN
-        bounds = Rect(
-            left=rect.left - margin,
-            top=rect.top - margin,
-            width=rect.width + 2 * margin,
-            height=rect.height + 2 * margin,
-        ).pixel_bounds(*self._page.size)
+        bounds = rect.pixel_bounds(*self._page.size)
 
         if bounds not in self._read:
-            self._read[bounds] = self._text(bounds, rect)
+            number = self._ink(rect)
+            self._read[bounds] = None if number is None else self._text(number)
         return self._read[bounds]
 
-    def _text(self, bounds: tuple[int, int, int, int], rect: Rect) -> str | None:
-        """Read the pixels of a rectangle with Tesseract and keep the read only when it is a number.
+    def _text(self, number: Rect) -> NumberRead | None:
+        """Read the glyphs of a number with Tesseract and keep the read only when it is a number.
 
-        :param bounds: The pixels to read, the rectangle with a margin round it.
-        :type bounds: tuple[int, int, int, int]
-        :param rect: The rectangle, whose shape tells whether the glyphs read fit it.
-        :type rect: Rect
+        :param number: The frame of the glyphs, whose shape tells whether the number read fits them.
+        :type number: Rect
         :returns: The number, or None.
-        :rtype: str | None
+        :rtype: NumberRead | None
         """
-        left, top, right, bottom = bounds
-        if left >= right or top >= bottom:
-            return None
+        margin = number.height * READ_MARGIN
+        bounds = Rect(
+            left=number.left - margin,
+            top=number.top - margin,
+            width=number.width + 2 * margin,
+            height=number.height + 2 * margin,
+        ).pixel_bounds(*self._page.size)
 
         self._engine.SetImage(self._page.crop(bounds))
         text, confidence = self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf()
 
         if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text):
             return None
-        if rect.width > rect.height * (MAX_GLYPH_RATIO * len(text) + READ_MARGIN):
+        if number.width > number.height * (MAX_GLYPH_RATIO * len(text) + READ_MARGIN):
             return None
-        return text
+        return NumberRead(text, number)
 
     def _candidate(self, block: Block) -> bool:
         """Tell whether a block is small enough and close enough to the head or the foot of the page to be its number.
@@ -366,20 +410,36 @@ class PageNumbers:
         if alone is not None:
             return [Block(BlockKind.PAGE_NUMBER, b.rect, BOOK_SCORE) if b is alone else b for b in blocks]
 
-        number = self._ink(place)
-        if number is None or self.read(number) is None:
+        found = self.read(place)
+        if found is None:
             return blocks
 
+        number = found.rect
         kept = [b for b in blocks if not b.rect.intersects(number)]
-        kept.extend(part for b in blocks if b.rect.intersects(number) for part in trimmed(b, number))
+        kept.extend(
+            part for b in blocks if b.rect.intersects(number) for part in trimmed(b, number) if self._printed(part.rect)
+        )
         return [*kept, Block(BlockKind.PAGE_NUMBER, number, BOOK_SCORE)]
+
+    def _printed(self, rect: Rect) -> bool:
+        """Tell whether a part of a block holds ink, so a part of blank paper round a number is not kept as a block.
+
+        :param rect: The part, in the pixels of the run.
+        :type rect: Rect
+        :returns: Whether at least the least share of its pixels is ink.
+        :rtype: bool
+        """
+        left, top, right, bottom = rect.pixel_bounds(*self._page.size)
+        area = (right - left) * (bottom - top)
+        return area > 0 and int(np.count_nonzero(self._dark[top:bottom, left:right])) >= MIN_INK_SHARE * area
 
     def _ink(self, place: Rect) -> Rect | None:
         """Find the glyphs of a number in a place: ink of the height of the place in it, and the glyphs on its line.
 
         :param place: The place, in the pixels of the run.
         :type place: Rect
-        :returns: The frame of the glyphs, or None when no ink of their height stands in the place.
+        :returns: The frame of the glyphs, or None when no ink of their height stands in the place or it misses the
+                  page.
         :rtype: Rect | None
         """
         across, upright = place.height * ACROSS_REACH, place.height * UPRIGHT_REACH
@@ -389,11 +449,13 @@ class PageNumbers:
             width=place.width + 2 * across,
             height=place.height + 2 * upright,
         ).pixel_bounds(*self._page.size)
+        if left >= right or top >= bottom:
+            return None
 
-        # A place lies on the page, so the window round it always holds some of the page
         window = np.asarray(self._page, dtype=np.uint8)[top:bottom, left:right]
         _, ink = cv2.threshold(window, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
         _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+
         glyphs = [
             Rect(left=left + int(x), top=top + int(y), width=int(w), height=int(h))
             for x, y, w, h, _ in stats[1:]
@@ -403,6 +465,7 @@ class PageNumbers:
             and y > 0
             and y + h < bottom - top
         ]
+
         number = [glyph for glyph in glyphs if glyph.intersects(place)]
         while number:
             frame = _union(number)
@@ -410,4 +473,5 @@ class PageNumbers:
             if not more:
                 return frame
             number.extend(more)
+
         return None
