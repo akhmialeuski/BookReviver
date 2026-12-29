@@ -78,15 +78,18 @@ class MockedBook:
             name: create_autospec(port, spec_set=True, instance=True)
             for name, port in get_type_hints(BookRepositories).items()
         }
+
         self.repos = BookRepositories()
         for name, port in ports.items():
             setattr(self.repos, name, port)
         self.mocks: Mock = Mock(spec_set=sorted(ports), **ports)
+
         self.record = make_record() if record is None else record
         self.events: Mock = create_autospec(BookEvents, spec_set=True, instance=True)
         self.jobs: Mock = create_autospec(BookJobs, spec_set=True, instance=True)
         self.sources: Mock = create_autospec(SourceStore, spec_set=True, instance=True)
         self.assets: Mock = create_autospec(AssetStore, spec_set=True, instance=True)
+
         book = create_autospec(Book, instance=True)
         # The attributes of an attrs class and its properties lose their spec under autospec, so they are set here
         book.dir_name = DIR_NAME
@@ -94,6 +97,7 @@ class MockedBook:
         book.jobs = self.jobs
         book.sources = self.sources
         book.assets = self.assets
+
         book.read.side_effect = self._read
         book.change.side_effect = self._change
         self.book: Book = book
