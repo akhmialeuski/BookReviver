@@ -19,10 +19,12 @@ uv run bookreviver-migrate split-shared-database  # once: the shared bookreviver
 uv run bookreviver-migrate move-book-directories  # once: data/storage/projects/ to data/storage/books/
 uv run pytest -m unit                    # the unit tests alone, which run in memory
 uv run pytest tests/contract             # port contracts, run against every adapter of the port
-uv run pytest --testmon                  # a quick check: only the tests that reach Python changed since the last such
-                                         # run, the first records them all. It misses data files, templates, settings
-                                         # and code run only in the step processes, and -m, -k or a test id turn it off,
-                                         # so every test still runs before a push, as CI and the crap gate run them
+uv run pytest --testmon                  # a quick check: only the tests that ran Python code changed since the last
+                                         # such run, the first records them all. It misses modules that only declare,
+                                         # such as the tables and constants, code a session fixture ran for an earlier
+                                         # test, data files, templates, settings and code run only in the step
+                                         # processes, and -m, -k or a test id turn it off, so every test still runs
+                                         # before a PR, as CI and the crap gate run them
 uv run lint-imports                      # the layer contracts on their own
 uv run bookreviver-openapi               # write docs/openapi.json again after a route or a schema changes
 uv run bookreviver-models                # download the models of every processor into data/models, which the
@@ -53,8 +55,8 @@ npm --prefix frontend run e2e -- --only-changed  # the specs changed since HEAD 
 - FastAPI specifics: `Annotated` dependency aliases, prefix and tags on the `APIRouter` of each resource, return types
   instead of `response_model` where they match, `EventSourceResponse` for SSE, `app.frontend()` for the built
   frontend, `fastapi dev` and `fastapi run` with the `[tool.fastapi]` entrypoint. `mount_api` gives the API prefix
-  where it includes the routers that gather the others, since FastAPI analyses every route of a router included
-  without a prefix one more time.
+  where it includes routers into the application, since FastAPI analyses the routes of a router that includes other
+  routers one more time when that router is included without a prefix.
 - A route annotates its parameters in place (`Annotated[BookId, Path()]`, `FromDishka[BooksService]`), with no
   module-level alias made only to keep an import at runtime. `ruff.toml` lists the `fastapi.APIRouter` methods and
   `dishka.integrations.fastapi.inject` under `runtime-evaluated-decorators`, and ruff resolves `@router.get` to
