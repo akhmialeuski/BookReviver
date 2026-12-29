@@ -34,14 +34,17 @@ export function usePageReading(version: PageVersionSchema | null | undefined): P
   const path = version?.text ?? null;
   const text = usePageText(path);
   const versionId = version?.id ?? null;
+
   const [picked, setPicked] = useState<{ versionId: string | null; index: number | null }>({
     versionId: null,
     index: null,
   });
   const select = useCallback((index: number) => setPicked({ versionId, index }), [versionId]);
+
   if (version === null || version === undefined || path === null) {
     return null;
   }
+
   return {
     version,
     text,

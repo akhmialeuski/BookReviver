@@ -44,6 +44,7 @@ test('a reader sets a real scan in type and downloads it as a PDF, an EPUB and a
   await createBook(page, 'Set anew');
   await uploadFolder(page, folder, 1);
   await markPagesAsText(page);
+
   const id = openBookId(page);
   await useClassicalLayout(page);
 
@@ -58,6 +59,7 @@ test('a reader sets a real scan in type and downloads it as a PDF, an EPUB and a
   const editions = page.getByTestId('editions');
   await expect(editions).toBeVisible();
   await expect(page.getByTestId('download-pdf')).toHaveCount(0);
+
   await runPages(page);
   await waitForIdleJobs(page, id);
   await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
@@ -83,8 +85,10 @@ test('a reader sets a real scan in type and downloads it as a PDF, an EPUB and a
   await page.reload();
   await runPages(page);
   await waitForIdleJobs(page, id);
+
   await expect(page.getByText(MESSAGES.processing.footer.allClear)).toBeVisible();
   await expect(page.getByTestId('edition-outdated-pdf')).toBeVisible();
+
   // The page is opened again, so the viewer draws the version just set rather than the one it held
   await page.reload();
   await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');

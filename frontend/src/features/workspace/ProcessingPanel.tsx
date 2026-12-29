@@ -60,6 +60,7 @@ export function ProcessingPanel({
   const rows = items.flatMap((item) => (item.row === undefined ? [] : [item.row]));
   const run = useStageRun(processing, items, current, selected);
   const values = usePageValues(processing, items, current, selected);
+
   // The open step is the one open in the bar, or on a stage without a bar the card open in the list of the recipe. The
   // settings and the history are those of this step.
   const openDraft =
@@ -69,6 +70,7 @@ export function ProcessingPanel({
         : processing.steps.find((draft) => draft.id === processing.openId)
       : processing.steps.find((draft) => draft.stepId === step.step.stepId);
   const processor = catalogue.find((entry) => entry.key === openDraft?.processorKey);
+
   const thisPage = useThisPage(
     processing,
     current,
@@ -83,6 +85,7 @@ export function ProcessingPanel({
           onCarried: step.workspace.setCarried,
         },
   );
+
   // The history of the page is the last element of the panel on every stage. With a step open it holds the changes and the
   // results of that step. With none open it holds the results of the stage. What the page stands on is told by the current
   // version of the stage, not by the row of the open step, since the recipe that ran the page may have had other steps
@@ -97,6 +100,7 @@ export function ProcessingPanel({
       headId={current?.row?.version?.id}
     />
   );
+
   if (processing.failed) {
     return (
       <StagePanel
@@ -107,6 +111,7 @@ export function ProcessingPanel({
       />
     );
   }
+
   if (!processing.ready) {
     return (
       <StagePanel
@@ -117,6 +122,7 @@ export function ProcessingPanel({
       />
     );
   }
+
   return (
     <StagePanel
       stage={stage}

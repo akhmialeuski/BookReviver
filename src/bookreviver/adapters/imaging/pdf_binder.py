@@ -15,10 +15,8 @@ from typing import TYPE_CHECKING, override
 import pymupdf
 from anyio import to_thread
 
-from bookreviver.domain.books import ContributorRole
-from bookreviver.domain.languages import language_tag
 from bookreviver.domain.typesetting import PageSetting
-from bookreviver.ports.imaging import BookBinder
+from bookreviver.ports.imaging import NO_PAGES, BookBinder
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -27,7 +25,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.books import BookDetails
     from bookreviver.ports.imaging import BoundPage
 
-NO_PAGES: str = 'A book is bound from one page at least.'
 AUTHOR_SEPARATOR: str = ', '
 # The application named as the creator of the file
 CREATOR: str = 'BookReviver'
@@ -77,7 +74,6 @@ class PdfBinder(BookBinder):
         :param target: Path of the file to write.
         :type target: Path
         """
-        authors = [person.name for person in details.contributors if person.role is ContributorRole.AUTHOR]
         with pymupdf.open() as book:
             for page in pages:
                 if page.document is None:
@@ -88,14 +84,17 @@ class PdfBinder(BookBinder):
                     continue
                 with pymupdf.open(page.document) as document:
                     book.insert_pdf(document)
+
             book.set_metadata(
                 {
                     PdfMetadata.TITLE: details.title,
-                    PdfMetadata.AUTHOR: AUTHOR_SEPARATOR.join(authors),
+                    PdfMetadata.AUTHOR: AUTHOR_SEPARATOR.join(details.authors),
                     PdfMetadata.SUBJECT: details.subtitle,
                     PdfMetadata.CREATOR: CREATOR,
                 }
             )
-            if details.languages:
-                book.set_language(language_tag(details.languages[0]))
+
+            if details.language_tag:
+                book.set_language(details.language_tag)
+
             book.save(target, garbage=GARBAGE_LEVEL, deflate=True)

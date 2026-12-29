@@ -9,6 +9,7 @@ read, and the step that takes the corrections of a person writes the text they g
 suggestion is never taken by itself: only a person turns it into the text of the line.
 """
 
+from itertools import groupby
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from attrs import evolve, field, frozen, validators
@@ -244,8 +245,10 @@ class PageText:
         """Give the lines the texts a person gave them.
 
         A correction holds for a line that reads as the text it corrected, the nearest of such lines to the number it
-        names, and each line takes one correction at most. A correction no line reads as any more is stale and is left
-        out, since the reading it corrected is gone.
+        names, and each line takes one correction at most. The corrections of one text read take its lines in the order
+        of the numbers they name, each leaving enough lines after it for the ones after it, so a line more or less
+        before them never swaps two of them. A correction no line reads as any more is stale and is left out, since the
+        reading it corrected is gone.
 
         :param corrections: The corrections of the person.
         :type corrections: TextCorrections
@@ -254,14 +257,19 @@ class PageText:
         """
         given: dict[int, LineCorrection] = {}
         stale = 0
-        for correction in corrections.corrections:
-            free = [
-                index for index, line in enumerate(self.lines) if index not in given and line.text == correction.read
-            ]
-            if not free:
-                stale += 1
-                continue
-            given[min(free, key=lambda index: abs(index - correction.line))] = correction
+        ordered = sorted(corrections.corrections, key=lambda each: (each.read, each.line))
+
+        for read, members in groupby(ordered, key=lambda each: each.read):
+            group = list(members)
+            places = [index for index, line in enumerate(self.lines) if line.text == read]
+            stale += max(0, len(group) - len(places))
+            group = group[: len(places)]
+
+            for left, correction in zip(reversed(range(len(group))), group, strict=True):
+                free = places[: len(places) - left]
+                place = min(free, key=lambda index: abs(index - correction.line))
+                given[place] = correction
+                places = places[places.index(place) + 1 :]
 
         lines: list[ReadLine] = []
         for index, line in enumerate(self.lines):

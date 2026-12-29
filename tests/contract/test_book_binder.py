@@ -61,6 +61,7 @@ def _pages(directory: Path) -> list[BoundPage]:
     """
     pages = []
     points = POINTS_PER_INCH / DPI
+
     for index, text in enumerate(TEXTS):
         setting = PageSetting(
             width_px=SIZE_PX[0],
@@ -71,16 +72,20 @@ def _pages(directory: Path) -> list[BoundPage]:
             body_size=10.0,
             lines=(SetLine(text=text, box=LINE, size=10.0, align=LineAlign.LEFT, block=0),),
         )
+
         image = directory / f'page-{index}.png'
         Image.new('L', SIZE_PX, 255).save(image)
+
         document = directory / f'page-{index}.pdf'
         with pymupdf.open() as pdf:
             page = pdf.new_page(width=SIZE_PX[0] * points, height=SIZE_PX[1] * points)
             page.insert_text((LINE.left * points, (LINE.top + LINE.height) * points), text)
             pdf.save(document)
+
         path = directory / f'setting-{index}.json'
         path.write_text(json.dumps(setting.to_data()), encoding='utf-8')
         pages.append(BoundPage(image=image, document=document, setting=path))
+
     return pages
 
 

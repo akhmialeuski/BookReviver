@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PageVersionSchema } from '@/api';
 import { pageContext } from '@/features/editors/fixtures';
 import { ProofPanel } from '@/features/editors/ProofPanel';
 import { version } from '@/features/processing/fixtures';
@@ -31,6 +32,21 @@ const FILE = {
   ],
 };
 
+// Three lines wait, so going up from the first of them comes round to the last and going down reaches the second
+const MOVING = {
+  lines: [
+    ...FILE.lines,
+    {
+      block: 0,
+      box: { ...BOX, top: 90 },
+      words: [{ text: 'былъ', confidence: 0.2, doubt: 'likely-wrong' }],
+    },
+  ],
+};
+
+const answering = (file: unknown, init?: ResponseInit) =>
+  vi.fn(async () => new Response(JSON.stringify(file), init));
+
 const READ = version('read', { stage: 'recognition', text: TEXT_PATH });
 const MADE = version('made', { stage: 'proofreading', input_id: READ.id });
 
@@ -47,13 +63,13 @@ describe('ProofPanel', () => {
   let client: QueryClient;
   const onCommit = vi.fn();
 
-  function render(shape: TextCorrectionsShape): void {
+  function render(shape: TextCorrectionsShape, made: PageVersionSchema | null = MADE): void {
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
           <ProofPanel
             shape={shape}
-            context={pageContext({ made: MADE, processorKey: 'proofreading.lines' })}
+            context={pageContext({ made, processorKey: 'proofreading.lines' })}
             processorKey="proofreading.lines"
             params={{}}
             size={null}
@@ -72,14 +88,13 @@ describe('ProofPanel', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     sdk.version.mockResolvedValue({ data: READ });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify(FILE))),
-    );
+    vi.stubGlobal('fetch', answering(FILE));
     onCommit.mockReset();
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
+
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
 
@@ -97,6 +112,7 @@ describe('ProofPanel', () => {
     expect(sdk.version.mock.calls[0]?.[0]).toMatchObject({
       path: { book_id: 'b', page_id: MADE.page_id, version_id: READ.id },
     });
+
     await vi.waitFor(() => expect(find('proof-line')?.dataset.index).toBe('1'));
     expect(find('proof-counts')?.textContent).toBe('2 to check · 0 checked · 3 lines');
     expect(find('proof-read')?.textContent).toBe('городе');
@@ -157,5 +173,73 @@ describe('ProofPanel', () => {
     act(() => find('proof-stale')?.querySelector('button')?.click());
 
     expect(onCommit).toHaveBeenCalledWith({ corrections: [] });
+  });
+
+  it.each([
+    { name: 'the button down', move: 'proof-next', key: null, index: '2' },
+    { name: 'the button up', move: 'proof-previous', key: null, index: '3' },
+    { name: 'Alt and the arrow down', move: null, key: 'ArrowDown', index: '2' },
+    { name: 'Alt and the arrow up', move: null, key: 'ArrowUp', index: '3' },
+  ])(
+    'goes with $name to the line that waits that way, round the page',
+    async ({ move, key, index }) => {
+      vi.stubGlobal('fetch', answering(MOVING));
+      render({ corrections: [] });
+      await vi.waitFor(() => expect(find('proof-line')).not.toBeNull());
+      act(() =>
+        (container.querySelectorAll('[data-testid="proof-entry"]')[1] as HTMLElement).click(),
+      );
+
+      if (move !== null) {
+        click(move);
+      } else {
+        act(() => {
+          find('proof-text')?.dispatchEvent(
+            new KeyboardEvent('keydown', { key, altKey: true, bubbles: true }),
+          );
+        });
+      }
+
+      expect(find('proof-line')?.dataset.index).toBe(index);
+    },
+  );
+
+  it('says the lines could not be read when the file of the text fails', async () => {
+    vi.stubGlobal('fetch', answering({}, { status: 500 }));
+    render({ corrections: [] });
+
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('The lines of this page could not be read.'),
+    );
+  });
+
+  it('says the lines could not be read when the version the step read fails', async () => {
+    sdk.version.mockRejectedValue(new Error('down'));
+    render({ corrections: [] });
+
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('The lines of this page could not be read.'),
+    );
+  });
+
+  it('says no text was read on a page whose text has no line', async () => {
+    vi.stubGlobal('fetch', answering({ lines: [] }));
+    render({ corrections: [] });
+
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('No text was read on this page.'),
+    );
+  });
+
+  it.each([
+    { name: 'the step has not run on the page', made: null, read: READ },
+    { name: 'the version the step read holds no text', made: MADE, read: { ...READ, text: null } },
+  ])('asks to run Recognition when $name', async ({ made, read }) => {
+    sdk.version.mockResolvedValue({ data: read });
+    render({ corrections: [] }, made);
+
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('Run the Recognition stage on it, then this stage.'),
+    );
   });
 });

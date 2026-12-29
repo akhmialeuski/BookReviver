@@ -52,6 +52,7 @@ test('a reader corrects a line of the text by hand and the stage keeps it as che
   await openLibrary(page);
   await createBook(page, 'Proofreading');
   await uploadFolder(page, folder, 1);
+
   const id = openBookId(page);
   await waitForIdleJobs(page, id);
   await markPagesAsText(page);
@@ -98,6 +99,7 @@ test('a reader corrects a line of the text by hand and the stage keeps it as che
       items: { id: string }[];
     };
     const pageId = pages.items[0]?.id;
+
     await expect
       .poll(async () => {
         const response = await page.request.get(
@@ -109,12 +111,15 @@ test('a reader corrects a line of the text by hand and the stage keeps it as che
               version.processor.key === 'proofreading.lines' && version.state === 'ready',
           )
           .sort((a, b) => b.created_at.localeCompare(a.created_at));
+
         const path = versions[0]?.text;
         if (path == null) {
           return null;
         }
+
         const kept = (await (await page.request.get(path)).json()) as { lines: KeptLine[] };
         const first = kept.lines[0];
+
         return first === undefined
           ? null
           : {

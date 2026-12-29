@@ -68,6 +68,7 @@ class TypstPage:
         """
         if not texts:
             return []
+
         setting = {
             'family': family,
             'width': MEASURE_SIZE,
@@ -75,6 +76,7 @@ class TypstPage:
             'measure_size': MEASURE_SIZE,
             'lines': [{'text': text} for text in texts],
         }
+
         try:
             measured = typst.query(
                 self.template,
@@ -87,6 +89,7 @@ class TypstPage:
             )
         except (RuntimeError, typst.TypstError) as error:
             raise ConflictError(UNSET.format(error=error)) from error
+
         return [float(width) / MEASURE_SIZE for width in json.loads(measured)]
 
     def render(self, setting: PageSetting, pictures: Sequence[str], *, image_format: PageFormat, ppi: float) -> bytes:
@@ -106,6 +109,7 @@ class TypstPage:
         """
         points = setting.points_per_pixel
         width, height = setting.size_in_points
+
         document = {
             'family': setting.family,
             'width': width,
@@ -119,6 +123,7 @@ class TypstPage:
                 for line in setting.lines
             ],
         }
+
         try:
             made = typst.compile(
                 self.template,
@@ -131,4 +136,5 @@ class TypstPage:
             )
         except (RuntimeError, typst.TypstError) as error:
             raise ConflictError(UNSET.format(error=error)) from error
+
         return made

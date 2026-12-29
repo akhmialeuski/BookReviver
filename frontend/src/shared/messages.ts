@@ -1361,7 +1361,8 @@ export const MESSAGES = {
         const count = `${pages} ${pages === 1 ? 'page' : 'pages'}`;
         return `${set === pages ? count : `${set} of ${count} set`} · ${size} · ${time}`;
       },
-      outdated: 'Pages were set again or left out since it was bound.',
+      outdated:
+        'The pages, the description or the page numbers of the book changed since it was bound.',
     },
     loading: 'Loading the steps of this stage…',
     loadFailed: 'The steps of this stage could not be read.',
@@ -1962,6 +1963,8 @@ export const MESSAGES = {
     proof: {
       loading: 'Reading the lines…',
       failed: 'The lines of this page could not be read.',
+      noText:
+        'This page has no text to check yet. Run the Recognition stage on it, then this stage.',
       empty: 'No text was read on this page.',
       allChecked:
         'No line of this page waits. Pick a line on the page or in the list to change it.',
@@ -2022,7 +2025,6 @@ export const MESSAGES = {
     empty: 'No text was read on this page.',
     counts: (lines: number, doubtful: number, likelyWrong: number) =>
       `${lines} ${pluralize(lines, 'line', 'lines')} · ${doubtful} doubtful · ${likelyWrong} likely wrong`,
-    line: (number: number) => `Line ${number}`,
     confidence: (percent: number) => `Confidence ${percent}%`,
     hint: 'Click a line to light it up on the page, or click a line on the page.',
     checked: 'Checked by a person',

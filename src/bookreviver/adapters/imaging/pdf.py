@@ -133,6 +133,7 @@ class PdfFormat(SourceFormat):
         except pymupdf.FileDataError as error:
             err_msg = f'{path.name} cannot be read as a PDF: the file is damaged or is not a PDF. Upload an intact PDF.'
             raise UnsupportedSourceError(err_msg) from error
+
         with document:
             # PyMuPDF opens an image as a one-page document even when asked for a PDF
             if not document.is_pdf:
@@ -141,13 +142,16 @@ class PdfFormat(SourceFormat):
             if document.needs_pass:
                 err_msg = f'{path.name} is protected by a password. Remove the password and upload the PDF again.'
                 raise UnsupportedSourceError(err_msg)
+
             scans = [_scan_facts(page) for page in document.pages()]
             rules = read_label_rules(document.get_page_labels(), page_count=document.page_count)
             labels = rule_labels(rules, len(scans))
+
             metadata = document.metadata or {}
             outline = document.get_toc()
             info = {key: value for key, value in metadata.items() if value and key != PyMuPdfKey.PDF_VERSION}
             xmp = document.get_xml_metadata()
+
             file_metadata: dict[str, Any] = {
                 FactKey.DOCUMENT_INFO: info,
                 FactKey.PDF_VERSION: metadata.get(PyMuPdfKey.PDF_VERSION, ''),
@@ -158,6 +162,7 @@ class PdfFormat(SourceFormat):
                 # MuPDF silently rebuilds a damaged cross-reference table; pages past the damage may be missing
                 FactKey.REPAIRED: document.is_repaired,
             }
+
         suggestion = SuggestionBuilder.merge(SuggestionBuilder.from_xmp(xmp), SuggestionBuilder.from_docinfo(info))
         return SourceAnalysis(
             kind=SourceKind.PDF,

@@ -7,38 +7,28 @@ is cut into the lines of Tesseract and each word is judged by how far Tesseract 
 explains.
 """
 
-import io
 from abc import ABC, abstractmethod
 from itertools import groupby
-from statistics import median
 from typing import TYPE_CHECKING, override
 
 from attrs import frozen
 from pydantic import Field
 
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE
+from bookreviver.plugins.kit.blocks import cropped_block
 from bookreviver.plugins.recognition.agreement import Agreement
 from bookreviver.plugins.recognition.reading import Reading, ReadingParams, TextReader
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from PIL import Image
 
-    from bookreviver.domain.geometry import Rect
     from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.plugins.recognition.blocks import SeenPage
-    from bookreviver.plugins.recognition.seen import SeenLine
 
 # A word on which the model and Tesseract part on more than half of the letters is likely wrong, and any word they part
 # on is doubtful
 VISION_DOUBTFUL: float = FULL_CONFIDENCE
 VISION_WRONG: float = 0.5
-# The white kept round a block, in heights of its median line, so the model sees the whole of the first and last lines
-BLOCK_PADDING_LINES: float = 0.5
-# The format a block is sent to a model in, without loss
-BLOCK_FORMAT: str = 'PNG'
-BLOCK_MEDIA_TYPE: str = 'image/png'
 # What a vision model is told to do with a block. The prompt is part of the algorithm, so a change of it changes the
 # version of the processors that send it, and the pages are read again.
 TRANSCRIPTION_PROMPT: str = (
@@ -127,34 +117,12 @@ class VisionReader(TextReader, ABC):
         left_out = 0
         for number, members in groupby(seen.lines, key=lambda line: line.block):
             block = list(members)
-            transcript = self.transcribe(_cropped(page, block, seen.frames.get(number)), params, keys)
+            transcript = self.transcribe(
+                cropped_block(page, [line.box for line in block], seen.frames.get(number)), params, keys
+            )
             agreement = Agreement([line.text for line in block], transcript.text)
             lines.extend([(word.text, word.confidence) for word in words] for words in agreement.lines())
             left_out += agreement.left_out
             if transcript.tokens is not None:
                 tokens = (tokens or 0) + transcript.tokens
         return Reading(lines=lines, tokens=tokens, left_out=left_out)
-
-
-def _cropped(page: Image.Image, block: Sequence[SeenLine], frame: Rect | None) -> bytes:
-    """Cut a block out of the page, with some white round it.
-
-    :param page: The page.
-    :type page: Image.Image
-    :param block: The lines of the block.
-    :type block: Sequence[SeenLine]
-    :param frame: The frame of the block of Layout, which holds the lines Tesseract missed too, or None for a block of
-                  Tesseract, which is cut round its lines.
-    :type frame: Rect | None
-    :returns: The block as a PNG image.
-    :rtype: bytes
-    """
-    padding = median(line.box.height for line in block) * BLOCK_PADDING_LINES
-    boxes = [line.box for line in block] if frame is None else [frame]
-    left = max(0, round(min(box.left for box in boxes) - padding))
-    top = max(0, round(min(box.top for box in boxes) - padding))
-    right = min(page.width, round(max(box.left + box.width for box in boxes) + padding))
-    bottom = min(page.height, round(max(box.top + box.height for box in boxes) + padding))
-    buffer = io.BytesIO()
-    page.crop((left, top, right, bottom)).save(buffer, format=BLOCK_FORMAT)
-    return buffer.getvalue()

@@ -7426,7 +7426,7 @@
           "editions"
         ],
         "summary": "Bind Edition",
-        "description": "Bind an edition of the book in the background, and answer with the queued job.\n\nThe pages kept in the book are bound in book order from the current version of their Typesetting stage, with the\nnumbering of the book: a PDF keeps its page labels and an EPUB the page list of the paper book. The answer is 409\nwhen a page kept in the book is not set, or its setting is out of date or failed. The job waits behind a job of the\nbook that is queued or running, and its edition takes the place of the last one of its format.",
+        "description": "Bind an edition of the book in the background, and answer with the queued job.\n\nThe pages kept in the book are bound in book order from the current version of their Typesetting stage, with the\nnumbering of the book: a PDF keeps its page labels, an EPUB the page list of the paper book and a DjVu the titles\nof its pages. A page not set, or whose setting is out of date or failed, is bound as an empty page. The answer is\n409 when no page kept in the book is set, or the server has no tools for the format. The job waits behind a job of\nthe book that is queued or running, and its edition takes the place of the last one of its format.",
         "operationId": "bind_edition_api_v1_books__book_id__editions_post",
         "parameters": [
           {
@@ -10966,7 +10966,7 @@
           "current"
         ],
         "title": "EditionSchema",
-        "description": "The last edition of a format the book was bound in.\n\n:ivar format: The format of the file.\n:ivar built_at: When the edition was bound.\n:ivar size_bytes: Size of the file in bytes.\n:ivar pages: The number of pages of the file.\n:ivar set_pages: The number of pages of the file bound from their setting, the others being empty, not set yet.\n:ivar current: Whether the edition shows every page as it is set now; false once a page was set, set again or left\n               out."
+        "description": "The last edition of a format the book was bound in.\n\n:ivar format: The format of the file.\n:ivar built_at: When the edition was bound.\n:ivar size_bytes: Size of the file in bytes.\n:ivar pages: The number of pages of the file.\n:ivar set_pages: The number of pages of the file bound from their setting, the others being empty, not set yet.\n:ivar current: Whether the edition shows the book as it is now; false once a page was set, set again or left out,\n               or the description or the numbering of the book changed."
       },
       "EditorKind": {
         "type": "string",

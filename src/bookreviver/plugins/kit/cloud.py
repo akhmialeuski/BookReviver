@@ -1,9 +1,10 @@
 """Ask a vision model of a cloud provider through pydantic-ai, which every step that sends a page to one shares.
 
-pydantic-ai asks Google, Anthropic and OpenAI through one interface, retries a request the provider throttles as the
-provider asks, checks a structured answer against its model, and reports the tokens of a run, so a step holds no client
-of its own. The key of the provider is the one the account that asked for the job saved, which the step finds in its
-input, and a step whose provider has none refuses with the place in the settings of the account to fill it in.
+pydantic-ai asks Google, Anthropic and OpenAI through one interface, checks a structured answer against its model, and
+reports the tokens of a run, so a step holds no client of its own. The client of each provider retries a request the
+provider throttles or fails, as many times as the step asks, since the client of Google makes one attempt unless it is
+told otherwise. The key of the provider is the one the account that asked for the job saved, which the step finds in
+its input, and a step whose provider has none refuses with the place in the settings of the account to fill it in.
 """
 
 from abc import ABC
@@ -17,6 +18,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.settings import ModelSettings
 
 from bookreviver.core.plugins import Processor
 from bookreviver.domain.errors import ConflictError, NotFoundError
@@ -40,6 +42,9 @@ NOT_INSTALLABLE: str = (
     'Add its key in the settings of your account.'
 )
 REFUSED: str = 'The model {model} could not answer: {error}'
+# How many times the client of the provider sends again a request the provider throttles or fails. Pages are read
+# several at a time and block by block, so a run over a book meets the rate limit, and a failed request costs the page
+PROVIDER_RETRIES: int = 4
 
 
 class CloudModels(Processor, ABC):
@@ -100,7 +105,12 @@ class CloudModels(Processor, ABC):
         :rtype: tuple[OutputT, int]
         :raises ConflictError: If the account has no key of the provider, or the provider refuses or fails the request.
         """
-        agent = Agent(self._model(choice, keys), instructions=instructions, output_type=output_type)
+        agent = Agent(
+            self._model(choice, keys),
+            instructions=instructions,
+            output_type=output_type,
+            model_settings=ModelSettings(max_retries=PROVIDER_RETRIES),
+        )
         try:
             result = agent.run_sync(list(content))
         except (AgentRunError, UserError) as error:
@@ -121,6 +131,7 @@ class CloudModels(Processor, ABC):
         key = keys.key_of(choice.provider)
         if key is None:
             raise ConflictError(NO_KEY.format(model=choice.label, provider=choice.provider.label))
+
         builders: dict[ModelProvider, Callable[[str, str], Model]] = {
             ModelProvider.GOOGLE: lambda name, api_key: GoogleModel(name, provider=GoogleProvider(api_key=api_key)),
             ModelProvider.ANTHROPIC: lambda name, api_key: AnthropicModel(
@@ -130,4 +141,5 @@ class CloudModels(Processor, ABC):
                 name, provider=OpenAIProvider(api_key=api_key)
             ),
         }
+
         return builders[choice.provider](choice.model_name, key)

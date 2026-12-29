@@ -21,8 +21,16 @@ from bookreviver.plugins.kit.spelling import ModernSpeller
 
 # What surrounds the letters of a word: the punctuation that touches it at either end
 EDGES: re.Pattern[str] = re.compile(r'^\W+|\W+$')
-# The opcode of difflib for a run of words replaced by another
+# The opcodes of difflib for a run of words the same in both lines and for one replaced by another
+EQUAL: str = 'equal'
 REPLACE: str = 'replace'
+# The old endings of a plural adjective and of a noun alike, which the library writes as the ending of the noun, and the
+# letter the reform ends the adjective with, since the letters alone do not tell one from the other
+PLURAL_ENDINGS: tuple[str, ...] = (
+    '\N{CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I}\N{CYRILLIC SMALL LETTER YA}',
+    '\N{CYRILLIC SMALL LETTER YERU}\N{CYRILLIC SMALL LETTER YA}',
+)
+PLURAL_LETTER: str = '\N{CYRILLIC SMALL LETTER IE}'
 
 
 @frozen(kw_only=True)
@@ -71,16 +79,22 @@ class SpellingGuard:
         old, new = letters_of(read), letters_of(suggested)
         if old == new:
             return False
-        modern = self._modern(old)
-        if modern != self._modern(new):
+
+        modern, other = self._modern(old), self._modern(new)
+        plural = old.endswith(PLURAL_ENDINGS) and f'{modern[:-1]}{PLURAL_LETTER}' == other
+        if modern != other and not plural:
             return False
-        return _likeness(new, modern) > _likeness(old, modern)
+
+        return _likeness(new, other) > _likeness(old, other)
 
     def guarded(self, read: str, suggested: str) -> GuardedLine:
         """Put back each word of a line that a suggestion only modernised.
 
-        The words of the two lines are aligned, and a run replaced by a run of as many words is compared word for word.
-        A run that joins or splits words is left as the model wrote it, since that is no matter of spelling.
+        The words of the two lines are aligned by their modern spelling, so a modernised word meets the word read
+        wherever the model added, joined or split another one. Words that meet, and a run replaced by a run of as many
+        words, are compared word for word. A run that joins or splits words is left as the model wrote it, since that is
+        no matter of spelling. A word put back keeps the punctuation and the first capital of the suggestion, which the
+        model may have corrected with it.
 
         :param read: The line as read.
         :type read: str
@@ -90,18 +104,23 @@ class SpellingGuard:
         :rtype: GuardedLine
         """
         old, new = read.split(), suggested.split()
+        keys = [[self._modern(letters_of(word)) or word for word in words] for words in (old, new)]
         kept: list[str] = []
         modernised = 0
-        for opcode, old_from, old_to, new_from, new_to in SequenceMatcher(a=old, b=new, autojunk=False).get_opcodes():
-            if opcode != REPLACE or old_to - old_from != new_to - new_from:
+
+        matcher = SequenceMatcher(a=keys[0], b=keys[1], autojunk=False)
+        for opcode, old_from, old_to, new_from, new_to in matcher.get_opcodes():
+            if opcode not in {EQUAL, REPLACE} or old_to - old_from != new_to - new_from:
                 kept.extend(new[new_from:new_to])
                 continue
+
             for old_word, new_word in zip(old[old_from:old_to], new[new_from:new_to], strict=True):
                 if self.modernises(old_word, new_word):
-                    kept.append(old_word)
+                    kept.append(_put_back(old_word, new_word))
                     modernised += 1
                 else:
                     kept.append(new_word)
+
         return GuardedLine(text=WORD_SEPARATOR.join(kept), modernised=modernised)
 
     def _modern(self, letters: str) -> str:
@@ -113,6 +132,23 @@ class SpellingGuard:
         :rtype: str
         """
         return self.speller.word(letters).lower()
+
+
+def _put_back(read: str, suggested: str) -> str:
+    """Put the letters of the word read in the place of the letters of a suggested word.
+
+    :param read: The word as read.
+    :type read: str
+    :param suggested: The word the model suggests, whose punctuation and first capital are kept.
+    :type suggested: str
+    :returns: The suggested word with the letters of the word read.
+    :rtype: str
+    """
+    letters, core = EDGES.sub('', read), EDGES.sub('', suggested)
+    start = suggested.index(core)
+    first = letters[:1].upper() if core[:1].isupper() else letters[:1].lower()
+
+    return f'{suggested[:start]}{first}{letters[1:]}{suggested[start + len(core) :]}'
 
 
 def _likeness(word: str, modern: str) -> float:

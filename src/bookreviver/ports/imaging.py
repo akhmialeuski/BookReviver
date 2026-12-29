@@ -28,6 +28,9 @@ if TYPE_CHECKING:
     from bookreviver.domain.page_layout import PageLayout
     from bookreviver.domain.sources import SourceAnalysis, SourceKind, UploadedSource
 
+# What every binder raises for a book of no page, as the contract of the port states
+NO_PAGES: str = 'A book is bound from one page at least.'
+
 
 class SourceInspector(ABC):
     """Groups the files of an upload into sources, and reads the scans, facts and metadata of one source."""
