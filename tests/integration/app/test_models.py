@@ -26,6 +26,7 @@ from bookreviver.plugins.geometry.dewarp import Dewarp
 from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.plugins.kit import heron, tess
 from bookreviver.plugins.layout.blocks import Layout
+from bookreviver.plugins.layout.page_numbers import NUMBER_LANGUAGE
 from bookreviver.plugins.recognition import trained as recognition
 from bookreviver.ports.processing import ProcessorSettings
 
@@ -84,13 +85,15 @@ def refuse(*_args: object, **_kwargs: object) -> None:
 
 @pytest.fixture
 def fx_pinned_test_models(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin one Tesseract language, the files of Recognition, Heron, SBB and UVDoc to the digest of the fake downloads.
+    """Pin two Tesseract languages, the files of Recognition, Heron, SBB and UVDoc to the digest of the fake downloads.
+
+    The languages are the one the tests read and the one the page numbers of the layout are read with.
 
     :param monkeypatch: Fixture that replaces the pins.
     :type monkeypatch: pytest.MonkeyPatch
     """
     digest = hashlib.sha256(MODEL_BYTES).hexdigest()
-    monkeypatch.setattr(tess, 'DIGESTS', {LANGUAGE: digest})
+    monkeypatch.setattr(tess, 'DIGESTS', dict.fromkeys((LANGUAGE, NUMBER_LANGUAGE), digest))
     monkeypatch.setattr(
         recognition, 'TRAINED', {code: attrs.evolve(file, digest=digest) for code, file in recognition.TRAINED.items()}
     )
@@ -147,6 +150,7 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
     trained = tmp_path / tess.TESSDATA / TRAINED_DATA
     trained.parent.mkdir()
     trained.write_bytes(MODEL_BYTES)
+    (trained.parent / f'{NUMBER_LANGUAGE}{tess.TRAINED_DATA_SUFFIX}').write_bytes(MODEL_BYTES)
 
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         (tmp_path / name).write_bytes(MODEL_BYTES)
@@ -211,10 +215,10 @@ def test_a_processor_given_no_settings_refuses_to_download(processor: ModelUser)
 
 
 @pytest.mark.usefixtures('fx_pinned_test_models')
-def test_the_layout_step_installs_what_both_of_its_methods_read(
+def test_the_layout_step_installs_heron_and_the_data_of_the_page_numbers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify the layout step downloads the Heron model and the trained data of Tesseract, so either method runs offline.
+    """Verify the layout step downloads the Heron model and the trained data its page numbers are read with.
 
     :param tmp_path: Temporary directory of the test, which is the models directory.
     :type tmp_path: Path
@@ -228,5 +232,5 @@ def test_the_layout_step_installs_what_both_of_its_methods_read(
     processor.install_models()
 
     expect((tmp_path / heron.MODEL_NAME).read_bytes() == MODEL_BYTES)
-    expect((tmp_path / tess.TESSDATA / TRAINED_DATA).read_bytes() == MODEL_BYTES)
+    expect((tmp_path / tess.TESSDATA / f'{NUMBER_LANGUAGE}{tess.TRAINED_DATA_SUFFIX}').read_bytes() == MODEL_BYTES)
     assert_expectations()
