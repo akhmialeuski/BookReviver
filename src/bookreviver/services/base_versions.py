@@ -18,6 +18,7 @@ The class touches no file itself: images are read and written through the asset 
 from typing import TYPE_CHECKING
 
 from bookreviver.domain.images import Rendition, Renditions
+from bookreviver.domain.pages import PageOrigin
 from bookreviver.domain.processors import ProcessorRole
 from bookreviver.domain.step_settings import BlankParam, PaperFill
 from bookreviver.domain.versions import PageSize, PageVersion, VersionInputs, VersionState
@@ -58,6 +59,23 @@ class BaseVersions:
     def blank_leaf(self) -> ProcessorSpec:
         """The processor that gives a generated blank leaf its base version."""
         return self._processors.of_role(ProcessorRole.BLANK_LEAF)
+
+    @staticmethod
+    def chosen_by(page: Page, leaf: PageVersion) -> bool:
+        """Tell whether a leaf is of the fill its page chooses: a white one for a page added as a leaf.
+
+        The ``prepare-pages`` job keeps or deletes a waiting leaf by this rule, and a run that draws the leaves on the
+        sheet resizes the ones it keeps, so the two agree on which leaf a page shows.
+
+        :param page: The page of the leaf.
+        :type page: Page
+        :param leaf: A version of the processor of blank leaves.
+        :type leaf: PageVersion
+        :returns: Whether the leaf is the one the page shows once it is drawn.
+        :rtype: bool
+        """
+        fill = PaperFill.WHITE if page.origin is PageOrigin.BLANK else page.blank_fill
+        return str(leaf.params.get(BlankParam.FILL, PaperFill.WHITE.value)) == fill.value
 
     @property
     def prepared_keys(self) -> frozenset[str]:
