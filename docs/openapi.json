@@ -10802,7 +10802,7 @@
           "free"
         ],
         "title": "OrderMode",
-        "description": "How strictly the order of the steps of a recipe is kept when the recipe is saved.\n\nThe usual order refuses a step that stands where it cannot work, and the free order lets it stand, with a warning.\nA step that stands off its usual place is never refused, whatever the mode."
+        "description": "How strictly the order of the steps of a recipe is kept when the recipe is saved.\n\nThe usual order refuses a step that stands where it cannot work and steps without a switched-on step every recipe of\nthe stage keeps, and the free order saves both, with a warning. A step that stands off its usual place is never\nrefused, whatever the mode."
       },
       "OrderRuleKind": {
         "type": "string",
@@ -12973,7 +12973,7 @@
           "updated_at"
         ],
         "title": "RecipeProfileSchema",
-        "description": "A recipe profile of a book.\n\n:ivar id: Identifier of the profile.\n:ivar stage: Stage whose recipes the profile can be applied to.\n:ivar name: Name the user sees.\n:ivar steps: The steps in the order they run, each with its parameters and its switch.\n:ivar order: ``usual`` if the steps were saved with a step off a required place refused, ``free`` if it may stand.\n:ivar created_at: When the profile was saved.\n:ivar updated_at: When the profile was last changed."
+        "description": "A recipe profile of a book.\n\n:ivar id: Identifier of the profile.\n:ivar stage: Stage whose recipes the profile can be applied to.\n:ivar name: Name the user sees.\n:ivar steps: The steps in the order they run, each with its parameters and its switch.\n:ivar order: ``usual`` if a step off a required place and the lack of a step every recipe keeps were refused when\n             the steps were saved, ``free`` if both were saved with a warning.\n:ivar created_at: When the profile was saved.\n:ivar updated_at: When the profile was last changed."
       },
       "RecipeSchema": {
         "properties": {
