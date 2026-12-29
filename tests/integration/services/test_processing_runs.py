@@ -803,6 +803,7 @@ class TestPreviewStep:
         )
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
         await fx_kit.work_queue()
+
         versions = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_versions.list_for_stage(page.id, Stage.GEOMETRY, VersionScale.PREVIEW, EVERYTHING),
         )
@@ -812,6 +813,7 @@ class TestPreviewStep:
         ) as file:
             preview_format = image_format(file)
         record = await found_stage(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)
+
         expect((version.state, fx_kit.fake.previews, fx_kit.fake.runs) == (VersionState.READY, 1, 0))
         expect(preview_format == JPEG_FORMAT)
         expect(record is None)
