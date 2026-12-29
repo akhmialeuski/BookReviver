@@ -154,6 +154,7 @@ async def placed_page(
     page, _ = await kit.seed_scan_page(book_id, order_key=order_key)
     # The Geometry stage reads the base version of the page, without which it has nothing to be out of date against
     await kit.seed_base_version(book_id, page)
+
     placed = data if isinstance(data, Placed) else None
     measured = evolve(
         make_page_version(page_id=page.id),
@@ -163,6 +164,7 @@ async def placed_page(
         state=VersionState.READY,
         data={} if placed is None else placed.type_data,
     )
+
     normalize = evolve(
         measured,
         id=version_id(),
@@ -221,12 +223,15 @@ def block_data(
         VersionData.CONFIDENCE: 1.0,
         VersionData.SKIPPED: False,
     }
+
     if line_height is not None:
         type_data[VersionData.LINE_HEIGHT_PX] = line_height
         data[VersionData.LINE_HEIGHT_PX] = book.line_height
+
     if dpi is not None:
         type_data[VersionData.SCAN_DPI] = dpi
         data[VersionData.DPI] = book.dpi or dpi
+
     return Placed(type_data=type_data, data=data)
 
 
@@ -427,12 +432,15 @@ class TestMeasureBook:
         """
         actor, book_id = await fx_cv_kit.seed_book()
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+
         for index, (width, height, line_height, dpi) in enumerate(((2000, 3000, 30, 300), (2400, 3600, 36, 360))):
             data = block_data(width, height, line_height, dpi, BookOfType(BOOK_LINE_PX, BOOK_DPI))
             await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', data)
+
         await measure(fx_cv_kit, actor, book_id)
         after = await normalize_params(fx_cv_kit, actor, book_id)
         pixels_per_mm = BOOK_DPI / MM_PER_INCH
+
         # 10 percent of the width, 8 percent of the width, 8 percent of the height and 10 percent of the height
         expect(after[NormalizeParam.MARGIN_INNER] == pytest.approx(220 / pixels_per_mm, abs=0.05))
         expect(after[NormalizeParam.MARGIN_OUTER] == pytest.approx(176 / pixels_per_mm, abs=0.05))
@@ -440,6 +448,7 @@ class TestMeasureBook:
         expect(after[NormalizeParam.MARGIN_BOTTOM] == pytest.approx(330 / pixels_per_mm, abs=0.05))
         # The margins are rounded to a tenth of a millimetre, which is half a pixel at this resolution
         expect(after[NormalizeParam.PAGE_WIDTH] == pytest.approx(2200 + 220 + 176, abs=2))
+
         assert_expectations()
 
     async def test_the_page_holds_the_largest_block_of_the_book_in_each_direction(
@@ -476,8 +485,10 @@ class TestMeasureBook:
         """
         actor, book_id = await fx_cv_kit.seed_book()
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+
         for index, (width, height, line_height) in enumerate(BLOCKS):
             await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', block_data(width, height, line_height))
+
         margins: dict[str, object] = {
             NormalizeParam.MARGIN_TOP: 11.0,
             NormalizeParam.MARGIN_BOTTOM: 22.0,
@@ -491,6 +502,7 @@ class TestMeasureBook:
             {NormalizeParam.MARGINS_SOURCE: MarginsSource.MANUAL, **margins},
             StepAt(RecipeKind.COLOR_PICTURE),
         )
+
         await measure(fx_cv_kit, actor, book_id)
         text = await normalize_params(fx_cv_kit, actor, book_id)
         picture = await normalize_params(fx_cv_kit, actor, book_id, RecipeKind.COLOR_PICTURE)
@@ -499,11 +511,13 @@ class TestMeasureBook:
             for kind in (RecipeKind.TEXT, RecipeKind.COLOR_PICTURE)
         ]
         sheet = {NormalizeParam.PAGE_WIDTH: 300 + (33 + 44) * PIXELS_PER_MM, NormalizeParam.PAGE_HEIGHT: 708}
+
         expect({name: text[name] for name in sheet} == sheet)
         expect({name: picture[name] for name in sheet} == sheet)
         expect({name: text[name] for name in margins} == {n: v for n, v in EXPECTED_PAGE.items() if n in margins})
         expect({name: picture[name] for name in margins} == margins)
         expect(types[0][TypeParam.LINE_HEIGHT] == types[1][TypeParam.LINE_HEIGHT])
+
         assert_expectations()
 
     @pytest.mark.parametrize(
@@ -530,12 +544,16 @@ class TestMeasureBook:
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         on_target = block_data(300, 600, MEDIAN_LINE_HEIGHT_PX)
         far = block_data(300, 600, None if scale is None else FAR_LINE_HEIGHT_PX)
+
         for index, placed in enumerate((on_target, on_target, far)):
             await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', placed)
+
         await measure(fx_cv_kit, actor, book_id)
         after = await normalize_params(fx_cv_kit, actor, book_id)
+
         expect(after[NormalizeParam.PAGE_WIDTH] == pytest.approx(width, abs=SIZE_TOLERANCE_PX))
         expect(after[NormalizeParam.PAGE_HEIGHT] == pytest.approx(width * 2, abs=SIZE_TOLERANCE_PX))
+
         assert_expectations()
 
     async def test_the_pages_the_recipe_processed_go_out_of_date(self, fx_cv_kit: ProcessingKit) -> None:
@@ -599,14 +617,18 @@ class TestMeasureBook:
         """
         actor, book_id = await fx_cv_kit.seed_book()
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+
         await placed_page(fx_cv_kit, book_id, recipe, FIRST_KEY, block_data(300, 600, 30))
         await placed_page(fx_cv_kit, book_id, recipe, 'a1', block_data(300, 600, None))
         await placed_page(fx_cv_kit, book_id, recipe, 'a2', {VersionData.SKIPPED: True, VersionData.CONFIDENCE: 0.0})
+
         await measure(fx_cv_kit, actor, book_id)
         after = await normalize_params(fx_cv_kit, actor, book_id)
         types = await normalize_params(fx_cv_kit, actor, book_id, key=TEXT_SIZE_KEY)
+
         expect(types[TypeParam.LINE_HEIGHT] == pytest.approx(MEDIAN_LINE_HEIGHT_PX))
         expect(after[NormalizeParam.PAGE_WIDTH] == EXPECTED_PAGE[NormalizeParam.PAGE_WIDTH])
+
         assert_expectations()
 
     async def test_a_book_none_of_whose_pages_margins_placed_has_nothing_to_measure(
@@ -623,6 +645,30 @@ class TestMeasureBook:
         expect(job.state is JobState.FAILED)
         expect('nothing to measure' in job.error)
         expect(await normalize_params(fx_cv_kit, actor, book_id) == before)
+        assert_expectations()
+
+    async def test_a_book_whose_text_size_is_off_is_measured_by_margins_alone(self, fx_cv_kit: ProcessingKit) -> None:
+        """Verify a Text size step that measured no page writes nothing, and the page size of Margins is still written.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        steps = [evolve(step, enabled=step.processor_key != TEXT_SIZE_KEY) for step in recipe.steps]
+        await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=steps))
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        types = await normalize_params(fx_cv_kit, actor, book_id, key=TEXT_SIZE_KEY)
+
+        for index, (width, height, line_height) in enumerate(BLOCKS):
+            await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', block_data(width, height, line_height).data)
+
+        job = await measure(fx_cv_kit, actor, book_id)
+
+        after = await normalize_params(fx_cv_kit, actor, book_id)
+        expect(job.state is JobState.SUCCEEDED)
+        expect({name: after[name] for name in EXPECTED_PAGE} == EXPECTED_PAGE)
+        expect(await normalize_params(fx_cv_kit, actor, book_id, key=TEXT_SIZE_KEY) == types)
         assert_expectations()
 
     async def test_a_measure_of_background_without_a_sample_of_the_paper_fails_and_leaves_geometry_as_it_was(
@@ -824,14 +870,17 @@ class TestMeasureApplyStep:
 
         monkeypatch.setattr(SqlAlchemyBookDatabase, 'change', save_then_change)
         job = await measure(fx_cv_kit, actor, book_id)
+
         after = {each: await normalize_params(fx_cv_kit, actor, book_id, each, TEXT_SIZE_KEY) for each in RecipeKind}
         written_by_hand = {**before[kind], TypeParam.LINE_HEIGHT: HAND_LINE_HEIGHT}
+
         expect((job.state, job.error) == (JobState.FAILED, MEASURE_OUTDATED))
         expect(after[kind] == written_by_hand)
         expect(
             {each: params for each, params in after.items() if each is not kind}
             == {each: params for each, params in before.items() if each is not kind}
         )
+
         assert_expectations()
 
 
