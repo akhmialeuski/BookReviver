@@ -144,23 +144,28 @@ class LocalSourceStore(_BookTree, SourceStore):
         if not names:
             err_msg = f'Source {source_id} needs at least one file.'
             raise ValueError(err_msg)
+
         staged = await anyio.to_thread.run_sync(
             partial(_named_files, Path(await self._existing(BookKeys.incoming(job_id))), names=names)
         )
         if missing := sorted(set(names) - staged.keys()):
             err_msg = f'Import job {job_id} has staged no file named {missing}'
             raise NotFoundError(err_msg)
+
         stored_names = {name: UploadPath.parse(name).name for name in dict.fromkeys(names)}
         if len(set(stored_names.values())) != len(stored_names):
             err_msg = f'Source {source_id} cannot hold two files with the same name from different folders'
             raise ConflictError(err_msg)
+
         target = self._path(BookKeys.source(source_id))
         conflict_message = f'Source {source_id} already has files, and the files of a source are never replaced'
         if await target.exists():
             raise ConflictError(conflict_message)
+
         await target.parent.mkdir(parents=True, exist_ok=True)
         hidden = target.with_name(f'{HIDDEN_PREFIX}{target.name}-{PARTIAL_ROLE}-{uuid4().hex}')
         await hidden.mkdir()
+
         try:
             for name, stored_name in stored_names.items():
                 await anyio.Path(staged[name]).rename(hidden / stored_name)
