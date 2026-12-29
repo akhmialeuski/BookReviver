@@ -14,7 +14,7 @@ from PIL import Image
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Point, Rect, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import MM_PER_INCH, MarginsBy, MarginScale, NormalizeParam
+from bookreviver.domain.margins import MM_PER_INCH, MarginsBy, MarginScale, NormalizeParam, SheetAnchor
 from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -261,6 +261,28 @@ def normalized(
     image = save(block, workdir / BLOCK_NAME)
     margins, extras['facts'] = typed(image, workdir, {**PAGE, **(params or {})}, **extras)
     return run_on(processor, image, workdir, params=margins, **extras)
+
+
+def sheet_start(anchor: SheetAnchor, length: float, start: float, extent: float, margins: tuple[float, float]) -> float:
+    """Give where the page starts along one axis, from the box, its margins and the anchor, as the editor works it out.
+
+    :param anchor: Where the alignment laid the box in the room.
+    :type anchor: SheetAnchor
+    :param length: Length of the page along the axis.
+    :type length: float
+    :param start: Start of the box along the axis.
+    :type start: float
+    :param extent: Length of the box along the axis.
+    :type extent: float
+    :param margins: The margin before the box and the one after it.
+    :type margins: tuple[float, float]
+    :returns: The start of the page.
+    :rtype: float
+    """
+    before, after = margins
+    free = max(length, before + extent + after) - (before + extent + after)
+    lead = {SheetAnchor.START: 0.0, SheetAnchor.CENTER: free / 2, SheetAnchor.END: free}[anchor]
+    return start - before - lead
 
 
 def stems(height: int, spacing: int, lines: int) -> Image.Image:
@@ -1117,11 +1139,13 @@ class TestNormalizeContentBox:
             scale=scale,
         )
         assert output.image is not None
+
         sheet = Rect.from_data(output.data[VersionData.SHEET_BOX])
         box = Rect.from_data(output.data[VersionData.CONTENT_BOX])
         grown = Rect.from_data(output.data[VersionData.MARGIN_BOX])
         factor = output.data[VersionData.BLOCK_SCALE]
         assert isinstance(factor, float)
+
         # The result is drawn at the scale of the image read, and the recorded boxes are in the pixels of the full image
         raster = factor * scale
         left, top, _, _ = ink_box(output.image)
@@ -1132,6 +1156,73 @@ class TestNormalizeContentBox:
         expect((box.top - sheet.top) * raster == pytest.approx(top, abs=1))
         # The margins alone end short of the foot of the page, which the editor drew as the page before
         expect(sheet.top + sheet.height > grown.top + grown.height + 1)
+        assert_expectations()
+
+    @pytest.mark.parametrize(
+        ('block', 'align', 'anchors'),
+        [
+            pytest.param(
+                SHORT_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.INNER, ALIGN_Y: VerticalAlign.TOP},
+                [SheetAnchor.START, SheetAnchor.START],
+                id='inner-top',
+            ),
+            pytest.param(
+                SHORT_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.CENTER, ALIGN_Y: VerticalAlign.CENTER},
+                [SheetAnchor.CENTER, SheetAnchor.CENTER],
+                id='centred',
+            ),
+            pytest.param(
+                SHORT_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.OUTER, ALIGN_Y: VerticalAlign.BOTTOM},
+                [SheetAnchor.END, SheetAnchor.END],
+                id='outer-bottom',
+            ),
+            pytest.param(
+                WIDE_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.CENTER, ALIGN_Y: VerticalAlign.BOTTOM},
+                [SheetAnchor.CENTER, SheetAnchor.END],
+                id='fills-the-room',
+            ),
+        ],
+    )
+    def test_the_page_follows_from_the_anchors_the_margins_and_the_box(
+        self,
+        fx_normalize: Processor,
+        tmp_path: Path,
+        block: tuple[int, int],
+        align: dict[str, object],
+        anchors: list[SheetAnchor],
+    ) -> None:
+        """Verify the anchors recorded are the alignment, and lay the recorded page round the box as the editor does.
+
+        The right page has its gutter on the left, so the inner alignment is the start and the outer one the end. A box
+        that fills the room keeps the anchor of its alignment, which the gaps of the page alone cannot tell.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param block: Width and height of the block of ink, in the pixels of the image read.
+        :type block: tuple[int, int]
+        :param align: The alignment of the box on the page.
+        :type align: dict[str, object]
+        :param anchors: The anchors the step records for it, across then down.
+        :type anchors: list[SheetAnchor]
+        """
+        output = normalized(fx_normalize, solid_block(*block), tmp_path, params=align, side=PageSide.RIGHT)
+
+        sheet = Rect.from_data(output.data[VersionData.SHEET_BOX])
+        box = Rect.from_data(output.data[VersionData.CONTENT_BOX])
+        grown = Rect.from_data(output.data[VersionData.MARGIN_BOX])
+        across, down = (SheetAnchor(anchor) for anchor in output.data[VersionData.SHEET_ANCHORS])
+
+        expect([across, down] == anchors)
+        sides = (box.left - grown.left, grown.left + grown.width - (box.left + box.width))
+        ends = (box.top - grown.top, grown.top + grown.height - (box.top + box.height))
+        expect(sheet_start(across, sheet.width, box.left, box.width, sides) == pytest.approx(sheet.left, abs=1))
+        expect(sheet_start(down, sheet.height, box.top, box.height, ends) == pytest.approx(sheet.top, abs=1))
         assert_expectations()
 
 

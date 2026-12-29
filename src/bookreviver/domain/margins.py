@@ -154,6 +154,14 @@ class MarginScale:
         return pixels / self.pixels_per_mm
 
 
+class SheetAnchor(LabeledStrEnum):
+    """Where a box stands in the room the margins leave along one axis of the page, as its alignment laid it."""
+
+    START = 'start', 'Against the margin at the left or the top'
+    CENTER = 'center', 'In the middle of the room'
+    END = 'end', 'Against the margin at the right or the bottom'
+
+
 @frozen(kw_only=True)
 class AxisPlacement:
     """One dimension of a block measured from the chosen sheet edge.
@@ -161,11 +169,13 @@ class AxisPlacement:
     :ivar extent: Length of the block along the axis.
     :ivar gap: Distance of the block from the edge of the sheet it is measured from.
     :ivar reverse: Whether that edge is the right or the bottom one, so the gap is taken from the far end.
+    :ivar anchor: Where the alignment laid the block in the room, which the editor keeps while the block moves.
     """
 
     extent: float
     gap: float
     reverse: bool
+    anchor: SheetAnchor
 
     def offset(self, size: float) -> float:
         """Convert the anchored gap to an origin on the full sheet.
