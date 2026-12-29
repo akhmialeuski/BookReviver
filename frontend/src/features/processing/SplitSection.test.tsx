@@ -152,6 +152,8 @@ describe('SplitSection', () => {
       path: { page_id: 'w', step_id: 'id-split.auto' },
       body: { kind: 'split', geometry: '{"pages":2}' },
     });
+    // The step names its stage, so the path of the save holds none
+    expect(sdk.put.mock.calls[0]?.[0].path).not.toHaveProperty('stage');
     expect(sdk.run.mock.calls[0]?.[0].body).toEqual({ page_ids: ['w'] });
   });
 
@@ -286,6 +288,7 @@ describe('SplitSection', () => {
     expect(sdk.remove.mock.calls[0]?.[0]).toMatchObject({
       path: { page_id: 'w', step_id: 'id-split.auto' },
     });
+    expect(sdk.remove.mock.calls[0]?.[0].path).not.toHaveProperty('stage');
     expect(sdk.run.mock.calls[0]?.[0].body).toEqual({ page_ids: ['w'] });
   });
 

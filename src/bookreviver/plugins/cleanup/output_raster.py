@@ -12,6 +12,9 @@ from bookreviver.plugins.kit.cv_image import BLACK, COLOR_PLANES, WHITE, content
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Any
+
     from numpy.typing import NDArray
 
     from bookreviver.plugins.kit.cv_image import Samples
@@ -21,14 +24,17 @@ if TYPE_CHECKING:
 NO_ENLARGEMENT: Final[float] = 1.0
 PIXEL_CENTRE: Final[float] = 0.5
 SCAN_INTERPOLATION: Final[int] = cv2.INTER_CUBIC
-# What Binarize records about its raster that every later step of the cleanup carries unchanged, the blocks of Layout
-# among them, which Recognition reads the page in the order of
+# What Binarize records about its raster that every later step of the cleanup carries unchanged. The blocks of Layout
+# go on with the page, so a stage the book puts after Cleanup reads what Layout found, and Recognition reads the page
+# in their order
 RASTER_DATA: Final[tuple[VersionData, ...]] = (
     VersionData.PICTURE_REGIONS,
     VersionData.PICTURE_GRID,
     VersionData.SCAN_FRAME,
     VersionData.BLOCKS,
 )
+# The frames of a block of Layout, which are in the pixels of the page and so grow with it
+BLOCK_FRAMES: Final[tuple[str, ...]] = (LayoutRegion.RECT_KEY, LayoutRegion.SOURCE_KEY)
 
 
 def _place(start: int, extent: int, limit: int, factor: float) -> slice:
@@ -172,24 +178,21 @@ class OutputRaster:
             data[VersionData.SCAN_FRAME] = self.scan_frame(step_input.scale).to_data()
         if self.factor > NO_ENLARGEMENT:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * self.factor
+        if isinstance(blocks := facts.get(VersionData.BLOCKS), list):
+            data[VersionData.BLOCKS] = [self._block(block) for block in blocks]
+
         return data
 
-    def blocks(self, stored: object) -> list[object] | None:
-        """Map the blocks of Layout the input carries to the full pixels of the page, as its content frame is.
+    def _block(self, block: Mapping[str, Any]) -> dict[str, object]:
+        """Put a block of Layout in the pixels of the page made here.
 
-        :param stored: The blocks in the data of the input, in the full pixels of the input.
-        :type stored: object
-        :returns: The blocks with their frames enlarged with the page, or None for an input that carries none.
-        :rtype: list[object] | None
+        :param block: The block as Layout records it.
+        :type block: Mapping[str, Any]
+        :returns: The block with its frames scaled by the enlargement.
+        :rtype: dict[str, object]
         """
-        if not isinstance(stored, list):
-            return None
-        return [
-            {**block, LayoutRegion.RECT_KEY: Rect.from_data(block[LayoutRegion.RECT_KEY]).scaled(self.factor).to_data()}
-            if isinstance(block, dict) and LayoutRegion.RECT_KEY in block
-            else block
-            for block in stored
-        ]
+        scaled = {key: Rect.from_data(block[key]).scaled(self.factor).to_data() for key in BLOCK_FRAMES if key in block}
+        return {**block, **scaled}
 
     def scan_frame(self, scale: float) -> Rect:
         """Report the actual placed sample extent in full output coordinates.

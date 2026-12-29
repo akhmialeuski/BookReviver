@@ -45,6 +45,8 @@ class Stage(LabeledStrEnum):
 
         Geometry stands before them and is not one of them: every later stage reads the straightened page, and none of
         them moves its regions with the page, so a result laid on the page before Geometry would no longer fit it.
+        Cleanup can change the size of the page too, when it makes it at another resolution, so its processors refuse
+        to stand before the stages whose regions are drawn by hand while they do (``requires_after_stages``).
 
         :returns: Layout, Background and Cleanup.
         :rtype: tuple[Stage, ...]

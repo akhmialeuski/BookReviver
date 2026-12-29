@@ -7,6 +7,7 @@ import {
   listBookJobsApiV1BooksBookIdJobsGetQueryKey,
   listBooksApiV1BooksGetQueryKey,
   listEditionsApiV1BooksBookIdEditionsGetQueryKey,
+  listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey,
   listPagesApiV1BooksBookIdPagesGetQueryKey,
   listPaginationSectionsApiV1BooksBookIdPaginationSectionsGetQueryKey,
   listProfilesApiV1BooksBookIdRecipeProfilesGetQueryKey,
@@ -266,6 +267,20 @@ export function invalidateAllRecipes(queryClient: QueryClient, bookId: string): 
     path: { book_id: bookId, stage: ANY_STAGE },
   });
   return refreshQueries(queryClient, { queryKey: [{ _id, baseUrl, path: { book_id: bookId } }] });
+}
+
+/** Refresh the edits of a page. The key names the page alone, so it matches its edits in every stage. */
+export function invalidatePageEdits(
+  queryClient: QueryClient,
+  bookId: string,
+  pageId: string,
+): Promise<void> {
+  const [{ _id, baseUrl }] = listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey({
+    path: { book_id: bookId, page_id: pageId, stage: ANY_STAGE },
+  });
+  return refreshQueries(queryClient, {
+    queryKey: [{ _id, baseUrl, path: { book_id: bookId, page_id: pageId } }],
+  });
 }
 
 /** Refresh the profiles of a book. The key names the book alone, so it matches every list of them, whatever its stage. */
