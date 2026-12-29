@@ -28,9 +28,8 @@ from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.ids import JobId
 from bookreviver.domain.jobs import ContentDetection, Job, JobEnd, JobKind, JobState
 from bookreviver.domain.keys import BookKeys
-from bookreviver.domain.pages import PageOrigin
 from bookreviver.domain.stages import PageStageKey
-from bookreviver.domain.step_settings import BlankParam, PaperFill
+from bookreviver.domain.step_settings import BlankParam
 from bookreviver.domain.versions import PageSize, VersionData, VersionState
 from bookreviver.services.steps import StepRun
 
@@ -308,12 +307,8 @@ class BaseVersionWork:
         :returns: Whether the version is a leaf of another fill than the page has now.
         :rtype: bool
         """
-        version = self.version
-        return bool(
-            version.processor == self.images.keeping.base_versions.blank_leaf.ref
-            and page.origin is PageOrigin.SCAN
-            and page.blank_fill.value != version.params.get(BlankParam.FILL, PaperFill.WHITE.value)
-        )
+        version, base_versions = self.version, self.images.keeping.base_versions
+        return version.processor == base_versions.blank_leaf.ref and not base_versions.chosen_by(page, version)
 
     def _drop(self, repos: BookRepositories, _book_record: BookRecord) -> bool:
         """Delete the version when its page still does not choose the leaf.

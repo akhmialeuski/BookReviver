@@ -237,17 +237,29 @@ test('the content box and the border of a page are found on opening, edited with
         timeout: RUN_TIMEOUT_MS,
       })
       .toBe(true);
+
     const sizes = await sizesOf(page, bookId);
     expect(sizes).toHaveLength(PAGES);
     expect(new Set(sizes.map((size) => `${size?.width}x${size?.height}`)).size).toBe(1);
+
     const [first = ''] = await pageIds(page);
     expect(await countEdits(page, first)).toBe(1);
     await expect(layer).toHaveAttribute('data-figure', 'by-hand');
     expect(await numbersOf(layer, 'data-rect')).toEqual(boxByHand);
-    // The editor draws the page of the result round the border: of the same shape as the page the run made, and holding it
+
+    // The editor draws the page of the result round the border: of the shape of the page the run made, once the page
+    // has been read after the run, and holding the border
+    const made = sizes[0];
     await expect
-      .poll(async () => (await numbersOf(layer, 'data-sheet')).length, { timeout: RUN_TIMEOUT_MS })
-      .toBe(4);
+      .poll(
+        async () => {
+          const [, , width = 0, height = 1] = await numbersOf(layer, 'data-sheet');
+          return width / height;
+        },
+        { timeout: RUN_TIMEOUT_MS },
+      )
+      .toBeCloseTo((made?.width ?? 0) / (made?.height ?? 1), 2);
+
     const [sheetLeft = 0, sheetTop = 0, sheetWidth = 0, sheetHeight = 0] = await numbersOf(
       layer,
       'data-sheet',
@@ -256,12 +268,12 @@ test('the content box and the border of a page are found on opening, edited with
       layer,
       'data-outer',
     );
-    const made = sizes[0];
-    expect(sheetWidth / sheetHeight).toBeCloseTo((made?.width ?? 0) / (made?.height ?? 1), 2);
+
     expect(sheetLeft).toBeLessThanOrEqual(outerLeft + 1);
     expect(sheetTop).toBeLessThanOrEqual(outerTop + 1);
     expect(sheetLeft + sheetWidth).toBeGreaterThanOrEqual(outerLeft + outerWidth - 1);
     expect(sheetTop + sheetHeight).toBeGreaterThanOrEqual(outerTop + outerHeight - 1);
+
     await snap(page, 'margins-after-run-on-all-pages');
   });
 
