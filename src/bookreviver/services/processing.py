@@ -218,9 +218,10 @@ class ProcessingService:
             :raises NotFoundError: If the book has no such step, or no recipe of its stage holds it.
             :raises InvalidParametersError: If the new type does not fit the recipes that hold the step.
             """
-            stage = repos.recipes.stage_of(step_id)
-            self._types.open(repos, stage, step_id).replace(processor_key, order)
-            return [recipe for recipe in repos.recipes.list_for_stage(stage) if recipe.holds(step_id)]
+            retyping = self._types.open(repos, repos.recipes.stage_of(step_id), step_id)
+            retyping.replace(processor_key, order)
+
+            return [repos.recipes.get(recipe.id) for recipe in retyping.holders]
 
         return await book.change(work)
 
