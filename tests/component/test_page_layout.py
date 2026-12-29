@@ -6,29 +6,26 @@ from uuid import uuid4
 import pytest
 from attrs import evolve
 from defusedxml.ElementTree import fromstring
+from delayed_assert import assert_expectations, expect
 from fastapi import status
 
 from bookreviver.adapters.imaging.page_xml import PAGE_NAMESPACE
+from bookreviver.api.freshness import CACHE_CONTROL_HEADER, ETAG_HEADER, IF_NONE_MATCH_HEADER, REVALIDATE
 from bookreviver.domain.geometry import LayoutRegion, Rect
-from bookreviver.domain.images import Renditions
+from bookreviver.domain.images import Rendition
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.page_layout import LayoutFormat
-from bookreviver.domain.stages import Stage, StageState
-from bookreviver.domain.versions import VersionData, VersionState
-from tests.harness.builders.domain import make_page_stage, make_page_version
+from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.versions import VersionData
 from tests.harness.builders.seeding import BaseVersion, BookLayout, PageLayout, seed_book
+from tests.harness.builders.stage_heads import HeadSeed, seed_head
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     import httpx
 
     from bookreviver.domain.accounts import Actor
-    from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.pages import Page
-    from bookreviver.domain.versions import PageVersion
-    from bookreviver.ports.persistence import BookRepositories
     from tests.harness.adapters.database import BookDatabasesFactory, CatalogueDatabaseFactory
 
 pytestmark = pytest.mark.anyio
@@ -55,17 +52,8 @@ LAID_OUT_DATA: dict[str, object] = {
 }
 # A version of Layout from before its versions kept the size of the image they lie on
 SIZELESS_DATA: dict[str, object] = {VersionData.BLOCKS: LAID_OUT_DATA[VersionData.BLOCKS]}
-
-
-class Seeding(NamedTuple):
-    """What the Layout stage of the laid out page holds.
-
-    :ivar data: What its current version holds.
-    :ivar state: The state of its record.
-    """
-
-    data: dict[str, object] = LAID_OUT_DATA
-    state: StageState = StageState.FRESH
+# The finished, up to date layout of the laid out page, which a test changes in part
+LAID_OUT_HEAD: HeadSeed = HeadSeed(data=LAID_OUT_DATA)
 
 
 class Book(NamedTuple):
@@ -89,39 +77,19 @@ class Book(NamedTuple):
         return f'{BOOKS_PATH}/{self.book_id}/pages/{self.pages[index].id}{LAYOUT_SUFFIX}'
 
 
-def _layout_version(after: PageVersion, data: Mapping[str, object]) -> PageVersion:
-    """Build the finished Layout version of a page.
-
-    :param after: The version the Layout stage read.
-    :type after: PageVersion
-    :param data: What the version holds.
-    :type data: Mapping[str, object]
-    :returns: The version.
-    :rtype: PageVersion
-    """
-    return evolve(
-        make_page_version(page_id=after.page_id),
-        stage=Stage.LAYOUT,
-        input_id=after.id,
-        renditions=Renditions(ready=True),
-        state=VersionState.READY,
-        data=data,
-    )
-
-
 @pytest.fixture
-def fx_seeding() -> Seeding:
+def fx_seeding() -> HeadSeed:
     """Give the finished, up to date layout the tests of a laid out page read, unless a test overrides it.
 
     :returns: What the Layout stage of the page holds.
-    :rtype: Seeding
+    :rtype: HeadSeed
     """
-    return Seeding()
+    return LAID_OUT_HEAD
 
 
 @pytest.fixture
 async def fx_book(
-    fx_catalogue: CatalogueDatabaseFactory, fx_actor: Actor, fx_databases: BookDatabasesFactory, fx_seeding: Seeding
+    fx_catalogue: CatalogueDatabaseFactory, fx_actor: Actor, fx_databases: BookDatabasesFactory, fx_seeding: HeadSeed
 ) -> Book:
     """Commit the book for the signed-in account, with the Layout version of its second page as the current one.
 
@@ -132,60 +100,84 @@ async def fx_book(
     :param fx_databases: Function opening a new opener of the databases of the books of the test.
     :type fx_databases: BookDatabasesFactory
     :param fx_seeding: What the Layout stage of the second page holds.
-    :type fx_seeding: Seeding
+    :type fx_seeding: HeadSeed
     :returns: The stored book.
     :rtype: Book
     """
     databases = fx_databases()
     layout = BookLayout(pages=tuple(PageLayout(version=BaseVersion.RENDERED) for _ in range(PAGES)))
     book = await seed_book(fx_catalogue(), layout, owner=fx_actor.account_id, databases=databases)
-    version = _layout_version(book.versions[LAID_OUT], fx_seeding.data)
 
-    def save_layout(repos: BookRepositories, _book_record: BookRecord) -> None:
-        """Add the Layout version and the record of the stage that names it as current.
+    laid_out = book.versions[LAID_OUT]
+    await seed_head(
+        book.book_id,
+        PageStageKey(laid_out.page_id, Stage.LAYOUT),
+        after=laid_out,
+        seed=fx_seeding,
+        databases=databases,
+    )
 
-        :param repos: Repositories of the transaction.
-        :type repos: BookRepositories
-        :param _book_record: Record of the book, which the work does not need.
-        :type _book_record: BookRecord
-        """
-        repos.page_versions.add(version)
-        repos.page_stages.save(
-            make_page_stage(
-                page_id=version.page_id, stage=Stage.LAYOUT, head_version_id=version.id, state=fx_seeding.state
-            )
-        )
-
-    await databases.open(book.book_id).change(save_layout)
     return Book(book_id=book.book_id, pages=list(book.pages))
 
 
 class TestPageLayout:
     """Tests for GET /books/{book_id}/pages/{page_id}/layout."""
 
+    @pytest.mark.parametrize(
+        ('fx_seeding', 'extension'),
+        [
+            pytest.param(evolve(LAID_OUT_HEAD, full=Rendition.FULL_JPEG), 'jpg', id='jpeg'),
+            pytest.param(evolve(LAID_OUT_HEAD, full=Rendition.FULL_PNG), 'png', id='png'),
+        ],
+    )
     async def test_the_layout_of_a_page_is_page_xml_of_its_image(
-        self, fx_client: httpx.AsyncClient, fx_book: Book
+        self, fx_client: httpx.AsyncClient, fx_book: Book, extension: str
     ) -> None:
-        """Verify the export names the image of the page by its position, gives its size and every block in order.
+        """Verify the export names the image of the page by its position and format, gives its size and every block.
 
         :param fx_client: Client of the running application.
         :type fx_client: httpx.AsyncClient
         :param fx_book: Book of the signed-in account.
         :type fx_book: Book
+        :param extension: The extension of the format the full image of the page is stored in.
+        :type extension: str
         """
         response = await fx_client.get(fx_book.layout_path(LAID_OUT), params={FORMAT_PARAMETER: LayoutFormat.PAGE_XML})
 
         assert response.status_code == status.HTTP_200_OK
         assert response.headers['content-type'].startswith(PAGE_MEDIA_TYPE)
         assert response.headers['content-disposition'] == f'attachment; filename="page-{LAID_OUT + 1:04d}.xml"'
+
         page = fromstring(response.content).find('pc:Page', NAMESPACES)
         assert (page.get('imageFilename'), page.get('imageWidth'), page.get('imageHeight')) == (
-            f'page-{LAID_OUT + 1:04d}.jpg',
+            f'page-{LAID_OUT + 1:04d}.{extension}',
             str(WIDTH),
             str(HEIGHT),
         )
+
         regions = [region.get('type') for region in page if region.find('pc:Coords', NAMESPACES) is not None]
         assert regions == ['heading', 'paragraph', 'page-number']
+
+    async def test_the_export_is_tagged_and_answered_304_while_the_book_holds(
+        self, fx_client: httpx.AsyncClient, fx_book: Book
+    ) -> None:
+        """Verify the export carries the tag and the caching of a read of a book, and sending the tag back gets 304.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account.
+        :type fx_book: Book
+        """
+        path = fx_book.layout_path(LAID_OUT)
+        response = await fx_client.get(path)
+        tag = response.headers.get(ETAG_HEADER)
+
+        again = await fx_client.get(path, headers={IF_NONE_MATCH_HEADER: tag or ''})
+
+        expect(tag is not None)
+        expect(response.headers.get(CACHE_CONTROL_HEADER) == REVALIDATE)
+        expect(again.status_code == status.HTTP_304_NOT_MODIFIED)
+        assert_expectations()
 
     async def test_page_xml_is_the_format_when_none_is_asked(self, fx_client: httpx.AsyncClient, fx_book: Book) -> None:
         """Verify a request without a format gets PAGE XML.
@@ -218,9 +210,9 @@ class TestPageLayout:
     @pytest.mark.parametrize(
         ('fx_seeding', 'message'),
         [
-            pytest.param(Seeding(state=StageState.STALE), 'no longer matches', id='stale'),
-            pytest.param(Seeding(state=StageState.FAILED), 'failed', id='failed'),
-            pytest.param(Seeding(data=SIZELESS_DATA), 'no finished layout', id='without-the-size-of-its-image'),
+            pytest.param(evolve(LAID_OUT_HEAD, state=StageState.STALE), 'no longer matches', id='stale'),
+            pytest.param(evolve(LAID_OUT_HEAD, state=StageState.FAILED), 'failed', id='failed'),
+            pytest.param(HeadSeed(data=SIZELESS_DATA), 'no finished layout', id='without-the-size-of-its-image'),
         ],
     )
     async def test_a_layout_that_cannot_be_placed_on_the_page_is_a_conflict(
