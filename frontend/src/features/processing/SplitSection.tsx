@@ -47,10 +47,12 @@ export function SplitSection({
 }): React.JSX.Element | null {
   const { bookId, stage } = processing;
   const run = useRunStage(bookId);
-  const { save: saveEdit, remove: deleteEdit } = useEditChanges(bookId, stage);
+  const { save: saveEdit, remove: deleteEdit } = useEditChanges(bookId);
+
   const activeJobs = useActiveJobs(bookId);
   const runInFlight = useRunInFlight(bookId);
   const [asking, setAsking] = useState<UnsplitQuestion | null>(null);
+
   const scanId = current.page.scan_id;
   const scanPages =
     scanId === null
@@ -65,19 +67,16 @@ export function SplitSection({
   if (driver === undefined) {
     return null;
   }
+
   const recipe = autoRecipeOf(processing.recipes);
   const autoStep = recipe?.steps.find((step) => step.processor_key === SPLIT_PROCESSOR.auto);
   const choice = choiceOf(scanPages);
   const chosen = autoStep === undefined ? null : chosenIn(edits.data ?? [], autoStep.step_id);
+
   // A run sent from another control of the screen counts too, since its job is not on the list for a moment
   const busy = runInFlight || saveEdit.isPending || deleteEdit.isPending;
   const idle = (activeJobs.data?.length ?? 0) === 0 && !busy && !processing.dirty;
-  const path = {
-    book_id: bookId,
-    page_id: driver.id,
-    stage,
-    step_id: autoStep?.step_id ?? '',
-  };
+  const path = { book_id: bookId, page_id: driver.id, step_id: autoStep?.step_id ?? '' };
 
   const recompute = (confirm: boolean): void => {
     if (recipe === undefined) {
