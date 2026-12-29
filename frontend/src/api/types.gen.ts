@@ -319,7 +319,7 @@ export type BookCreate = {
     /**
      * Identifiers
      */
-    identifiers?: Array<IdentifierSchema>;
+    identifiers?: Array<BookIdentifierSchema>;
     /**
      * Subjects
      */
@@ -459,7 +459,7 @@ export type BookDetailsSchema = {
     /**
      * Identifiers
      */
-    identifiers: Array<IdentifierSchema>;
+    identifiers: Array<BookIdentifierSchema>;
     /**
      * Subjects
      */
@@ -477,6 +477,22 @@ export type BookDetailsSchema = {
      * Notes
      */
     notes: string;
+};
+
+/**
+ * BookIdentifierSchema
+ *
+ * A number or an address that identifies a book or a copy of it.
+ *
+ * :ivar scheme: Kind of the identifier.
+ * :ivar value: The identifier in any spelling its scheme accepts, which the resource shows normalized.
+ */
+export type BookIdentifierSchema = {
+    scheme: IdentifierScheme;
+    /**
+     * Value
+     */
+    value: string;
 };
 
 /**
@@ -738,7 +754,7 @@ export type BookUpdate = {
     /**
      * Identifiers
      */
-    identifiers?: Array<IdentifierSchema> | null;
+    identifiers?: Array<BookIdentifierSchema> | null;
     /**
      * Subjects
      */
@@ -1050,22 +1066,6 @@ export type HeadChoice = {
 };
 
 /**
- * IdentifierSchema
- *
- * A number or an address that identifies a book or a copy of it.
- *
- * :ivar scheme: Kind of the identifier.
- * :ivar value: The identifier in any spelling its scheme accepts, which the resource shows normalized.
- */
-export type IdentifierSchema = {
-    scheme: IdentifierScheme;
-    /**
-     * Value
-     */
-    value: string;
-};
-
-/**
  * IdentifierScheme
  *
  * Kind of number or address that identifies a book or one copy of it, each with its rule of writing.
@@ -1333,7 +1333,7 @@ export type MetadataSuggestionSchema = {
     /**
      * Identifiers
      */
-    identifiers: Array<IdentifierSchema>;
+    identifiers: Array<BookIdentifierSchema>;
     /**
      * Subjects
      */
@@ -3509,7 +3509,7 @@ export type StageRowSchema = {
      * Review Processor
      */
     review_processor: string | null;
-    step: StepPageSchema | null;
+    step: StepRowSchema | null;
     /**
      * Marked Bad
      */
@@ -3637,7 +3637,7 @@ export type StageSummarySchema = {
     /**
      * Stopped
      */
-    stopped: Array<StepPagesSchema>;
+    stopped: Array<StepTallySchema>;
 };
 
 /**
@@ -3705,54 +3705,6 @@ export type StepFlag = 'unsure' | 'unusual' | 'by-hand' | 'skipped';
 export type StepLayer = 'settings' | 'found' | 'hand' | 'type';
 
 /**
- * StepPageSchema
- *
- * One page of a book at one step of a stage: what the step read and made, and where its shape comes from.
- *
- * :ivar step_id: The step of the recipe.
- * :ivar state: Where the shape of the step on the page comes from: the default, found by the step, set by hand, or
- * skipped because the page is a leaf the program drew.
- * :ivar input_version: The version the step reads on the page, which the canvas of the step shows, or None when the
- * page has not come as far as the step or is not run.
- * :ivar version: The version the step made on the page, or None when the page was not run through the step.
- * :ivar flags: Why the page asks for a look at the step: the step is unsure of it, what it found departs from the
- * book, it is set by hand, or it is a leaf the program drew and was skipped. The strip of the open step
- * lists pages by these.
- */
-export type StepPageSchema = {
-    /**
-     * Step Id
-     */
-    step_id: string;
-    state: FigureState;
-    input_version: PageVersionSchema | null;
-    version: PageVersionSchema | null;
-    /**
-     * Flags
-     */
-    flags: Array<StepFlag>;
-};
-
-/**
- * StepPagesSchema
- *
- * How many pages of a stage a run stopped at one step.
- *
- * :ivar through_step_id: The last step the pages were run through.
- * :ivar pages: Pages with an image, not failed, that stopped at the step.
- */
-export type StepPagesSchema = {
-    /**
-     * Through Step Id
-     */
-    through_step_id: string;
-    /**
-     * Pages
-     */
-    pages: number;
-};
-
-/**
  * StepPreviewBody
  *
  * The steps of a form to preview on one page, up to one of them; the stage is in the address.
@@ -3774,6 +3726,35 @@ export type StepPreviewBody = {
      * Step Index
      */
     step_index: number;
+};
+
+/**
+ * StepRowSchema
+ *
+ * One page of a book at one step of a stage: what the step read and made, and where its shape comes from.
+ *
+ * :ivar step_id: The step of the recipe.
+ * :ivar state: Where the shape of the step on the page comes from: the default, found by the step, set by hand, or
+ * skipped because the page is a leaf the program drew.
+ * :ivar input_version: The version the step reads on the page, which the canvas of the step shows, or None when the
+ * page has not come as far as the step or is not run.
+ * :ivar version: The version the step made on the page, or None when the page was not run through the step.
+ * :ivar flags: Why the page asks for a look at the step: the step is unsure of it, what it found departs from the
+ * book, it is set by hand, or it is a leaf the program drew and was skipped. The strip of the open step
+ * lists pages by these.
+ */
+export type StepRowSchema = {
+    /**
+     * Step Id
+     */
+    step_id: string;
+    state: FigureState;
+    input_version: PageVersionSchema | null;
+    version: PageVersionSchema | null;
+    /**
+     * Flags
+     */
+    flags: Array<StepFlag>;
 };
 
 /**
@@ -3811,6 +3792,25 @@ export type StepSchema = {
      * Origin Step Id
      */
     origin_step_id?: string | null;
+};
+
+/**
+ * StepTallySchema
+ *
+ * How many pages of a stage a run stopped at one step.
+ *
+ * :ivar through_step_id: The last step the pages were run through.
+ * :ivar pages: Pages with an image, not failed, that stopped at the step.
+ */
+export type StepTallySchema = {
+    /**
+     * Through Step Id
+     */
+    through_step_id: string;
+    /**
+     * Pages
+     */
+    pages: number;
 };
 
 /**
@@ -6475,7 +6475,7 @@ export type ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData = {
          */
         page_id: string;
         /**
-         * Stage of the steps that read the edits
+         * Stage of the pipeline
          */
         stage: Stage;
     };
@@ -6534,7 +6534,7 @@ export type ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData = 
          */
         page_id: string;
         /**
-         * Stage of the steps the settings are for
+         * Stage of the pipeline
          */
         stage: Stage;
     };
