@@ -4,6 +4,7 @@ import validator from '@rjsf/validator-ajv8';
 import { PlusIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { FORM_WIDGETS } from '@/features/processing/BoundedNumberWidget';
+import { formString } from '@/features/processing/formStrings';
 import {
   chipsOf,
   choicesOf,
@@ -90,9 +91,11 @@ export function ValuesFieldTemplate(props: FieldTemplateProps): React.JSX.Elemen
   const path = props.fieldPathId.path;
   const name = path.length === 1 && typeof path[0] === 'string' ? path[0] : undefined;
   const note = props.schema.description;
+
   if (getUiOptions(props.uiSchema)[METHOD_NOTE] === true && typeof note === 'string') {
     return <MethodNote {...props} note={note} />;
   }
+
   // Only a field that is drawn and holds one value has values of its own: not the form itself, nor a hidden method name
   if (
     values === undefined ||
@@ -102,6 +105,7 @@ export function ValuesFieldTemplate(props: FieldTemplateProps): React.JSX.Elemen
   ) {
     return <DefaultFieldTemplate {...props} />;
   }
+
   return (
     <DefaultFieldTemplate {...props}>
       <div className="grid gap-2">
@@ -312,9 +316,11 @@ function ValueEditor({
   const [held, setHeld] = useState(value);
   const field = useMemo(() => {
     const property = fieldSchemaOf(schema, name);
+
     if (property === undefined) {
       return undefined;
     }
+
     const alone: RJSFSchema = {
       type: 'object',
       properties: { [name]: property },
@@ -329,9 +335,11 @@ function ValueEditor({
       },
     };
   }, [schema, name]);
+
   if (field === undefined) {
     return null;
   }
+
   return (
     <div data-testid="value-editor">
       <Form
@@ -339,6 +347,7 @@ function ValueEditor({
         uiSchema={field.uiSchema}
         validator={validator}
         widgets={FORM_WIDGETS}
+        translateString={formString}
         formData={{ [name]: held }}
         liveValidate
         showErrorList={false}
