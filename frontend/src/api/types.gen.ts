@@ -998,7 +998,7 @@ export type EditionForm = {
  *
  * A format a book is bound in.
  */
-export type EditionFormat = 'pdf' | 'epub';
+export type EditionFormat = 'pdf' | 'epub' | 'djvu';
 
 /**
  * EditionSchema
@@ -1009,7 +1009,9 @@ export type EditionFormat = 'pdf' | 'epub';
  * :ivar built_at: When the edition was bound.
  * :ivar size_bytes: Size of the file in bytes.
  * :ivar pages: The number of pages of the file.
- * :ivar current: Whether the edition shows every page as it is set now; false once a page was set again or left out.
+ * :ivar set_pages: The number of pages of the file bound from their setting, the others being empty, not set yet.
+ * :ivar current: Whether the edition shows every page as it is set now; false once a page was set, set again or left
+ * out.
  */
 export type EditionSchema = {
     format: EditionFormat;
@@ -1025,6 +1027,10 @@ export type EditionSchema = {
      * Pages
      */
     pages: number;
+    /**
+     * Set Pages
+     */
+    set_pages: number;
     /**
      * Current
      */
@@ -2753,7 +2759,7 @@ export type ProfileBody = {
  *
  * A profile as a file that is exchanged between books: the answer of an export, and a body of an import.
  *
- * :ivar version: Version of the format of the file, the second, whose steps have no condition.
+ * :ivar version: Version of the format of the file, the third, whose Text size step holds the type of the page.
  * :ivar steps: The steps in the order they run.
  */
 export type ProfileFileSchema = {
@@ -2770,7 +2776,7 @@ export type ProfileFileSchema = {
     /**
      * Version
      */
-    version: 2;
+    version: 3;
 };
 
 /**
@@ -2855,6 +2861,31 @@ export type ProfileFileV1 = {
      * Version
      */
     version: 1;
+};
+
+/**
+ * ProfileFileV2
+ *
+ * A profile file of the second version, which an import still reads: Margins may hold the type of the page.
+ *
+ * :ivar version: Version of the format of the file, the second.
+ * :ivar steps: The steps in the order they run.
+ */
+export type ProfileFileV2 = {
+    stage: Stage;
+    /**
+     * Name
+     */
+    name: string;
+    order?: OrderMode;
+    /**
+     * Steps
+     */
+    steps: Array<ProfileFileStep>;
+    /**
+     * Version
+     */
+    version: 2;
 };
 
 /**
@@ -7326,6 +7357,8 @@ export type ImportProfileApiV1BooksBookIdRecipeProfilesImportPostData = {
         version: 1;
     } & ProfileFileV1) | ({
         version: 2;
+    } & ProfileFileV2) | ({
+        version: 3;
     } & ProfileFileSchema);
     path: {
         /**

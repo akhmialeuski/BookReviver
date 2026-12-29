@@ -20,11 +20,13 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure
 from bookreviver.plugins.geometry.text_size import GLYPH_COUNT, GLYPH_HEIGHT, TEXT_SIZE_KEY, TextSize
+from bookreviver.plugins.geometry.text_size_book import sample_of
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings, StepInput
 from tests.harness.builders.domain import make_page, make_page_version
+from tests.harness.builders.geometry_books import sheet
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
@@ -78,6 +80,13 @@ REFERENCE_PX: int = BODY_BOX[3] - BODY_BOX[1]
 PLACING_PAGE: dict[str, int] = {NormalizeParam.PAGE_WIDTH: 900, NormalizeParam.PAGE_HEIGHT: 1200}
 # The height of the stems of one line, which as many dust specks under it must not outvote
 STEM_PX: int = 20
+# A dark border a scanner leaves round a sheet, the distance between the lines of the sheet and the target of the book
+BORDER_PX: int = 80
+BORDER_TONE: int = 30
+SHEET_LINE_HEIGHT_PX: float = 28.0
+BOOK_LINE_HEIGHT_PX: float = 30.0
+PITCH_TOLERANCE_PX: float = 0.5
+SCALE_TOLERANCE: float = 0.01
 
 
 def _letter() -> Mock:
@@ -553,3 +562,49 @@ class TestTextSize:
 
         assert VersionData.BODY_HEIGHT_PX not in result.data
         assert VersionData.NOTE_MIN_SCALE not in result.data
+
+
+class TestTextSizeInput:
+    """Tests for what TextSize.run takes from the steps before it."""
+
+    def test_a_page_an_earlier_step_left_unchanged_still_votes_on_the_type(self, tmp_path: Path) -> None:
+        """Verify the step records its own measure over the flag of a step before it that passed the page unchanged.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        """
+        facts: MetadataMap = {VersionData.SKIPPED: True, VersionData.CONTENT_FRAME: CLEAN_FRAME.to_data()}
+
+        measured = run_on(TextSize(), CLEAN_PAGE, tmp_path, {TypeParam.METHOD: TypeMethod.LINES}, facts=facts)
+
+        version = evolve(make_page_version(page_id=make_page().id), data=measured.data)
+        expect(measured.data[VersionData.SKIPPED] is False)
+        expect(sample_of(version) is not None)
+        assert_expectations()
+
+    def test_without_select_content_the_lines_are_measured_in_the_frame_the_search_finds(self, tmp_path: Path) -> None:
+        """Verify a page inside a dark scanner border is measured in its block, as Margins places it, and not across it.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        """
+        page = sheet(1)
+        bordered = Image.new('L', (page.width + 2 * BORDER_PX, page.height + 2 * BORDER_PX), BORDER_TONE)
+        bordered.paste(page, (BORDER_PX, BORDER_PX))
+        path = tmp_path / 'bordered.png'
+        bordered.save(path)
+        params: MetadataMap = {
+            TypeParam.METHOD: TypeMethod.LINES,
+            TypeParam.LINE_HEIGHT: BOOK_LINE_HEIGHT_PX,
+            TypeParam.BOOK_DPI: SCAN_DPI,
+        }
+
+        measured = run_on(TextSize(), path, tmp_path, params, facts={VersionData.DPI: SCAN_DPI})
+
+        expect(measured.data[VersionData.LINE_HEIGHT_PX] == pytest.approx(SHEET_LINE_HEIGHT_PX, abs=PITCH_TOLERANCE_PX))
+        expect(
+            measured.data[VersionData.TYPE_SCALE]
+            == pytest.approx(BOOK_LINE_HEIGHT_PX / SHEET_LINE_HEIGHT_PX, abs=SCALE_TOLERANCE)
+        )
+        expect(measured.review is None)
+        assert_expectations()

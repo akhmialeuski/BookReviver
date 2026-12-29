@@ -100,6 +100,8 @@ class ImagingSettings(BaseModel):
     :ivar jpeg_quality: JPEG quality from 1 to 100 of rendered pages, tiles, previews and thumbnails.
     :ivar parallel_scans: Largest number of scans an import cuts at the same time.
     :ivar djvulibre_timeout_s: Seconds one call of a DjVuLibre tool may run before the file is refused as damaged.
+    :ivar djvu_binding_timeout_s: Seconds one call of a tool that binds a book in DjVu may run before the binding
+                                  fails, which ``pdf2djvu`` needs for every page of a long book.
     """
 
     tile_size_px: PositiveInt = 512
@@ -108,6 +110,7 @@ class ImagingSettings(BaseModel):
     jpeg_quality: int = Field(default=90, ge=1, le=100)
     parallel_scans: PositiveInt = 4
     djvulibre_timeout_s: PositiveInt = 120
+    djvu_binding_timeout_s: PositiveInt = 3600
 
 
 def default_step_processes() -> int:

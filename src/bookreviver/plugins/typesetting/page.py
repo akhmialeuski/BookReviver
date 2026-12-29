@@ -1,13 +1,15 @@
 """Setting a page anew in type, line for line, from the text a step of Recognition read on it.
 
 ``typesetting.page`` reads the text the input version keeps, the lines of the page with their frames, and sets each
-line in its frame in the typeface the step chooses: justified when the printer justified it, else flush left or
+line in its frame in the typeface and the spelling the step chooses, as printed or modern, as ``spelled`` spells it:
+justified when the printer justified it, else flush left or
 centred, as ``PageSetter`` works out. The page keeps the size of its paper, so a book set this way keeps its pages,
 its lines, its line breaks and its page numbers, and the numbering of the paper book still names its pages.
 
 The body type is one size for the book. A page measures the size its lines fit, and the book takes the median of
-what its pages measured for the step whose ``type_size`` is 0, as ``TypesetBook`` works out. A page whose type differs
-from it by more than ``OWN_TYPE_SHARE``, such as a preface in larger type or notes in smaller, keeps its own size.
+what its pages measured for the step whose ``type_size`` is 0, as ``TypesetBook`` works out. Every page is set in it,
+and a block of lines in a type far from it, such as notes in smaller type or a preface in larger, keeps its own size,
+as ``PageSetter`` sets it.
 
 What the page prints apart from its lines is cut from the page and shown where it was, as ``leftover_regions`` finds
 it: pictures, ornaments and rules, and any word the text lacks, which so stays on the set page as printed.
@@ -44,6 +46,7 @@ from bookreviver.plugins.typesetting.faces import DEFAULT_TYPEFACE, FACES, Typef
 from bookreviver.plugins.typesetting.lines import PageSetter
 from bookreviver.plugins.typesetting.page_book import TYPE_SIZE, TypesetBook
 from bookreviver.plugins.typesetting.pictures import cut, leftover_regions
+from bookreviver.plugins.typesetting.spelling import DEFAULT_SPELLING, Spelling, spelled
 from bookreviver.plugins.typesetting.typst_page import PDF_FORMAT, PNG_FORMAT, TypstPage
 from bookreviver.ports.processing import FULL_SCALE, StepOutput, StepResult
 
@@ -61,8 +64,6 @@ NO_TEXT: str = 'The page has no text to set. Run the Recognition stage on it fir
 # The size the book leaves to the median of its pages, and the largest size of the body type a step may be given
 BOOK_TYPE_SIZE: float = 0.0
 MAX_TYPE_SIZE: float = 72.0
-# A page keeps its own body type when it differs from the body type of the book by more than this share of it
-OWN_TYPE_SHARE: float = 0.08
 # The body type of a page without a line of a few words in a book that has not measured one either, in points
 FALLBACK_BODY_SIZE: float = 10.0
 # The resolution of a page that records none, which only sets the size of its paper
@@ -78,6 +79,7 @@ class TypesetParams(Params):
 
     :ivar typeface: The typeface the lines are set in.
     :ivar type_size: Size of the body type in points, or 0 for the size the lines of the book fit.
+    :ivar spelling: The spelling the text is set in.
     :ivar pictures: Whether the set page shows what the page prints apart from its lines, as it is printed.
     """
 
@@ -92,7 +94,13 @@ class TypesetParams(Params):
         le=MAX_TYPE_SIZE,
         allow_inf_nan=False,
         title='Body type, pt',
-        description='Zero takes the size the lines of the book fit. Pages in a type of their own keep it.',
+        description='Zero takes the size the lines of the book fit. Notes and headings far from it keep their own.',
+    )
+    spelling: Annotated[Spelling, labelled(Spelling)] = Field(
+        default=DEFAULT_SPELLING,
+        title='Spelling',
+        description='Modern Russian sets the text as the reform of 1918 spells it, without the letters it took out of '
+        'the alphabet and without the hard sign that ends a word.',
     )
     pictures: bool = Field(
         default=True,
@@ -108,7 +116,7 @@ class TypesetPage(ModelProcessor):
     book_step = TypesetBook(KEY)
     spec = ProcessorSpec(
         key=KEY,
-        version='1',
+        version='2',
         title='Set the page',
         summary='Sets the text read on the page anew in type, line for line',
         stage=Stage.TYPESETTING,
@@ -149,8 +157,6 @@ class TypesetPage(ModelProcessor):
         """
         if given <= BOOK_TYPE_SIZE:
             return measured or FALLBACK_BODY_SIZE
-        if measured is not None and abs(measured - given) > OWN_TYPE_SHARE * given:
-            return measured
         return given
 
 
@@ -161,7 +167,7 @@ class PageTypesetting:
     :ivar params: The parameters of the step.
     :ivar image: The samples of the page, gray or in colour.
     :ivar gray: The page in gray samples.
-    :ivar lines: The lines of the text, their frames in the pixels of the image read.
+    :ivar lines: The lines of the text as read, their frames in the pixels of the image read.
     :ivar dpi: Pixels of the image read in an inch of the paper.
     :ivar typst: The typesetter of the page.
     """
@@ -216,7 +222,11 @@ class PageTypesetting:
         )
 
     def _set(self) -> tuple[PageSetting, SetLines, float | None]:
-        """Set the lines of the page in the typeface of the step and cut out its pictures.
+        """Set the lines of the page in the typeface and the spelling of the step and cut out its pictures.
+
+        The size of each line is worked out from the text as printed, which filled the frames of the lines on the
+        page, so the body type of the book is the same in either spelling, and the line takes its text in the spelling
+        of the step once it is set.
 
         :returns: The setting of the page, its lines as set and the body type the page measured.
         :rtype: tuple[PageSetting, SetLines, float | None]
@@ -231,6 +241,7 @@ class PageTypesetting:
         measured = setter.body_size()
         body = TypesetPage.body(measured, self.params.type_size)
         set_lines = setter.set(body)
+        texts = [line.text for line in spelled(self.lines, self.params.spelling)]
         height, width = self.gray.shape[:2]
         setting = PageSetting(
             width_px=width,
@@ -239,7 +250,7 @@ class PageTypesetting:
             family=face.family,
             font_file=face.file,
             body_size=body,
-            lines=set_lines.lines,
+            lines=tuple(evolve(line, text=text) for line, text in zip(set_lines.lines, texts, strict=True)),
             pictures=tuple(self._pictures()),
         )
         return setting, set_lines, measured

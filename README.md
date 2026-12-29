@@ -12,22 +12,22 @@ The application is a JSON API with a React frontend. `docs/openapi.json` describ
   the uv documentation.
 - [Node](https://nodejs.org/) 22.18 or newer, in an even-numbered release line (22, 24, 26 and so on), builds the
   interface. Install it before the first start, and again after the frontend changes.
-- DjVuLibre reads DjVu books. Install it before the first start, or at the latest before the first DjVu upload, with
-  `sudo scripts/install-system-deps.sh`.
+- DjVuLibre reads DjVu books, and pdf2djvu binds a book set in type as a DjVu edition. Install both before the first
+  start, or at the latest before the first DjVu upload or DjVu edition, with `sudo scripts/install-system-deps.sh`.
 - An SMTP server sends real confirmation and password reset mail. It is optional, and without it the mail is written to
   the server log. Set `BOOKREVIVER_MAIL__*` in `.env`, see [Mail](#mail).
 - Google and Facebook keys switch on the sign-in buttons of the two providers. They are optional, until other people
   use the server. Set `BOOKREVIVER_AUTH__GOOGLE__*` and `BOOKREVIVER_AUTH__FACEBOOK__*` in `.env`, see
   [Sign-in with Google and Facebook](#sign-in-with-google-and-facebook).
 
-Everything except DjVuLibre comes from the package managers of the project. DjVuLibre is a system package, so no Python
-or Node command can bring it.
+Everything except DjVuLibre and pdf2djvu comes from the package managers of the project. Both are system packages, so
+no Python or Node command can bring them.
 
 ## First start, step by step
 
 Run these once on a new machine, in this order, from the root of the repository.
 
-1. **System packages.** Install DjVuLibre before you start the server, because the server looks for it once and keeps that answer until it restarts.
+1. **System packages.** Install DjVuLibre and pdf2djvu before you start the server, because the server looks for them once and keeps that answer until it restarts.
 
    ```bash
    sudo scripts/install-system-deps.sh
@@ -264,9 +264,12 @@ file with a message naming the package. The other kinds of source do not need th
 The script of the first start runs the single package command of the distribution, which can also be typed by hand:
 
 ```bash
-sudo zypper install djvulibre                                   # openSUSE
-sudo apt-get install --no-install-recommends djvulibre-bin      # Debian and Ubuntu, in a Docker image too
+sudo zypper install djvulibre pdf2djvu                                   # openSUSE
+sudo apt-get install --no-install-recommends djvulibre-bin pdf2djvu      # Debian and Ubuntu, in a Docker image too
 ```
+
+Binding a book as a DjVu edition needs `pdf2djvu` beside `djvused`. Without it the server logs a warning at the start
+and refuses a DjVu edition with a message that names the missing tools, while PDF and EPUB editions are bound as usual.
 
 When a DjVu upload fails with "Reading DjVu files is not set up on this server", the packages are missing on the
 machine that runs the server. Install them and start the server again. Installing them while the server runs is not
