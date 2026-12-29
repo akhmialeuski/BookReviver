@@ -28,6 +28,8 @@ uv run pre-commit run --all-files        # the gate: ruff, ty, mypy, pyrefly, im
 bash tools/crap-gate.sh                  # pytest with coverage, CRAP per function, changed-line coverage, before a PR
 uv run --no-project tools/crap_gate.py size $(git ls-files 'src/*.py') --baseline size-baseline.json --update-baseline
                                          # record a function or file that shrank, then commit size-baseline.json
+bash tools/build-orusd.sh [directory]    # build orusd.traineddata with the training tools of Tesseract, to release
+                                         # and pin in plugins/recognition/trained.py, as the header of the script says
 npm --prefix frontend ci                 # frontend dependencies, Node 22.18 or newer (even-numbered releases only)
 npm --prefix frontend run dev            # frontend on http://127.0.0.1:5173, proxies /api to the backend
 npm --prefix frontend run build          # frontend/dist, which the backend serves at / when the directory exists

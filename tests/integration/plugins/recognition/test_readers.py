@@ -60,8 +60,9 @@ SCAN_ON_BINDING: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
 # The size of the reference page, whose type is small enough that Tesseract reads it enlarged
 PAGE_WIDTH: int = 634
 PAGE_HEIGHT: int = 1000
-# Words of the reference page in the spelling before 1918, which the trained data of that spelling reads
-PRE_REFORM_WORDS: tuple[str, ...] = ('крупчатникъ', 'дѣлу')
+# Words of the reference page in the spelling before 1918. The first two are read by the shapes of their letters
+# alone, and the last two, whose yat is worn, only with the dictionary of the trained data.
+PRE_REFORM_WORDS: tuple[str, ...] = ('крупчатникъ', 'дѣлу', 'вопросѣ', 'грѣха')
 # What the answering models write for every block
 ANSWER: str = 'Поздно явился, голубчикъ'
 KEY: str = 'a key of a test'

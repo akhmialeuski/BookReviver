@@ -11,6 +11,9 @@
 # prints its digest, which src/bookreviver/plugins/recognition/trained.py pins. The digest pinned there was built with
 # Tesseract 5.3.4, and another release of the tools may compile the same dictionary into other bytes.
 #
+# To move the pin, attach the file to a new release models-orusd-<n> together with NOTICE and the licences of orus, rus
+# and ru_petr1708, then set PRE_REFORM_RELEASE and the digest in trained.py.
+#
 #     bash tools/build-orusd.sh [directory]
 set -euo pipefail
 
