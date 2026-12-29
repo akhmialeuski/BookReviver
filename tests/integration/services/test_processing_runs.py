@@ -460,9 +460,11 @@ class TestRunStage:
         :type expected: Rendition
         """
         actor, book_id, page = await prepared_page(fx_kit, image_policy=policy)
+
         with watched_writes(fx_kit.writer) as write:
             await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         version = await head_of(fx_kit, book_id, page, Stage.GEOMETRY)
+
         expect(write.call_args_list == [call(ANY, ANY, full=expected, color_mode=ColorMode.GRAY)])
         expect(version.renditions is not None and version.renditions.full is expected)
         assert_expectations()
