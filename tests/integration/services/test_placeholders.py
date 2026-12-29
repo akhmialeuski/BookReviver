@@ -1117,6 +1117,7 @@ class TestPrepareImages:
 
         [version] = await _stored_versions(book_id, overview.page, databases=fx_open_book.databases)
         directory = book_directory(fx_storage_root, book_id) / BookKeys.version_directory(version)
+
         expect(version.state is VersionState.READY)
         expect(version.renditions == Renditions(ready=True, full=Rendition.FULL_PNG))
         expect(_white_leaf_facts(directory / Rendition.FULL_PNG) == ('1', (64, 48), True, 1))

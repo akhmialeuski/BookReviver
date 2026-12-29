@@ -218,9 +218,11 @@ class TestSplit:
         actor, book_id, [first] = await seed_spreads(fx_cv_kit)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+
         # The run names the page, which a run of the whole book would leave out as fresh
         with watched_writes(fx_cv_kit.writer) as write:
             await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
+
         expect(not write.called)
         expect(len(await book_of(book_id, databases=fx_cv_kit.databases)) == 2)
         assert_expectations()
