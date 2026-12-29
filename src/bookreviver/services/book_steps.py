@@ -7,6 +7,8 @@ the book and one after it that sizes the page by the type, so the book is settle
 the steps stand in the recipes (``settling_order``).
 """
 
+from graphlib import CycleError, TopologicalSorter
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from bookreviver.domain.errors import ConflictError, NotFoundError
@@ -140,13 +142,14 @@ class BookSteps:
         :rtype: list[str]
         :raises ConflictError: If two recipes put two of the processors in opposite orders.
         """
-        pending = [list(keys) for keys in sequences if keys]
-        order: list[str] = []
-        while pending:
-            later = {key for keys in pending for key in keys[1:]}
-            ready = next((keys[0] for keys in pending if keys[0] not in later), None)
-            if ready is None:
-                raise ConflictError(OPPOSITE_ORDERS.format(keys=sorted({keys[0] for keys in pending})))
-            order.append(ready)
-            pending = [rest for keys in pending if (rest := [key for key in keys if key != ready])]
-        return order
+        sorter: TopologicalSorter[str] = TopologicalSorter()
+        for keys in sequences:
+            for key in keys:
+                sorter.add(key)
+            for before, after in pairwise(keys):
+                sorter.add(after, before)
+
+        try:
+            return list(sorter.static_order())
+        except CycleError as error:
+            raise ConflictError(OPPOSITE_ORDERS.format(keys=sorted(set(error.args[1])))) from error

@@ -46,10 +46,9 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
-from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.geometry.block_fit import ORDINARY_REACH
-from bookreviver.plugins.geometry.crop import CropParams, FrameSearch, cut_edges_of
+from bookreviver.plugins.geometry.crop import frame_of_input
 from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
 from bookreviver.plugins.kit.base import ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import (
@@ -57,7 +56,6 @@ from bookreviver.plugins.kit.cv_image import (
     NO_IMAGE,
     WHITE,
     color_mode_of,
-    content_frame_of,
     image_data,
     paper_colour,
     read_samples,
@@ -83,8 +81,6 @@ HALF: float = 2.0
 # The bounds of the sizes in pixels, wide enough for a scan of a large page at a high resolution
 MAX_PAGE_PX: int = 20_000
 MAX_MARGIN_MM: float = 50.0
-# The targets of the type, which the step held before Text size took them over
-LEGACY_TYPE_PARAMS: frozenset[TypeParam] = frozenset(TypeParam) - {TypeParam.METHOD}
 NO_ROOM: str = 'The margins leave no room for text on the page: they take {margins} of {page} pixels.'
 TOO_SMALL: str = 'A page of {page} pixels is too small: give at least {smallest} pixels, or 0 to size it by the book.'
 
@@ -218,23 +214,6 @@ class NormalizeParams(Params):
         title='Fill',
         description='What fills the page round the box: the colour of the paper, or white',
     )
-
-    @model_validator(mode='before')
-    @classmethod
-    def drop_legacy_type(cls, raw: object) -> object:
-        """Leave out the targets of the type that the step held before Text size took them over.
-
-        The migration of the books moves them out of the recipes, the profiles and the layers of the pages, but the
-        history of a page keeps the layers as they were, so undoing a change of an earlier release gives them back.
-
-        :param raw: The parameters as a recipe or a form gives them.
-        :type raw: object
-        :returns: The parameters without the targets of the type, or the value as it came when it is not a mapping.
-        :rtype: object
-        """
-        if isinstance(raw, dict):
-            return {name: value for name, value in raw.items() if name not in LEGACY_TYPE_PARAMS}
-        return raw
 
     @model_validator(mode='after')
     def check_page_size(self) -> Self:
@@ -721,15 +700,6 @@ class Normalize(ModelProcessor):
         if edit is not None and isinstance(edit.geometry, ContentBox):
             return Content(rect=edit.geometry.scaled(scale), confidence=MANUAL_CONFIDENCE, edited=True)
 
-        facts = step_input.input_data
-        if (frame := content_frame_of(facts, scale)) is not None:
-            confidence = facts.get(VersionData.CONFIDENCE)
-            return Content(
-                rect=frame.scaled(scale),
-                confidence=float(confidence) if isinstance(confidence, int | float) else MANUAL_CONFIDENCE,
-                from_input=True,
-            )
-
-        if (found := FrameSearch(image, CropParams(), cut_edges_of(facts)).find()) is None:
+        if (found := frame_of_input(step_input.input_data, image, scale)) is None:
             return None
-        return Content(rect=found.rect, confidence=found.confidence)
+        return Content(rect=found.rect, confidence=found.confidence, from_input=found.recorded)
