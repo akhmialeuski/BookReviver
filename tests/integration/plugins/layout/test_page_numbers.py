@@ -2,11 +2,14 @@
 
 The pages are the body of the reference page above a number at the foot, drawn in the font Pillow ships so the test
 needs no font of the system. On one page an ornament band stands right under the number, and the classical method
-finds the two as one block, as it did with the number «62» of a book of the 1920s.
+finds the two as one block, as it did with the number «62» of a book of the 1920s. On another the number stands
+between two dashes, as in «— 61 —». The classical method reads no trained data, so only the English model the numbers
+are read with is needed.
 """
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
@@ -17,11 +20,11 @@ from bookreviver.domain.step_settings import LayoutParam
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import Layout
-from bookreviver.plugins.layout.page_numbers import NumberPlace, PageNumbers
+from bookreviver.plugins.layout.page_numbers import MIN_INK_SHARE, NumberPlace, PageNumbers
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
-from tests.harness.models import MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
+from tests.harness.models import ENGLISH_MISSING, ENGLISH_MODEL, MODELS_DIR
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -41,13 +44,19 @@ BAND_TOP: int = 812
 DIAMOND: int = 10
 DIAMONDS: range = range(60, 600, 24)
 RULE: tuple[int, int, int, int] = (50, 838, 590, 842)
+# A dash on each side of the number: its length, its thickness and its gap to the ink of the number
+DASH_LENGTH: int = 14
+DASH_THICKNESS: int = 2
+DASH_GAP: int = 6
+# A pixel darker than the middle of the paper and the ink is ink
+INK_LEVEL: int = (PAPER + INK) // 2
 CLASSICAL = {'method': LayoutMethod.CLASSICAL}
 SETTINGS: ProcessorSettings = ProcessorSettings(models_dir=MODELS_DIR)
 # The pages are right pages, and a preview is half the page
 SIDE: PageSide = PageSide.RIGHT
 PREVIEW: float = 0.5
 
-pytestmark = pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+pytestmark = pytest.mark.skipif(not ENGLISH_MODEL.is_file(), reason=ENGLISH_MISSING)
 
 
 def number_start(number: str, *, outer: bool) -> float:
@@ -64,8 +73,27 @@ def number_start(number: str, *, outer: bool) -> float:
     return OUTER_EDGE - length if outer else (PAGE_SIZE[0] - length) / 2
 
 
+def number_box(number: str, *, outer: bool) -> tuple[int, int, int, int]:
+    """Give where the ink of a number lies on the page, drawing it alone to find it.
+
+    :param number: The number the page prints.
+    :type number: str
+    :param outer: Whether the number ends at the outer edge of the body of a right page instead of the middle.
+    :type outer: bool
+    :returns: The left, top, right and bottom end of its ink.
+    :rtype: tuple[int, int, int, int]
+    """
+    alone = Image.new('L', PAGE_SIZE, 0)
+    ImageDraw.Draw(alone).text(
+        (number_start(number, outer=outer), NUMBER_TOP), number, fill=WHITE, font=ImageFont.load_default(size=FONT_SIZE)
+    )
+    ink = alone.getbbox()
+    assert ink is not None
+    return ink
+
+
 def number_ink(number: str, *, outer: bool) -> tuple[int, int]:
-    """Give where the ink of a number lies across the page, drawing it alone to find it.
+    """Give where the ink of a number lies across the page.
 
     :param number: The number the page prints.
     :type number: str
@@ -74,16 +102,27 @@ def number_ink(number: str, *, outer: bool) -> tuple[int, int]:
     :returns: The left and the right end of its ink.
     :rtype: tuple[int, int]
     """
-    alone = Image.new('L', PAGE_SIZE, 0)
-    ImageDraw.Draw(alone).text(
-        (number_start(number, outer=outer), NUMBER_TOP), number, fill=WHITE, font=ImageFont.load_default(size=FONT_SIZE)
-    )
-    ink = alone.getbbox()
-    assert ink is not None
-    return ink[0], ink[2]
+    left, _, right, _ = number_box(number, outer=outer)
+    return left, right
 
 
-def numbered_page(number: str, *, ornament: bool, outer: bool = False) -> Image.Image:
+def dashes(number: str) -> list[tuple[int, int, int, int]]:
+    """Give the dash on each side of a number in the middle of the foot, half way up its digits.
+
+    :param number: The number the page prints.
+    :type number: str
+    :returns: The left, top, right and bottom end of each dash.
+    :rtype: list[tuple[int, int, int, int]]
+    """
+    left, top, right, bottom = number_box(number, outer=False)
+    middle = (top + bottom) // 2
+    return [
+        (left - DASH_GAP - DASH_LENGTH, middle, left - DASH_GAP, middle + DASH_THICKNESS),
+        (right + DASH_GAP, middle, right + DASH_GAP + DASH_LENGTH, middle + DASH_THICKNESS),
+    ]
+
+
+def numbered_page(number: str, *, ornament: bool, outer: bool = False, dashed: bool = False) -> Image.Image:
     """Draw a page of the body of the reference page with its number in the middle of the foot.
 
     :param number: The number the page prints.
@@ -92,6 +131,8 @@ def numbered_page(number: str, *, ornament: bool, outer: bool = False) -> Image.
     :type ornament: bool
     :param outer: Whether the number ends at the outer edge of the body of a right page instead of the middle.
     :type outer: bool
+    :param dashed: Whether a dash stands on each side of the number.
+    :type dashed: bool
     :returns: The page.
     :rtype: Image.Image
     """
@@ -109,7 +150,32 @@ def numbered_page(number: str, *, ornament: bool, outer: bool = False) -> Image.
             middle = BAND_TOP + DIAMOND
             draw.polygon([(x, BAND_TOP), (x + DIAMOND, middle), (x, middle + DIAMOND), (x - DIAMOND, middle)], fill=INK)
         draw.rectangle(RULE, fill=INK)
+
+    if dashed:
+        for dash in dashes(number):
+            draw.rectangle(dash, fill=INK)
     return page
+
+
+def blank_blocks(page: Image.Image, blocks: list[Block]) -> list[Block]:
+    """Give the blocks of a page whose share of ink is below the least the step keeps a part of a block with.
+
+    :param page: The full page.
+    :type page: Image.Image
+    :param blocks: The blocks of the page, in its pixels.
+    :type blocks: list[Block]
+    :returns: The blocks of blank paper.
+    :rtype: list[Block]
+    """
+    ink = np.asarray(page) < INK_LEVEL
+    blank: list[Block] = []
+
+    for block in blocks:
+        left, top, right, bottom = block.rect.pixel_bounds(*page.size)
+        if ink[top:bottom, left:right].mean() < MIN_INK_SHARE:
+            blank.append(block)
+
+    return blank
 
 
 def run_layout(
@@ -217,13 +283,16 @@ class TestPageNumbers:
         after = run_layout(joined, tmp_path, [place], scale)
 
         assert BlockKind.PAGE_NUMBER not in [block.kind for block in blocks_of(before)]
+
         number = page_number(after)
         assert number.rect.top == pytest.approx(NUMBER_TOP, abs=8)
         assert number.rect.top + number.rect.height <= BAND_TOP + 2
         assert [read[PageNumbers.READ_KEY] for read in reads_of(after)] == ['62']
+
         band = [b for b in blocks_of(after) if b.rect.top < BAND_TOP + DIAMOND < b.rect.top + b.rect.height]
         assert band
         assert all(block.rect.top >= number.rect.top + number.rect.height for block in band)
+        assert blank_blocks(joined, blocks_of(after)) == []
 
     def test_a_number_alone_in_its_place_is_named_a_page_number(self, tmp_path: Path) -> None:
         """Rename the block of a number that stands apart in the place of the book.
@@ -253,10 +322,12 @@ class TestPageNumbers:
         after = run_layout(numbered_page('100', ornament=True, outer=outer), tmp_path, [place])
 
         assert [read[PageNumbers.READ_KEY] for read in reads_of(after)] == ['100']
+
         number = page_number(after).rect
         left, right = number_ink('100', outer=outer)
         assert number.left <= left + GLYPH_SLACK
         assert number.left + number.width >= right - GLYPH_SLACK
+
         others = [block for block in blocks_of(after) if block.kind is not BlockKind.PAGE_NUMBER]
         assert not [block for block in others if block.rect.intersects(number)]
 
@@ -294,12 +365,53 @@ class TestPageNumbers:
 
         assert numbers.read(Rect(left=96, top=38, width=200, height=28)) is None
 
-    def test_a_frame_wider_than_its_glyphs_or_off_the_page_reads_no_number(self) -> None:
-        """Refuse a read of a frame far wider than the number in it, and of a frame that misses the page."""
+    def test_a_frame_wider_than_its_number_reads_the_glyphs_in_it_and_one_off_the_page_reads_none(self) -> None:
+        """Read the number in a frame far wider than it, with the frame of its glyphs, and nothing off the page."""
         numbers = PageNumbers(numbered_page('62', ornament=False), [], SIDE, SETTINGS)
+        left, right = number_ink('62', outer=False)
 
-        assert numbers.read(Rect(left=200, top=NUMBER_TOP - 2, width=240, height=24)) is None
+        wide = numbers.read(Rect(left=200, top=NUMBER_TOP - 2, width=240, height=24))
+
+        assert wide is not None
+        assert wide.text == '62'
+        assert wide.rect.left == pytest.approx(left, abs=GLYPH_SLACK)
+        assert wide.rect.left + wide.rect.width == pytest.approx(right, abs=GLYPH_SLACK)
         assert numbers.read(Rect(left=-60, top=-60, width=20, height=20)) is None
+
+    def test_a_number_between_dashes_is_read_without_them(self, tmp_path: Path) -> None:
+        """Read the number of a page printed between dashes, and give the frame of its digits alone.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        left, right = number_ink('61', outer=False)
+
+        reads = reads_of(run_layout(numbered_page('61', ornament=False, dashed=True), tmp_path, []))
+
+        assert [read[PageNumbers.READ_KEY] for read in reads] == ['61']
+        rect = reads[0][PageNumbers.RECT_KEY]
+        assert isinstance(rect, dict)
+        assert Rect.from_data(rect).left == pytest.approx(left, abs=GLYPH_SLACK)
+        assert Rect.from_data(rect).left + Rect.from_data(rect).width == pytest.approx(right, abs=GLYPH_SLACK)
+
+    def test_a_number_between_dashes_in_its_place_is_named_with_its_dashes(self, tmp_path: Path) -> None:
+        """Rename the block of a number printed between dashes in the place of the book, whole and with no other block.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        place = place_of('61', tmp_path)
+        page = numbered_page('62', ornament=False, dashed=True)
+        first, last = dashes('62')
+
+        after = run_layout(page, tmp_path, [place])
+
+        number = page_number(after).rect
+        assert number.left <= first[0] + GLYPH_SLACK
+        assert number.left + number.width >= last[2] - GLYPH_SLACK
+        others = [block for block in blocks_of(after) if block.kind is not BlockKind.PAGE_NUMBER]
+        assert not [block for block in others if block.rect.intersects(number)]
+        assert blank_blocks(page, blocks_of(after)) == []
 
     def test_a_place_without_ink_or_off_the_page_leaves_the_blocks_as_they_were(self) -> None:
         """Leave the blocks as they were when the place of the book holds no ink, or lies off the page."""
