@@ -178,8 +178,10 @@ class _PageLines:
         # Recognition may reach a block that holds no word, whose text cannot be asked for
         if item.Empty(WORD_LEVEL):
             return
+
         if item.IsAtBeginningOf(BLOCK_LEVEL) or self._block < 0:
             self._block += 1
+
         if item.IsAtBeginningOf(LINE_LEVEL) or not self._lines or self._lines[-1].block != self._block:
             left, top, right, bottom = item.BoundingBox(LINE_LEVEL)
             box = Rect(left=left, top=top, width=right - left, height=bottom - top)
@@ -187,6 +189,7 @@ class _PageLines:
             row = item.RowAttributes()
             # The row height spans the ascenders and the descenders, whose depth Tesseract gives as a negative number
             self.x_heights.append(row[ROW_HEIGHT] - row[ASCENDERS] + row[DESCENDERS])
+
         if text := (item.GetUTF8Text(WORD_LEVEL) or '').strip():
             share = item.Confidence(WORD_LEVEL) / tess.FULL_CONFIDENCE
             confidence = min(max(share, NO_CONFIDENCE), FULL_CONFIDENCE)

@@ -56,6 +56,7 @@ describe('usePageReading', () => {
     fetchText.mockReset();
     fetchText.mockResolvedValue(new Response(JSON.stringify(FILE)));
     vi.stubGlobal('fetch', fetchText);
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);

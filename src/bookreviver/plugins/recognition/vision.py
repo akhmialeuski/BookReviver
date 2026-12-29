@@ -139,10 +139,12 @@ def _cropped(page: Image.Image, block: Sequence[SeenLine]) -> bytes:
     :rtype: bytes
     """
     padding = median(line.box.height for line in block) * BLOCK_PADDING_LINES
+
     left = max(0, round(min(line.box.left for line in block) - padding))
     top = max(0, round(min(line.box.top for line in block) - padding))
     right = min(page.width, round(max(line.box.left + line.box.width for line in block) + padding))
     bottom = min(page.height, round(max(line.box.top + line.box.height for line in block) + padding))
+
     buffer = io.BytesIO()
     page.crop((left, top, right, bottom)).save(buffer, format=BLOCK_FORMAT)
     return buffer.getvalue()
