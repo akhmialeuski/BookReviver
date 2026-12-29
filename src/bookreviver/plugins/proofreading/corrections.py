@@ -18,19 +18,25 @@ from PIL import Image
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, TextCorrections
-from bookreviver.domain.processors import ProcessorSpec, VersionOutput
+from bookreviver.domain.processors import OrderRule, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.text import PageText
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor, Params
-from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, source_size_data
-from bookreviver.plugins.proofreading.suggestion import NO_TEXT, TEXT_FILE
+from bookreviver.plugins.kit.blocks import TEXT_FILE
+from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
+from bookreviver.plugins.proofreading.cloud import CLOUD_KEY
+from bookreviver.plugins.proofreading.local import LOCAL_KEY
+from bookreviver.plugins.proofreading.suggestion import NO_TEXT
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
     from bookreviver.ports.processing import StepInput
 
 LINES_KEY: str = 'proofreading.lines'
+AFTER_SUGGESTIONS: str = (
+    'The corrections take the suggestions of the model, so the step cannot come before the one that asks it.'
+)
 
 
 class CorrectionParams(Params):
@@ -50,6 +56,10 @@ class LineCorrections(ModelProcessor):
         outputs=frozenset({VersionOutput.TEXT}),
         parameters=CorrectionParams.model_json_schema(),
         editor=EditorKind.PROOF,
+        requires_after=(
+            OrderRule(processor_key=CLOUD_KEY, reason=AFTER_SUGGESTIONS),
+            OrderRule(processor_key=LOCAL_KEY, reason=AFTER_SUGGESTIONS),
+        ),
     )
 
     @override
@@ -78,18 +88,24 @@ class LineCorrections(ModelProcessor):
         mode = color_mode_of(samples, step_input.input_data)
         data = image_data(samples, step_input.input_data, mode)
         data.update(source_size_data(samples, step_input.scale))
+
         data[VersionData.READ_LINES] = len(corrected.text.lines)
         data[VersionData.CHECKED_LINES] = corrected.text.checked
         data[VersionData.UNCHECKED_LINES] = corrected.text.waiting
         data[VersionData.STALE_CORRECTIONS] = corrected.stale
-        review = None
+
+        own = None
         if corrected.stale:
-            review = ReviewReason.STALE_CORRECTIONS
+            own = ReviewReason.STALE_CORRECTIONS
         elif corrected.text.waiting:
-            review = ReviewReason.UNCHECKED_LINES
-        # The judgement of the person is the last word on the text, so a doubt an earlier stage recorded is not carried
-        data.pop(VersionData.REVIEW, None)
-        if review is not None:
-            data[VersionData.REVIEW] = review.value
+            own = ReviewReason.UNCHECKED_LINES
+
+        # A person who checked the lines and left none waiting has the last word on the text, so a doubt an earlier
+        # stage recorded is not carried; a page no person has checked keeps it, as every step keeps an earlier reason
+        judged = own is None and isinstance(geometry, TextCorrections) and bool(geometry.corrections)
+        if judged:
+            data.pop(VersionData.REVIEW, None)
+        review = settle_review(data, own, {} if judged else step_input.input_data)
+
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
         return StepResult(outputs=[output])

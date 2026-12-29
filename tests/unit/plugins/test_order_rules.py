@@ -12,6 +12,7 @@ from delayed_assert import assert_expectations, expect
 from bookreviver.app.recipe_defaults import load_default_recipes
 from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.pages import RecipeKind
+from bookreviver.domain.processors import OrderRuleKind
 from bookreviver.domain.recipes import Step
 from bookreviver.domain.stages import Stage
 from bookreviver.services.recipe_order import RecipeOrder
@@ -26,6 +27,8 @@ DESPECKLE_KEY: str = 'cleanup.despeckle'
 BINARIZE_KEY: str = 'cleanup.binarize'
 THICKNESS_KEY: str = 'cleanup.thickness'
 TEXT_SIZE_KEY: str = 'geometry.text_size'
+CORRECTIONS_KEY: str = 'proofreading.lines'
+LOCAL_PROOF_KEY: str = 'proofreading.local'
 
 
 def spec_of(processors: EntryPointCatalog, key: str) -> ProcessorSpec:
@@ -127,6 +130,18 @@ class TestOrderRules:
             for key in (MARGINS_KEY, DESPECKLE_KEY, THICKNESS_KEY)
         }
         assert required == {MARGINS_KEY: [CROP_KEY], DESPECKLE_KEY: [BINARIZE_KEY], THICKNESS_KEY: [BINARIZE_KEY]}
+
+    def test_the_corrections_must_follow_the_model_that_suggests(self, fx_processors: EntryPointCatalog) -> None:
+        """Verify a model step put after the corrections is a required place broken, since the reader never sees it.
+
+        :param fx_processors: The catalogue of the built-in processors.
+        :type fx_processors: EntryPointCatalog
+        """
+        steps = [Step(processor_key=CORRECTIONS_KEY), Step(processor_key=LOCAL_PROOF_KEY)]
+
+        issues = RecipeOrder(fx_processors).issues(steps)
+
+        assert [(issue.kind, issue.other_key) for issue in issues] == [(OrderRuleKind.REQUIRED, LOCAL_PROOF_KEY)]
 
     def test_every_kind_finishes_geometry_on_the_common_sheet(self) -> None:
         """Guard the last active step of all shipped recipes, including empty pages."""

@@ -1,0 +1,47 @@
+"""The block of lines a step sends to a model, and the file a step writes the text of a page into.
+
+Recognition sends a model each block of a page to read, and Proofreading the lines it asks about. Both cut the frame
+round the lines out of the page with the same white round it, in the same format, so the two stages show a model the
+same picture of a line.
+"""
+
+import io
+from statistics import median
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from PIL import Image
+
+    from bookreviver.domain.geometry import Rect
+
+# The file of its working directory a step writes the text into
+TEXT_FILE: str = 'text.json'
+# The white kept round the lines of a block, in heights of its median line, so the model sees the whole of each line
+BLOCK_PADDING_LINES: float = 0.5
+# The format a block is sent to a model in, without loss
+BLOCK_FORMAT: str = 'PNG'
+BLOCK_MEDIA_TYPE: str = 'image/png'
+
+
+def cropped_block(page: Image.Image, boxes: Sequence[Rect]) -> bytes:
+    """Cut the frame round some lines out of the page, with some white round it.
+
+    :param page: The page.
+    :type page: Image.Image
+    :param boxes: The frames of the lines, in the pixels of the page.
+    :type boxes: Sequence[Rect]
+    :returns: The part of the page as a PNG image.
+    :rtype: bytes
+    """
+    padding = median(box.height for box in boxes) * BLOCK_PADDING_LINES
+
+    left = max(0, round(min(box.left for box in boxes) - padding))
+    top = max(0, round(min(box.top for box in boxes) - padding))
+    right = min(page.width, round(max(box.left + box.width for box in boxes) + padding))
+    bottom = min(page.height, round(max(box.top + box.height for box in boxes) + padding))
+
+    buffer = io.BytesIO()
+    page.crop((left, top, right, bottom)).save(buffer, format=BLOCK_FORMAT)
+    return buffer.getvalue()

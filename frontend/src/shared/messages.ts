@@ -1941,6 +1941,8 @@ export const MESSAGES = {
     proof: {
       loading: 'Reading the lines…',
       failed: 'The lines of this page could not be read.',
+      noText:
+        'This page has no text to check yet. Run the Recognition stage on it, then this stage.',
       empty: 'No text was read on this page.',
       allChecked:
         'No line of this page waits. Pick a line on the page or in the list to change it.',

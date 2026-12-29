@@ -460,12 +460,14 @@ export function readTextCorrections(geometry: Geometry | null): TextCorrectionsS
   if (!Array.isArray(stored)) {
     return null;
   }
+
   const corrections: LineCorrectionShape[] = [];
   for (const entry of stored) {
     const record = recordOf(entry);
     const line = numberOf(record?.line);
     const read = record?.read;
     const text = record?.text;
+
     if (
       line === null ||
       !Number.isInteger(line) ||
@@ -476,8 +478,10 @@ export function readTextCorrections(geometry: Geometry | null): TextCorrectionsS
     ) {
       return null;
     }
+
     corrections.push({ line, read, text });
   }
+
   return { corrections };
 }
 

@@ -22,9 +22,11 @@ export function ProofCanvas({
 }: CanvasProps<TextCorrectionsShape>): React.JSX.Element | null {
   const { version, text } = useInputText(context.bookId, context.made);
   const [stored, select] = useSelectedLine(selectionKeyOf(context));
+
   if (version === undefined || text.data === undefined) {
     return null;
   }
+
   const proof = proofTextOf(text.data, shape);
   return (
     <LineHighlight
