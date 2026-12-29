@@ -81,9 +81,11 @@ class TestRunSpans:
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         page_spans = fx_span_file.spans(SpanName.RUN_PAGE)
         step_spans = fx_span_file.spans(SpanName.STEP)
+
         expect(sorted(span.attributes[SpanAttribute.PAGE] for span in page_spans) == sorted(str(p.id) for p in pages))
         expect(all(span.attributes[SpanAttribute.STAGE] == Stage.GEOMETRY for span in page_spans))
         expect(all(span.attributes[SpanAttribute.RUN_OUTCOME] == RunOutcome.DONE for span in page_spans))
+
         expect(len(step_spans) == len(pages))
         expect(all(span.attributes[SpanAttribute.STEP_TYPE] == FAKE_KEY for span in step_spans))
         expect(all(span.attributes[SpanAttribute.STEP_SCALE] == VersionScale.FULL for span in step_spans))
@@ -104,11 +106,14 @@ class TestRunSpans:
         """
         actor, book_id, pages = await seeded_pages(fx_kit)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
         named = StageRun(stage=Stage.GEOMETRY, page_ids=tuple(page.id for page in pages))
         await run_stage(fx_kit, actor, book_id, named)
+
         # The spans of the first run end before the second run starts, so the file holds them first
         outcomes = [span.attributes[SpanAttribute.STEP_OUTCOME] for span in fx_span_file.spans(SpanName.STEP)]
         first, second = outcomes[: len(ORDER_KEYS)], outcomes[len(ORDER_KEYS) :]
+
         expect(first == [StepOutcome.RAN] * len(ORDER_KEYS))
         expect(second == [StepOutcome.CACHED] * len(ORDER_KEYS))
         expect(fx_kit.fake.runs == len(ORDER_KEYS))
@@ -133,8 +138,10 @@ class TestRunSpans:
         await fx_kit.databases.open(book_id).change(
             lambda repos, _book_record: repos.recipes.update(evolve(recipe, steps=(refused,)))
         )
+
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         outcomes = [span.attributes.get(SpanAttribute.STEP_OUTCOME) for span in fx_span_file.spans(SpanName.STEP)]
+
         expect(outcomes == [StepOutcome.FAILED] * len(ORDER_KEYS))
         expect(fx_kit.fake.runs == 0)
         assert_expectations()

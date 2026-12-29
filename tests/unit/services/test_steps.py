@@ -62,11 +62,14 @@ class Rig:
         self.writer: Mock = create_autospec(RenditionWriter, spec_set=True, instance=True)
         self.writer.write.return_value = RenditionInfo(width_px=WIDTH_PX, height_px=HEIGHT_PX, full=Rendition.FULL_JPEG)
         self.tiler: Mock = create_autospec(Tiler, spec_set=True, instance=True)
+
         self.assets: Mock = create_autospec(AssetStore, spec_set=True, instance=True)
         self.assets.writable.side_effect = _local
         self.assets.readable.side_effect = _local
+
         self.book: Mock = create_autospec(Book, instance=True)
         self.book.assets = self.assets
+
         self.runner = StepRunner(
             executor=create_autospec(StepExecutor, spec_set=True, instance=True),
             renditions=self.writer,
@@ -93,6 +96,7 @@ class TestStoreOfAFullRun:
         rig.writer.write.assert_awaited_once_with(
             OUTPUT_IMAGE, Path(directory), full=Rendition.FULL_JPEG, color_mode=ColorMode.GRAY
         )
+
         expect(
             rig.tiler.tile.await_args_list
             == [
@@ -102,6 +106,7 @@ class TestStoreOfAFullRun:
                 )
             ]
         )
+
         expect((ready.state, ready.tiles_ready) == (VersionState.READY, True))
         expect(ready.renditions == Renditions(ready=True, full=Rendition.FULL_JPEG))
         assert_expectations()

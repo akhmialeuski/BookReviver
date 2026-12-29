@@ -98,6 +98,7 @@ class TestLoopLagProbe:
         ticks = TickTracer()
         probe = LoopLagProbe(tracer=ticks.tracer, interval_seconds=INTERVAL_SECONDS)
         asleep = ticks.next_tick()
+
         async with anyio.create_task_group() as group:
             group.start_soon(probe.run)
             await asleep.wait()
@@ -105,10 +106,12 @@ class TestLoopLagProbe:
             block_the_loop(BLOCKED_SECONDS)
             await resumed.wait()
             group.cancel_scope.cancel()
+
         lags = ticks.lags()
         expect(bool(lags), 'No tick was recorded.')
         expect(max(lags, default=0.0) >= LATE_TICK_MS, f'The lags were {lags}.')
         expect(all(lag >= 0.0 for lag in lags))
+
         expect(
             all(start == call(SpanName.LOOP_LAG, parent=SpanParent.NONE) for start in ticks.tracer.start.call_args_list)
         )

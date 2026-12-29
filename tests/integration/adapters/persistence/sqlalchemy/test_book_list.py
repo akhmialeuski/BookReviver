@@ -101,6 +101,7 @@ async def _statements_of_list(stores: BookOpener, owner_id: AccountId, window: i
     request = SliceRequest(limit=window)
     entries = await catalogue.read(lambda repos: repos.library.list_for_owner(owner_id, request))
     opened = [Book(entry.directory) for entry in entries.items]
+
     working = WorkingBooks()
     counter = StatementCounter()
     event.listen(Engine, STATEMENT_EVENT, counter)
@@ -108,6 +109,7 @@ async def _statements_of_list(stores: BookOpener, owner_id: AccountId, window: i
         books = [await working.glance(book, stages.overview) for book in opened]
     finally:
         event.remove(Engine, STATEMENT_EVENT, counter)
+
     assert len(books) == window
     assert all(book.progress is not None for book in books)
     return counter.count

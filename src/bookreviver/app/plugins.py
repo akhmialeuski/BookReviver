@@ -72,6 +72,7 @@ class EntryPointCatalog(ProcessorCatalog):
                     exc_info=True,
                 )
                 continue
+
             processor = processor_class()
             if not isinstance(processor, Processor):
                 err_msg = f'The entry point {entry_point.name} registers {processor_class}, which is no processor.'
@@ -79,10 +80,12 @@ class EntryPointCatalog(ProcessorCatalog):
             if processor.spec.key != entry_point.name:
                 err_msg = f'The entry point {entry_point.name} registers the processor {processor.spec.key}.'
                 raise ValueError(err_msg)
+
             if processor.spec.pool in pools:
                 if settings is not None:
                     processor.configure(settings)
                 loaded.append(processor)
+
         super().__init__(loaded)
 
 
