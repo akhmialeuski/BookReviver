@@ -80,8 +80,10 @@ export function MarginsCanvas({
   const layout = layoutOf(mapping, shape);
   const outerRect = margins === null ? null : outerOf(shape, margins);
   const outer = outerRect === null ? null : screenBox(mapping, outerRect);
-  const sheetRect = sheetOf(result, shape);
+
+  const sheetRect = margins === null ? null : sheetOf(result, shape, margins);
   const sheet = sheetRect === null ? null : screenBox(mapping, sheetRect);
+
   const sides =
     outerRect === null || !sidesEditable
       ? []

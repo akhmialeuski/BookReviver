@@ -339,20 +339,24 @@ describe('StepList', () => {
       expect(handlers.setOrderMode).toHaveBeenCalledWith('free');
     });
 
+    // The save bar names the missing step of a changed draft in the usual order, so the list leaves it to the bar there
     it.each([
-      { mode: 'free', shown: 1 },
-      { mode: 'usual', shown: 0 },
+      { mode: 'free', dirty: false, testId: 'recipe-step-missing-free', shown: 1 },
+      { mode: 'free', dirty: true, testId: 'recipe-step-missing-free', shown: 1 },
+      { mode: 'usual', dirty: false, testId: 'recipe-step-missing', shown: 1 },
+      { mode: 'usual', dirty: true, testId: 'recipe-step-missing', shown: 0 },
     ] as const)(
-      'warns of a step every recipe keeps that the draft goes without, in the $mode order',
-      ({ mode, shown }) => {
+      'warns of a step every recipe keeps that the draft goes without, in the $mode order, changed: $dirty',
+      ({ mode, dirty, testId, shown }) => {
         const reason =
           'Margins sets the page of the book, so every Geometry recipe keeps it switched on.';
         render(STEPS, undefined, {
           orderMode: mode,
+          dirty,
           missing: [{ processor_key: 'geometry.normalize', reason }],
         });
 
-        const warnings = container.querySelectorAll('[data-testid="recipe-step-missing-free"]');
+        const warnings = container.querySelectorAll(`[data-testid="${testId}"]`);
         expect(warnings).toHaveLength(shown);
         expect([...warnings].map((warning) => warning.textContent)).toEqual(
           shown === 0 ? [] : [expect.stringContaining(reason)],

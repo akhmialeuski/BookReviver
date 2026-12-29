@@ -167,6 +167,8 @@ class StageRun:
                 keeps both, which is the usual run, or takes one of them away from every page it goes over first.
     :ivar confirm_overwrite: Whether the user confirmed that a mode that takes work away does so on the pages it
                              affects, which a request for such a run refuses without.
+    :ivar follows_sheet: Whether the run passes the leaves drawn again on the sheet of the book through the stage,
+                         which draws no leaf again, so a leaf that cannot be drawn ends the queue.
     """
 
     stage: Stage
@@ -175,6 +177,7 @@ class StageRun:
     through_step_id: StepId | None = None
     mode: RunMode = RunMode.KEEP
     confirm_overwrite: bool = False
+    follows_sheet: bool = False
 
 
 @frozen(kw_only=True)

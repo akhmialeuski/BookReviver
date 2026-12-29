@@ -14,6 +14,8 @@ from bookreviver.domain.pages import BlankFill, ContentType, PageKind, RecipeKin
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.pages.blank import BlankPage
+from bookreviver.services.run_follow_ups import RunFollowUps
 from tests.harness.builders.domain import PAGES_BLANK, open_for
 from tests.harness.builders.geometry_books import SHEET_SIZE_PX, TEXT_SIZE, seed_kinds_book, sheet
 from tests.harness.builders.page_services import make_page_service
@@ -22,11 +24,14 @@ from tests.harness.builders.spreads import head_of, run_stage
 from tests.harness.images.samples import PAPER
 
 if TYPE_CHECKING:
+    from bookreviver.core.book import Book
     from bookreviver.domain.ids import BookId
+    from bookreviver.domain.jobs import Job
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
     from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion
+    from bookreviver.ports.processing import StepInput, StepResult
     from tests.harness.builders.processing import ProcessingKit
 
 pytestmark = pytest.mark.anyio
@@ -303,6 +308,110 @@ class TestLeavesFollowTheSheet:
         expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(record.state is StageState.FRESH)
         expect([job.owner for job in runs] == [actor.account_id] * 2)
+        assert_expectations()
+
+    async def test_a_leaf_whose_drawing_was_cancelled_reaches_the_sheet_with_the_next_run(
+        self, fx_cv_kit: ProcessingKit, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify a leaf of the sheet left waiting by a cancelled drawing is drawn and passed by the next run.
+
+        :param fx_cv_kit: Real OpenCV services.
+        :type fx_cv_kit: ProcessingKit
+        :param monkeypatch: Cancels the drawing the first run queues.
+        :type monkeypatch: pytest.MonkeyPatch
+        """
+        kit = fx_cv_kit
+        scans = [(PageKind.TEXT, sheet(FIRST)), (PageKind.BLANK, Image.new('L', SHEET_SIZE_PX, PAPER))]
+        actor, book_id, (text, blank) = await seed_kinds_book(kit, pages=scans, params={})
+
+        await make_page_service((kit.events, kit.board)).set_blank_fill(
+            open_for(actor, book_id), [blank.id], BlankFill.WHITE
+        )
+        await kit.work_queue()
+
+        redraw = RunFollowUps._redraw_leaves
+
+        async def redraw_then_cancel(follow_ups: RunFollowUps, book: Book, run: Job) -> None:
+            """Queue the drawing of the leaves as the run does, then cancel it while it waits.
+
+            :param follow_ups: The jobs that follow from a run.
+            :type follow_ups: RunFollowUps
+            :param book: The open book.
+            :type book: Book
+            :param run: The run that ended.
+            :type run: Job
+            """
+            await redraw(follow_ups, book, run)
+            for job in kit.board.jobs(book_id, active=True):
+                if job.kind is JobKind.PREPARE_PAGES and job.state is JobState.QUEUED:
+                    await kit.board.cancel(job.id)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(RunFollowUps, '_redraw_leaves', redraw_then_cancel)
+            await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        stuck = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+
+        await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        placed = await head_of(kit, book_id, text, Stage.GEOMETRY)
+        leaf = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+        passed = await head_of(kit, book_id, blank, Stage.GEOMETRY)
+        sheet_of_book = (placed.data[VersionData.WIDTH_PX], placed.data[VersionData.HEIGHT_PX])
+
+        expect((stuck.data[VersionData.WIDTH_PX], stuck.data[VersionData.HEIGHT_PX]) != sheet_of_book)
+        expect((leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) == sheet_of_book)
+        expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
+        expect((await geometry_record(kit, book_id, blank)).state is StageState.FRESH)
+        assert_expectations()
+
+    async def test_a_leaf_that_cannot_be_drawn_ends_the_queue_after_one_attempt_for_each_run(
+        self, fx_cv_kit: ProcessingKit, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify a run tries to draw a leaf of the sheet once and puts no run behind the run of the leaves.
+
+        :param fx_cv_kit: Real OpenCV services.
+        :type fx_cv_kit: ProcessingKit
+        :param monkeypatch: Makes every leaf of the sheet fail to be drawn.
+        :type monkeypatch: pytest.MonkeyPatch
+        """
+        kit = fx_cv_kit
+        scans = [(PageKind.TEXT, sheet(FIRST)), (PageKind.BLANK, Image.new('L', SHEET_SIZE_PX, PAPER))]
+        actor, book_id, (_, blank) = await seed_kinds_book(kit, pages=scans, params={})
+
+        await make_page_service((kit.events, kit.board)).set_blank_fill(
+            open_for(actor, book_id), [blank.id], BlankFill.WHITE
+        )
+        await kit.work_queue()
+        drawn = await head_of(kit, book_id, blank, Stage.PAGE_ORDER)
+
+        draw = BlankPage.run
+
+        def refuse_another_size(processor: BlankPage, step_input: StepInput) -> StepResult:
+            """Draw the leaf of the size the book had before the run, and fail on any other.
+
+            :param processor: The processor of blank leaves.
+            :type processor: BlankPage
+            :param step_input: The step, whose parameters give the size of the leaf.
+            :type step_input: StepInput
+            :returns: The leaf.
+            :rtype: StepResult
+            :raises OSError: If the leaf is of another size.
+            """
+            if step_input.params.get(VersionData.WIDTH_PX) != drawn.data[VersionData.WIDTH_PX]:
+                raise OSError(step_input.workdir)
+            return draw(processor, step_input)
+
+        monkeypatch.setattr(BlankPage, 'run', refuse_another_size)
+        before = len(kit.board.put_jobs)
+        for _ in range(2):
+            await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        # Each run draws the leaf once and passes the leaves once, and the run of the leaves draws none again
+        put = kit.board.put_jobs[before:]
+        runs = [job.asked(StageRun) for job in put if job.kind is JobKind.RUN_STAGE]
+        expect(sum(job.kind is JobKind.PREPARE_PAGES for job in put) == 2)
+        expect([run.follows_sheet for run in runs] == [False, True, False, True])
+        expect(await head_of(kit, book_id, blank, Stage.PAGE_ORDER) == drawn)
         assert_expectations()
 
     async def test_a_leaf_chosen_while_the_run_waits_comes_out_of_it_on_the_sheet(
