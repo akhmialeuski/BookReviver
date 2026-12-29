@@ -116,6 +116,7 @@ class TestRegister:
         """
         response = await fx_visitor.register(EMAIL)
         account = AccountRead.model_validate(response.json())
+
         expect(response.status_code == HTTPStatus.CREATED)
         expect(account.email == EMAIL)
         expect(account.is_verified is False)
@@ -133,10 +134,12 @@ class TestRegister:
         await fx_visitor.sign_up(EMAIL)
         fx_mail.clear()
         response = await fx_visitor.register(EMAIL, NEW_PASSWORD)
+
         expect(response.status_code == HTTPStatus.CREATED)
         expect(response.json().keys() == AccountRead.model_json_schema()['properties'].keys())
         expect(AccountRead.model_validate(response.json()).is_verified is False)
         expect([message.subject for message in fx_mail.sent] == [AccountMail.ALREADY_REGISTERED.subject])
+
         expect((await fx_visitor.login(EMAIL, NEW_PASSWORD)).status_code == HTTPStatus.BAD_REQUEST)
         expect((await fx_visitor.login(EMAIL)).status_code == HTTPStatus.NO_CONTENT)
         assert_expectations()
@@ -337,9 +340,11 @@ class TestPasswordReset:
         """
         await fx_visitor.sign_up(EMAIL)
         await fx_visitor.client.post(LOGOUT_PATH)
+
         forgot = await fx_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: EMAIL})
         token = fx_mail.token(AccountMail.RESET.subject)
         reset = await fx_visitor.client.post(RESET_PATH, json={TOKEN_PARAMETER: token, PASSWORD_FIELD: NEW_PASSWORD})
+
         expect(forgot.status_code == HTTPStatus.ACCEPTED)
         expect(reset.status_code == HTTPStatus.OK)
         expect((await fx_visitor.login(EMAIL)).status_code == HTTPStatus.BAD_REQUEST)
@@ -581,8 +586,10 @@ class TestHashingOffTheLoop:
         """
         await fx_visitor.sign_up(EMAIL)
         await fx_visitor.client.post(LOGOUT_PATH)
+
         fx_hash_calls.clear()
         response = await fx_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: EMAIL})
+
         expect(response.status_code == HTTPStatus.ACCEPTED)
         expect([message.subject for message in fx_mail.sent][-1:] == [AccountMail.RESET.subject])
         expect(fx_hash_calls.steps == [HashStep.HASH])
@@ -605,8 +612,10 @@ class TestHashingOffTheLoop:
         await fx_visitor.client.post(LOGOUT_PATH)
         await fx_visitor.client.post(FORGOT_PATH, json={EMAIL_FIELD: EMAIL})
         token = fx_mail.token(AccountMail.RESET.subject)
+
         fx_hash_calls.clear()
         response = await fx_visitor.client.post(RESET_PATH, json={TOKEN_PARAMETER: token, PASSWORD_FIELD: NEW_PASSWORD})
+
         expect(response.status_code == HTTPStatus.OK)
         expect(fx_hash_calls.steps == [HashStep.VERIFY, HashStep.HASH])
         expect(threading.get_ident() not in fx_hash_calls.threads)

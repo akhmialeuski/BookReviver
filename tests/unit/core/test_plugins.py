@@ -13,6 +13,10 @@ from bookreviver.plugins.split.split_none import SplitNone
 from tests.harness.fakes.processors import FakeContentProbe, FakeProcessor
 
 
+class SecondFake(FakeProcessor):
+    """A processor of another class under the key of FakeProcessor, as a second package could register it."""
+
+
 class TestOfRole:
     """Tests for ProcessorCatalog.of_role."""
 
@@ -64,3 +68,8 @@ class TestCatalogue:
         """Verify the catalogue refuses a second processor under a key it holds, which a recipe could not tell apart."""
         with pytest.raises(ValueError, match=re.escape(FakeProcessor.spec.key)):
             ProcessorCatalog([FakeProcessor(), FakeProcessor()])
+
+    def test_the_refusal_names_the_classes_of_both_processors(self) -> None:
+        """Verify the error of a taken key names both classes, so the user finds the two packages that register it."""
+        with pytest.raises(ValueError, match=re.escape(f'{FakeProcessor} and {SecondFake}')):
+            ProcessorCatalog([FakeProcessor(), SecondFake()])

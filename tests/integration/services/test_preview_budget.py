@@ -52,15 +52,18 @@ class TestPreviewBudget:
         page, _ = await fx_traced_cv_kit.seed_scan_page(book_id)
         scan = turned(text_page(PAGE_WIDTH_PX, PAGE_HEIGHT_PX), SKEW_DEGREES)
         await fx_traced_cv_kit.seed_base_version(book_id, page, image=png_bytes(scan))
+
         preview = StepPreview(
             page_id=page.id, stage=Stage.GEOMETRY, steps=(Step(processor_key=DESKEW_KEY),), step_index=0
         )
         job = await fx_traced_cv_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+
         # The application opens this span around the entry point of every job in app.jobs.job_runner, which the runner
         # of the kit does not do, so it is opened here with the same name and attributes
         job_attributes = {SpanAttribute.JOB_KIND: JobKind.PREVIEW_STEP, SpanAttribute.JOB_ID: str(job.id)}
         with fx_span_file.tracer.span(SpanName.JOB, job_attributes, parent=SpanParent.NONE):
             await fx_traced_cv_kit.work_queue()
+
         [job_span] = fx_span_file.spans(SpanName.JOB)
         [step_span] = [
             span
@@ -69,6 +72,7 @@ class TestPreviewBudget:
             and span.attributes[SpanAttribute.STEP_SCALE] == VersionScale.PREVIEW
         ]
         [ready] = [event for event in fx_traced_cv_kit.events.published if isinstance(event, PageVersionReady)]
+
         expect(step_span.attributes[SpanAttribute.STEP_OUTCOME] == StepOutcome.RAN)
         # The limit is the one the report of a run checks, so the test and the report cannot drift apart
         duration_ms = job_span.duration_ms
