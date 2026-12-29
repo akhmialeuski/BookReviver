@@ -10,7 +10,8 @@ cannot be imported is a broken installation and stops the application from start
 cannot be imported, because something it needs is not installed on this machine, is left out with a warning, so the
 application offers the processors that can run there. A processor of a pool this process does not serve is left out
 too. A key registered under a name that is not the key of its processor is an error, since a recipe would address it by
-one name and the version records the other.
+one name and the version records the other. Two processors of one key, which two packages can register, are an error
+that names the classes of both, since a recipe could not tell them apart.
 """
 
 import logging
