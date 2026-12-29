@@ -104,7 +104,7 @@ test('the library applies, copies, exports and imports the profiles of a book', 
       name: string;
       steps: Record<string, unknown>[];
     };
-    expect([content.version, content.stage, content.name]).toEqual([2, 'geometry', PROFILE_NAME]);
+    expect([content.version, content.stage, content.name]).toEqual([3, 'geometry', PROFILE_NAME]);
     expect(content.steps).toHaveLength(BUILT_IN_STEPS);
     expect(content.steps.every((step) => !('step_id' in step))).toBe(true);
   });
