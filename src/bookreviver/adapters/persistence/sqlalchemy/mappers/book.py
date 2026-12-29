@@ -119,7 +119,7 @@ def editions_to_json(editions: Sequence[Edition]) -> list[dict[str, object]]:
 
     :param editions: The editions.
     :type editions: Sequence[Edition]
-    :returns: One object per edition, its moment in ISO 8601 and its versions as strings.
+    :returns: One object per edition, its moment in ISO 8601 and its versions as strings, null for an empty page.
     :rtype: list[dict[str, object]]
     """
     return [
@@ -128,7 +128,7 @@ def editions_to_json(editions: Sequence[Edition]) -> list[dict[str, object]]:
             EditionKey.FORMAT: edition.format.value,
             EditionKey.BUILT_AT: edition.built_at.isoformat(),
             EditionKey.SIZE_BYTES: edition.size_bytes,
-            EditionKey.VERSIONS: [str(version) for version in edition.versions],
+            EditionKey.VERSIONS: [None if version is None else str(version) for version in edition.versions],
             EditionKey.DIGEST: edition.digest,
         }
         for edition in editions
@@ -149,7 +149,9 @@ def editions_from_json(stored: Sequence[Mapping[str, Any]]) -> tuple[Edition, ..
             format=EditionFormat(item[EditionKey.FORMAT]),
             built_at=datetime.fromisoformat(item[EditionKey.BUILT_AT]),
             size_bytes=item[EditionKey.SIZE_BYTES],
-            versions=tuple(PageVersionId(version) for version in item[EditionKey.VERSIONS]),
+            versions=tuple(
+                None if version is None else PageVersionId(version) for version in item[EditionKey.VERSIONS]
+            ),
             digest=item[EditionKey.DIGEST],
         )
         for item in stored

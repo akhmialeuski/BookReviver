@@ -1,4 +1,4 @@
-"""Tests for the files an edition binds each page from, a blank leaf taking the paper of a page beside it."""
+"""Tests for the files an edition binds each page from, an empty page taking the paper of a page beside it."""
 
 from pathlib import Path
 from uuid import uuid4
@@ -19,15 +19,15 @@ SECOND: Path = Path('/book/second')
 class TestSetPages:
     """Tests for SetPages.bound."""
 
-    def test_a_leaf_takes_the_setting_of_the_set_page_before_it_or_after_it(self) -> None:
-        """Bind a leaf that opens the book on the paper of the page after it, and a later one on the page before it."""
-        versions = tuple(
+    def test_an_empty_page_takes_the_setting_of_the_set_page_before_it_or_after_it(self) -> None:
+        """Bind an empty page that opens the book on the paper of the page after it, a later one on the page before it."""
+        first, second = (
             evolve(make_page_version(page_id=PageId(uuid4())), renditions=Renditions(full=Rendition.FULL_PNG))
-            for _ in range(4)
+            for _ in range(2)
         )
-        pages = SetPages(versions=versions, leaves=frozenset({0, 2}))
+        pages = SetPages(versions=(None, first, None, second))
 
-        bound = pages.bound({versions[1].id: FIRST, versions[3].id: SECOND})
+        bound = pages.bound({first.id: FIRST, second.id: SECOND})
 
         assert bound == [
             BoundPage(setting=FIRST / Rendition.SETTING),

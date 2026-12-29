@@ -22,7 +22,7 @@ import pyvips
 from attrs import field, frozen
 from PIL import Image, ImageOps, TiffImagePlugin
 
-from bookreviver.adapters.imaging import DjvuLibreTools
+from bookreviver.adapters.imaging import DjvuBindingTools, DjvuLibreTools
 from bookreviver.domain.images import ColorMode
 
 if TYPE_CHECKING:
@@ -35,6 +35,11 @@ VIPS_CMYK_PROFILE: str = 'cmyk'
 VIPS_SRGB_PROFILE: str = 'srgb'
 # Tools that encode and assemble the DjVu samples, beside the tools the format reads them with
 DJVU_BUILD_TOOLS: tuple[str, ...] = ('c44', 'cjb2', 'djvm', 'djvmcvt', 'djvused')
+# Seconds a tool that binds a book in DjVu may run in a test
+DJVU_BINDING_TIMEOUT_S: int = 60
+requires_djvu_binding = pytest.mark.skipif(
+    DjvuBindingTools.locate(timeout_s=DJVU_BINDING_TIMEOUT_S) is None, reason='pdf2djvu or DjVuLibre is not installed'
+)
 requires_djvulibre = pytest.mark.skipif(
     DjvuLibreTools.locate() is None or any(shutil.which(tool) is None for tool in DJVU_BUILD_TOOLS),
     reason='DjVuLibre is not installed',

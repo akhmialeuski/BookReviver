@@ -1,6 +1,8 @@
 """Contract of the BookBinder port, run against its fake and the adapter of every format a book is bound in."""
 
 import json
+import re
+import subprocess
 import zipfile
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -9,7 +11,7 @@ import pytest
 from defusedxml.ElementTree import fromstring
 from PIL import Image
 
-from bookreviver.adapters.imaging import EpubBinder, PdfBinder
+from bookreviver.adapters.imaging import DjvuBinder, DjvuBindingTools, EpubBinder, PdfBinder
 from bookreviver.domain.books import BookDetails, Contributor, ContributorRole
 from bookreviver.domain.editions import EditionFormat
 from bookreviver.domain.geometry import Rect
@@ -17,6 +19,7 @@ from bookreviver.domain.typesetting import POINTS_PER_INCH, LineAlign, PageSetti
 from bookreviver.plugins.typesetting.faces import FONTS_DIR
 from bookreviver.ports.imaging import BoundPage
 from tests.harness.fakes.binding import IDENTIFIER_KEY, LANGUAGE_KEY, PAGES_KEY, TITLE_KEY, FakeBookBinder
+from tests.harness.images.documents import DJVU_BINDING_TIMEOUT_S, requires_djvu_binding
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,6 +47,8 @@ OPF: str = 'http://www.idpf.org/2007/opf'
 DUBLIN_CORE: str = 'http://purl.org/dc/elements/1.1/'
 # The tag of language of English, which the ISO 639-3 code ``eng`` of the description is written as
 LANGUAGE_TAG: str = 'en'
+# A field of the metadata of a DjVu document as ``djvused -e print-meta`` prints it, its name and its string
+DJVU_META_LINE: re.Pattern[str] = re.compile(r'^(\w+)\t"(.*)"$')
 
 
 def _pages(directory: Path) -> list[BoundPage]:
@@ -159,6 +164,69 @@ def _fake_language(target: Path) -> str:
     return str(json.loads(target.read_text(encoding='utf-8'))[LANGUAGE_KEY])
 
 
+def _djvused(target: Path, script: str) -> str:
+    """Run a script of ``djvused`` on a DjVu document in UTF-8.
+
+    :param target: The document.
+    :type target: Path
+    :param script: The commands.
+    :type script: str
+    :returns: What the script printed.
+    :rtype: str
+    """
+    return subprocess.run(['djvused', '-u', target, '-e', script], check=True, capture_output=True, text=True).stdout
+
+
+def _djvu_meta(target: Path) -> dict[str, str]:
+    """Read the metadata of a DjVu document.
+
+    :param target: The document.
+    :type target: Path
+    :returns: The value of every field by its name.
+    :rtype: dict[str, str]
+    """
+    return {
+        found[1]: found[2]
+        for line in _djvused(target, 'print-meta').splitlines()
+        if (found := DJVU_META_LINE.match(line))
+    }
+
+
+def _djvu_read(target: Path) -> tuple[str, list[str]]:
+    """Read the title of a DjVu document and the hidden text of each of its pages.
+
+    :param target: The document.
+    :type target: Path
+    :returns: The title and the text of every page, in order.
+    :rtype: tuple[str, list[str]]
+    """
+    pages = int(_djvused(target, 'n'))
+    texts = [_djvused(target, f'select {number}; print-pure-txt').strip() for number in range(1, pages + 1)]
+    return _djvu_meta(target).get('title', ''), texts
+
+
+def _djvu_language(target: Path) -> str:
+    """Read the language the metadata of a DjVu document names.
+
+    :param target: The document.
+    :type target: Path
+    :returns: The tag of the language.
+    :rtype: str
+    """
+    return _djvu_meta(target).get('language', '')
+
+
+def _djvu_binder() -> BookBinder:
+    """Build the DjVu binder with the tools of the machine.
+
+    :returns: The binder.
+    :rtype: BookBinder
+    """
+    tools = DjvuBindingTools.locate(timeout_s=DJVU_BINDING_TIMEOUT_S)
+    assert tools is not None
+    return DjvuBinder(tools=tools)
+
+
 class FormatAdapter(NamedTuple):
     """An adapter of the port and the means to read its file back.
 
@@ -175,11 +243,18 @@ class FormatAdapter(NamedTuple):
 FORMAT_ADAPTERS: dict[str, FormatAdapter] = {
     EditionFormat.PDF: FormatAdapter(PdfBinder, _pdf_read, _pdf_language),
     EditionFormat.EPUB: FormatAdapter(lambda: EpubBinder(fonts=FONTS_DIR), _epub_read, _epub_language),
+    EditionFormat.DJVU: FormatAdapter(_djvu_binder, _djvu_read, _djvu_language),
     'fake': FormatAdapter(FakeBookBinder, _fake_read, _fake_language),
 }
 
 
-@pytest.fixture(params=list(FORMAT_ADAPTERS), ids=str)
+@pytest.fixture(
+    params=[
+        pytest.param(name, marks=requires_djvu_binding) if name == EditionFormat.DJVU else name
+        for name in FORMAT_ADAPTERS
+    ],
+    ids=str,
+)
 def fx_format(request: pytest.FixtureRequest) -> FormatAdapter:
     """Return the fake and each adapter of the BookBinder port in turn.
 

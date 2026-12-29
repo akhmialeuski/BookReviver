@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 import pymupdf
 import pytest
+from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
@@ -17,6 +18,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.cv_image import read_samples
 from bookreviver.plugins.typesetting.faces import Typeface
 from bookreviver.plugins.typesetting.page import TypesetPage
+from bookreviver.plugins.typesetting.spelling import Spelling
 from bookreviver.ports.processing import StepInput
 
 if TYPE_CHECKING:
@@ -160,6 +162,24 @@ class TestTypesetPage:
         setting = PageSetting.from_data(json.loads(output.setting.read_text(encoding='utf-8')))
         assert setting.family == 'PT Serif'
         assert setting.body_size == round(size, 1)
+
+    def test_the_modern_spelling_is_set_and_bound(self, tmp_path: Path) -> None:
+        """Set the text in the modern spelling, in the setting and in the text of the PDF of the page.
+
+        :param tmp_path: Directory of the test.
+        :type tmp_path: Path
+        """
+        output = _run(tmp_path, spelling=Spelling.MODERN)
+
+        assert output.setting is not None
+        assert output.document is not None
+        setting = PageSetting.from_data(json.loads(output.setting.read_text(encoding='utf-8')))
+        with pymupdf.open(output.document) as document:
+            text = document[0].get_text()
+        expect(setting.lines[0].text.endswith(' лето от сотворения мира семь тысяч двести восьмое'))
+        expect(setting.lines[2].text == 'город.')
+        expect('лето от сотворения' in text)
+        assert_expectations()
 
     def test_a_page_without_text_is_refused(self, tmp_path: Path) -> None:
         """Refuse a page that keeps no text, which the Recognition stage has not read.
