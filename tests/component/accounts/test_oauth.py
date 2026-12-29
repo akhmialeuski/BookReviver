@@ -160,6 +160,7 @@ class TestGoogleSignIn:
         callback = await self._sign_in_with_google(fx_visitor.client)
         me = await fx_visitor.client.get(ME_PATH)
         account = AccountRead.model_validate(me.json())
+
         expect(callback.status_code == HTTPStatus.NO_CONTENT)
         expect(SESSION_COOKIE in callback.cookies)
         expect(account.email == EMAIL)

@@ -1,7 +1,7 @@
 """Tests for the runner of processors: running a step and storing its output as the files of a version."""
 
 from typing import TYPE_CHECKING
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 from attrs import evolve
@@ -90,6 +90,7 @@ class Rig:
         BookDatabase.register(lambda _dir_name: Mock(spec=BookDatabase))
         self.book = Book(directory_of(self.book_id))
         self.assets = self.book.assets
+
         self.tiler = vips_tiler()
         self.writer = vips_renditions()
         self.fake = FakeProcessor()
@@ -98,6 +99,7 @@ class Rig:
             renditions=self.writer,
             tiler=self.tiler,
         )
+
         self.scan = _ready_scan()
         page = make_page(scan=self.scan)
         self.version = make_base_versions().split_none(
@@ -174,11 +176,14 @@ class TestStore:
         tiler = fx_step_rig.tiler
         with patch.object(tiler, 'tile', autospec=True, side_effect=tiler.tile) as tile:
             ready = await fx_step_rig.make()
+
         directory = book_directory(fx_storage_root, fx_step_rig.book_id) / BookKeys.version_directory(ready)
+
         expect((directory / Rendition.FULL_JPEG).read_bytes() == IMAGE)
         expect(image_format(directory / Rendition.PREVIEW) == JPEG_FORMAT)
         expect((directory / Rendition.TILES / IIIF_INFO_FILE).is_file())
-        tile.assert_awaited_once_with(directory / Rendition.FULL_JPEG, ANY)
+        expect(tile.await_args_list == [call(directory / Rendition.FULL_JPEG, ANY)])
+
         expect((ready.state, ready.tiles_ready) == (VersionState.READY, True))
         expect(ready.renditions == Renditions(ready=True, full=Rendition.FULL_JPEG))
         assert_expectations()
@@ -244,6 +249,7 @@ class TestStore:
         ready = await fx_step_rig.make(tiles=False)
         directory = book_directory(fx_storage_root, fx_step_rig.book_id) / BookKeys.version_directory(ready)
         cut = await fx_step_rig.runner.cut_tiles(fx_step_rig.book, ready)
+
         expect((ready.tiles_ready, cut.tiles_ready) == (False, True))
         expect((directory / Rendition.TILES / IIIF_INFO_FILE).is_file())
         assert_expectations()

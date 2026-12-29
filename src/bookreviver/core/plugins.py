@@ -225,14 +225,16 @@ class ProcessorCatalog:
 
         :param processors: The processors, each with a key of its own.
         :type processors: Iterable[Processor]
-        :raises ValueError: If two processors have the same key.
+        :raises ValueError: If two processors have the same key, naming the classes of both.
         """
         self._processors: dict[str, Processor] = {}
         for processor in processors:
-            if processor.spec.key in self._processors:
-                err_msg = f'Two processors have the key {processor.spec.key}.'
+            key = processor.spec.key
+            if (held := self._processors.get(key)) is not None:
+                err_msg = f'Two processors have the key {key}: {type(held)} and {type(processor)}.'
                 raise ValueError(err_msg)
-            self._processors[processor.spec.key] = processor
+
+            self._processors[key] = processor
 
     def get(self, key: str) -> Processor:
         """Return the processor with this key.
