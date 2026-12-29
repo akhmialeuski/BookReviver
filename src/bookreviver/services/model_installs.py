@@ -99,11 +99,13 @@ class ModelInstalls:
         asked = job.asked(ModelInstall)
         control.plan(1)
         progress = _Progress(control)
+
         try:
             chooser = self._chooser(asked.processor_key)
             await anyio.to_thread.run_sync(chooser.install_model, asked.model, progress)
         except (ConflictError, NotFoundError, InvalidParametersError) as error:
             return JobEnd(state=JobState.FAILED, error=str(error))
+
         await control.task_done()
         return JobEnd(state=JobState.SUCCEEDED)
 

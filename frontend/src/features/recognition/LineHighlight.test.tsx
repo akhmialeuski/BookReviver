@@ -41,6 +41,7 @@ function sceneOf(clicks: ClickHandler[]): EditorScene {
     isDestroyed: () => false,
     viewport: { getContainerSize: () => ({ x: 800, y: 600 }), getRotation: () => 0 },
   };
+
   const image = {
     getContentSize: () => ({ x: 100, y: 120 }),
     imageToViewerElementCoordinates: (point: { x: number; y: number }) => ({
@@ -52,6 +53,7 @@ function sceneOf(clicks: ClickHandler[]): EditorScene {
       y: point.y / ZOOM,
     }),
   };
+
   return { viewer, image } as unknown as EditorScene;
 }
 

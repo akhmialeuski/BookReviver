@@ -233,8 +233,9 @@ const JOB_READS: readonly BookRead[] = [
 
 /** The reads that the end of a job of some kinds makes stale beside {@link JOB_READS}, by the kind of the job. */
 const READS_OF_ENDED_JOB: Partial<Record<JobKind, readonly BookRead[]>> = {
-  // An installed model is ready for every step that chooses it
+  // An installed model is ready for every step that chooses it, and a run downloads the trained data it lacks
   'install-model': [BookRead.Models],
+  'run-stage': [BookRead.Models],
 };
 
 /** Give the reads that an event of a job makes stale: the jobs while it goes, and what its end changed once it ends. */

@@ -1,7 +1,8 @@
 """Read the text of a page with a vision model of a cloud provider, through pydantic-ai.
 
-pydantic-ai asks Google, Anthropic and OpenAI through one interface, retries a request the provider throttles as the
-provider asks, and reports the tokens of a run, so the step holds no client of its own. The key of the provider comes
+pydantic-ai asks Google, Anthropic and OpenAI through one interface and reports the tokens of a run, so the step holds
+no client of its own. The client of each provider retries a request the provider throttles or fails, as many times as
+the step asks, since the client of Google makes one attempt unless it is told otherwise. The key of the provider comes
 from the settings of the application, and a step whose provider has none refuses with the setting to fill in.
 """
 
@@ -16,6 +17,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.settings import ModelSettings
 
 from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.processors import (
@@ -53,6 +55,9 @@ NO_KEY: str = (
 )
 NOT_INSTALLABLE: str = 'A model of a cloud provider runs at the provider and is not installed. Set its key instead.'
 REFUSED: str = 'The model {model} could not read the block: {error}'
+# How many times the client of the provider sends again a request the provider throttles or fails. Pages are read
+# several at a time and block by block, so a run over a book meets the rate limit, and a failed block costs the page
+PROVIDER_RETRIES: int = 4
 
 
 class CloudParams(VisionParams):
@@ -97,7 +102,11 @@ class CloudReading(VisionReader):
         :raises ConflictError: If the provider has no key in the settings, or refuses or fails the request.
         """
         choice = CloudParams.model_validate(params.model_dump()).model
-        agent = Agent(self._model(choice), instructions=TRANSCRIPTION_PROMPT)
+        agent = Agent(
+            self._model(choice),
+            instructions=TRANSCRIPTION_PROMPT,
+            model_settings=ModelSettings(max_retries=PROVIDER_RETRIES),
+        )
         try:
             result = agent.run_sync([BinaryContent(data=block, media_type=BLOCK_MEDIA_TYPE)])
         except (AgentRunError, UserError) as error:
@@ -149,6 +158,7 @@ class CloudReading(VisionReader):
         if not key:
             message = NO_KEY.format(model=choice.label, provider=choice.provider.label, setting=choice.provider.name)
             raise ConflictError(message)
+
         builders: dict[ModelProvider, Callable[[str, str], Model]] = {
             ModelProvider.GOOGLE: lambda name, api_key: GoogleModel(name, provider=GoogleProvider(api_key=api_key)),
             ModelProvider.ANTHROPIC: lambda name, api_key: AnthropicModel(
@@ -158,4 +168,5 @@ class CloudReading(VisionReader):
                 name, provider=OpenAIProvider(api_key=api_key)
             ),
         }
+
         return builders[choice.provider](choice.model_name, key)

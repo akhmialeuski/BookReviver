@@ -28,6 +28,18 @@ vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGet: sdk.versions,
 }));
 
+// The model choice stands in with the step it was first drawn for, which it keeps in its state as an install does
+vi.mock('@/features/processing/ModelChoice', async () => {
+  const { useState } = await import('react');
+
+  return {
+    ModelChoice: ({ step }: { step: StepDraft }) => {
+      const [drawnFor] = useState(step.id);
+      return <output data-testid="model-choice-of">{drawnFor}</output>;
+    },
+  };
+});
+
 /**
  * What a processing stage puts in the slots of its panel for the open step: the notes under the title of the step, the
  * form of its settings with the values pages have for each, the measurement of the book, and the carry-over of a shape set
@@ -181,6 +193,28 @@ describe('the slots of the open step', () => {
         />,
       );
     }
+
+    it('draws the models of each step of the recipe anew, so a step keeps nothing of the install of another', () => {
+      const reader = processor('recognition.reader', {
+        stage: 'recognition',
+        outputs: ['text'],
+        model_parameter: 'language',
+      });
+      const drawFor = (id: string) =>
+        render(
+          <StepSettings
+            processing={processing({ catalogue: [reader], change, reset })}
+            draft={draftOf(reader.key, { id, params: { language: 'old' } })}
+            processor={reader}
+            values={undefined}
+          />,
+        );
+
+      drawFor('step-1');
+      drawFor('step-2');
+
+      expect(text('model-choice-of')).toBe('step-2');
+    });
 
     it('puts the settings back to those of a new step when asked, as a change of the draft', () => {
       renderSettings('geometry.deskew', undefined, { max_angle: 20, min_confidence: 0.3 });

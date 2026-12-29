@@ -49,7 +49,6 @@ function LineButton({
         'block w-full rounded-sm px-1.5 py-0.5 text-left font-serif leading-relaxed hover:bg-muted',
         selected && 'bg-primary/10 ring-1 ring-primary hover:bg-primary/10',
       )}
-      aria-label={labels.line(index + 1)}
       aria-pressed={selected}
       data-testid="text-line"
       data-index={index}

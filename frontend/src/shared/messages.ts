@@ -1944,7 +1944,6 @@ export const MESSAGES = {
     empty: 'No text was read on this page.',
     counts: (lines: number, doubtful: number, likelyWrong: number) =>
       `${lines} ${pluralize(lines, 'line', 'lines')} · ${doubtful} doubtful · ${likelyWrong} likely wrong`,
-    line: (number: number) => `Line ${number}`,
     confidence: (percent: number) => `Confidence ${percent}%`,
     hint: 'Click a line to light it up on the page, or click a line on the page.',
   },
