@@ -74,7 +74,7 @@ export function StepsWindow({
             variant="outline"
             size="sm"
             title={MESSAGES.profiles.save.hint}
-            disabled={!processing.valid || steps.length === 0}
+            disabled={!processing.savable || steps.length === 0}
             data-testid="profile-save-open"
             onClick={() => setSaveOpen(true)}
           >

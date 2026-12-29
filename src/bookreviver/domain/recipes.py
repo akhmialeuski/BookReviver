@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 class OrderMode(LabeledStrEnum):
     """How strictly the order of the steps of a recipe is kept when the recipe is saved.
 
-    The usual order refuses a step that stands where it cannot work, and the free order lets it stand, with a warning.
-    A step that stands off its usual place is never refused, whatever the mode.
+    The usual order refuses a step that stands where it cannot work and steps without a switched-on step every recipe of
+    the stage keeps, and the free order saves both, with a warning. A step that stands off its usual place is never
+    refused, whatever the mode.
     """
 
     USUAL = 'usual', 'Usual order'
@@ -132,7 +133,8 @@ class RecipeDraft:
     """The steps of a recipe as a user gives them, with the order they are to be kept in.
 
     :ivar steps: The steps in the order they run, not yet checked against their processors.
-    :ivar order: Whether a step that stands where it cannot work is refused or only warned of.
+    :ivar order: Whether a step that stands where it cannot work, or the lack of a step every recipe keeps, is refused
+                 or only warned of.
     :ivar profile_id: The profile the steps come from, which a recipe made from the draft is linked to. A recipe that
                       is rewritten keeps the link it has, and a profile ignores it.
     """
@@ -310,8 +312,9 @@ class RecipeProfile:
     :ivar stage: Stage whose recipes the profile can be applied to.
     :ivar name: Name the user sees, such as ``Photographed book``.
     :ivar steps: The steps in the order they run, each a processor with its parameters.
-    :ivar order: Whether the steps were saved in the usual order, which refuses a step where it cannot work, or in the
-                 free order, which lets it stand with a warning. A recipe made from the profile starts in this mode.
+    :ivar order: Whether the steps were saved in the usual order, which refuses a step where it cannot work and steps
+                 without a step every recipe keeps, or in the free order, which saves both with a warning. A recipe
+                 made from the profile starts in this mode.
     :ivar created_at: When the profile was saved.
     :ivar updated_at: When the profile was last changed.
     """

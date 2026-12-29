@@ -1,4 +1,4 @@
-import { contentBoxOf, spanOf } from '@/features/editors/contentBox';
+import { contentBoxOf } from '@/features/editors/contentBox';
 import { INPUT_EDITOR } from '@/features/editors/inputEditor';
 import { MarginsCanvas } from '@/features/editors/MarginsCanvas';
 import { MarginsPanel } from '@/features/editors/MarginsPanel';
@@ -22,8 +22,9 @@ import {
 
 export const marginsEditor: EditorDefinition<ContentBoxShape> = {
   ...INPUT_EDITOR,
-  // The border and the page are wider than the picture when the margins are, so the canvas is fitted to hold them
-  reach: ({ result }) => spanOf(result?.marginBox ?? null, result?.sheetBox ?? null),
+  // The border and the page are wider than the picture when the margins are, so the canvas is fitted to hold them. The
+  // page the step made always holds its border, which is the reach of an older version that recorded no page
+  reach: ({ result }) => result?.sheetBox ?? result?.marginBox ?? null,
   fallback: ({ size, result }) => contentBoxOf(result, size),
   read: readContentBox,
   write: writeContentBox,

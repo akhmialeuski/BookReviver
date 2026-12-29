@@ -50,7 +50,7 @@ class RunFollowUps:
         self._starter.queue_collection(book)
         if done and job.stage is Stage.PAGE_SPLIT:
             self._pages.detect_new_pages(book)
-        if done and job.stage is Leaves.SHEET_STAGE:
+        if done and job.stage is Leaves.SHEET_STAGE and not job.asked(StageRun).follows_sheet:
             await self._redraw_leaves(book, job)
 
     async def _redraw_leaves(self, book: Book, job: Job) -> None:
@@ -59,8 +59,9 @@ class RunFollowUps:
         A leaf passes every step, so the result of the stage keeps the leaf it read until the stage passes the new one.
         Both jobs follow from the running one, and a job put next up goes right after the running job, ahead of the
         one put next up before it, so the run of the leaves is put first and the drawing of the leaves goes ahead of
-        it. The run of the leaves goes as far as the run did, finds every leaf of the sheet, so it redraws none, and has
-        the owner of the run, whose keys its steps send.
+        it. The run of the leaves goes as far as the run did, follows the sheet, so it draws no leaf again: a leaf whose
+        drawing fails waits for the next run of the stage instead of queueing runs without end. It has the owner of the
+        run, whose keys its steps send.
 
         :param book: The open book.
         :type book: Book
@@ -72,7 +73,9 @@ class RunFollowUps:
             return
 
         run = job.asked(StageRun)
-        leaves = StageRun(stage=run.stage, page_ids=redraw.pages, through_step_id=run.through_step_id)
+        leaves = StageRun(
+            stage=run.stage, page_ids=redraw.pages, through_step_id=run.through_step_id, follows_sheet=True
+        )
         await self._starter.enqueue(book, JobKind.RUN_STAGE, leaves, next_up=True, owner=job.owner)
         if redraw.pending:
             self._pages.prepare_next(book)

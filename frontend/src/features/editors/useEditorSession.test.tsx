@@ -1475,6 +1475,39 @@ describe('useEditorSession', () => {
       ],
     );
 
+    it('fits the canvas to the border of a version that recorded no page', async () => {
+      await render({ state: MARGINS_STATE, items: PLACED, focusStepId: 'id-geometry.normalize' });
+
+      expect(session?.reach?.rect).toEqual({ left: 70, top: 150, width: 380, height: 520 });
+    });
+
+    it('fits the canvas to the page the step made, which holds the border', async () => {
+      const sheet = { left: 70, top: 150, width: 380, height: 900 };
+      const withPage = joinRows(
+        [page('page')],
+        [
+          row('page', {
+            version: version('placed', {
+              processor: { key: 'geometry.normalize', version: '2' },
+              data: {
+                content_box: { left: 100, top: 200, width: 300, height: 400 },
+                margin_box: { left: 70, top: 150, width: 380, height: 520 },
+                sheet_box: sheet,
+                sheet_anchors: ['center', 'start'],
+                margin_pixels_per_mm: 4,
+                source_width_px: 1000,
+                source_height_px: 1500,
+              },
+            }),
+          }),
+        ],
+      );
+
+      await render({ state: MARGINS_STATE, items: withPage, focusStepId: 'id-geometry.normalize' });
+
+      expect(session?.reach?.rect).toEqual(sheet);
+    });
+
     it('starts the content box from the box the step found, and says it was found', async () => {
       await render({
         state: MARGINS_STATE,
