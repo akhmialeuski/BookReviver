@@ -16,8 +16,9 @@ export interface PreviewRequest {
   /** The index of the last step whose result is wanted. */
   stepIndex: number;
   /**
-   * The settings of that step which the value 0 leaves to the book, as its processor declares them, so the version of
-   * a preview records the value the book gave and not the 0 the ask names. Absent for a step that needs one page only.
+   * The settings of that step the ask may leave to the book, with the value 0 or an empty list, as its processor
+   * declares them, so the version of a preview records what the book gave and not the empty value the ask names.
+   * Absent for a step that needs one page only.
    */
   bookFields?: readonly string[];
 }
@@ -91,12 +92,15 @@ export function answersPreview(version: PageVersionSchema, request: PreviewReque
   ) {
     return false;
   }
+
   // A leaf the program drew passes every step as it was, so its version holds no parameters
   if (version.data.skipped_by_condition === true) {
     return true;
   }
+
   const asked = last.params ?? {};
   const byTheBook = new Set(request.bookFields ?? []);
+
   return Object.entries(asked).every(
     ([name, value]) =>
       (byTheBook.has(name) && leftToTheBook(value)) ||

@@ -234,6 +234,7 @@ class Pagination:
         for page, section, number in self._numbered():
             if not page.included:
                 continue
+
             if page.manual_label is not None:
                 printed[page.id] = page.manual_label
             elif (
@@ -242,6 +243,7 @@ class Pagination:
                 and section.display is NumberDisplay.PRINTED
             ):
                 printed[page.id] = section.label(number)
+
         return printed
 
     def labeling(self) -> BookLabeling:
