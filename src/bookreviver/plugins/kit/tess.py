@@ -166,6 +166,17 @@ def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTe
     return PyTessBaseAPI(path=str(directory), lang=language)
 
 
+def layout_engine() -> PyTessBaseAPI:
+    """Create an engine for the page layout analysis alone, which reads no trained data and recognises nothing.
+
+    :returns: Tesseract context manager, which takes only a page and an analysis of its layout.
+    :rtype: PyTessBaseAPI
+    """
+    engine = PyTessBaseAPI(init=False)
+    engine.InitForAnalysePage()
+    return engine
+
+
 def recognized_symbols(engine: PyTessBaseAPI) -> Iterator[PyResultIterator]:
     """Read only iterator positions for which Tesseract reports a symbol.
 
