@@ -3357,6 +3357,7 @@ export type StageOrderForm = {
  * :ivar kind: ``usual`` for an order the book may keep, ``required`` for one the step cannot work in.
  * :ivar other_stage: The stage the step reads, which the order puts later.
  * :ivar reason: What the step reads of that stage.
+ * :ivar kinds: The kinds of page whose recipes have a step that breaks the rule.
  */
 export type StageOrderIssueSchema = {
     stage: Stage;
@@ -3370,6 +3371,10 @@ export type StageOrderIssueSchema = {
      * Reason
      */
     reason: string;
+    /**
+     * Kinds
+     */
+    kinds: Array<RecipeKind>;
 };
 
 /**
