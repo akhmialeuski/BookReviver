@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from delayed_assert import assert_expectations, expect
 from PIL import Image, ImageDraw
 
 from bookreviver.domain.geometry import Rect
@@ -11,15 +12,16 @@ from bookreviver.domain.layout import BlockKind, LayoutMethod
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import Layout
-from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings
+from bookreviver.ports.processing import FULL_SCALE
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
-from tests.harness.models import MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
+# A page whose paragraphs end in the middle of the page, one of them on a baseline the analysis fits high
+BINDING_PAGE: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
 CLASSICAL = {'method': LayoutMethod.CLASSICAL}
 # A preview is half the page, so the page itself is the reference page drawn at twice its size
 PREVIEW: float = 0.5
@@ -39,6 +41,10 @@ FIGURE: tuple[int, int, int, int] = (300, 40, 700, 320)
 FIGURE_TONE: int = 10
 # The middle of the page, between its columns
 GUTTER: float = 620.0
+# A page of the two columns with the footnote running across both of them directly below
+ACROSS_SIZE: tuple[int, int] = (1240, 700)
+ACROSS_WIDTH: int = 1118
+ACROSS_AT: tuple[int, int] = (60, 480)
 
 
 def enlarged(image: Image.Image) -> Image.Image:
@@ -74,6 +80,25 @@ def columns_page() -> Image.Image:
     return enlarged(page)
 
 
+def across_page() -> Image.Image:
+    """Lay out two columns of the reference page and its footnote below them, its lines running across the gutter.
+
+    :returns: The page.
+    :rtype: Image.Image
+    """
+    with Image.open(CLEAN_PAGE) as source:
+        reference = source.convert('L')
+
+    page = Image.new('L', ACROSS_SIZE, PAPER)
+    for place in COLUMNS:
+        page.paste(reference.crop(BODY), place)
+
+    note = reference.crop(NOTE)
+    page.paste(note.resize((ACROSS_WIDTH, note.height), Image.Resampling.LANCZOS), ACROSS_AT)
+
+    return enlarged(page)
+
+
 def blocks_of(output_data: dict[str, object]) -> list[Block]:
     """Read the blocks a run recorded, in reading order.
 
@@ -101,12 +126,10 @@ def on_scale(page: Image.Image, scale: float, tmp_path: Path) -> list[Block]:
     """
     image = tmp_path / 'page.png'
     page.resize((round(page.width * scale), round(page.height * scale)), Image.Resampling.LANCZOS).save(image)
-    processor = Layout()
-    processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
-    return blocks_of(dict(run_on(processor, image, tmp_path, CLASSICAL, scale=scale).data))
+
+    return blocks_of(dict(run_on(Layout(), image, tmp_path, CLASSICAL, scale=scale).data))
 
 
-@pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
 @pytest.mark.parametrize('scale', [FULL_SCALE, PREVIEW], ids=['full-page', 'preview'])
 class TestClassicalLayout:
     """Tests for Layout.run with the classical method."""
@@ -154,3 +177,32 @@ class TestClassicalLayout:
         figure_left, figure_top = (PICTURE.left + FIGURE[0]) * ENLARGED, (PICTURE.top + FIGURE[1]) * ENLARGED
         assert picture.left <= figure_left
         assert picture.top <= figure_top
+
+    def test_a_footnote_across_both_columns_is_a_footnote(self, tmp_path: Path, scale: float) -> None:
+        """Name the closely set lines that run across the gutter below both columns a footnote, not a heading.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        found = on_scale(across_page(), scale, tmp_path)
+
+        note = found[-1]
+        expect(BlockKind.SECTION_HEADER not in [block.kind for block in found])
+        expect(note.kind is BlockKind.FOOTNOTE)
+        expect(note.rect.left < GUTTER * ENLARGED < note.rect.left + note.rect.width)
+        assert_expectations()
+
+    def test_a_paragraph_that_ends_mid_page_is_no_footnote(self, tmp_path: Path, scale: float) -> None:
+        """Keep the end of a paragraph as text where running text set at the pitch of the body stands below it.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        with Image.open(BINDING_PAGE) as source:
+            page = source.convert('L')
+
+        assert BlockKind.FOOTNOTE not in [block.kind for block in on_scale(page, scale, tmp_path)]
