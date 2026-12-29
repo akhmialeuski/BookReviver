@@ -172,8 +172,10 @@ class PageRun(PageWork):
         fields = next((each for each in reading if each.step.processor_key == key), None)
         if fields is None or not fields.leaves:
             return None
+
         if (source := await self.source(VersionScale.FULL)) is None:
             return None
+
         # The step being measured is given nothing yet, which the version it makes records as having no book
         settled = self._run.books.get(self.recipe.id, {})
         book = {step_id: given for step_id, given in settled.items() if step_id != fields.step.step_id}

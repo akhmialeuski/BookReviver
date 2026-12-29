@@ -22,13 +22,14 @@ vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   listBookJobsApiV1BooksBookIdJobsGet: sdk.jobs,
 }));
 
-const NOT_SET = 'The page 2 is not set in type yet. Run the Typesetting stage on it first.';
+const NOT_SET = 'No page kept in the book is set in type yet. Run the Typesetting stage first.';
 const NO_JOBS = { data: { items: [], total: 0, page: 1, size: 20, pages: 1 } };
 const PDF: EditionSchema = {
   format: 'pdf',
   built_at: '2026-12-25T12:00:00Z',
   size_bytes: 1536,
   pages: 3,
+  set_pages: 3,
   current: true,
 };
 
@@ -105,6 +106,15 @@ describe('EditionControls', () => {
     expect(find('edition-details-pdf')?.textContent).toContain('3 pages · 1.5 KB');
     expect(find('bind-pdf')?.textContent).toBe('Bind PDF again');
     expect(find('edition-outdated-pdf')).toBeNull();
+  });
+
+  it('says how many pages of an edition of part of the book were set', async () => {
+    sdk.editions.mockResolvedValue({ data: [{ ...PDF, set_pages: 2 }] });
+    await render();
+
+    await vi.waitFor(() => {
+      expect(find('edition-details-pdf')?.textContent).toContain('2 of 3 pages set · 1.5 KB');
+    });
   });
 
   it('says an edition is behind once the pages were set again', async () => {
