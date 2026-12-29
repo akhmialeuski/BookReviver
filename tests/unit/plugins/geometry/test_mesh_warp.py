@@ -122,9 +122,11 @@ class TestFlatteningFieldFromMesh:
         """
         field = FlatteningField.from_mesh(bowed(TOP_PX, BOTTOM_PX), WIDTH_PX)
         grid = field.grid(HEIGHT_PX)
+
         rows = np.linspace(0, HEIGHT_PX - 1, GRID_ROWS)
         columns = np.round(np.linspace(0, WIDTH_PX - 1, GRID_COLUMNS))
         truth = rows[:, None] + np.array([shift_at(x) - BOW_PX for x in columns])[None, :]
+
         expect(bool(np.allclose(grid[:, :, 1], truth, atol=TOLERANCE_PX * 10)))
         expect(bool(np.allclose(grid[:, :, 0], columns[None, :], atol=TOLERANCE_PX)))
         assert_expectations()
@@ -217,6 +219,7 @@ class TestFlatteningFieldRemap:
         tall = np.vstack([page] * COPIES)
         field = self.field()
         flat_tall = field.remap(tall, ColorMode.GRAY)
+
         # The rows of the first copy that the bend does not carry into another copy are the rows the short page gives
         expect(flat_tall.shape == tall.shape)
         expect(
