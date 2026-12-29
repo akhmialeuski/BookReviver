@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind, LayoutMethod
+from bookreviver.domain.step_settings import LayoutParam
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import Layout
@@ -22,7 +23,8 @@ if TYPE_CHECKING:
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 # A page whose paragraphs end in the middle of the page, one of them on a baseline the analysis fits high
 BINDING_PAGE: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
-CLASSICAL = {'method': LayoutMethod.CLASSICAL}
+# The page numbers are read with trained data and have tests of their own, so the blocks are found here without them
+CLASSICAL = {'method': LayoutMethod.CLASSICAL, LayoutParam.BOOK_PAGE_NUMBERS: False}
 # A preview is half the page, so the page itself is the reference page drawn at twice its size
 PREVIEW: float = 0.5
 ENLARGED: int = 2
