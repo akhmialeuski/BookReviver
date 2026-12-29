@@ -1382,7 +1382,6 @@ export const MESSAGES = {
         remove: 'Remove',
         moveUp: 'Move up',
         moveDown: 'Move down',
-        copy: 'Copy',
       },
       switchedOff: 'Off: the step is kept, but a run and a preview skip it.',
       passed: (passed: number, total: number) => `${passed} of ${total} pages passed`,
