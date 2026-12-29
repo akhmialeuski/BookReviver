@@ -111,8 +111,10 @@ class TestAutomaticSplit:
         """
         actor, book_id, _ = await seed_mixed_book(fx_cv_kit)
         await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT))
+
         with watched_writes(fx_cv_kit.writer) as write:
             await run_over_every_page(fx_cv_kit, actor, book_id)
+
         expect(not write.called)
         expect(len(await book_of(book_id, databases=fx_cv_kit.databases)) == len(WHOLE_BOOK_SLOTS))
         assert_expectations()

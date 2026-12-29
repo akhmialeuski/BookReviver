@@ -160,6 +160,7 @@ class TestRegister:
         :type password: str
         """
         response = await fx_visitor.register(EMAIL, password)
+
         expect(response.status_code == HTTPStatus.BAD_REQUEST)
         expect(response.json()[DETAIL_FIELD]['code'] == ErrorCode.REGISTER_INVALID_PASSWORD)
         expect(not fx_mail.sent)

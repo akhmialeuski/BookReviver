@@ -1,4 +1,4 @@
-"""The imaging adapters of the application, built by its provider from default settings for the tests that write versions.
+"""The imaging adapters of the application, built by its provider from default settings for the tests of images.
 
 A test that watches the writer, or needs it to do something else at one moment, patches its ``write`` with an
 autospec spy that calls the real method.
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from unittest.mock import Mock
 
+    from bookreviver.adapters.imaging import SourceReader
     from bookreviver.adapters.imaging.renditions import VipsRenditionWriter
     from bookreviver.adapters.imaging.tiler import VipsTiler
     from bookreviver.domain.images import ColorMode, Rendition, RenditionInfo
@@ -26,6 +27,15 @@ if TYPE_CHECKING:
 FULL_DISK: str = 'No space left on device'
 # Settings whose imaging group holds its defaults, the one group the imaging provider reads
 SETTINGS: Settings = Settings.model_construct(imaging=ImagingSettings())
+
+
+def source_reader() -> SourceReader:
+    """Build the reader of the sources with the provider of the application, from default settings.
+
+    :returns: The reader, with every format the application registers.
+    :rtype: SourceReader
+    """
+    return cast('SourceReader', ImagingProvider().source_reader(SETTINGS))
 
 
 def vips_tiler() -> VipsTiler:
