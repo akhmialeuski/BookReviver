@@ -1,5 +1,7 @@
 """Tests for the agreement of the text of a vision model with the lines Tesseract read in the same block."""
 
+import pytest
+
 from bookreviver.domain.text import FULL_CONFIDENCE, LINE_SEPARATOR, NO_CONFIDENCE
 from bookreviver.plugins.recognition.agreement import Agreement, normalised
 
@@ -93,3 +95,37 @@ class TestAgreement:
         assert confidence['без'] == len('без') / len('безъ')
         assert confidence['тебя'] == FULL_CONFIDENCE
         assert agreement.left_out == 0
+
+    @pytest.mark.parametrize(
+        ('reference', 'text', 'left_out'),
+        [
+            pytest.param(
+                ['read it aloub', 'gone by noon', 'then we left'],
+                'read it aloud\nthen we left',
+                len(['gone', 'by', 'noon']),
+                id='a-line-beside-a-misread-letter',
+            ),
+            pytest.param(
+                ['read it aloud', 'gone by noon', 'then we left'],
+                'read it aloud.',
+                len(['gone', 'by', 'noon', 'then', 'we', 'left']),
+                id='the-end-of-a-block-after-a-new-letter',
+            ),
+            pytest.param(['read it aloud'], 'read it loudly', 0, id='a-word-misread-whole'),
+        ],
+    )
+    def test_words_left_out_beside_a_letter_the_two_part_on_are_counted(
+        self, reference: list[str], text: str, left_out: int
+    ) -> None:
+        """Verify whole words of Tesseract in a run the model wrote otherwise count as left out, a misread word not.
+
+        :param reference: The lines Tesseract read.
+        :type reference: list[str]
+        :param text: The text of the model.
+        :type text: str
+        :param left_out: The words expected to count as left out.
+        :type left_out: int
+        """
+        agreement = Agreement(reference, text)
+
+        assert agreement.left_out == left_out

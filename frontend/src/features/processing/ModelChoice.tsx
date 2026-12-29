@@ -8,6 +8,7 @@ import { isActiveJob } from '@/features/books/events';
 import { chosenModel, jobPercent, MODEL_STATE_TONE } from '@/features/processing/models';
 import { useInstallModel, useModels } from '@/features/processing/queries';
 import type { StepDraft } from '@/features/processing/recipe';
+import { useActiveJobs } from '@/features/processing/stageQueries';
 import type { Processing } from '@/features/processing/useProcessing';
 import { describeError } from '@/shared/http/problem';
 import { cn } from '@/shared/lib/utils';
@@ -24,9 +25,10 @@ import { Progress } from '@/shared/ui/progress';
  * A cloud model is ready once the signed-in account saved the key of its provider, so a list with a model that needs
  * one links to the settings of the account, where the key is saved.
  *
- * The job installs the model the saved recipe chooses, so the button waits for the draft to be saved. Its progress is
- * read from the job, which the events of the book keep current, and the end of the job reads the list again through the
- * same events.
+ * The job installs the model the saved recipe chooses, so the button waits for the draft to be saved. A running install
+ * is found among the active jobs of the book, which the events of the book keep current, so it is shown again when the
+ * panel is drawn anew, and the end of the job reads the list again through the same events. The job this panel started
+ * is read on its own only to tell why it failed.
  */
 
 const labels = MESSAGES.processing.steps.models;
@@ -50,12 +52,17 @@ export function ModelChoice({
     }),
     enabled: jobId !== null,
   });
+  const activeJobs = useActiveJobs(bookId);
 
   const list = models.data ?? [];
   const chosen = chosenModel(list, step.params, processor.model_parameter);
-  const installing = install.isPending || (jobId !== null && isActiveJob(job.data));
+
+  const running =
+    activeJobs.data?.find((entry) => entry.kind === 'install-model') ??
+    (isActiveJob(job.data) ? job.data : undefined);
+  const installing = install.isPending || running !== undefined;
   const failure = job.data?.state === 'failed' ? job.data.error : '';
-  const waiting = jobId !== null && job.data?.state === 'queued';
+  const waiting = running?.state === 'queued';
   const unsaved = dirty || step.stepId === null;
 
   return (
@@ -120,11 +127,11 @@ export function ModelChoice({
           >
             <DownloadIcon />
             {installing
-              ? labels.installing(jobPercent(job.data))
+              ? labels.installing(jobPercent(running))
               : labels.install(chosen?.title ?? '')}
           </Button>
           {installing ? (
-            <Progress value={jobPercent(job.data)} data-testid="model-install-progress" />
+            <Progress value={jobPercent(running)} data-testid="model-install-progress" />
           ) : null}
           {waiting ? (
             <p className="text-xs text-muted-foreground" data-testid="model-install-waiting">

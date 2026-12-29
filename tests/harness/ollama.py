@@ -53,6 +53,7 @@ class MemoryOllama:
         self.asked: list[str] = []
         self.chats: list[Sequence[Mapping[str, object]]] = []
         self.schemas: list[Mapping[str, object] | None] = []
+
         self._answer = answer
         self._answering = answering
         self._failing = failing
@@ -84,9 +85,11 @@ class MemoryOllama:
         self._check()
         if model not in self.pulled:
             raise ResponseError(model, HTTPStatus.NOT_FOUND)
+
         self.asked.append(model)
         self.chats.append(messages)
         self.schemas.append(format)
+
         return SimpleNamespace(
             message=SimpleNamespace(content=self._answer), prompt_eval_count=PROMPT_TOKENS, eval_count=ANSWER_TOKENS
         )

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast, override
 from uuid import uuid4
 
 import pytest
+from attrs import evolve
 from PIL import Image
 from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models.function import AgentInfo
 
     from bookreviver.domain.ids import PageId, StepId
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.ports.processing import StepOutput
 
 PAGE_SIZE: tuple[int, int] = (400, 120)
@@ -78,6 +80,8 @@ def line(block: int, top: int, text: str, doubt: WordDoubt = WordDoubt.SURE) -> 
 
 
 READ: PageText = PageText(lines=[line(0, 10, FIRST), line(0, 40, DOUBTED, WordDoubt.LIKELY_WRONG), line(1, 80, SURE)])
+# The same page with no word the reading doubts
+SURE_READ: PageText = PageText(lines=[line(0, 10, FIRST), line(1, 80, SURE)])
 
 
 def step_input(
@@ -85,7 +89,8 @@ def step_input(
     *,
     params: dict[str, object] | None = None,
     edit: PageEdit | None = None,
-    keys: ProviderKeys | None = None,
+    read: PageText = READ,
+    earlier: ReviewReason | None = None,
 ) -> StepInput:
     """Write the page and its text, and give a step what it reads.
 
@@ -95,19 +100,31 @@ def step_input(
     :type params: dict[str, object] | None
     :param edit: The corrections of a person, or None.
     :type edit: PageEdit | None
-    :param keys: The keys of the providers of the account that asked for the step, or None for an account with none.
-    :type keys: ProviderKeys | None
+    :param read: The text read on the page.
+    :type read: PageText
+    :param earlier: The review an earlier stage marked the page with, or None.
+    :type earlier: ReviewReason | None
     :returns: What the step reads.
     :rtype: StepInput
     """
     image = tmp_path / 'page.png'
     Image.new('L', PAGE_SIZE, WHITE).save(image)
+
     text = tmp_path / 'read.json'
-    text.write_text(json.dumps(READ.to_data(), ensure_ascii=False), encoding='utf-8')
+    text.write_text(json.dumps(read.to_data(), ensure_ascii=False), encoding='utf-8')
+
     workdir = tmp_path / 'work'
     workdir.mkdir()
+
+    input_data: MetadataMap = {} if earlier is None else {VersionData.REVIEW: earlier.value}
     return StepInput(
-        image=image, params=params or {}, text=text, edit=edit, keys=keys or ProviderKeys(), workdir=workdir
+        image=image,
+        params=params or {},
+        text=text,
+        edit=edit,
+        input_data=input_data,
+        keys=ProviderKeys(),
+        workdir=workdir,
     )
 
 
@@ -258,9 +275,22 @@ class TestCloudSuggestion:
         step = AnsweringCloud()
         keys = ProviderKeys(by_provider={ModelProvider.GOOGLE: KEY})
 
-        step.run(step_input(tmp_path, keys=keys))
+        step.run(evolve(step_input(tmp_path), keys=keys))
 
         assert [given.key_of(ModelProvider.GOOGLE) for given in step.keyed] == [KEY]
+
+    def test_the_review_of_an_earlier_stage_is_carried_on(self, tmp_path: Path) -> None:
+        """Verify the step that asks the model keeps the mark of an earlier stage for the corrections after it.
+
+        :param tmp_path: Directory of the test.
+        :type tmp_path: Path
+        """
+        [output] = AnsweringCloud().run(step_input(tmp_path, earlier=ReviewReason.CUT_BY_EDGE)).outputs
+
+        assert (output.review, output.data[VersionData.REVIEW]) == (
+            ReviewReason.CUT_BY_EDGE,
+            ReviewReason.CUT_BY_EDGE.value,
+        )
 
     def test_an_answer_unlike_the_line_is_no_suggestion(self, tmp_path: Path) -> None:
         """Verify an answer that is another text than the line, such as an order the page printed, is left out.
@@ -368,18 +398,12 @@ class TestLineCorrections:
     """Tests for LineCorrections.run."""
 
     def test_a_page_without_corrections_waits_for_a_person_and_keeps_its_text(self, tmp_path: Path) -> None:
-        """Verify the doubted line keeps the page waiting, and the review of an earlier stage is not carried on.
+        """Verify the doubted line keeps the page waiting, which is the more specific reason than an earlier one.
 
         :param tmp_path: Directory of the test.
         :type tmp_path: Path
         """
-        given = step_input(tmp_path)
-        doubted = StepInput(
-            image=given.image,
-            text=given.text,
-            input_data={VersionData.REVIEW: ReviewReason.LOW_CONFIDENCE.value},
-            workdir=given.workdir,
-        )
+        doubted = step_input(tmp_path, earlier=ReviewReason.LOW_CONFIDENCE)
 
         [output] = LineCorrections().run(doubted).outputs
 
@@ -390,17 +414,33 @@ class TestLineCorrections:
         )
 
     def test_a_page_whose_doubted_line_was_confirmed_is_ready(self, tmp_path: Path) -> None:
-        """Verify a page with no line waiting and no lost correction is not marked.
+        """Verify a page a person checked, with no line waiting and no lost correction, drops an earlier review.
 
         :param tmp_path: Directory of the test.
         :type tmp_path: Path
         """
         edit = corrections_edit(LineCorrection(line=1, read=DOUBTED, text=SUGGESTED))
 
-        [output] = LineCorrections().run(step_input(tmp_path, edit=edit)).outputs
+        [output] = LineCorrections().run(step_input(tmp_path, edit=edit, earlier=ReviewReason.LOW_CONFIDENCE)).outputs
 
         assert (text_of(output).lines[1].text, output.review, VersionData.REVIEW in output.data) == (
             SUGGESTED,
             None,
             False,
+        )
+
+    def test_a_page_no_person_checked_keeps_the_review_of_an_earlier_stage(self, tmp_path: Path) -> None:
+        """Verify a page with no doubted line and no correction keeps the mark Recognition gave it.
+
+        :param tmp_path: Directory of the test.
+        :type tmp_path: Path
+        """
+        given = step_input(tmp_path, read=SURE_READ, earlier=ReviewReason.LOW_CONFIDENCE)
+
+        [output] = LineCorrections().run(given).outputs
+
+        assert (output.review, output.data[VersionData.REVIEW], output.data[VersionData.UNCHECKED_LINES]) == (
+            ReviewReason.LOW_CONFIDENCE,
+            ReviewReason.LOW_CONFIDENCE.value,
+            0,
         )

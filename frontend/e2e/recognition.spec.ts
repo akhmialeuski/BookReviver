@@ -36,6 +36,7 @@ test('a reader reads the text of a page beside it and lights a line up on the pa
   await openLibrary(page);
   await createBook(page, 'Recognition');
   await uploadFolder(page, folder, 1);
+
   const id = openBookId(page);
   await waitForIdleJobs(page, id);
   await markPagesAsText(page);
@@ -65,11 +66,14 @@ test('a reader reads the text of a page beside it and lights a line up on the pa
 
   const highlight = page.getByTestId('line-highlight-box');
   await expect(highlight).toHaveCount(0);
+
   await lines.first().click();
   await expect(lines.first()).toHaveAttribute('data-selected', 'true');
   await expect(highlight).toBeVisible();
+
   // The frame stands over the page and leaves the page to pan under it
   await expect(page.getByTestId('line-highlight')).toHaveCSS('pointer-events', 'none');
+
   const box = await highlight.boundingBox();
   expect(box?.width ?? 0).toBeGreaterThan(0);
   expect(box?.height ?? 0).toBeGreaterThan(0);

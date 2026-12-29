@@ -18,13 +18,12 @@ from xml.etree import ElementTree as ET
 
 from anyio import to_thread
 from ebooklib import epub
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from bookreviver.domain.books import ContributorRole
+from bookreviver.adapters.imaging.epub_page_list import XHTML_NAMESPACE
 from bookreviver.domain.editions import PAGE_NAME
-from bookreviver.domain.languages import language_tag
 from bookreviver.domain.typesetting import PageSetting
-from bookreviver.ports.imaging import BookBinder
+from bookreviver.ports.imaging import NO_PAGES, BookBinder
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -34,8 +33,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.typesetting import SetLine
     from bookreviver.ports.imaging import BoundPage
 
-NO_PAGES: str = 'A book is bound from one page at least.'
-XHTML_NAMESPACE: str = 'http://www.w3.org/1999/xhtml'
 PAGE_FILE: str = f'{PAGE_NAME}.xhtml'
 PICTURE_FILE: str = 'images/' + PAGE_NAME + '-{index}.png'
 FONT_FILE: str = 'fonts/{name}'
@@ -43,6 +40,8 @@ STYLE_FILE: str = 'book.css'
 FONT_MEDIA_TYPE: str = 'font/ttf'
 PNG_MEDIA_TYPE: str = 'image/png'
 CSS_MEDIA_TYPE: str = 'text/css'
+# The colour the frames of the set lines are painted with before a picture is cut from the image of the page
+PAPER: str = 'white'
 # The language of a book that names none, the code of an undetermined language
 UNDETERMINED_LANGUAGE: str = 'und'
 # The rendition of every page, whole and as large as its paper, and how a reading system may pair them into spreads
@@ -124,10 +123,9 @@ class EpubBinder(BookBinder):
         book = epub.EpubBook()
         book.set_identifier(identifier)
         book.set_title(details.title)
-        book.set_language(language_tag(details.languages[0]) if details.languages else UNDETERMINED_LANGUAGE)
-        for person in details.contributors:
-            if person.role is ContributorRole.AUTHOR:
-                book.add_author(person.name)
+        book.set_language(details.language_tag or UNDETERMINED_LANGUAGE)
+        for author in details.authors:
+            book.add_author(author)
         for name, value in (RENDITION_VOCABULARY, SPREAD_VOCABULARY):
             book.add_metadata(None, 'meta', value, {'property': name})
 
@@ -135,6 +133,7 @@ class EpubBinder(BookBinder):
         book.add_item(style)
         families: dict[str, str] = {}
         documents = []
+
         for position, page in enumerate(pages, 1):
             setting = PageSetting.from_data(json.loads(page.setting.read_text(encoding='utf-8')))
             if setting.family not in families:
@@ -146,9 +145,12 @@ class EpubBinder(BookBinder):
             document.add_item(style)
             book.add_item(document)
             documents.append(document)
+
         style.content = ''.join(FONT_FACE.format(family=family, file=file) for family, file in families.items()) + STYLE
 
         book.toc = [epub.Link(documents[0].file_name, details.title, documents[0].id)]
+        # EbookLib names the NCX in the spine whether the book has one or not
+        book.add_item(epub.EpubNcx())
         book.add_item(epub.EpubNav())
         book.spine = documents
         epub.write_epub(target, book, WRITER_OPTIONS)
@@ -178,14 +180,19 @@ class EpubBinder(BookBinder):
         name = PAGE_NAME.format(position=position)
         document = epub.EpubHtml(title=name, file_name=PAGE_FILE.format(position=position), uid=name)
         document.add_meta(name='viewport', content=VIEWPORT.format(width=round(width), height=round(height)))
+
         html = ET.Element('html', {'xmlns': XHTML_NAMESPACE})
         ET.SubElement(html, 'body').append(body)
         document.content = ET.tostring(html, encoding='unicode')
+
         return document
 
     @staticmethod
     def _pictures(book: epub.EpubBook, position: int, body: ET.Element, page_image: Path, setting: PageSetting) -> None:
         """Cut the pictures the setting kept from the image of the set page, add them to the book and place them.
+
+        The image shows the set lines, which the page places over the pictures as text, so their frames are painted
+        white before a picture is cut, as the step paints the lines out of the pictures it cuts.
 
         :param book: The book being written.
         :type book: epub.EpubBook
@@ -199,12 +206,19 @@ class EpubBinder(BookBinder):
         :type setting: PageSetting
         """
         with Image.open(page_image) as image:
+            draw = ImageDraw.Draw(image)
+            for line in setting.lines:
+                left, top, right, bottom = line.box.pixel_bounds(setting.width_px, setting.height_px)
+                draw.rectangle((left, top, right - 1, bottom - 1), fill=PAPER)
+
             for index, picture in enumerate(setting.pictures):
                 name = PICTURE_FILE.format(position=position, index=index)
                 bounds = picture.pixel_bounds(setting.width_px, setting.height_px)
+
                 cut = BytesIO()
                 image.crop(bounds).save(cut, format='PNG')
                 book.add_item(epub.EpubItem(file_name=name, media_type=PNG_MEDIA_TYPE, content=cut.getvalue()))
+
                 box = picture.scaled(setting.points_per_pixel)
                 style = EpubBinder._box(box.left, box.top, box.width, box.height)
                 ET.SubElement(body, 'img', {'class': 'picture', 'src': name, 'alt': '', 'style': style})
