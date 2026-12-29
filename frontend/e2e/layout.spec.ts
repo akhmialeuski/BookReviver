@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import {
   createBook,
   markPagesAsText,
@@ -15,6 +15,13 @@ import { runPages } from './support/page-work';
 
 const TIMEOUT_MS = 120_000;
 test.use({ viewport: { width: 1440, height: 1050 } });
+
+/** Wait until the editor, the jobs of the book and the image of the page have all settled. */
+async function settle(page: Page, id: string): Promise<void> {
+  await expect(page.getByTestId('editor-busy')).toHaveCount(0);
+  await waitForIdleJobs(page, id);
+  await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
+}
 
 test('a reader corrects a block label and the reading order on a real scan', async ({ page }) => {
   skipWithoutHeron();
@@ -33,11 +40,7 @@ test('a reader corrects a block label and the reading order on a real scan', asy
 
   const order = page.getByRole('combobox', { name: 'Reading order', exact: true });
   const type = page.getByRole('combobox', { name: 'Block type', exact: true });
-  const settled = async () => {
-    await expect(page.getByTestId('editor-busy')).toHaveCount(0);
-    await waitForIdleJobs(page, id);
-    await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-  };
+  const settled = () => settle(page, id);
 
   await expect(page.getByTestId('layout-toolbar')).toBeVisible();
   await settled();
@@ -97,4 +100,45 @@ test('a reader corrects a block label and the reading order on a real scan', asy
 
   await page.getByTestId('canvas-auto').click();
   await expect(order.locator('option').nth(2)).not.toHaveText('2. Page number');
+});
+
+test('a reader finds the blocks of a real scan without a neural model and pins one', async ({
+  page,
+}) => {
+  test.setTimeout(TIMEOUT_MS);
+
+  const folder = await writeCleanPageFolder();
+  await openLibrary(page);
+  await createBook(page, 'Classical layout');
+  await uploadFolder(page, folder, 1);
+  await markPagesAsText(page);
+
+  const id = openBookId(page);
+  await page.goto(`/books/${id}/stages/layout`);
+  await expect(page.getByTestId('strip-page')).toHaveCount(1);
+
+  await page.getByTestId('bar-step').first().click();
+  const method = page
+    .getByTestId('panel-settings')
+    .locator('button[aria-haspopup="listbox"]')
+    .first();
+  await expect(method).toHaveText('Docling Heron');
+
+  await method.click();
+  await page.getByRole('option', { name: 'Classical', exact: true }).click();
+  await expect(page.getByRole('slider', { name: 'Minimum model confidence' })).toHaveCount(0);
+  await page.getByTestId('recipe-save').click();
+  await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+
+  await runPages(page);
+  const order = page.getByRole('combobox', { name: 'Reading order', exact: true });
+  await expect(page.getByTestId('layout-toolbar')).toBeVisible();
+  await settle(page, id);
+  await expect(order).toContainText('Footnote');
+
+  await order.selectOption('0');
+  await page.getByRole('button', { name: 'Pin block', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Pinned blocks', exact: true })).toBeVisible();
+  await settle(page, id);
+  await snap(page, 'layout-classical');
 });

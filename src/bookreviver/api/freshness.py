@@ -10,7 +10,8 @@ route from the same ``Access``, so the owner is checked once for both.
 A dependency cannot answer a request itself, so a read that still holds raises :class:`NotModifiedError`, which
 :func:`not_modified` answers. fastapi-problem answers every ``HTTPException`` with a problem body, which a 304 must not
 carry, so the 304 has an exception and a handler of its own. The headers a dependency sets on the response reach only a
-route that returns data, which every read of a book does.
+route that returns data, so a read of a book that answers with a response of its own, such as the export of a layout,
+passes them on itself.
 """
 
 import hashlib

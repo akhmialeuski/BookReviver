@@ -3,8 +3,9 @@
 A region of the document is a rectangle on the image of the page, named by its kind, and the reading order lists the
 regions in the order of the blocks. Text regions carry the type PAGE gives running text, headings, captions, footnotes,
 running heads and page numbers. Pictures, ornaments, rules, tables and formulas each have a region element of their own.
-Every region also names the kind of its block in its custom attribute, so a reader that knows the convention of Kraken
-loses no kind that PAGE has no type for.
+Every region also names the kind of its block in its custom attribute. A kind that PAGE has no type of its own for is
+written without one, since Kraken and eScriptorium read the custom attribute only of a region without a type, so a
+reader that knows their convention loses no kind.
 """
 
 from io import BytesIO
@@ -42,26 +43,26 @@ class RegionKind(NamedTuple):
 
 TEXT_REGION: str = 'TextRegion'
 
-# The region each kind of block is written as. PAGE has no type for an item of a list, a form or code, so they are
-# paragraphs and other text.
+# The region each kind of block is written as. A kind PAGE has no type of its own for has none here, since Kraken and
+# eScriptorium read the kind in the custom attribute only of a region without a type
 REGIONS: dict[BlockKind, RegionKind] = {
     BlockKind.CAPTION: RegionKind(TEXT_REGION, 'caption'),
     BlockKind.FOOTNOTE: RegionKind(TEXT_REGION, 'footnote'),
     BlockKind.FORMULA: RegionKind('MathsRegion'),
-    BlockKind.LIST_ITEM: RegionKind(TEXT_REGION, 'paragraph'),
+    BlockKind.LIST_ITEM: RegionKind(TEXT_REGION),
     BlockKind.PAGE_FOOTER: RegionKind(TEXT_REGION, 'footer'),
     BlockKind.PAGE_HEADER: RegionKind(TEXT_REGION, 'header'),
     BlockKind.PICTURE: RegionKind('ImageRegion'),
     BlockKind.SECTION_HEADER: RegionKind(TEXT_REGION, 'heading'),
     BlockKind.TABLE: RegionKind('TableRegion'),
     BlockKind.TEXT: RegionKind(TEXT_REGION, 'paragraph'),
-    BlockKind.TITLE: RegionKind(TEXT_REGION, 'heading'),
+    BlockKind.TITLE: RegionKind(TEXT_REGION),
     BlockKind.DOCUMENT_INDEX: RegionKind(TEXT_REGION, 'TOC-entry'),
-    BlockKind.CODE: RegionKind(TEXT_REGION, 'other'),
-    BlockKind.CHECKBOX_SELECTED: RegionKind(TEXT_REGION, 'other'),
-    BlockKind.CHECKBOX_UNSELECTED: RegionKind(TEXT_REGION, 'other'),
-    BlockKind.FORM: RegionKind(TEXT_REGION, 'other'),
-    BlockKind.KEY_VALUE_REGION: RegionKind(TEXT_REGION, 'other'),
+    BlockKind.CODE: RegionKind(TEXT_REGION),
+    BlockKind.CHECKBOX_SELECTED: RegionKind(TEXT_REGION),
+    BlockKind.CHECKBOX_UNSELECTED: RegionKind(TEXT_REGION),
+    BlockKind.FORM: RegionKind(TEXT_REGION),
+    BlockKind.KEY_VALUE_REGION: RegionKind(TEXT_REGION),
     BlockKind.PAGE_NUMBER: RegionKind(TEXT_REGION, 'page-number'),
     BlockKind.RULE: RegionKind('SeparatorRegion'),
     BlockKind.ORNAMENT: RegionKind('GraphicRegion', 'decoration'),
@@ -152,7 +153,7 @@ def _points(block: LayoutRegion, width: int, height: int) -> str:
 
 
 def _span(start: int, end: int, size: int) -> tuple[int, int]:
-    """Give the first and the last pixel of a side of a block, two pixels apart at least so its polygon has an area.
+    """Give the first and the last pixel of a side of a block, two pixels across at least so its polygon has an area.
 
     A block one pixel thin, such as a rule, would give a polygon of no area, which readers of PAGE refuse, so it
     takes the next pixel of the image, or the one before it at the edge of the image.

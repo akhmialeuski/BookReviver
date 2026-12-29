@@ -13,7 +13,7 @@ from bookreviver.domain.images import Renditions
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.versions import ProcessorRef, VersionState
 from tests.harness.builders.domain import make_page_stage, make_page_version
-from tests.harness.builders.stage_heads import seed_head
+from tests.harness.builders.stage_heads import HeadSeed, seed_head
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -370,6 +370,7 @@ class TestBookPagesInputs:
         """
         _, book_id = await fx_kit.seed_book()
         page, base = await seed_page(fx_kit, book_id, FIRST_KEY)
+
         geometry = await seed_head(
             book_id, PageStageKey(page.id, Stage.GEOMETRY), after=base, databases=fx_kit.databases
         )
@@ -377,9 +378,10 @@ class TestBookPagesInputs:
             book_id,
             PageStageKey(page.id, Stage.CLEANUP),
             after=geometry,
-            ready=False,
+            seed=HeadSeed(ready=False),
             databases=fx_kit.databases,
         )
+
         assert await inputs_of(book_id, [page.id], Stage.LAYOUT, databases=fx_kit.databases) == {page.id: geometry}
 
     async def test_the_latest_ready_base_version_is_read_when_no_earlier_stage_has_a_head(
