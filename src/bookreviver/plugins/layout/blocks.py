@@ -104,12 +104,33 @@ def _covered(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
     return candidate.shared_area(fixed) > overlap * candidate.area
 
 
+def _unpinned(automatic: list[Block], manual: Regions, *, scale: float, overlap: float) -> list[Block]:
+    """Drop the detections the pins stand for, so the original bounds stop a moved block leaving a second one behind.
+
+    The page numbers are named after this, so a pinned block the step would cut a number out of is dropped whole and
+    does not come back in pieces.
+
+    :param automatic: Fresh model output.
+    :type automatic: list[Block]
+    :param manual: Full resolution corrections.
+    :type manual: Regions
+    :param scale: Ratio of preview to full size.
+    :type scale: float
+    :param overlap: Model IoU threshold.
+    :type overlap: float
+    :returns: The detections no pin was made from.
+    :rtype: list[Block]
+    """
+    sources = [r.source.scaled(scale) for r in manual.blocks or () if r.source]
+    return [b for b in automatic if not any(_duplicate(b.rect, fixed=box, overlap=overlap) for box in sources)]
+
+
 def _combine(
     automatic: list[Block], fixed: list[Block], *, manual: Regions, scale: float, overlap: float
 ) -> tuple[list[Block], list[dict[str, object]]]:
     """Merge authoritative frames with refreshed detections before recursive XY-cut.
 
-    :param automatic: Fresh model output.
+    :param automatic: Fresh model output without the detections the pins stand for.
     :type automatic: list[Block]
     :param fixed: Raster-aligned hand frames.
     :type fixed: list[Block]
@@ -125,15 +146,9 @@ def _combine(
     regions = manual.blocks or ()
 
     # Manual frames never suppress each other. A detection mostly inside a corrected frame yields to it, so a pin
-    # enlarged over a neighbour absorbs it, and the original bounds stop a moved picture leaving a second mask behind.
+    # enlarged over a neighbour absorbs it.
     corrected = [b.rect for b in fixed]
-    found = [r.source.scaled(scale) for r in regions if r.source]
-    remaining = [
-        b
-        for b in automatic
-        if not any(_covered(b.rect, fixed=box, overlap=overlap) for box in corrected)
-        and not any(_duplicate(b.rect, fixed=box, overlap=overlap) for box in found)
-    ]
+    remaining = [b for b in automatic if not any(_covered(b.rect, fixed=box, overlap=overlap) for box in corrected)]
     ordered = reading_order([*fixed, *remaining])
 
     # Two hand frames may alias the same preview pixel. Identity keeps the
@@ -209,7 +224,9 @@ class Layout(ModelProcessor, ModelUser):
             )
 
             if manual.blocks is None or manual.refresh_blocks:
-                automatic = params.detect(page, self.settings)
+                automatic = _unpinned(
+                    params.detect(page, self.settings), manual, scale=step_input.scale, overlap=params.overlap
+                )
                 automatic = automatic if numbers is None else numbers.named(automatic, detections)
                 detections, data[VersionData.BLOCKS] = _combine(
                     automatic, detections, manual=manual, scale=step_input.scale, overlap=params.overlap
