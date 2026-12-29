@@ -75,7 +75,19 @@ def install_languages(settings: ProcessorSettings | None) -> None:
     :raises ConflictError: If no model directory was configured, or a model cannot be downloaded or verified.
     """
     for language in DIGESTS:
-        install_language(directory=_directory(settings), language=language)
+        install_trained_data(settings, language)
+
+
+def install_trained_data(settings: ProcessorSettings | None, language: OcrLanguage) -> None:
+    """Download the model of one language, for a step that reads its text in that language alone.
+
+    :param settings: Processor installation settings.
+    :type settings: ProcessorSettings | None
+    :param language: Language of the model.
+    :type language: OcrLanguage
+    :raises ConflictError: If no model directory was configured, or the model cannot be downloaded or verified.
+    """
+    install_language(directory=_directory(settings), language=language)
 
 
 def _directory(settings: ProcessorSettings | None) -> Path:
@@ -103,6 +115,17 @@ def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTe
     """
     directory = install_language(directory=_directory(settings), language=language)
     return PyTessBaseAPI(path=str(directory), lang=language)
+
+
+def layout_engine() -> PyTessBaseAPI:
+    """Create an engine for the page layout analysis alone, which reads no trained data and recognises nothing.
+
+    :returns: Tesseract context manager, which takes only a page and an analysis of its layout.
+    :rtype: PyTessBaseAPI
+    """
+    engine = PyTessBaseAPI(init=False)
+    engine.InitForAnalysePage()
+    return engine
 
 
 def recognized_symbols(engine: PyTessBaseAPI) -> Iterator[PyResultIterator]:
