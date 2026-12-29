@@ -4,13 +4,16 @@ Layout finds the blocks of a page with a model of documents, or with Tesseract a
 what each holds, and the stages after it carry them on in the pixels of their own pages. Tesseract finds blocks of its
 own by the white space between them, which can join two columns or a heading and its paragraph. Where the input of a
 step holds the blocks of Layout, each line Tesseract read goes into the block that holds the most of it, the smallest of
-two that hold as much, so a caption inside a picture stays a caption. The blocks are read in the order of Layout, and a
-vision model is shown the frame of a block, which is what Layout saw of it. A line Tesseract joined across two columns
-lies mostly inside blocks and goes to the one that holds the most of it, so no crop of its own reads it a second time.
+those that hold nearly as much, so a caption inside a picture stays a caption even when its line reaches a pixel past
+its frame. The blocks are read in the order of Layout, and a vision model is shown the frame of a block, which is what
+Layout saw of it, widened to the lines it holds while it meets no other printed block. A line Tesseract joined across
+two columns lies mostly inside blocks and goes to the one that holds the most of it, so no crop of its own reads it a
+second time.
 
-A line in a picture or an ornament is a misreading of the drawing and is left out. A line that lies mostly outside every
-block, such as a note in the margin Layout did not frame, keeps its place after the blocks, with the lines of its block
-of Tesseract, so no text is lost. A block of Layout that holds no line of Tesseract is not read.
+A line a picture or an ornament holds nearly whole is a misreading of the drawing and is left out, while a line that
+only reaches into one goes to the printed block beside it. A line that lies mostly outside every block, such as a note
+in the margin Layout did not frame, keeps its place after the blocks, with the neighbouring lines of its block of
+Tesseract, so no text is lost. A block of Layout that holds no line of Tesseract is not read.
 
 A block Layout named a page number is read with the number reader of the kit, since Tesseract reads the dashes and the
 specks round a number as letters. The lines Tesseract found in it give way to one line whose one word is the number,
@@ -23,9 +26,11 @@ page from its pagination.
 """
 
 from itertools import chain, groupby
+from math import ceil
 from typing import TYPE_CHECKING, Self
 
 import attrs
+import numpy as np
 from attrs import field, frozen
 
 from bookreviver.domain.geometry import LayoutRegion, Rect
@@ -47,63 +52,13 @@ LINE_SHARE: float = 0.5
 # number between two dashes, such as "- 29 -", lies mostly inside the number grown so, and a line of a running head
 # beside the number reaches farther.
 NUMBER_REACH: float = 1.5
+# The part of the largest share of a line another block must hold to count as holding as much, which a line a pixel or
+# two past the frame of a caption keeps
+SAME_SHARE: float = 0.8
+# The share of a line a picture or an ornament must hold for the line to be a misreading of the drawing
+ARTWORK_SHARE: float = 0.9
 # The kinds of block a release knows, which a block of a newer release may not be
 KNOWN_KINDS: frozenset[str] = frozenset(BlockKind)
-
-
-@frozen(kw_only=True)
-class PageBlock:
-    """A block of Layout in the pixels of the page a step reads.
-
-    :ivar kind: What the block holds.
-    :ivar frame: Frame of the block.
-    :ivar number: The number the number reader read in a page number, or None for another block and for a page number
-                  it read none in.
-    """
-
-    kind: BlockKind
-    frame: Rect
-    number: SeenWord | None = None
-
-    @property
-    def keeps_lines(self) -> bool:
-        """Whether the lines Tesseract read in the block are kept, which those in a drawing or a page number are not."""
-        return self.kind is not BlockKind.PAGE_NUMBER and self.kind not in BlockKind.artwork()
-
-    def is_number_line(self, box: Rect) -> bool:
-        """Tell whether a line is the line of the page number, lying mostly inside the number and the dashes round it.
-
-        :param box: Frame of the line.
-        :type box: Rect
-        :returns: Whether the block is a page number and holds ``LINE_SHARE`` of the line once grown by
-                  ``NUMBER_REACH`` of its height left and right and by ``READ_MARGIN`` of it up and down.
-        :rtype: bool
-        """
-        if self.kind is not BlockKind.PAGE_NUMBER:
-            return False
-        across, upright = self.frame.height * NUMBER_REACH, self.frame.height * READ_MARGIN
-        grown = Rect(
-            left=self.frame.left - across,
-            top=self.frame.top - upright,
-            width=self.frame.width + 2 * across,
-            height=self.frame.height + 2 * upright,
-        )
-        return grown.shared_area(box) >= box.area * LINE_SHARE
-
-    def number_line(self, kept: Sequence[SeenLine]) -> SeenLine | None:
-        """Give the line of the number read in a page number, unless a line kept with its words already holds it.
-
-        :param kept: The lines of Tesseract kept with their words, in other blocks or in none.
-        :type kept: Sequence[SeenLine]
-        :returns: The line whose one word is the number, framed by the block, or None for a block with no number read
-                  and for a number that holds ``LINE_SHARE`` of its frame in a kept line.
-        :rtype: SeenLine | None
-        """
-        if self.number is None:
-            return None
-        if any(self.frame.shared_area(line.box) >= self.frame.area * LINE_SHARE for line in kept):
-            return None
-        return SeenLine(block=0, box=self.frame, words=[self.number])
 
 
 @frozen(kw_only=True)
@@ -121,15 +76,22 @@ class SeenPage:
 
 
 class PageBlocks:
-    """The blocks of Layout of a page, in reading order."""
+    """The blocks of Layout of a page, in reading order, with the number read in each page number.
 
-    def __init__(self, blocks: Sequence[PageBlock]) -> None:
+    :ivar _blocks: The blocks, in the pixels of the image the step reads.
+    :ivar _numbers: The number the number reader read in a page number, by the index of the block.
+    """
+
+    def __init__(self, blocks: Sequence[LayoutRegion], numbers: Mapping[int, SeenWord] | None = None) -> None:
         """Keep the blocks.
 
-        :param blocks: The blocks, in reading order.
-        :type blocks: Sequence[PageBlock]
+        :param blocks: The blocks, in reading order, in the pixels of the image the step reads.
+        :type blocks: Sequence[LayoutRegion]
+        :param numbers: The number read in each page number by the index of its block, none before they are read.
+        :type numbers: Mapping[int, SeenWord] | None
         """
         self._blocks = tuple(blocks)
+        self._numbers = dict(numbers or {})
 
     @classmethod
     def of(cls, facts: MetadataMap, scale: float) -> Self:
@@ -145,43 +107,36 @@ class PageBlocks:
         stored = facts.get(VersionData.BLOCKS)
         if not isinstance(stored, list):
             return cls(())
-        return cls(
-            [
-                PageBlock(
-                    kind=BlockKind(block[LayoutRegion.KIND_KEY]),
-                    frame=Rect.from_data(block[LayoutRegion.RECT_KEY]).scaled(scale),
-                )
-                for block in stored
-                if isinstance(block, dict)
-                and block.get(LayoutRegion.KIND_KEY) in KNOWN_KINDS
-                and LayoutRegion.RECT_KEY in block
-            ]
-        )
+
+        regions = [
+            LayoutRegion.from_data(block)
+            for block in stored
+            if isinstance(block, dict)
+            and block.get(LayoutRegion.KIND_KEY) in KNOWN_KINDS
+            and LayoutRegion.RECT_KEY in block
+        ]
+        return cls([attrs.evolve(region, rect=region.rect.scaled(scale)) for region in regions])
 
     def numbered(self, numbers: NumberReader) -> Self:
         """Read the number of every block that is a page number.
 
-        :param numbers: The number reader of the page the step reads, whose pixels the blocks are in.
+        :param numbers: The number reader of the page the step reads, whose pixels the blocks are in. A page number may
+                        be framed by hand however loosely, so the number is measured by the ink in its frame.
         :type numbers: NumberReader
         :returns: The blocks, each page number with the number read in it, or with none when the reader read none.
         :rtype: Self
         """
-        return type(self)([self._numbered(block, numbers) for block in self._blocks])
-
-    @staticmethod
-    def _numbered(block: PageBlock, numbers: NumberReader) -> PageBlock:
-        """Read the number of a block when it is a page number.
-
-        :param block: The block.
-        :type block: PageBlock
-        :param numbers: The number reader of the page.
-        :type numbers: NumberReader
-        :returns: The block, with the number read in it when it is a page number and holds one.
-        :rtype: PageBlock
-        """
-        if block.kind is not BlockKind.PAGE_NUMBER or (read := numbers.read(block.frame)) is None:
-            return block
-        return attrs.evolve(block, number=SeenWord(text=read.text, confidence=read.confidence))
+        read = {
+            index: numbers.read_in(block.rect)
+            for index, block in enumerate(self._blocks)
+            if block.kind is BlockKind.PAGE_NUMBER
+        }
+        words = {
+            index: SeenWord(text=number.text, confidence=number.confidence)
+            for index, number in read.items()
+            if number is not None
+        }
+        return type(self)(self._blocks, words)
 
     def arranged(self, seen: Sequence[SeenLine]) -> SeenPage:
         """Put the lines Tesseract read into the blocks of Layout, in the reading order of Layout.
@@ -201,59 +156,192 @@ class PageBlocks:
         lines: list[SeenLine] = []
         frames: dict[int, Rect] = {}
         numbers: set[int] = set()
+
         for index in sorted(held):
             number = len(frames)
-            block = self._blocks[index]
-            frames[number] = block.frame
-            if block.kind is BlockKind.PAGE_NUMBER:
+            frames[number] = self._frame(index, held[index])
+            if self._blocks[index].kind is BlockKind.PAGE_NUMBER:
                 numbers.add(number)
             lines.extend(attrs.evolve(line, block=number) for line in held[index])
-        for number, (_, group) in enumerate(groupby(loose, key=lambda line: line.block), start=len(frames)):
-            lines.extend(attrs.evolve(line, block=number) for line in group)
+
+        runs = groupby(loose, key=lambda item: (item[0], item[1].block))
+        for number, (_, group) in enumerate(runs, start=len(frames)):
+            lines.extend(attrs.evolve(line, block=number) for _, line in group)
+
         return SeenPage(lines=tuple(lines), frames=frames, numbers=frozenset(numbers))
 
-    def _held(self, seen: Sequence[SeenLine]) -> tuple[dict[int, list[SeenLine]], list[SeenLine]]:
+    def _held(self, seen: Sequence[SeenLine]) -> tuple[dict[int, list[SeenLine]], list[tuple[int, SeenLine]]]:
         """Put each line in the block that holds it, and the line of the number read in each page number.
 
         :param seen: The lines in the order Tesseract read them.
         :type seen: Sequence[SeenLine]
         :returns: The lines kept in each block by its index, with the line of the number of a page number that no kept
-                  line holds, and the lines no block holds, in the order Tesseract read them.
-        :rtype: tuple[dict[int, list[SeenLine]], list[SeenLine]]
+                  line holds, and the lines no block holds, in the order Tesseract read them, each with the run of
+                  loose lines it stands in.
+        :rtype: tuple[dict[int, list[SeenLine]], list[tuple[int, SeenLine]]]
         """
         held: dict[int, list[SeenLine]] = {}
-        loose: list[SeenLine] = []
+        # A loose line keeps the run of loose lines it stands in, so the lines a block of Tesseract has above and below
+        # a block of Layout are two blocks, and the crop of neither holds the lines of Layout between them
+        loose: list[tuple[int, SeenLine]] = []
+        run = 0
+
         for line in seen:
             index = self._holder(line.box)
             if index is None:
-                loose.append(line)
-            elif self._blocks[index].keeps_lines:
+                loose.append((run, line))
+                continue
+
+            run += 1
+            if self._keeps_lines(self._blocks[index]):
                 held.setdefault(index, []).append(line)
-        kept = [*loose, *chain.from_iterable(held.values())]
-        for index, block in enumerate(self._blocks):
-            if (number_line := block.number_line(kept)) is not None:
+
+        kept = [*(line for _, line in loose), *chain.from_iterable(held.values())]
+
+        for index in range(len(self._blocks)):
+            if (number_line := self._number_line(index, kept)) is not None:
                 held[index] = [number_line]
+
         return held, loose
+
+    @staticmethod
+    def _keeps_lines(block: LayoutRegion) -> bool:
+        """Tell whether the lines Tesseract read in a block are kept, which those in a drawing or a page number are not.
+
+        :param block: The block.
+        :type block: LayoutRegion
+        :returns: Whether the block keeps its lines.
+        :rtype: bool
+        """
+        return block.kind is not BlockKind.PAGE_NUMBER and block.kind not in BlockKind.artwork()
+
+    @staticmethod
+    def _is_number_line(block: LayoutRegion, box: Rect) -> bool:
+        """Tell whether a line is the line of a page number, lying mostly inside the number and the dashes round it.
+
+        :param block: The block.
+        :type block: LayoutRegion
+        :param box: Frame of the line.
+        :type box: Rect
+        :returns: Whether the block is a page number and holds ``LINE_SHARE`` of the line once grown by
+                  ``NUMBER_REACH`` of its height left and right and by ``READ_MARGIN`` of it up and down.
+        :rtype: bool
+        """
+        if block.kind is not BlockKind.PAGE_NUMBER:
+            return False
+
+        frame = block.rect
+        across, upright = frame.height * NUMBER_REACH, frame.height * READ_MARGIN
+        grown = Rect(
+            left=frame.left - across,
+            top=frame.top - upright,
+            width=frame.width + 2 * across,
+            height=frame.height + 2 * upright,
+        )
+        return grown.shared_area(box) >= box.area * LINE_SHARE
+
+    def _number_line(self, index: int, kept: Sequence[SeenLine]) -> SeenLine | None:
+        """Give the line of the number read in a page number, unless a line kept with its words already holds it.
+
+        :param index: The index of the block.
+        :type index: int
+        :param kept: The lines of Tesseract kept with their words, in other blocks or in none.
+        :type kept: Sequence[SeenLine]
+        :returns: The line whose one word is the number, framed by the block, or None for a block with no number read
+                  and for a number that holds ``LINE_SHARE`` of its frame in a kept line.
+        :rtype: SeenLine | None
+        """
+        number = self._numbers.get(index)
+        if number is None:
+            return None
+
+        frame = self._blocks[index].rect
+        if any(frame.shared_area(line.box) >= frame.area * LINE_SHARE for line in kept):
+            return None
+
+        return SeenLine(block=0, box=frame, words=[number])
+
+    def _frame(self, index: int, held: Sequence[SeenLine]) -> Rect:
+        """Widen the frame of a block to each line it holds that reaches past it, while it meets no other printed block.
+
+        A frame drawn a little too narrow would otherwise cut the end of its lines out of the crop, while a line joined
+        across two columns, whose other part the next block shows, leaves the frame as it is.
+
+        :param index: The index of the block.
+        :type index: int
+        :param held: The lines the block holds.
+        :type held: Sequence[SeenLine]
+        :returns: The frame a vision model is shown.
+        :rtype: Rect
+        """
+        others = [
+            block.rect
+            for other, block in enumerate(self._blocks)
+            if other != index and block.kind not in BlockKind.artwork()
+        ]
+
+        frame = self._blocks[index].rect
+        for line in held:
+            wider = Rect.enclosing([frame, line.box])
+            if not any(wider.intersects(other) for other in others):
+                frame = wider
+        return frame
 
     def _holder(self, box: Rect) -> int | None:
         """Find the block that holds a line: a page number whose line it is, else the block that holds the most of it.
 
         A line that lies mostly inside a page number grown by ``NUMBER_REACH`` across is the number with the dashes
         and the specks Tesseract read round it, and belongs to the page number even where the parts of a block the
-        number was cut out of hold more of it. Of two blocks that hold as much of another line, the smaller holds it.
+        number was cut out of hold more of it. Of the blocks that hold nearly as much of another line, the smallest
+        holds it. A picture or an ornament takes a line only when it holds nearly all of it, so a line that reaches
+        into one goes to the printed block beside it.
 
         :param box: Frame of the line.
         :type box: Rect
         :returns: The index of the block, or None when the line is no line of a page number and the blocks hold less
-                  than ``LINE_SHARE`` of it together.
+                  than ``LINE_SHARE`` of it together, or only a part of it lies in artwork.
         :rtype: int | None
         """
         if box.area <= 0:
             return None
-        number = next((index for index, block in enumerate(self._blocks) if block.is_number_line(box)), None)
+
+        number = next((index for index, block in enumerate(self._blocks) if self._is_number_line(block, box)), None)
         if number is not None:
             return number
-        shares = [block.frame.shared_area(box) / box.area for block in self._blocks]
-        if sum(shares) < LINE_SHARE:
+
+        if self._covered(box) < LINE_SHARE:
             return None
-        return max(range(len(shares)), key=lambda index: (shares[index], -self._blocks[index].frame.area))
+
+        shares = [block.rect.shared_area(box) / box.area for block in self._blocks]
+
+        # A page number holds only its own line, which the check above found, so a line that holds more than the number
+        # goes to the block beside it with all its words
+        for index, block in enumerate(self._blocks):
+            if block.kind is BlockKind.PAGE_NUMBER or (
+                block.kind in BlockKind.artwork() and shares[index] < ARTWORK_SHARE
+            ):
+                shares[index] = 0.0
+        if not any(shares):
+            return None
+
+        best = max(shares)
+        near = [index for index, share in enumerate(shares) if share >= SAME_SHARE * best]
+        return min(near, key=lambda index: self._blocks[index].rect.area)
+
+    def _covered(self, box: Rect) -> float:
+        """Measure the share of a line the blocks cover together, the ground two of them share counted once.
+
+        :param box: Frame of the line.
+        :type box: Rect
+        :returns: The share of the pixels of the line inside some block.
+        :rtype: float
+        """
+        width, height = ceil(box.width), ceil(box.height)
+        held = np.zeros((height, width), dtype=np.bool_)
+
+        for block in self._blocks:
+            moved = attrs.evolve(block.rect, left=block.rect.left - box.left, top=block.rect.top - box.top)
+            left, top, right, bottom = moved.pixel_bounds(width, height)
+            held[top:bottom, left:right] = True
+
+        return float(held.mean())

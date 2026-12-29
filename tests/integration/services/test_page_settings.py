@@ -911,10 +911,12 @@ class TestRunWithPageSettings:
         step = await step_of(fx_kit, book_id)
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
         await PageValues(fx_kit, actor, book_id).set(key, STRENGTH_PARAMETER, STRONGER)
+
         form = evolve(step, params={STRENGTH_PARAMETER: STRONGEST})
         preview = StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=(form,), step_index=0)
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_kit.work_queue()
+
         previews = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_versions.list_matching(
                 page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING

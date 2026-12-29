@@ -23,7 +23,7 @@ from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.plugins.layout.page_numbers import MIN_INK_SHARE, NumberPlace, PageNumbers
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings
 from tests.harness.images.runner import run_on
-from tests.harness.images.scans import SCANS_DIR
+from tests.harness.images.scans import HEAD_NUMBER, PAGE_HEAD, PRINTED_NUMBER, SCANS_DIR
 from tests.harness.models import MODELS_DIR, NUMBER_MISSING, NUMBER_MODEL
 
 if TYPE_CHECKING:
@@ -52,11 +52,6 @@ DASH_GAP: int = 6
 INK_LEVEL: int = (PAPER + INK) // 2
 CLASSICAL = {'method': LayoutMethod.CLASSICAL}
 SETTINGS: ProcessorSettings = ProcessorSettings(models_dir=MODELS_DIR)
-# The head of a page of an old book scanned at 200 dpi, whose number 29 stands between two dashes, and the frame of the
-# glyphs of its number
-PAGE_HEAD: str = 'galileo_page_head.png'
-HEAD_NUMBER: Rect = Rect(left=584, top=67, width=32, height=27)
-PRINTED_NUMBER: str = '29'
 # The pages are right pages, and a preview is half the page
 SIDE: PageSide = PageSide.RIGHT
 PREVIEW: float = 0.5
@@ -363,7 +358,7 @@ class TestPageNumbers:
 
     def test_the_number_of_a_scanned_page_is_read_between_its_dashes(self) -> None:
         """Read the 29 at the head of a scanned page, which a margin of a quarter of its height reads as 99."""
-        with Image.open(SCANS_DIR / PAGE_HEAD) as page, PageNumbers(page, [], SIDE, SETTINGS) as numbers:
+        with Image.open(PAGE_HEAD) as page, PageNumbers(page, [], SIDE, SETTINGS) as numbers:
             read = numbers.read(HEAD_NUMBER)
 
         assert read is not None

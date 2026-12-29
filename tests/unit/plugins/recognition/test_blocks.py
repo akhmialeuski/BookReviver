@@ -1,8 +1,8 @@
 """Tests for the blocks of Layout, which put the lines Tesseract read in the reading order of the book."""
 
-from typing import override
+from unittest.mock import NonCallableMagicMock, create_autospec
 
-from PIL import Image
+import pytest
 
 from bookreviver.domain.geometry import LayoutRegion, Rect
 from bookreviver.domain.layout import BlockKind
@@ -60,40 +60,27 @@ RUNNING_HEAD: Rect = Rect(left=250, top=6, width=270, height=26)
 HEAD_PART: Rect = Rect(left=250, top=6, width=230, height=26)
 LEFT_DASH: Rect = Rect(left=430, top=6, width=50, height=26)
 RIGHT_DASH: Rect = Rect(left=520, top=6, width=50, height=26)
+# A running head, a long Roman number and the white between them on one line, where the number holds more of the line
+# than the head but the line is no line of the number alone
+SHORT_HEAD: Rect = Rect(left=100, top=10, width=100, height=24)
+LONG_NUMBER: Rect = Rect(left=340, top=10, width=160, height=24)
+HEAD_AND_NUMBER: Rect = Rect(left=100, top=10, width=400, height=24)
 # The number the number reader reads in the page number, and how sure it is of it
 READ: ReadNumber = ReadNumber(text='29', confidence=0.9, rect=NUMBER)
 
 
-class FixedNumbers(NumberReader):
-    """A number reader that reads one number in one frame and none anywhere else, with no Tesseract.
+def numbers_reading(number: ReadNumber | None) -> NonCallableMagicMock:
+    """Build a number reader that reads one number in every frame, with no Tesseract.
 
-    :ivar frames: Every frame it was asked to read.
+    :param number: The number it reads, or None for a reader that reads none.
+    :type number: ReadNumber | None
+    :returns: The reader, which records the frames it is asked to read.
+    :rtype: NonCallableMagicMock
     """
-
-    def __init__(self, frame: Rect, number: ReadNumber | None) -> None:
-        """Keep the number of the frame.
-
-        :param frame: The frame it reads the number in, in the pixels of the image read.
-        :type frame: Rect
-        :param number: The number it reads there, or None for a reader that reads none.
-        :type number: ReadNumber | None
-        """
-        super().__init__(Image.new('L', (1, 1)), None)
-        self.frames: list[Rect] = []
-        self._frame = frame
-        self._known = number
-
-    @override
-    def read(self, rect: Rect) -> ReadNumber | None:
-        """Read the number of the frame it knows.
-
-        :param rect: The frame asked for.
-        :type rect: Rect
-        :returns: The number when the frame is the one it knows, else None.
-        :rtype: ReadNumber | None
-        """
-        self.frames.append(rect)
-        return self._known if rect == self._frame else None
+    numbers = create_autospec(NumberReader, instance=True)
+    assert isinstance(numbers, NonCallableMagicMock)
+    numbers.read_in.return_value = number
+    return numbers
 
 
 # Tesseract read the two columns as one block, line by line across both, read text inside the picture, and found a
@@ -169,6 +156,87 @@ class TestPageBlocks:
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('caption', 0), ('joined', 1)]
         assert page.frames == {0: caption.scaled(SCALE), 1: LEFT.scaled(SCALE)}
 
+    def test_a_caption_line_a_pixel_past_its_frame_stays_in_the_caption(self) -> None:
+        """Verify a caption that holds nearly as much of its line as the picture round it takes the line."""
+        caption = Rect(left=300, top=260, width=400, height=50)
+        facts = stored((BlockKind.PICTURE, PICTURE), (BlockKind.CAPTION, caption))
+        seen = (line('caption', 0, Rect(left=299, top=270, width=400, height=30)),)
+
+        page = PageBlocks.of(facts, SCALE).arranged(seen)
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('caption', 0)]
+
+    @pytest.mark.parametrize(
+        ('column', 'box'),
+        [
+            pytest.param(
+                Rect(left=650, top=100, width=340, height=400),
+                Rect(left=400, top=200, width=340, height=30),
+                id='a-third-in-the-picture',
+            ),
+            pytest.param(
+                Rect(left=520, top=100, width=340, height=400),
+                Rect(left=130, top=200, width=730, height=30),
+                id='joined-across-the-picture-and-the-column',
+            ),
+        ],
+    )
+    def test_a_line_that_only_reaches_into_a_picture_goes_to_the_column_beside_it(
+        self, column: Rect, box: Rect
+    ) -> None:
+        """Verify a picture that holds only part of a line leaves it to the printed block, so its words are read.
+
+        :param column: The column of text beside the picture.
+        :type column: Rect
+        :param box: The line, partly in the picture and partly in the column.
+        :type box: Rect
+        """
+        picture = Rect(left=100, top=100, width=400, height=400)
+        facts = stored((BlockKind.PICTURE, picture), (BlockKind.TEXT, column))
+
+        page = PageBlocks.of(facts, SCALE).arranged((line('words', 0, box),))
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('words', 0)]
+
+    def test_the_lines_layout_missed_above_and_below_a_block_are_two_blocks(self) -> None:
+        """Verify a block of Tesseract that Layout framed in the middle gives two crops, neither of which holds it."""
+        middle = Rect(left=100, top=300, width=800, height=100)
+        seen = tuple(
+            line(text, 0, Rect(left=110, top=top, width=780, height=30))
+            for text, top in (('above-1', 100), ('above-2', 150), ('framed-1', 320), ('framed-2', 350), ('below', 500))
+        )
+
+        page = PageBlocks.of(stored((BlockKind.TEXT, middle)), SCALE).arranged(seen)
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [
+            ('framed-1', 0),
+            ('framed-2', 0),
+            ('above-1', 1),
+            ('above-2', 1),
+            ('below', 2),
+        ]
+
+    def test_a_line_mostly_outside_two_overlapping_blocks_is_loose(self) -> None:
+        """Verify the ground two blocks share is counted once, so a line they cover less than half of goes after them."""
+        text = Rect(left=100, top=100, width=400, height=400)
+        footnote = Rect(left=300, top=100, width=200, height=400)
+        facts = stored((BlockKind.TEXT, text), (BlockKind.FOOTNOTE, footnote))
+
+        page = PageBlocks.of(facts, SCALE).arranged(
+            (line('outside', 0, Rect(left=350, top=200, width=500, height=30)),)
+        )
+
+        assert (page.lines[0].block, page.frames) == (0, {})
+
+    def test_a_frame_too_narrow_for_its_line_is_widened_to_it(self) -> None:
+        """Verify a vision model is shown the whole of a line that reaches past the frame of its block."""
+        frame = Rect(left=100, top=90, width=480, height=60)
+        box = Rect(left=100, top=100, width=800, height=40)
+
+        page = PageBlocks.of(stored((BlockKind.TEXT, frame)), SCALE).arranged((line('long', 0, box),))
+
+        assert page.frames == {0: Rect.enclosing([frame, box]).scaled(SCALE)}
+
 
 class TestPageNumbersOfPageBlocks:
     """Tests for PageBlocks.numbered and the page numbers of PageBlocks.arranged."""
@@ -176,7 +244,7 @@ class TestPageNumbersOfPageBlocks:
     def test_a_page_number_is_one_line_of_the_number_read_in_place_of_the_lines_of_tesseract(self) -> None:
         """Verify the number read stands as the one word of a line framed by the block, the dashes read round it gone."""
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
-        numbers = FixedNumbers(NUMBER.scaled(SCALE), READ)
+        numbers = numbers_reading(READ)
         seen = (line('-29-', 0, DASHED), SEEN[0])
 
         page = PageBlocks.of(facts, SCALE).numbered(numbers).arranged(seen)
@@ -186,14 +254,14 @@ class TestPageNumbersOfPageBlocks:
             (1, SEEN[0].box, SEEN[0].words),
         ]
         assert page.numbers == frozenset({0})
-        assert numbers.frames == [NUMBER.scaled(SCALE)]
+        numbers.read_in.assert_called_once_with(NUMBER.scaled(SCALE))
 
     def test_a_page_number_the_reader_reads_nothing_in_gives_no_line(self) -> None:
         """Verify the lines of a page number the reader reads no number in are left out, the heading kept."""
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
         seen = (line('-29-', 0, DASHED), line('2', 0, NUMBER), SEEN[0])
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER, None)).arranged(seen)
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(None)).arranged(seen)
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('heading', 0)]
         assert page.numbers == frozenset()
@@ -203,7 +271,7 @@ class TestPageNumbersOfPageBlocks:
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER))
         grazing = line('note', 0, Rect(left=510, top=25, width=200, height=20))
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER, None)).arranged([grazing])
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(None)).arranged([grazing])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('note', 0)]
 
@@ -212,7 +280,7 @@ class TestPageNumbersOfPageBlocks:
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
         head = line('ГЛАВА I. 29', 0, RUNNING_HEAD)
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER.scaled(SCALE), READ)).arranged([head, SEEN[0]])
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(READ)).arranged([head, SEEN[0]])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('heading', 0), ('ГЛАВА I. 29', 1)]
         assert page.numbers == frozenset()
@@ -222,7 +290,7 @@ class TestPageNumbersOfPageBlocks:
         facts = stored((BlockKind.PAGE_HEADER, HEAD_PART), (BlockKind.PAGE_NUMBER, NUMBER))
         head = line('ГЛАВА I. 29', 0, RUNNING_HEAD)
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER.scaled(SCALE), READ)).arranged([head])
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(READ)).arranged([head])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('ГЛАВА I. 29', 0)]
         assert (page.frames, page.numbers) == ({0: HEAD_PART.scaled(SCALE)}, frozenset())
@@ -233,11 +301,17 @@ class TestPageNumbersOfPageBlocks:
             (BlockKind.PAGE_HEADER, LEFT_DASH), (BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.PAGE_HEADER, RIGHT_DASH)
         )
 
-        page = (
-            PageBlocks.of(facts, SCALE)
-            .numbered(FixedNumbers(NUMBER.scaled(SCALE), READ))
-            .arranged([line('-29-', 0, DASHED)])
-        )
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(READ)).arranged([line('-29-', 0, DASHED)])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [(READ.text, 0)]
         assert (page.frames, page.numbers) == ({0: NUMBER.scaled(SCALE)}, frozenset({0}))
+
+    def test_a_line_that_holds_more_than_the_number_goes_to_the_block_beside_it(self) -> None:
+        """Verify a line the number holds the most of, but which is no line of the number, keeps its words in the head."""
+        facts = stored((BlockKind.PAGE_HEADER, SHORT_HEAD), (BlockKind.PAGE_NUMBER, LONG_NUMBER))
+        joined = line('ГЛАВА LXXXVIII', 0, HEAD_AND_NUMBER)
+
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(None)).arranged([joined])
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('ГЛАВА LXXXVIII', 0)]
+        assert (page.frames, page.numbers) == ({0: SHORT_HEAD.scaled(SCALE)}, frozenset())

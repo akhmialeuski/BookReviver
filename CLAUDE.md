@@ -28,6 +28,8 @@ uv run pre-commit run --all-files        # the gate: ruff, ty, mypy, pyrefly, im
 bash tools/crap-gate.sh                  # pytest with coverage, CRAP per function, changed-line coverage, before a PR
 uv run --no-project tools/crap_gate.py size $(git ls-files 'src/*.py') --baseline size-baseline.json --update-baseline
                                          # record a function or file that shrank, then commit size-baseline.json
+bash tools/build-orusd.sh [directory]    # build orusd.traineddata with the training tools of Tesseract, to release
+                                         # and pin in plugins/recognition/trained.py, as the header of the script says
 npm --prefix frontend ci                 # frontend dependencies, Node 22.18 or newer (even-numbered releases only)
 npm --prefix frontend run dev            # frontend on http://127.0.0.1:5173, proxies /api to the backend
 npm --prefix frontend run build          # frontend/dist, which the backend serves at / when the directory exists
@@ -102,8 +104,9 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   the routes of the signed-in account and `/iiif` are mounted outside it. A route that needs the account, a book or the
   list of books declares `access: AccessDep`. `Access.book` opens a book of the signed-in account and answers one of
   another account like a missing one, `Access.books` reads the account's list, and `Access.actor` is the owner of a
-  record the route creates. Services, the domain and the jobs check no owner and choose no account's records: a use
-  case works on the `Book` it is given, and takes an account only as the owner of a record it creates. A recipe profile
+  record the route creates. Services, the domain and the jobs check no owner: a use case works on the `Book` it is
+  given, and takes an account as the owner of a record it creates or of the provider keys it reads. A job carries the
+  account that asked for it in `Job.owner`, and its steps send the keys of that account alone. A recipe profile
   lives in its book and is reached through the routes of the book. A route of a book declares
   `book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]` in place (or takes it from a path dataclass) and
   calls `await access.book(book_id)`. A new router is added to `GUARDED_ROUTERS` in `api/routing.py`.
@@ -165,8 +168,8 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
 ## Conventions
 
 - Python 3.14 with deferred annotations. SQLAlchemy 2.0 synchronous engines over SQLite in the persistence adapter, its
-  tables private to it. SQLite is the only database: the catalogue `data/catalogue.db` holds the accounts and the
-  library that says which account owns which book, and every book is `book.db` in its own directory
+  tables private to it. SQLite is the only database: the catalogue `data/catalogue.db` holds the accounts, the
+  encrypted provider keys each account saved, and the library that says which account owns which book, and every book is `book.db` in its own directory
   `data/storage/books/<id>/`, beside its files, with its recipe profiles and no account in it. Nothing refers across
   two files by a key.
 - A change of a table ships with an Alembic revision in `adapters/persistence/sqlalchemy/migrations/catalogue/versions/`
