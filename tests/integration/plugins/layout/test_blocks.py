@@ -6,22 +6,24 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 from attrs import evolve
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import LayoutRegion, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.layout import BlockKind
-from bookreviver.domain.step_settings import BinarizationMethod, OutputMode
+from bookreviver.domain.sides import PageSide
+from bookreviver.domain.step_settings import BinarizationMethod, LayoutParam, OutputMode
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.binarize import Binarize
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.pictures import PictureZones
 from bookreviver.plugins.layout.blocks import Layout
+from bookreviver.plugins.layout.page_numbers import NumberPlace
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
-from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR
+from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR, NUMBER_MISSING, NUMBER_MODEL
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,12 +63,30 @@ LOWER: Rect = Rect(left=16, top=240, width=180, height=60)
 EDGE: Rect = Rect(left=16, top=60, width=160, height=20)
 # The found frame enlarged over that line, which the person joins to it, at IoU 3200 / 9600 with the line
 JOINED: LayoutRegion = LayoutRegion(kind=BlockKind.TEXT, rect=Rect(left=16, top=20, width=160, height=60), source=FOUND)
+# A page whose number stands inside the frame of an ornament: a rule above the number, a stroke on each side of it and a
+# band under it, which the model finds as one ornament, and the person pins the ornament shrunk to the band
+NUMBERED_SIZE: tuple[int, int] = (640, 900)
+NUMBER: str = '62'
+NUMBER_AT: tuple[int, int] = (308, 780)
+NUMBER_FONT: int = 22
+PAPER, INK = 245, 20
+ORNAMENT_STROKES: tuple[tuple[int, int, int, int], ...] = (
+    (50, 778, 600, 780),
+    (60, 793, 100, 795),
+    (540, 793, 580, 795),
+    (50, 812, 600, 834),
+)
+ORNAMENT_FOUND: Rect = Rect(left=50, top=776, width=550, height=58)
+ORNAMENT_PIN: LayoutRegion = LayoutRegion(
+    kind=BlockKind.ORNAMENT, rect=Rect(left=50, top=810, width=550, height=24), source=ORNAMENT_FOUND
+)
 
 
 class TestLayout:
     """Tests for Layout.run."""
 
     @pytest.mark.skipif(not HERON_MODEL.is_file(), reason=HERON_MISSING)
+    @pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
     def test_real_page_contains_a_footnote(self, tmp_path: Path) -> None:
         """Detect the footnote below the body on the reference page.
 
@@ -81,6 +101,7 @@ class TestLayout:
         assert Block.from_data(output.data[VersionData.BLOCKS][-1]).kind is BlockKind.FOOTNOTE
 
     @pytest.mark.skipif(not HERON_MODEL.is_file(), reason=HERON_MISSING)
+    @pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
     def test_earlier_and_drawn_pictures_stay_protected(self, tmp_path: Path) -> None:
         """Keep the pictures of an earlier step and those drawn by hand beside the ones the model finds.
 
@@ -224,6 +245,44 @@ class TestLayout:
         assert before.data[VersionData.ZONES] == []
         assert after.data[VersionData.BLOCKS] == [text, PAGE_NUMBER.to_data(), picture]
         assert after.data[VersionData.ZONES] == [fresh.zone().scaled(1 / scale).to_data()]
+
+    @pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
+    def test_a_pinned_block_the_number_was_cut_from_is_not_found_again_in_pieces(self, tmp_path: Path) -> None:
+        """Drop the detection a pin stands for before the number of the book is cut out of it.
+
+        :param tmp_path: Working folder.
+        :type tmp_path: Path
+        """
+        font = ImageFont.load_default(size=NUMBER_FONT)
+        page = Image.new('L', NUMBERED_SIZE, PAPER)
+        draw = ImageDraw.Draw(page)
+        draw.text(NUMBER_AT, NUMBER, fill=INK, font=font)
+
+        for stroke in ORNAMENT_STROKES:
+            draw.rectangle(stroke, fill=INK)
+
+        image = tmp_path / 'scan.png'
+        page.save(image)
+
+        alone = Image.new('L', NUMBERED_SIZE, 0)
+        ImageDraw.Draw(alone).text(NUMBER_AT, NUMBER, fill=WHITE, font=font)
+        ink = alone.getbbox()
+        assert ink is not None
+
+        number = Rect(left=ink[0], top=ink[1], width=ink[2] - ink[0], height=ink[3] - ink[1])
+        place = NumberPlace.of(PageSide.RIGHT, number, NUMBERED_SIZE)
+        params: dict[str, object] = {LayoutParam.PAGE_NUMBER_PLACES: [place.model_dump(mode='json')]}
+        edit = Regions(blocks=(ORNAMENT_PIN,), refresh_blocks=True)
+
+        processor = Layout()
+        processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+
+        with patch(DETECT, return_value=[Block(BlockKind.ORNAMENT, ORNAMENT_FOUND, SCORE)]):
+            output = run_on(processor, image, tmp_path, params, edit=edit, side=PageSide.RIGHT)
+
+        kinds = [Block.from_data(record).kind for record in output.data[VersionData.BLOCKS]]
+        assert sorted(kinds) == sorted([BlockKind.ORNAMENT, BlockKind.PAGE_NUMBER])
+        assert ORNAMENT_PIN.to_data() in output.data[VersionData.BLOCKS]
 
     def test_pins_sharing_a_preview_pixel_keep_their_original_frames(self, tmp_path: Path) -> None:
         """Manual regions cannot suppress one another or lose fractional edges.
