@@ -185,7 +185,8 @@ class NewPage:
     :ivar label: Printed number of the page, or empty.
     :ivar notes: Notes of the user.
     :ivar anchor: Place the page is put at, or None for the end of the book.
-    :ivar size: Size of a blank leaf, or None for the median size of the book's pages; never given for a placeholder.
+    :ivar size: Size of a blank leaf, or None for the sheet of the book, or the median size of its pages while it has
+                none; never given for a placeholder.
     """
 
     origin: NewPageOrigin
