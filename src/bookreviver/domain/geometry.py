@@ -192,6 +192,19 @@ class Rect:
         """The area of the rectangle in square pixels."""
         return self.width * self.height
 
+    @classmethod
+    def enclosing(cls, rects: Sequence[Rect]) -> Self:
+        """Give the frame of some rectangles.
+
+        :param rects: The rectangles, at least one.
+        :type rects: Sequence[Rect]
+        :returns: The smallest rectangle holding them all.
+        :rtype: Self
+        """
+        left, top = min(rect.left for rect in rects), min(rect.top for rect in rects)
+        right, bottom = max(rect.left + rect.width for rect in rects), max(rect.top + rect.height for rect in rects)
+        return cls(left=left, top=top, width=right - left, height=bottom - top)
+
     def scaled(self, factor: float) -> Self:
         """Return the rectangle in the pixels of an image resized by a factor.
 

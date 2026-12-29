@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { registerAndSignIn } from './support/account';
+import { registerAndSignIn, snap } from './support/account';
 import { ownAccountTest as test } from './support/fixtures';
 
 /**
@@ -23,6 +23,7 @@ test('a reader saves the key of a provider, sees it saved, and removes it', asyn
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByText('Provider keys', { exact: true })).toBeVisible();
     await expect(anthropic).toHaveAttribute('data-saved', 'false');
+    await snap(page, 'provider-keys-empty');
   });
 
   await test.step('save a key, which shows as saved and never comes back', async () => {
@@ -31,6 +32,8 @@ test('a reader saves the key of a provider, sees it saved, and removes it', asyn
     await expect(anthropic).toHaveAttribute('data-saved', 'true');
     await expect(anthropic.getByText('Key saved')).toBeVisible();
     await expect(anthropic.getByLabel('Key of Anthropic Claude')).toHaveValue('');
+    await snap(page, 'provider-keys-saved');
+
     await page.reload();
     await expect(anthropic).toHaveAttribute('data-saved', 'true');
     await expect(page.locator('body')).not.toContainText(KEY);

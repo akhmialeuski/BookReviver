@@ -2,10 +2,12 @@
 
 A page number is a few digits or Roman letters on a line of its own. The reader first finds the glyphs of the number
 in the rectangle, the ink of its height and the glyphs on their line, so the dashes and the rules printed beside a
-number fall out. It crops them with some white round them, reads them with the English fast model limited to those
-symbols, and keeps the read only when Tesseract is sure of it and the glyphs fit the number, so a word squeezed into
-digits reads none. Layout reads the small blocks at the head and the foot of a page with it, and Recognition the blocks
-Layout named page numbers, whose dashes and specks Tesseract would read as letters.
+number fall out. It crops them with some white round them, brings the crop to one height of the glyphs, since what
+Tesseract reads in a crop changes with its size, reads it with the English fast model limited to those symbols, and
+keeps the read only when Tesseract is sure of it, the read is a well formed number and the glyphs fit it, so a word
+squeezed into digits reads none. A Roman number is given in one case, as the domain writes it. Layout reads the small
+blocks at the head and the foot of a page with it, and Recognition the blocks Layout named page numbers, whose dashes
+and specks Tesseract would read as letters, in a frame a person may have drawn loosely round the number.
 """
 
 import re
@@ -14,18 +16,18 @@ from typing import TYPE_CHECKING, Self, cast
 import cv2
 import numpy as np
 from attrs import frozen
+from PIL import Image
 from tesserocr import PSM
 
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.page_label_rules import ROMAN_MAX, LabelStyle
 from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.tess import FULL_CONFIDENCE, fast, tesseract, trained_folder
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from types import TracebackType
 
-    from PIL import Image
     from tesserocr import PyTessBaseAPI
 
     from bookreviver.ports.processing import ProcessorSettings
@@ -34,6 +36,15 @@ if TYPE_CHECKING:
 NUMBER_LANGUAGE: OcrLanguage = OcrLanguage.ENG
 NUMBER_SYMBOLS: str = '0123456789IVXLCivxlc'
 NUMBER_TEXT: re.Pattern[str] = re.compile(r'\d{1,4}|[ivxlc]{1,8}', re.IGNORECASE)
+# Every Roman number, in small letters, a read in Roman letters must spell
+NUMERALS: frozenset[str] = frozenset(LabelStyle.ROMAN_LOWER.write(number) for number in range(1, ROMAN_MAX + 1))
+# The small letter Tesseract reads for a capital I without serifs, and the letter it stands for
+LOOKALIKE_L: str = 'l'
+ROMAN_ONE: str = 'i'
+# The letters whose small and capital shapes differ, which tell the case of a Roman number. V, X and C look alike in
+# both cases, and a small l stands for an i of either case, so without these the first letter gives the case.
+SMALL_LETTERS: frozenset[str] = frozenset('i')
+CAPITAL_LETTERS: frozenset[str] = frozenset('IL')
 WHITELIST_VARIABLE: str = 'tessedit_char_whitelist'
 # A number is read as one line of text
 ONE_LINE = cast('PSM', PSM.SINGLE_LINE)
@@ -42,16 +53,21 @@ MIN_CONFIDENCE: float = 60.0
 # A glyph of a number is at most this many times as wide as it is high, and a gap of this share of the height is left
 MAX_GLYPH_RATIO: float = 1.0
 GLYPH_GAP: float = 0.25
-# The white read round the frame of a number, as a share of its height. Tesseract misreads a number cut closer or
-# farther: with a quarter of its height round it, it reads the 29 at the head of a page scanned at 200 dpi as 99, and
-# with 0.4 of it, it reads no 62 cut out of an ornament on a page drawn at half its size. This margin alone reads every
-# number of the tests and of six pages of that book.
+# The white read round the frame of a number, as a share of its height, with the ink beside the glyphs made white and
+# the crop brought to READ_HEIGHT. With a quarter of the height round it, Tesseract reads the 29 at the head of a page
+# scanned at 200 dpi as 99 at five of eight scales from a half to three times its size, and with 0.35 it reads 29 at
+# all of them, and every number of the tests.
 READ_MARGIN: float = 0.35
+# The height in pixels the glyphs of a number are brought to before the read, whatever the resolution of the scan
+READ_HEIGHT: int = 30
 # A component of ink is a glyph of the number when its height is this close to the height of the rectangle, and the
 # glyphs of one number lie no farther apart than the height of the rectangle, which a number of more digits than the
 # rectangle runs on
 MIN_GLYPH_SHARE: float = 0.5
 MAX_GLYPH_SHARE: float = 1.5
+# The pixels a frame is widened by on each side before the ink that lies whole in it is looked for, so the glyphs a
+# tight frame touches count as lying in it
+FRAME_SLACK: float = 1.0
 # How many heights of the rectangle the glyphs of its number are looked for round it, across and up and down
 ACROSS_REACH: float = 2.0
 UPRIGHT_REACH: float = 1.0
@@ -84,17 +100,31 @@ def install_number_reader(settings: ProcessorSettings | None) -> None:
     trained_folder(settings, [fast(NUMBER_LANGUAGE)])
 
 
-def _union(rects: Sequence[Rect]) -> Rect:
-    """Give the frame of some rectangles.
+def settled_number(text: str) -> str | None:
+    """Take a read for a number only when it spells one, giving a Roman number in one case.
 
-    :param rects: The rectangles, at least one.
-    :type rects: Sequence[Rect]
-    :returns: The smallest rectangle holding them all.
-    :rtype: Rect
+    :param text: The read, digits or Roman letters.
+    :type text: str
+    :returns: The digits as read, the Roman number in the case its letters of two shapes tell, else in the case of its
+              first letter, or None when the letters spell no Roman number, or spell one only with a letter in both
+              cases, which is a letter read twice such as xX for X.
+    :rtype: str | None
     """
-    left, top = min(r.left for r in rects), min(r.top for r in rects)
-    right, bottom = max(r.left + r.width for r in rects), max(r.top + r.height for r in rects)
-    return Rect(left=left, top=top, width=right - left, height=bottom - top)
+    if text.isdigit():
+        return text
+
+    spellings = {text.casefold(), text.replace(LOOKALIKE_L, ROMAN_ONE).casefold()}
+    found = [spelt for spelt in spellings if spelt in NUMERALS]
+    if len(found) != 1 or any(letter.swapcase() in text for letter in text):
+        return None
+
+    [numeral] = found
+    if SMALL_LETTERS.intersection(text):
+        return numeral
+    if CAPITAL_LETTERS.intersection(text) or text[0].isupper():
+        return numeral.upper()
+
+    return numeral
 
 
 def _beside(glyph: Rect, number: Rect, gap: float) -> bool:
@@ -171,6 +201,27 @@ class NumberReader:
             self._opened.SetVariable(WHITELIST_VARIABLE, NUMBER_SYMBOLS)
         return self._opened
 
+    def read_in(self, frame: Rect) -> ReadNumber | None:
+        """Read the number in a frame drawn round it however loosely, measured by the ink that lies whole in the frame.
+
+        The tallest piece of ink that lies whole in the frame is a glyph of the number, since the dashes and the specks
+        round a number are lower than its glyphs, and the number is read from it as from a tight frame.
+
+        :param frame: The frame, in the pixels of the page.
+        :type frame: Rect
+        :returns: The number and the frame of its glyphs, or None when no ink lies whole in the frame or no number is
+                  read from the tallest piece of it.
+        :rtype: ReadNumber | None
+        """
+        window = Rect(
+            left=frame.left - FRAME_SLACK,
+            top=frame.top - FRAME_SLACK,
+            width=frame.width + 2 * FRAME_SLACK,
+            height=frame.height + 2 * FRAME_SLACK,
+        )
+        tallest = max(self._ink(window), key=lambda ink: ink.height, default=None)
+        return None if tallest is None else self.read(tallest)
+
     def read(self, rect: Rect) -> ReadNumber | None:
         """Read the glyphs of a number in a rectangle of the page, once for each rectangle.
 
@@ -203,14 +254,18 @@ class NumberReader:
             height=glyphs.height + 2 * margin,
         ).pixel_bounds(*self._page.size)
 
-        self._engine.SetImage(self._page.crop(bounds))
+        crop = self._cleaned(bounds, glyphs)
+        factor = READ_HEIGHT / glyphs.height
+        size = (max(1, round(crop.width * factor)), max(1, round(crop.height * factor)))
+
+        self._engine.SetImage(crop.resize(size, Image.Resampling.LANCZOS))
         text, confidence = self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf()
 
-        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text):
+        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text) or (number := settled_number(text)) is None:
             return None
-        if glyphs.width > glyphs.height * (MAX_GLYPH_RATIO * len(text) + GLYPH_GAP):
+        if glyphs.width > glyphs.height * (MAX_GLYPH_RATIO * len(number) + GLYPH_GAP):
             return None
-        return ReadNumber(text=text, confidence=confidence / FULL_CONFIDENCE, rect=glyphs)
+        return ReadNumber(text=number, confidence=confidence / FULL_CONFIDENCE, rect=glyphs)
 
     def _glyphs(self, rect: Rect) -> Rect | None:
         """Find the glyphs of a number: the ink of the height of the rectangle in it, and the glyphs on their line.
@@ -222,35 +277,72 @@ class NumberReader:
         :rtype: Rect | None
         """
         across, upright = rect.height * ACROSS_REACH, rect.height * UPRIGHT_REACH
-        left, top, right, bottom = Rect(
+        reach = Rect(
             left=rect.left - across,
             top=rect.top - upright,
             width=rect.width + 2 * across,
             height=rect.height + 2 * upright,
-        ).pixel_bounds(*self._page.size)
-        if left >= right or top >= bottom:
-            return None
-
-        window = np.asarray(self._page, dtype=np.uint8)[top:bottom, left:right]
-        _, ink = cv2.threshold(window, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
-        _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
-
+        )
         glyphs = [
-            Rect(left=left + int(x), top=top + int(y), width=int(w), height=int(h))
-            for x, y, w, h, _ in stats[1:]
-            if rect.height * MIN_GLYPH_SHARE <= h <= rect.height * MAX_GLYPH_SHARE
-            and x > 0
-            and x + w < right - left
-            and y > 0
-            and y + h < bottom - top
+            ink
+            for ink in self._ink(reach)
+            if rect.height * MIN_GLYPH_SHARE <= ink.height <= rect.height * MAX_GLYPH_SHARE
         ]
 
         number = [glyph for glyph in glyphs if glyph.intersects(rect)]
         while number:
-            frame = _union(number)
+            frame = Rect.enclosing(number)
             more = [g for g in glyphs if g not in number and _beside(g, frame, rect.height)]
             if not more:
                 return frame
             number.extend(more)
 
         return None
+
+    def _cleaned(self, bounds: tuple[int, int, int, int], glyphs: Rect) -> Image.Image:
+        """Crop the glyphs of a number with the white round them, the ink beside the glyphs made white.
+
+        The white round the glyphs reaches the dashes or the specks printed close beside a number, which Tesseract
+        would read with it. Ink above and below the glyphs stays, since the dot of a small i lies there.
+
+        :param bounds: The bounds of the crop in the pixels of the page, left, top, right and bottom.
+        :type bounds: tuple[int, int, int, int]
+        :param glyphs: The frame of the glyphs, in the pixels of the page.
+        :type glyphs: Rect
+        :returns: The crop, with no ink beside the glyphs of the number.
+        :rtype: Image.Image
+        """
+        left, top, _, _ = bounds
+        pixels = np.asarray(self._page.crop(bounds), dtype=np.uint8).copy()
+        _, ink = cv2.threshold(pixels, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(ink)
+
+        for label in range(1, count):
+            x, y, w, h, _ = stats[label]
+            piece = Rect(left=left + int(x), top=top + int(y), width=int(w), height=int(h))
+            if piece.left < glyphs.left or piece.left + piece.width > glyphs.left + glyphs.width:
+                pixels[labels == label] = WHITE
+
+        return Image.fromarray(pixels)
+
+    def _ink(self, window: Rect) -> list[Rect]:
+        """Find the pieces of ink that lie whole in a window of the page.
+
+        :param window: The window, in the pixels of the page.
+        :type window: Rect
+        :returns: The frame of each piece of ink that touches no edge of the window, none when it misses the page.
+        :rtype: list[Rect]
+        """
+        left, top, right, bottom = window.pixel_bounds(*self._page.size)
+        if left >= right or top >= bottom:
+            return []
+
+        pixels = np.asarray(self._page, dtype=np.uint8)[top:bottom, left:right]
+        _, ink = cv2.threshold(pixels, 0, WHITE, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+
+        return [
+            Rect(left=left + int(x), top=top + int(y), width=int(w), height=int(h))
+            for x, y, w, h, _ in stats[1:]
+            if x > 0 and x + w < right - left and y > 0 and y + h < bottom - top
+        ]

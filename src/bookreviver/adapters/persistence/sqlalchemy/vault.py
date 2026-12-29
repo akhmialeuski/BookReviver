@@ -7,10 +7,8 @@ key before it writes it and opens it after it reads it. The key of Fernet is the
 of its own, so the key that encrypts the provider keys is never the one that signs the tokens of the accounts.
 
 A token written with another secret does not open, and reads as no key: after a change of the secret every account
-enters its keys again, and nothing fails. The log warns of each such key, so a secret changed by mistake shows.
+enters its keys again, and nothing fails.
 """
-
-import logging
 
 from advanced_alchemy.types import FernetBackend
 from cryptography.fernet import InvalidToken
@@ -18,9 +16,6 @@ from cryptography.fernet import InvalidToken
 # What stands before the secret of the application in what the key of Fernet is hashed from, which keeps that key apart
 # from every other use of the secret
 VAULT_CONTEXT: str = 'bookreviver provider keys:'
-UNREADABLE: str = 'A saved provider key does not open with the secret of the settings and reads as no key.'
-
-logger = logging.getLogger(__name__)
 
 
 class KeyVault:
@@ -59,5 +54,4 @@ class KeyVault:
         try:
             return self._backend.decrypt(sealed)
         except InvalidToken:
-            logger.warning(UNREADABLE)
             return None
