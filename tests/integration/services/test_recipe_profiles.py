@@ -9,9 +9,13 @@ from delayed_assert import assert_expectations, expect
 from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import RecipeKind
-from bookreviver.domain.recipes import OrderMode, ProfileDraft, RecipeDraft, Step
+from bookreviver.domain.recipes import OrderMode, ProfileDraft, ProfileFileVersion, RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
+from bookreviver.domain.text_scale import TypeMethod, TypeParam
+from bookreviver.plugins.geometry.crop import Crop
+from bookreviver.plugins.geometry.normalize import NORMALIZE_KEY
+from bookreviver.plugins.geometry.text_size import TEXT_SIZE_KEY
 from tests.harness.adapters.statements import StatementLog
 from tests.harness.builders.domain import make_page_stage, make_recipe_profile, make_record
 from tests.harness.builders.seeding import store_book
@@ -34,6 +38,7 @@ STRENGTH: str = 'strength'
 PROFILE_NAME: str = 'Photographed book'
 OTHER_NAME: str = 'Clean flatbed scan'
 BUILT_IN_STRENGTH: int = 1
+LETTER_HEIGHT_PX: float = 24.0
 # Two steps of one processor that tell their place by their strength, the first of them switched off
 REORDERED: tuple[Step, ...] = (
     Step(processor_key=FAKE_KEY, params={STRENGTH: 3}, enabled=False),
@@ -134,6 +139,40 @@ class TestSaveProfile:
             await fx_kit.profiles().save(fx_open_book(actor, book_id), Stage.GEOMETRY, off)
 
 
+class TestImportProfile:
+    """Tests for importing the steps a profile file holds."""
+
+    async def test_a_file_of_an_earlier_format_gives_the_type_of_margins_to_text_size(
+        self, fx_cv_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a file written while Margins held the type keeps the type the user set, now in Text size.
+
+        :param fx_cv_kit: The processing kit with the OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        book = fx_open_book(actor, book_id)
+        steps = [
+            Step(processor_key=Crop.spec.key),
+            Step(
+                processor_key=NORMALIZE_KEY,
+                params={TypeParam.LETTER_HEIGHT: LETTER_HEIGHT_PX, TypeParam.KEEP_TYPE: True},
+            ),
+        ]
+        draft = ProfileDraft(name=PROFILE_NAME, steps=steps)
+
+        imported = await fx_cv_kit.profiles().import_profile(book, Stage.GEOMETRY, draft, ProfileFileVersion.V2)
+
+        text, margins = imported.steps[1:]
+        expect([step.processor_key for step in imported.steps] == [Crop.spec.key, TEXT_SIZE_KEY, NORMALIZE_KEY])
+        expect(text.params[TypeParam.METHOD] == TypeMethod.LINES)
+        expect((text.params[TypeParam.LETTER_HEIGHT], text.params[TypeParam.KEEP_TYPE]) == (LETTER_HEIGHT_PX, True))
+        expect(TypeParam.LETTER_HEIGHT not in margins.params)
+        assert_expectations()
+
+
 class TestChangeProfile:
     """Tests for listing, renaming and deleting."""
 
@@ -203,7 +242,7 @@ class TestApplyProfile:
             original = await saved(fx_kit, source)
             steps = [Step(processor_key=s.processor_key, enabled=s.enabled, params=s.params) for s in original.steps]
             draft = ProfileDraft(name=original.name, order=original.order, steps=steps)
-            copied = await profiles.import_profile(destination, original.stage, draft)
+            copied = await profiles.import_profile(destination, original.stage, draft, ProfileFileVersion.V3)
 
             await profiles.remove(source, original.id)
             reopened = fx_open_book(actor, destination_id)

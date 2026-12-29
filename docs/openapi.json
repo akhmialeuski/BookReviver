@@ -5215,7 +5215,7 @@
           "profiles"
         ],
         "summary": "Import Profile",
-        "description": "Save the profile a file holds as a profile of the book.\n\nThe file is checked as a saved profile is. A file of the first version is read as well, and the condition its\nsteps name is dropped. A file of another version of the format, a step whose parameters do not\nfit, a step that stands where it cannot work and steps without a switched-on step every recipe of the stage keeps,\nunless the file asks for the free order, answer 422, and so does a file that needs a processor that is not\ninstalled, which the answer names.",
+        "description": "Save the profile a file holds as a profile of the book.\n\nThe file is checked as a saved profile is. Files of the earlier versions are read as well: the condition the steps\nof the first name is dropped, and each installed processor moves the parameters an earlier version kept elsewhere,\nsuch as the type of the page, which Text size takes from Margins. A file of another version of the format, a step\nwhose parameters do not fit, a step that stands where it cannot work and steps without a switched-on step every\nrecipe of the stage keeps, unless the file asks for the free order, answer 422, and so does a file that needs a\nprocessor that is not installed, which the answer names.",
         "operationId": "import_profile_api_v1_books__book_id__recipe_profiles_import_post",
         "parameters": [
           {
@@ -5241,6 +5241,9 @@
                     "$ref": "#/components/schemas/ProfileFileV1"
                   },
                   {
+                    "$ref": "#/components/schemas/ProfileFileV2"
+                  },
+                  {
                     "$ref": "#/components/schemas/ProfileFileSchema"
                   }
                 ],
@@ -5248,7 +5251,8 @@
                   "propertyName": "version",
                   "mapping": {
                     "1": "#/components/schemas/ProfileFileV1",
-                    "2": "#/components/schemas/ProfileFileSchema"
+                    "2": "#/components/schemas/ProfileFileV2",
+                    "3": "#/components/schemas/ProfileFileSchema"
                   }
                 },
                 "title": "Body"
@@ -12670,7 +12674,7 @@
           },
           "version": {
             "type": "integer",
-            "const": 2,
+            "const": 3,
             "title": "Version"
           }
         },
@@ -12683,7 +12687,7 @@
           "version"
         ],
         "title": "ProfileFileSchema",
-        "description": "A profile as a file that is exchanged between books: the answer of an export, and a body of an import.\n\n:ivar version: Version of the format of the file, the second, whose steps have no condition.\n:ivar steps: The steps in the order they run."
+        "description": "A profile as a file that is exchanged between books: the answer of an export, and a body of an import.\n\n:ivar version: Version of the format of the file, the third, whose Text size step holds the type of the page.\n:ivar steps: The steps in the order they run."
       },
       "ProfileFileStep": {
         "properties": {
@@ -12788,6 +12792,47 @@
         ],
         "title": "ProfileFileV1",
         "description": "A profile file of the first version, which an import still reads: its steps may name the pages they processed.\n\n:ivar version: Version of the format of the file, the first.\n:ivar steps: The steps in the order they run."
+      },
+      "ProfileFileV2": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "order": {
+            "$ref": "#/components/schemas/OrderMode",
+            "default": "usual"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileFileStep"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Steps"
+          },
+          "version": {
+            "type": "integer",
+            "const": 2,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage",
+          "name",
+          "steps",
+          "version"
+        ],
+        "title": "ProfileFileV2",
+        "description": "A profile file of the second version, which an import still reads: Margins may hold the type of the page.\n\n:ivar version: Version of the format of the file, the second.\n:ivar steps: The steps in the order they run."
       },
       "ProfileLinkBody": {
         "properties": {
