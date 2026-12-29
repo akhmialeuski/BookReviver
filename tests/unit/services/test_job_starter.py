@@ -7,7 +7,7 @@ preview are scenarios of the queue and stay in ``tests/integration/services/test
 
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
-from unittest.mock import call
+from unittest.mock import Mock, call, patch
 
 import pytest
 from delayed_assert import assert_expectations, expect
@@ -29,6 +29,18 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 RETENTION: timedelta = timedelta(hours=1)
+# The clock of the starter, which a test fixes at ``MOMENT``
+CLOCK: str = 'bookreviver.services.job_starter.datetime'
+MOMENT: datetime = datetime(2026, 1, 1, tzinfo=UTC)
+# The kinds that cancel the previews of the book, as CLAUDE.md names them: a run, a measure of the book, a clear of a
+# step, the choice of a version and a new preview
+REPLACING: list[JobKind] = [
+    JobKind.RUN_STAGE,
+    JobKind.MEASURE_BOOK,
+    JobKind.CLEAR_STEP,
+    JobKind.CHOOSE_VERSION,
+    JobKind.PREVIEW_STEP,
+]
 LONG_SIDE_PX: int = 1200
 VERSION: PageVersionId = PageVersionId('a1b2c3d4')
 RUN: StageRun = StageRun(stage=Stage.GEOMETRY)
@@ -89,7 +101,7 @@ def _queue_holding(active: Sequence[Job]) -> MockedBook:
 class TestEnqueue:
     """Tests for JobStarter.enqueue()."""
 
-    @pytest.mark.parametrize('kind', sorted(JobKind.replacing_previews()), ids=str)
+    @pytest.mark.parametrize('kind', REPLACING, ids=str)
     async def test_a_kind_that_replaces_previews_cancels_every_active_preview(self, kind: JobKind) -> None:
         """Verify the queued and the running preview are cancelled, and the other jobs of the book are left alone.
 
@@ -104,11 +116,11 @@ class TestEnqueue:
 
         assert _changes(mocked) == [call.put(job, next_up=False), call.cancel(queued.id), call.cancel(running.id)]
 
-    @pytest.mark.parametrize('kind', [JobKind.CUT_TILES, JobKind.COLLECT_VERSIONS], ids=str)
-    async def test_housekeeping_cancels_no_preview(self, kind: JobKind) -> None:
-        """Verify a tile cutting and a collection put through ``enqueue`` wait their turn behind a preview.
+    @pytest.mark.parametrize('kind', [kind for kind in JobKind if kind not in REPLACING], ids=str)
+    async def test_any_other_kind_cancels_no_preview(self, kind: JobKind) -> None:
+        """Verify a job of a kind that replaces no preview, put through ``enqueue``, waits its turn behind a preview.
 
-        :param kind: A kind of job the application queues for itself.
+        :param kind: A kind of job that leaves the previews of the book alone.
         :type kind: JobKind
         """
         mocked = _queue_holding([make_job(kind=JobKind.PREVIEW_STEP)])
@@ -145,13 +157,18 @@ class TestEnqueue:
 class TestCollections:
     """Tests for JobStarter.collection(), queue_collection() and enqueue_collection()."""
 
-    def test_a_collection_deletes_the_previews_older_than_the_retention(self) -> None:
-        """Verify the moment of the collection is the retention before now."""
-        before = datetime.now(UTC)
+    @patch(CLOCK, autospec=True)
+    def test_a_collection_deletes_the_previews_older_than_the_retention(self, clock: Mock) -> None:
+        """Verify the moment of the collection is the retention before now.
+
+        :param clock: The clock of the starter, which answers ``MOMENT``.
+        :type clock: Mock
+        """
+        clock.now.return_value = MOMENT
 
         collection = _starter().collection()
 
-        assert before - RETENTION <= collection.previews_older_than <= datetime.now(UTC) - RETENTION
+        assert collection.previews_older_than == MOMENT - RETENTION
 
     def test_a_book_without_a_queued_collection_gets_a_new_one(self) -> None:
         """Verify a collection is put behind the jobs of the book when none is queued, whatever else is."""
