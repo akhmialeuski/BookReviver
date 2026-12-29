@@ -90,20 +90,26 @@ test('the book is measured and its pages come out of one size with the lines at 
 }) => {
   test.setTimeout(SCENARIO_TIMEOUT_MS);
   const folder = await writeScaledSheetsFolder(SCALES);
+
   // The settings of the step are in the panel of the step, which the bar opens
   const normalize = page.getByTestId('panel-settings');
   const field = (name: string) => normalize.locator(`#step-panel_${name}`);
+
   let pageWidth = 0;
   let pageHeight = 0;
   let lineHeight = 0;
   let bookId = '';
+
   // The line height of the book is a setting of the Text size step, whose panel is opened to read it and shut again on Margins
   const lineHeightOfTheBook = async (): Promise<number> => {
     await page.getByTestId('bar-step').filter({ hasText: TEXT_SIZE_TITLE }).click();
     await expect(page.getByTestId('step-panel-title')).toHaveText(TEXT_SIZE_TITLE);
+
     const height = Number(await field('line_height').inputValue());
+
     await page.getByTestId('bar-step').filter({ hasText: NORMALIZE_TITLE }).click();
     await expect(page.getByTestId('step-panel-title')).toHaveText(NORMALIZE_TITLE);
+
     return height;
   };
 
@@ -131,19 +137,24 @@ test('the book is measured and its pages come out of one size with the lines at 
     // book while a job of the book runs
     await page.getByTestId('bar-step').filter({ hasText: NORMALIZE_TITLE }).click();
     await expect(normalize).toBeVisible();
+
     await waitForIdleJobs(page, bookId);
     await expect(field('page_width')).toHaveValue(DEFAULT_PAGE_WIDTH);
+
     await normalize.getByTestId('measure-book-button').click();
     await expect(field('page_width')).not.toHaveValue(DEFAULT_PAGE_WIDTH, {
       timeout: RUN_TIMEOUT_MS,
     });
+
     await waitForIdleJobs(page, bookId);
     pageWidth = Number(await field('page_width').inputValue());
     pageHeight = Number(await field('page_height').inputValue());
     lineHeight = await lineHeightOfTheBook();
+
     expect(pageWidth).toBeGreaterThan(0);
     expect(pageHeight).toBeGreaterThan(pageWidth);
     expect(lineHeight).toBeGreaterThan(0);
+
     // The recipe changed, so the pages made by the old settings are out of date
     await expect(page.getByTestId('run-summary')).toContainText('out of date');
     await snap(page, 'normalize-measured-settings');
@@ -154,19 +165,24 @@ test('the book is measured and its pages come out of one size with the lines at 
       await page.getByTestId('recipe-save').click();
       await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
     };
+
     const measureAgain = async (): Promise<void> => {
       await waitForIdleJobs(page, bookId);
       await normalize.getByTestId('measure-book-button').click();
       await waitForIdleJobs(page, bookId);
     };
+
     const measuredTop = Number(await field('margin_top').inputValue());
     const handTop = Number((measuredTop + HAND_MARGIN_GROWTH_MM).toFixed(1));
+
     // Typing a margin switches the step to margins set by hand, and the form says so
     await expect(normalize.getByTestId('manual-margins')).toHaveCount(0);
     await field('margin_top').fill(String(handTop));
     await expect(normalize.getByTestId('manual-margins')).toBeVisible();
+
     await saveRecipe();
     await measureAgain();
+
     // The page is the median block with the margin that was typed, which is higher by what the margin grew. The scans carry
     // no resolution, so a millimetre is the width of the block over a hundred, which is the page over the block and the
     // side margins
@@ -174,29 +190,37 @@ test('the book is measured and its pages come out of one size with the lines at 
       Number(await field('margin_inner').inputValue()) +
       Number(await field('margin_outer').inputValue());
     const pixelsPerMm = pageWidth / (NOMINAL_BLOCK_MM + sideMargins);
+
     await expect
       .poll(async () => Number(await field('page_height').inputValue()), {
         timeout: RUN_TIMEOUT_MS,
       })
       .toBeGreaterThan(pageHeight);
+
     const grown = Number(await field('page_height').inputValue()) - pageHeight;
     expect(Math.abs(grown - HAND_MARGIN_GROWTH_MM * pixelsPerMm)).toBeLessThanOrEqual(
       HEIGHT_TOLERANCE_PX,
     );
+
     await expect(field('margin_top')).toHaveValue(String(handTop));
     await expect(field('page_width')).toHaveValue(String(pageWidth));
     expect(await lineHeightOfTheBook()).toBe(lineHeight);
+
     await normalize.getByTestId('use-measured-margins').scrollIntoViewIfNeeded();
     await snap(page, 'normalize-manual-margin-kept');
+
     // Asking for the measured margins again and measuring puts the measured margin back
     await normalize.getByTestId('use-measured-margins').click();
     await expect(normalize.getByTestId('manual-margins')).toHaveCount(0);
+
     await saveRecipe();
     await measureAgain();
+
     await expect(field('margin_top')).toHaveValue(String(measuredTop), {
       timeout: RUN_TIMEOUT_MS,
     });
     await expect(field('page_height')).toHaveValue(String(pageHeight));
+
     await field('margin_top').scrollIntoViewIfNeeded();
     await snap(page, 'normalize-measured-margins-back');
   });
