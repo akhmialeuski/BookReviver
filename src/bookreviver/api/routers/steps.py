@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Path, Query
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
+from bookreviver.api.routers.pages import PAGE_ID_DESCRIPTION
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema
 from bookreviver.api.schemas.page_settings import (
     ValueChangesSchema,
@@ -27,7 +28,8 @@ from bookreviver.api.schemas.processing import (
     RecipeSchema,
     StepTypeBody,
 )
-from bookreviver.domain.ids import BookId, StepId
+from bookreviver.domain.ids import BookId, PageId, StepId
+from bookreviver.domain.page_steps import PageStepAddress
 from bookreviver.domain.step_values import ValueField
 from bookreviver.services.page_settings import PageSettingsService
 from bookreviver.services.processing import ProcessingService
@@ -55,16 +57,27 @@ class StepPath:
 
 
 @dataclass(frozen=True)
-class FieldPath:
+class PageStepPath(StepPath):
+    """The identifiers in the address of one step of a book on one of its pages, where its edit and history live.
+
+    :ivar page_id: Identifier of the page.
+    """
+
+    page_id: Annotated[PageId, Path(description=PAGE_ID_DESCRIPTION)]
+
+    @property
+    def step(self) -> PageStepAddress:
+        """The step on the page the request names."""
+        return PageStepAddress(self.page_id, self.step_id)
+
+
+@dataclass(frozen=True)
+class FieldPath(StepPath):
     """The identifiers in the address of one field of one step of a recipe.
 
-    :ivar book_id: Identifier of the book.
-    :ivar step_id: Identifier of the step, which is unique in the book and so names its stage.
     :ivar name: Name of the field in the parameters of the step.
     """
 
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
-    step_id: Annotated[StepId, Path(description='Identifier of the step of a recipe')]
     name: Annotated[str, Path(description='Name of the field in the parameters of the step', min_length=1)]
 
     def of(self, target: ValueTarget) -> ValueField:
