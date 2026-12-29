@@ -13,7 +13,6 @@ through the transaction of its caller, and the caller queues the job that writes
 """
 
 import statistics
-from collections import Counter
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, ClassVar
 
@@ -51,7 +50,8 @@ NO_BOOK_IMAGE: str = (
 class LeafRedraw:
     """What drawing the leaves of a book again on its sheet did.
 
-    :ivar pages: The pages whose leaf changed, which every stage that skips them has to pass the new leaf through.
+    :ivar pages: The pages whose leaf changed or still waits to be drawn, which every stage that skips them has to pass
+                 the new leaf through.
     :ivar dropped: The leaves still waiting for a job that were deleted for being of another size, whose files, if a
                    failed attempt left any, the caller removes after the transaction.
     :ivar pending: Whether a leaf waits for the ``prepare-pages`` job.
@@ -132,13 +132,8 @@ class Leaves:
         if (size := book_step.page_size(step.params)) is not None:
             return size
 
-        made = BookContent(self.work.repos).pages.made_by(self.SHEET_STAGE, step.processor_key)
-        placed = Counter(
-            size
-            for version in made
-            if version.state is VersionState.READY and (size := book_step.page_size(version.params)) is not None
-        )
-        return placed.most_common(1)[0][0] if placed else None
+        pages = BookContent(self.work.repos).pages
+        return pages.common_sheet(pages.made_by(self.SHEET_STAGE, step.processor_key), book_step.page_size)
 
     def follow_sheet(self, book_record: BookRecord) -> LeafRedraw:
         """Give every leaf of the book whose size is not the sheet of the book the leaf of the sheet.
@@ -147,11 +142,13 @@ class Leaves:
         with. The leaf of the sheet keeps the fill, the pages the paper is taken from and the resolution of the leaf it
         replaces, so only its size changes. A leaf still waiting for its job counts in place of the current one when its
         page still chooses it, and is deleted when it is of another size: the caller is the run that holds the queue of
-        the book, so no job is writing it. Nothing changes while the book has no sheet.
+        the book, so no job is writing it. A waiting leaf of the sheet is one to draw too, since the job that would
+        have drawn it was cancelled, failed or lost. Nothing changes while the book has no sheet.
 
         :param book_record: The record of the book owning the leaves.
         :type book_record: BookRecord
-        :returns: The pages whose leaf changed, the waiting leaves deleted and whether a leaf waits for the job.
+        :returns: The pages whose leaf changed or waits to be drawn, the waiting leaves deleted and whether a leaf waits
+                  for the job.
         :rtype: LeafRedraw
         """
         if (sheet := self.sheet()) is None:
@@ -174,13 +171,22 @@ class Leaves:
             for page in repos.pages.list_by_ids(list({version.page_id for version in (*heads, *waiting)}))
             if page.is_leaf
         }
+        base_versions = self.work.keeping.base_versions
         chosen = [
-            version for version in waiting if version.page_id in pages and self._chosen(pages[version.page_id], version)
+            version
+            for version in waiting
+            if version.page_id in pages and base_versions.chosen_by(pages[version.page_id], version)
         ]
         latest = {version.page_id: version for version in (*heads, *chosen) if version.page_id in pages}
 
         outdated = {page_id: version for page_id, version in latest.items() if self._size_of(version) != sheet}
-        if not outdated:
+        # A leaf of the sheet still waiting was not drawn, when its job was cancelled, failed or lost with a restart
+        undrawn = tuple(
+            page_id
+            for page_id, version in latest.items()
+            if page_id not in outdated and version.state is not VersionState.READY
+        )
+        if not outdated and not undrawn:
             return LeafRedraw()
 
         dropped = tuple(version for version in chosen if version.page_id in outdated)
@@ -193,21 +199,7 @@ class Leaves:
             leaf = self._resized(pages[page_id], before, sheet, full=full, moment=moment)
             pending = self._place(leaf) or pending
 
-        return LeafRedraw(pages=tuple(outdated), dropped=dropped, pending=pending)
-
-    @staticmethod
-    def _chosen(page: Page, version: PageVersion) -> bool:
-        """Tell whether a leaf is of the fill its page chooses, a white one for a page added as a leaf.
-
-        :param page: The page of the leaf.
-        :type page: Page
-        :param version: The leaf.
-        :type version: PageVersion
-        :returns: Whether the leaf is the one the page shows once it is drawn.
-        :rtype: bool
-        """
-        fill = PaperFill.WHITE.value if page.blank_fill is BlankFill.SCAN else page.blank_fill.value
-        return str(version.params.get(BlankParam.FILL, PaperFill.WHITE.value)) == fill
+        return LeafRedraw(pages=(*outdated, *undrawn), dropped=dropped, pending=pending or bool(undrawn))
 
     @staticmethod
     def _size_of(version: PageVersion) -> tuple[int, int] | None:

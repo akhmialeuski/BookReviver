@@ -129,10 +129,23 @@ test('a step off its usual place is marked and put back, a place where it cannot
     await expect(missing).toHaveCount(0);
     await expect(window.getByTestId('recipe-save')).toBeEnabled();
 
-    await window.getByTestId('order-free').click();
-    await margins.getByTestId('step-enabled').click();
-    await expect(missing).toHaveCount(0);
+    // Saved in the free order, the recipe without Margins opens in the free order again, which its next save needs
+    await window.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+
+    await page.reload();
+    await openStepsWindow(page);
+    await expect(window.getByTestId('order-free')).toHaveAttribute('data-state', 'checked');
+    await expect(window.getByTestId('recipe-step-missing-free')).toBeVisible();
+
+    // In the usual order the unchanged recipe still names the step it goes without
+    await window.getByTestId('order-free').click();
+    await expect(missing).toContainText('every Geometry recipe keeps it switched on');
+
+    await margins.getByTestId('step-enabled').click();
+    await window.getByTestId('recipe-save').click();
+    await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
+    await expect(missing).toHaveCount(0);
   });
 
   await test.step('in the free order the same drop is allowed with a warning, and the recipe is saved with it', async () => {

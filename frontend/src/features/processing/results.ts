@@ -73,6 +73,8 @@ export interface PageResult {
   marginBox: RectShape | null;
   /** The page of the book the step made, round the box where it placed it, in the pixels of the full image it read. */
   sheetBox: RectShape | null;
+  /** Where the alignment laid the box in the room the margins leave, across and down the page. */
+  sheetAnchors: SheetAnchors | null;
   /** The pixels of the full image the step read in a millimetre of the margins, which a distance on it is divided by. */
   marginPixelsPerMm: number | null;
   /** The setting that holds the margin of each side of the page, which depends on the side of the book. */
@@ -87,6 +89,32 @@ export type MarginSide = (typeof MARGIN_SIDES)[number];
 
 /** The name of the setting that holds the margin of each side of the page. */
 export type MarginSettings = Readonly<Record<MarginSide, string>>;
+
+/** Where the alignment laid a box in the room along one axis: against the margin before it, in the middle, or after. */
+export const SHEET_ANCHORS = ['start', 'center', 'end'] as const;
+
+/** One place of a box in the room along an axis (derived from {@link SHEET_ANCHORS}). */
+export type SheetAnchor = (typeof SHEET_ANCHORS)[number];
+
+/** Where the alignment laid the box, across the page and down it. */
+export interface SheetAnchors {
+  across: SheetAnchor;
+  down: SheetAnchor;
+}
+
+function isSheetAnchor(value: unknown): value is SheetAnchor {
+  return SHEET_ANCHORS.some((anchor) => anchor === value);
+}
+
+/** Read the anchors the step records across then down, or null when it recorded none. */
+function sheetAnchorsOf(value: unknown): SheetAnchors | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const [across, down] = value;
+  return isSheetAnchor(across) && isSheetAnchor(down) ? { across, down } : null;
+}
 
 function marginSettingsOf(value: unknown): MarginSettings | null {
   const record = recordOf(value);
@@ -148,6 +176,7 @@ export function readResult(version: Pick<PageVersionSchema, 'data'>): PageResult
     contentBox: readRect(recordOf(data.content_box)),
     marginBox: readRect(recordOf(data.margin_box)),
     sheetBox: readRect(recordOf(data.sheet_box)),
+    sheetAnchors: sheetAnchorsOf(data.sheet_anchors),
     marginPixelsPerMm: numberOf(data.margin_pixels_per_mm),
     marginSettings: marginSettingsOf(data.margin_params),
   };
@@ -208,6 +237,7 @@ export function readChainResult(
     contentBox: nearest('contentBox'),
     marginBox: nearest('marginBox'),
     sheetBox: nearest('sheetBox'),
+    sheetAnchors: nearest('sheetAnchors'),
     marginPixelsPerMm: nearest('marginPixelsPerMm'),
     marginSettings: nearest('marginSettings'),
   };

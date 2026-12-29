@@ -307,8 +307,8 @@ class RecipeBook:
         :type draft: RecipeDraft
         :returns: The recipe as stored, which the transaction of the caller commits.
         :rtype: Recipe
-        :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in the
-                                        usual order.
+        :raises InvalidParametersError: If a step does not fit its processor, or in the usual order stands off a
+                                        required place or leaves out a step every recipe of the stage keeps.
         """
         changed = evolve(
             recipe,
