@@ -34,6 +34,7 @@ from bookreviver.api.schemas.processing import (
     VersionQuery,
 )
 from bookreviver.domain.ids import BookId, PageId, PageVersionId, RecipeId, StepId
+from bookreviver.domain.page_steps import PageStepAddress
 from bookreviver.domain.recipes import Recipe, RecipeKey
 from bookreviver.domain.stages import PageStage, Stage
 from bookreviver.domain.versions import PageVersion
@@ -87,6 +88,21 @@ class StepPath:
 
     book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
     step_id: Annotated[StepId, Path(description=STEP_ID_DESCRIPTION)]
+
+
+@dataclass(frozen=True)
+class PageStepPath(StepPath):
+    """The identifiers in the address of one step of a book on one of its pages, where its edit and history live.
+
+    :ivar page_id: Identifier of the page.
+    """
+
+    page_id: Annotated[PageId, Path(description=PAGE_ID_DESCRIPTION)]
+
+    @property
+    def step(self) -> PageStepAddress:
+        """The step on the page the request names."""
+        return PageStepAddress(self.page_id, self.step_id)
 
 
 @dataclass(frozen=True)

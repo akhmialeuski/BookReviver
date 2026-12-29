@@ -3,9 +3,9 @@ import type { Stage } from '@/api';
 import {
   deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteMutation,
   listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetOptions,
-  listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey,
   putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutMutation,
 } from '@/api/@tanstack/react-query.gen';
+import { invalidatePageEdits } from '@/features/books/queries';
 
 /**
  * The manual edits of a page in one stage, and the changes that save or delete one.
@@ -31,20 +31,20 @@ export function useEdits(bookId: string, pageId: string | undefined, stage: Stag
   });
 }
 
-/** The changes that save and delete an edit of a step of the stage, which read the edits of its page again. */
-export function useEditChanges(bookId: string, stage: Stage) {
+/**
+ * The changes that save and delete an edit of a step, which read the edits of its page again in every stage.
+ *
+ * The stage is not taken from the screen, which may have moved on to another stage by the time a save ends.
+ */
+export function useEditChanges(bookId: string) {
   const queryClient = useQueryClient();
   const scope = { id: `page-edits:${bookId}` };
   const onSettled = (
     _data: unknown,
     _error: unknown,
     { path }: { path: { book_id: string; page_id: string } },
-  ) =>
-    queryClient.invalidateQueries({
-      queryKey: listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey({
-        path: { book_id: path.book_id, page_id: path.page_id, stage },
-      }),
-    });
+  ) => invalidatePageEdits(queryClient, path.book_id, path.page_id);
+
   return {
     save: useMutation({
       ...putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutMutation(),

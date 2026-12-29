@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageEditSchema, ScanSchema } from '@/api';
+import { listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey } from '@/api/@tanstack/react-query.gen';
 import type { EditorScene } from '@/features/editors/scene';
 import type { EditorSession } from '@/features/editors/session';
 import { useEditorSession } from '@/features/editors/useEditorSession';
@@ -460,11 +461,13 @@ describe('useEditorSession', () => {
       path: {
         book_id: 'book',
         page_id: 'page',
-        stage: 'geometry',
         step_id: 'id-geometry.deskew',
       },
       body: { kind: 'rotation', geometry: '{"degrees":2.5}' },
     });
+    // The step names its stage, so the path of the save holds none
+    expect(sdk.put.mock.calls[0]?.[0].path).not.toHaveProperty('stage');
+
     expect(sdk.run).toHaveBeenCalledTimes(1);
     expect(sdk.run.mock.calls[0]?.[0]).toMatchObject({
       path: { book_id: 'book', stage: 'geometry' },
@@ -480,6 +483,29 @@ describe('useEditorSession', () => {
 
     expect(sdk.put).toHaveBeenCalledTimes(1);
     expect(sdk.edits.mock.calls.length).toBeGreaterThan(editReads);
+  });
+
+  it('reads again the edits of the stage the save was made in, after the reader has opened another stage', async () => {
+    let answer: (value: { data: PageEditSchema }) => void = () => undefined;
+    sdk.put.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await render();
+
+    await typeAngle('2.5');
+    await render({ state: processing({ stage: 'cleanup' }) });
+
+    await act(async () => answer({ data: edit({}) }));
+    await settle();
+
+    const [{ _id }] = listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey({
+      path: { book_id: 'book', page_id: 'page', stage: 'geometry' },
+    });
+    const geometry = client
+      .getQueryCache()
+      .findAll({
+        queryKey: [{ _id, path: { book_id: 'book', page_id: 'page', stage: 'geometry' } }],
+      });
+    expect(geometry.length).toBeGreaterThan(0);
+    expect(geometry.every((query) => query.state.isInvalidated)).toBe(true);
   });
 
   it('reads the edits of the page again when the edit is deleted too', async () => {

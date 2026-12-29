@@ -15,10 +15,11 @@ from fastapi_pagination import Page, Params
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import Pager
+from bookreviver.api.routers.processing import PageStepPath
 from bookreviver.api.schemas.edits import CarryForm, CarryOverSchema, EditForm, PageEditSchema
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema
-from bookreviver.domain.ids import BookId, PageId, StepId
-from bookreviver.domain.page_steps import PageEdit, PageStepAddress
+from bookreviver.domain.ids import BookId, PageId
+from bookreviver.domain.page_steps import PageEdit
 from bookreviver.domain.slices import Slice
 from bookreviver.domain.stages import Stage
 from bookreviver.services.edits import EditService
@@ -42,25 +43,6 @@ class EditsPath:
     book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
     page_id: Annotated[PageId, Path(description='Identifier of the page')]
     stage: Annotated[Stage, Path(description='Stage of the steps that read the edits')]
-
-
-@dataclass(frozen=True)
-class EditPath:
-    """The identifiers in the address of the edit one step of a recipe reads on one page.
-
-    :ivar book_id: Identifier of the book.
-    :ivar page_id: Identifier of the page.
-    :ivar step_id: Identifier of the step, which is unique in the book and so names its stage.
-    """
-
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    step_id: Annotated[StepId, Path(description='Identifier of the step of a recipe that reads the edit')]
-
-    @property
-    def step(self) -> PageStepAddress:
-        """The page and the step the edit belongs to."""
-        return PageStepAddress(self.page_id, self.step_id)
 
 
 @router.get('/{book_id}/pages/{page_id}/stages/{stage}/edits')
@@ -108,7 +90,7 @@ async def list_edits(
 @router.put('/{book_id}/pages/{page_id}/steps/{step_id}/edit')
 async def put_edit(
     access: AccessDep,
-    address: Annotated[EditPath, Depends()],
+    address: Annotated[PageStepPath, Depends()],
     form: Annotated[EditForm, Form(media_type=MULTIPART_FORM)],
     request: Request,
     edits: FromDishka[EditService],
@@ -122,7 +104,7 @@ async def put_edit(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the page and the step.
-    :type address: EditPath
+    :type address: PageStepPath
     :param form: The editor, the shape and the mask.
     :type form: EditForm
     :param request: The request, whose application knows the route that serves a mask.
@@ -139,7 +121,7 @@ async def put_edit(
 
 @router.delete('/{book_id}/pages/{page_id}/steps/{step_id}/edit', status_code=status.HTTP_204_NO_CONTENT)
 async def delete_edit(
-    access: AccessDep, address: Annotated[EditPath, Depends()], edits: FromDishka[EditService]
+    access: AccessDep, address: Annotated[PageStepPath, Depends()], edits: FromDishka[EditService]
 ) -> None:
     """Delete the edit a step of a recipe reads, and mark the stage of the page stale.
 
@@ -147,7 +129,7 @@ async def delete_edit(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the page and the step.
-    :type address: EditPath
+    :type address: PageStepPath
     :param edits: Edit service of the request.
     :type edits: EditService
     """
@@ -157,7 +139,7 @@ async def delete_edit(
 
 @router.post('/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over')
 async def carry_over_edit(
-    access: AccessDep, address: Annotated[EditPath, Depends()], form: CarryForm, carry: FromDishka[CarryOverService]
+    access: AccessDep, address: Annotated[PageStepPath, Depends()], form: CarryForm, carry: FromDishka[CarryOverService]
 ) -> CarryOverSchema:
     """Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.
 
@@ -172,7 +154,7 @@ async def carry_over_edit(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the source page and the step.
-    :type address: EditPath
+    :type address: PageStepPath
     :param form: The pages to carry the shape to, and whether to write over a shape of their own.
     :type form: CarryForm
     :param carry: Carry-over service of the request.
