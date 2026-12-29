@@ -247,15 +247,18 @@ class PageSettingsService:
             listed: list[PageStepSettings] = []
             if recipe is None:
                 return listed
+
             parts = list(repos.step_values.list_all())
             states = {state.step_id: state for state in repos.page_step_states.list_for_page(page_id, stage)}
             layers = PageLayers(page, parts=parts)
+
             for step in recipe.steps:
                 of_step = [part for part in parts if part.step_id == step.step_id]
                 state = states.get(step.step_id)
                 own = {} if state is None else state.params
                 if not of_step and not own:
                     continue
+
                 effective = layers.lay(repos, step.step_id, step.params, own)
                 listed.append(
                     PageStepSettings(
@@ -266,6 +269,7 @@ class PageSettingsService:
                         updated_at=state.updated_at if own and state is not None else None,
                     )
                 )
+
             return listed
 
         return await book.read(work)
