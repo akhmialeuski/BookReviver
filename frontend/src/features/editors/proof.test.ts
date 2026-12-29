@@ -110,6 +110,23 @@ describe('withCorrection', () => {
     });
   });
 
+  it.each([
+    { name: 'a line lost above', reread: ['да', 'да', 'нѣтъ'] },
+    { name: 'a line gained above', reread: ['Глава', 'Глава', 'да', 'да', 'нѣтъ'] },
+  ])('keeps the order of corrections of lines that read the same after $name', ({ reread }) => {
+    const first = { line: 1, read: 'да', text: 'да,' };
+    const second = { line: 2, read: 'да', text: 'да!' };
+
+    const proof = proofTextOf(
+      { lines: reread.map((text) => line(text)) },
+      { corrections: [first, second] },
+    );
+
+    const corrected = proof.lines.filter((each) => each.correction !== null);
+    expect(corrected.map((each) => each.correction)).toEqual([first, second]);
+    expect(proof.stale).toEqual([]);
+  });
+
   it('keeps a correction whose line moved, under the place the line has now', () => {
     // The page was read again with a line more at the top, so the line corrected as the third is the fourth now
     const moved = { line: 2, read: 'купецъ', text: 'купецъ.' };

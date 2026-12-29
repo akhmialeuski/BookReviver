@@ -169,9 +169,11 @@ class ProcessingKit:
         self._new_catalogue = stores.catalogue
         self.databases = stores.databases
         self.files = stores.files
+
         self.events = RecordingEventBus.current()
         self.board = ManualJobBoard(runner=self._run_job)
         BookJobs.register(self.board.open)
+
         self.fake = FakeProcessor()
         self.cleanup = CleanupProcessor()
         self.writer = FakeRenditionWriter()
@@ -179,6 +181,7 @@ class ProcessingKit:
         self.tracer = RecordingTracer()
         # Pages a run processes at the same time, one unless a test sets more
         self.parallel_pages = 1
+
         self.processors = FakeCatalogue(processors or [SplitNone(), self.fake, self.cleanup])
         self._runner = StepRunner(
             executor=InProcessStepExecutor(self.processors),
@@ -186,10 +189,12 @@ class ProcessingKit:
             tiler=self.tiler,
         )
         self.recipes = RecipeBook(processors=self.processors, defaults=defaults, order=RecipeOrder(self.processors))
+
         # Every change of a book of the test judges the stage records against the processors of the kit
         self.upkeep = StageUpkeep(processors=self.processors)
         self.databases.keep_with(self._keep_checked)
         self.records = StageRecords()
+
         self.starter = JobStarter(config=self._config())
         self.editions = Editions(
             binders=dict.fromkeys(EditionFormat, FakeBookBinder()),

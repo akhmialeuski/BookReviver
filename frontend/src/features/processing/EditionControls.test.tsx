@@ -23,6 +23,7 @@ vi.mock('@/api/sdk.gen', async (importOriginal) => ({
 }));
 
 const NOT_SET = 'No page kept in the book is set in type yet. Run the Typesetting stage first.';
+const READ_FAILED = 'The editions of the book could not be read.';
 const NO_JOBS = { data: { items: [], total: 0, page: 1, size: 20, pages: 1 } };
 const PDF: EditionSchema = {
   format: 'pdf',
@@ -57,9 +58,11 @@ describe('EditionControls', () => {
     sdk.editions.mockReset();
     sdk.bind.mockReset();
     sdk.jobs.mockReset();
+
     sdk.editions.mockResolvedValue({ data: [] });
     sdk.bind.mockResolvedValue({ data: { id: 'job' } });
     sdk.jobs.mockResolvedValue(NO_JOBS);
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -117,12 +120,14 @@ describe('EditionControls', () => {
     });
   });
 
-  it('says an edition is behind once the pages were set again', async () => {
+  it('says an edition is behind once the pages, the description or the numbering changed', async () => {
     sdk.editions.mockResolvedValue({ data: [{ ...PDF, current: false }] });
     await render();
 
     await vi.waitFor(() => {
-      expect(find('edition-outdated-pdf')?.textContent).toContain('Pages were set again');
+      expect(find('edition-outdated-pdf')?.textContent).toContain(
+        'The pages, the description or the page numbers of the book changed',
+      );
     });
   });
 
@@ -166,6 +171,15 @@ describe('EditionControls', () => {
 
     await vi.waitFor(() => {
       expect(container.textContent).toContain(NOT_SET);
+    });
+  });
+
+  it('shows why the editions could not be read instead of offering the book as never bound', async () => {
+    sdk.editions.mockRejectedValue(new ProblemError(READ_FAILED, 500, null, []));
+    await render();
+
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain(READ_FAILED);
     });
   });
 });

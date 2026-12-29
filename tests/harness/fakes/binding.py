@@ -9,9 +9,8 @@ from typing import TYPE_CHECKING, override
 
 import anyio
 
-from bookreviver.domain.languages import language_tag
 from bookreviver.domain.typesetting import PageSetting
-from bookreviver.ports.imaging import BookBinder, PageLabelWriter
+from bookreviver.ports.imaging import NO_PAGES, BookBinder, PageLabelWriter
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -26,7 +25,6 @@ LANGUAGE_KEY: str = 'language'
 IDENTIFIER_KEY: str = 'identifier'
 PAGES_KEY: str = 'pages'
 PRINTED_KEY: str = 'printed'
-NO_PAGES: str = 'A book is bound from one page at least.'
 
 
 class FakeBookBinder(BookBinder):
@@ -48,19 +46,22 @@ class FakeBookBinder(BookBinder):
         """
         if not pages:
             raise ValueError(NO_PAGES)
+
         settings = [
             PageSetting.from_data(json.loads(await anyio.Path(page.setting).read_text(encoding='utf-8')))
             for page in pages
         ]
+
         book = {
             TITLE_KEY: details.title,
-            LANGUAGE_KEY: language_tag(details.languages[0]) if details.languages else '',
+            LANGUAGE_KEY: details.language_tag,
             IDENTIFIER_KEY: identifier,
             PAGES_KEY: [
                 [] if page.document is None else [line.text for line in setting.lines]
                 for page, setting in zip(pages, settings, strict=True)
             ],
         }
+
         await anyio.Path(target).write_text(json.dumps(book, ensure_ascii=False), encoding='utf-8')
 
 

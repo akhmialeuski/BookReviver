@@ -46,12 +46,15 @@ def _page(directory: Path, dpi: float) -> BoundPage:
         body_size=10.0,
         lines=(),
     )
+
     path = directory / 'setting.json'
     path.write_text(json.dumps(setting.to_data()), encoding='utf-8')
+
     document = directory / 'page.pdf'
     with pymupdf.open() as pdf:
         pdf.new_page(width=SIZE_PX[0] * POINTS_PER_INCH / dpi, height=SIZE_PX[1] * POINTS_PER_INCH / dpi)
         pdf.save(document)
+
     return BoundPage(setting=path, image=None, document=document)
 
 

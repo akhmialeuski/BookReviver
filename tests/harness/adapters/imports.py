@@ -576,6 +576,7 @@ class ImportRig:
             preview_long_side_px=PREVIEW_LONG_SIDE_PX,
         )
         records = StageRecords()
+
         return ImportService(
             inspector=self.inspector,
             cutter=ScanCutter(

@@ -28,6 +28,9 @@ TESSERACT_KEY: str = 'recognition.tesseract'
 # percent of those it reads right, and less than 0.5 to 67 and 10 percent
 TESSERACT_DOUBTFUL: float = 0.75
 TESSERACT_WRONG: float = 0.5
+# A page read as well as those validation words has 14 percent of its words below TESSERACT_WRONG, so the share that
+# marks a page stands well above it: the clean reference scan has 19 percent and the scan on the binding 31
+TESSERACT_REVIEW_SHARE: float = 0.25
 
 
 class TesseractParams(ReadingParams):
@@ -57,6 +60,7 @@ class TesseractReading(TextReader):
     """Read every line with the trained data of the language of the pages, keeping how sure Tesseract is of a word."""
 
     params_model = TesseractParams
+    review_share = TESSERACT_REVIEW_SHARE
     spec = ProcessorSpec(
         key=TESSERACT_KEY,
         version='2',
