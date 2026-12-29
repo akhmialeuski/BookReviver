@@ -25,8 +25,9 @@ where the first line of every other page is. The rest of the page is filled with
 box, or with white.
 
 The step records what a reader of the page and the measure of the book need: the box it placed and its place on the
-page, the factor it scaled the box by, and the box grown by the margins of the page, all in the pixels of the full image
-it read. The transform is the scaling and the shift that carry a point of the input to the page.
+page, the factor it scaled the box by, the box grown by the margins of the page and the page of the book round the box,
+all in the pixels of the full image it read, and the edge of the room the alignment laid the box against on each axis.
+The transform is the scaling and the shift that carry a point of the input to the page.
 """
 
 import math
@@ -41,7 +42,14 @@ from bookreviver.domain import margins
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Rect, Transform, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import AxisPlacement, MarginsBy, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.margins import (
+    AxisPlacement,
+    MarginsBy,
+    MarginScale,
+    MarginsSource,
+    NormalizeParam,
+    SheetAnchor,
+)
 from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -357,9 +365,12 @@ class PagePlan:
         # Resolve a centred half-pixel tie from the gutter on both sides.
         from_left = self._inner_left if at_left is None else at_left
         gap = self.margins[0] if from_left else self.margins[2]
+        across = SheetAnchor.START if from_left else SheetAnchor.END
         if at_left is None:
             gap += free_x / HALF
-        horizontal = AxisPlacement(extent=width, gap=gap, reverse=not from_left)
+            across = SheetAnchor.CENTER
+
+        horizontal = AxisPlacement(extent=width, gap=gap, reverse=not from_left, anchor=across)
 
         vertical = self._params.align_vertical
         if vertical is VerticalAlign.SCAN:
@@ -370,10 +381,12 @@ class PagePlan:
 
         bottom = vertical is VerticalAlign.BOTTOM
         gap = self.margins[3] if bottom else self.margins[1]
+        down = SheetAnchor.END if bottom else SheetAnchor.START
         if vertical is VerticalAlign.CENTER:
             gap += free_y / HALF
+            down = SheetAnchor.CENTER
 
-        return horizontal, AxisPlacement(extent=height, gap=gap, reverse=bottom)
+        return horizontal, AxisPlacement(extent=height, gap=gap, reverse=bottom, anchor=down)
 
 
 class Placing:
@@ -436,12 +449,16 @@ class Placing:
         :rtype: tuple[Rect, tuple[int, int, int, int]]
         """
         horizontal, vertical = self._fit(block=block)
+        # The editor lays the page round a moved box against the same edges, so it is told which they are
+        self._anchors = (horizontal.anchor, vertical.anchor)
+
         width, height = self._plan.size
         target = Rect(
             left=horizontal.offset(width), top=vertical.offset(height), width=horizontal.extent, height=vertical.extent
         )
         x, w = horizontal.raster(max(1, round(width * self._scale)), self._scale)
         y, h = vertical.raster(max(1, round(height * self._scale)), self._scale)
+
         return target, (x, y, w, h)
 
     def _scan_frame(self) -> Rect:
@@ -581,6 +598,7 @@ class Placing:
                     width=self._plan.size[0] / self.factor,
                     height=self._plan.size[1] / self.factor,
                 ).to_data(),
+                VersionData.SHEET_ANCHORS: [anchor.value for anchor in self._anchors],
             }
 
         if self._pitch is not None:
