@@ -110,12 +110,14 @@ describe('answersPreview', () => {
 
 describe('answersPreview for the step that finds the places of the page numbers', () => {
   const place = { left: 0.48, top: 0.87, width: 0.03, height: 0.02 };
+
   const ask: PreviewRequest = {
     pageId: 'page',
     stepIndex: 0,
     bookFields: ['page_number_places'],
     steps: [{ processor_key: 'layout.blocks', params: { page_number_places: [], overlap: 0.5 } }],
   };
+
   const made = (params: Record<string, unknown>) =>
     version('v1', {
       scale: 'preview',

@@ -2,7 +2,8 @@
 
 **Method** chooses what finds the blocks. **Docling Heron** is a neural model that names every kind of
 block and is downloaded once. **Classical** is the page layout analysis of Tesseract. It needs no neural
-model and tells apart text, footnotes, tables, pictures and rules, so label page headers and page numbers by hand.
+model and tells apart text, footnotes, tables, pictures and rules, so label page headers by hand. Either method
+leaves the page numbers to the book, as the last section describes.
 
 Run **Page regions**, select a detected block and choose **Pin block** before changing its
 classification or dragging its handles. The pinned list holds only the corrections. Blue dashed
@@ -27,3 +28,22 @@ empty ones, retain their order. A page with a fixed list skips automatic detecti
 
 A corrected picture participates in artwork protection. A block labelled **Page number** is
 treated as print by Background and Cleanup when keeping printed marginalia is enabled.
+
+## Page numbers by the book
+
+**Page numbers by the book** is on by default. Layout reads the small blocks at the head and the foot of
+every page as numbers with Tesseract, leaving out the dashes and rules beside the digits, and keeps what
+each page read. A read is evidence of a place only on a page whose number in Order, from a section with
+printed numbers or a label written by hand, is the number read, so a date or a chapter number does not
+count. The pages of one side of the book that read their number in the same part of the page give one
+place, the median of their frames.
+
+A run over every page Layout went over finds the places again from what the pages read, and goes over
+the pages a second time to name the numbers in them. A run over a few pages keeps the places most of the
+other pages were given. **Measure the book** writes the places into **Page number places** of the recipe,
+and from then on every run takes them from there and goes over each page once.
+
+In each place Layout names the block that holds the number alone a **Page number**. When the number is
+joined to a larger block, such as an ornament, Layout cuts it out and keeps the parts of that block that
+hold ink. A pinned block that covers the middle of a place leaves the number there to you, and Layout
+names nothing in that place.
