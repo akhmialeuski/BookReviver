@@ -5,10 +5,12 @@ as the sections of the book and the labels written by hand give it, so a date or
 The reads of the pages are grouped by the side of the book the page lies on and by where they stand, the head or the
 foot and the left, the middle or the right of the page, and every group of enough pages gives one place, the median of
 its frames rounded so that a rerun of one page leaves it where it was. A run over some of the pages keeps the places
-the book gave the other pages, so the pages of one book keep one set of places, and a run over every page the step went
-over finds them again.
+the book gave most of the other pages, so the pages of one book keep one set of places even where a failed run left a
+page with older ones, and a run over every page the step went over finds them again.
 """
 
+import json
+from collections import Counter
 from functools import cached_property
 from statistics import median
 from typing import TYPE_CHECKING, Final, override
@@ -176,13 +178,17 @@ class BookPlaces:
         return {version.page_id for version in self._content.pages.made_by(self._stage, self._key)}
 
     def kept(self) -> MetadataMap:
-        """Give the places the book gave the other pages when they ran.
+        """Give the places the book gave most of the other pages when they ran, as ``retained`` of Text size does.
+
+        A page whose run failed keeps a version of older places, which the other pages outvote.
 
         :returns: The places, or nothing when the book gave none.
         :rtype: MetadataMap
         """
-        given = next((v.book[PLACES] for v in self._current if v.book and v.book.get(PLACES)), None)
-        return {PLACES: given} if given else {}
+        given = Counter(
+            json.dumps(v.book[PLACES], sort_keys=True) for v in self._current if v.book and v.book.get(PLACES)
+        )
+        return {PLACES: json.loads(given.most_common(1)[0][0])} if given else {}
 
     @cached_property
     def found(self) -> MetadataMap:

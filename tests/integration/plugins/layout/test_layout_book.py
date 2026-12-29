@@ -76,6 +76,7 @@ async def seed_layouts(
         :type _book_record: BookRecord
         """
         repos.pagination_sections.add(section)
+
         for position, (page, base) in enumerate(zip(pages, bases, strict=True)):
             data: dict[str, object] = {
                 VersionData.SOURCE_WIDTH_PX: WIDTH,
@@ -84,6 +85,7 @@ async def seed_layouts(
                     {PageNumbers.RECT_KEY: FOOT.to_data(), PageNumbers.READ_KEY: reads(position)}
                 ],
             }
+
             version = evolve(
                 make_page_version(page_id=page.id),
                 stage=Stage.LAYOUT,
@@ -95,6 +97,7 @@ async def seed_layouts(
                 params=params or {},
                 book=book,
             )
+
             repos.page_versions.add(version)
             repos.page_stages.save(
                 make_page_stage(page_id=page.id, stage=Stage.LAYOUT, head_version_id=version.id, state=StageState.FRESH)
@@ -217,6 +220,48 @@ class TestLayoutBook:
 
         assert list(whole) == [{LayoutParam.PAGE_NUMBER_PLACES: FOUND}]
         assert list(one) == [earlier]
+
+    async def test_a_run_of_a_few_pages_keeps_the_places_most_pages_were_given(self, fx_kit: ProcessingKit) -> None:
+        """Keep the places most pages were given, where a page whose run failed holds an older version of other places.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        given: dict[str, object] = {LayoutParam.PAGE_NUMBER_PLACES: FOUND}
+        earlier: dict[str, object] = {LayoutParam.PAGE_NUMBER_PLACES: [EARLIER.model_dump(mode='json')]}
+        book_id, pages = await seed_layouts(
+            fx_kit, lambda position: str(FIRST_NUMBER + position), {**LEFT_TO_THE_BOOK, **given}, given
+        )
+
+        def keep_older(repos: BookRepositories, _book_record: BookRecord) -> None:
+            """Make the current version of the first page an older one, of the earlier places.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param _book_record: Record of the book, which the work does not need.
+            :type _book_record: BookRecord
+            """
+            stage = next(s for s in repos.page_stages.list_for_page(pages[0].id) if s.stage is Stage.LAYOUT)
+            assert stage.head_version_id is not None
+            older = make_page_version(page_id=pages[0].id, minutes=-1)
+
+            version = evolve(
+                repos.page_versions.get(stage.head_version_id),
+                id=older.id,
+                created_at=older.created_at,
+                params={**LEFT_TO_THE_BOOK, **earlier},
+                book=earlier,
+            )
+
+            repos.page_versions.add(version)
+            repos.page_stages.save(evolve(stage, head_version_id=version.id))
+
+        await fx_kit.databases.open(book_id).change(keep_older)
+        one = await fx_kit.databases.open(book_id).read(
+            lambda repos: BOOK.for_run(BookContent(repos), Stage.LAYOUT, [LEFT_TO_THE_BOOK], {}, [pages[1].id])
+        )
+
+        assert list(one) == [given]
 
     async def test_the_fresh_versions_of_a_run_stand_in_for_the_current_ones(self, fx_kit: ProcessingKit) -> None:
         """Find the places from what the first pass of a run read, where the current versions read no printed number.
