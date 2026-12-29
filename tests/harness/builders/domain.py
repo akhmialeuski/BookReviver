@@ -45,7 +45,7 @@ from bookreviver.domain.places import BookPlace, CompareMode, PlaceMode, ViewMod
 from bookreviver.domain.recipes import Recipe, RecipeProfile
 from bookreviver.domain.sources import FileType, Scan, Source, SourceKind
 from bookreviver.domain.stages import PageStage, Stage, StageState
-from bookreviver.domain.step_values import ValueScope
+from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
 from bookreviver.domain.versions import PageVersion
 
 if TYPE_CHECKING:
@@ -61,6 +61,7 @@ from bookreviver.domain.recipes import Step
 from bookreviver.domain.sources import ScanFacts, SourceFile
 from bookreviver.domain.step_values import StepValues
 from bookreviver.domain.versions import ProcessorRef
+from tests.harness.fakes.processors import STRENGTH_PARAMETER
 
 EPOCH: datetime = datetime(2026, 1, 1, tzinfo=UTC)
 # Largest number of undelivered events each subscriber of a test's event bus keeps
@@ -621,6 +622,34 @@ def make_page_history_entry(
         source=ChangeSource.USER,
         created_at=created_at,
     )
+
+
+def strength_field(step_id: StepId, target: ValueTarget) -> ValueField:
+    """Name the strength of the step together with the pages a value of it is for.
+
+    :param step_id: The step of the geometry recipe.
+    :type step_id: StepId
+    :param target: The pages.
+    :type target: ValueTarget
+    :returns: The field.
+    :rtype: ValueField
+    """
+    return ValueField(stage=Stage.GEOMETRY, step_id=step_id, name=STRENGTH_PARAMETER, target=target)
+
+
+def on(scope: ValueScope, *pages: Page, label: str = '') -> ValueTarget:
+    """Name the pages a value is for.
+
+    :param scope: The kind of part of the pages.
+    :type scope: ValueScope
+    :param pages: The pages, for the scope of pages.
+    :type pages: Page
+    :param label: Label of the group, for the scope of a group.
+    :type label: str
+    :returns: The target.
+    :rtype: ValueTarget
+    """
+    return ValueTarget(scope=scope, page_ids=tuple(page.id for page in pages), group_label=label)
 
 
 def make_step_values(

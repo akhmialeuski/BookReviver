@@ -21,8 +21,8 @@ from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.versions import VersionScale
-from tests.harness.builders.domain import open_for
-from tests.harness.builders.geometry_books import GEOMETRY_RUN, on, ran_book, ran_geometry, step_of, strength_field
+from tests.harness.builders.domain import on, open_for, strength_field
+from tests.harness.builders.geometry_books import GEOMETRY_RUN, ran_book, ran_geometry, step_of
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import head_of, run_stage, stage_of
@@ -46,7 +46,6 @@ COUNT_BEFORE_PATCH: str = (
     'bookreviver.adapters.persistence.sqlalchemy.repositories.SqlAlchemyPageRepository.count_before'
 )
 STEPS_OF_A_CHAIN: int = 3
-UNKNOWN_FIELD: str = 'no_such_field'
 FAKE_KEY: str = FakeProcessor.spec.key
 STRONGER: int = 2
 STRONGEST: int = 3

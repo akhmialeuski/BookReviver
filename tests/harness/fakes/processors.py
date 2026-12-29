@@ -36,6 +36,8 @@ RAN_KEY: str = 'ran'
 FAILING_PARAMETER: str = 'fail'
 STRENGTH_PARAMETER: str = 'strength'
 KNOWN_PARAMETERS: frozenset[str] = frozenset({STRENGTH_PARAMETER, FAILING_PARAMETER})
+# The largest strength the ranged fake processor accepts
+MAX_STRENGTH: int = 10
 # How long a held step waits for its release, so a test that forgets to let it go ends and does not hang
 HOLD_LIMIT_S: float = 10.0
 
@@ -163,6 +165,28 @@ class FakeProcessor(Processor):
 # The key of the processor that finds an angle on each page
 MEASURING_KEY: str = 'geometry.measuring'
 BOOK_SIZED_KEY: str = 'geometry.normalize'
+
+
+class RangedProcessor(FakeProcessor):
+    """A fake processor whose strength is a whole number of at most ``MAX_STRENGTH``, as a real processor checks."""
+
+    @override
+    def validate_params(self, raw: MetadataMap) -> MetadataMap:
+        """Check the names, make the strength a whole number and refuse one over the maximum.
+
+        :param raw: Parameters to check.
+        :type raw: MetadataMap
+        :returns: The parameters with the strength as a whole number.
+        :rtype: MetadataMap
+        :raises InvalidParametersError: If a parameter is not known or the strength is over the maximum.
+        """
+        checked = super().validate_params(raw)
+        strength = int(str(checked[STRENGTH_PARAMETER]))
+        if strength > MAX_STRENGTH:
+            err_msg = f'The strength is at most {MAX_STRENGTH}.'
+            raise InvalidParametersError(err_msg)
+
+        return {**checked, STRENGTH_PARAMETER: strength}
 
 
 class MeasuringProcessor(FakeProcessor):
