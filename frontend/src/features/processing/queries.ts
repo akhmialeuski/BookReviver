@@ -271,11 +271,15 @@ export function useMeasureBook(bookId: string) {
   });
 }
 
+/** How often the list of models is asked again while the server of a model does not answer. */
+export const NO_SERVER_POLL_MS = 5000;
+
 /**
  * Read the models a step of a processor can read with, and whether each is ready on this machine.
  *
  * A model is installed once for the whole machine, so the list is read by the processor alone. The end of a job
- * that installs a model reads it again through the event of the job.
+ * that installs a model or runs a stage reads it again through the event of the job. A server the reader starts by hand
+ * sends no event, so the list is asked again while a server does not answer.
  *
  * @param processorKey The processor of the step.
  * @param enabled Whether the processor lets its step choose a model, which is when the list is wanted.
@@ -284,6 +288,8 @@ export function useModels(processorKey: string, enabled: boolean) {
   return useQuery({
     ...listModelsApiV1ProcessorsKeyModelsGetOptions({ path: { key: processorKey } }),
     enabled,
+    refetchInterval: ({ state }) =>
+      state.data?.some((model) => model.state === 'no-server') === true ? NO_SERVER_POLL_MS : false,
   });
 }
 

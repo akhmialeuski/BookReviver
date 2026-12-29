@@ -11,7 +11,7 @@ from bookreviver.domain.images import Renditions
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
 from bookreviver.plugins.typesetting.page import KEY, TypesetPage
-from bookreviver.plugins.typesetting.page_book import TYPE_SIZE, TypesetBook
+from bookreviver.plugins.typesetting.page_book import MAX_TYPE_SIZE, TYPE_SIZE, TypesetBook
 from tests.harness.builders.domain import make_page_stage, make_page_version
 
 if TYPE_CHECKING:
@@ -47,6 +47,7 @@ async def seed_sets(kit: ProcessingKit, sizes: Sequence[float]) -> tuple[BookId,
     _, book_id = await kit.seed_book()
     pages = [(await kit.seed_scan_page(book_id, order_key=f'a{index}'))[0] for index in range(len(sizes))]
     bases = [await kit.seed_base_version(book_id, page) for page in pages]
+
     versions = [
         evolve(
             make_page_version(page_id=page.id),
@@ -145,6 +146,22 @@ class TestTypesetBook:
         )
 
         assert given == {TYPE_SIZE: 10.5}
+
+    async def test_a_scan_that_states_a_low_resolution_gives_a_size_the_step_accepts(
+        self, fx_kit: ProcessingKit
+    ) -> None:
+        """Keep the body type within the range of the step for pages of a scan that states 72 dpi.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        """
+        book_id, _, _ = await seed_sets(fx_kit, (86.88, 86.88))
+
+        [given] = await asked(
+            fx_kit, book_id, lambda book: BOOK.for_run(book, Stage.TYPESETTING, [LEFT_TO_THE_BOOK], {}, ())
+        )
+
+        assert TypesetPage().validate_params({**LEFT_TO_THE_BOOK, **given})[TYPE_SIZE] == MAX_TYPE_SIZE
 
     async def test_a_measure_writes_the_body_type_into_every_step(self, fx_kit: ProcessingKit) -> None:
         """Write the median into the step of every recipe, and refuse to measure a book no page measured.

@@ -105,6 +105,7 @@ def _clear_proof_edits() -> None:
     edit_hash: sa.ColumnClause[str | None] = sa.column('edit_hash')
     saved_at: sa.ColumnClause[Any] = sa.column('edit_saved_at')
     states = sa.table('page_step_states', kind, geometry, edit_hash, saved_at)
+
     cleared = {kind: None, geometry: None, edit_hash: None, saved_at: None}
     op.execute(sa.update(states).where(kind.in_(PROOF)).values(cleared))
 
@@ -118,13 +119,16 @@ def _drop_proof_changes() -> None:
     before: sa.ColumnClause[Any] = sa.column('before')
     after: sa.ColumnClause[Any] = sa.column('after')
     changes = sa.table('step_changes', change_id, before, after)
+
     named = (
         sa.func.json_extract(before, SNAPSHOT_KIND).in_(PROOF),
         sa.func.json_extract(after, SNAPSHOT_KIND).in_(PROOF),
     )
     proof_changes = sa.select(change_id).where(sa.or_(*named))
+
     history_change: sa.ColumnClause[Any] = sa.column('change_id')
     history = sa.table('page_history', history_change)
+
     op.execute(sa.delete(history).where(history_change.in_(proof_changes)))
     op.execute(sa.delete(changes).where(change_id.in_(proof_changes)))
 

@@ -39,14 +39,17 @@ from tests.harness.fakes.binding import (
 from tests.harness.fakes.processors import CleanupProcessor, FakeProcessor
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
+    from bookreviver.core.book import Book
     from bookreviver.domain.accounts import Actor
-    from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.ids import BookId, EditionId
+    from bookreviver.domain.books import BookDetails, BookRecord
+    from bookreviver.domain.ids import BookId, EditionId, JobId
     from bookreviver.domain.page_label_rules import BookLabeling
     from bookreviver.domain.pages import Page
+    from bookreviver.ports.imaging import BoundPage
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.processing import StepInput
     from tests.harness.builders.domain import BookOpener
@@ -92,6 +95,7 @@ class FakeSetter(FakeProcessor):
         :rtype: StepResult
         """
         assert step_input.image is not None
+
         line = SetLine(
             text=step_input.image.read_bytes().decode(),
             box=Rect(left=10, top=10, width=100, height=20),
@@ -99,6 +103,7 @@ class FakeSetter(FakeProcessor):
             align=LineAlign.LEFT,
             block=0,
         )
+
         setting = PageSetting(
             width_px=200,
             height_px=300,
@@ -108,10 +113,12 @@ class FakeSetter(FakeProcessor):
             body_size=10.0,
             lines=(line,),
         )
+
         setting_file = step_input.workdir / SETTING_FILE
         setting_file.write_text(json.dumps(setting.to_data()), encoding='utf-8')
         document = step_input.workdir / DOCUMENT_FILE
         document.write_bytes(b'%PDF-1.7')
+
         outputs = self._result(step_input).outputs
         return StepResult(
             outputs=[
@@ -140,6 +147,40 @@ class BrokenLabelWriter(PageLabelWriter):
         :raises OSError: Always.
         """
         raise OSError(BROKEN)
+
+
+class CancellingBinder(FakeBookBinder):
+    """A binder whose job is cancelled while it writes the file, as a user stops a long binding.
+
+    :ivar book: The book whose job is cancelled.
+    :ivar job_id: The job to cancel, which the test names once it has put it.
+    """
+
+    def __init__(self, book: Book) -> None:
+        """Keep the book whose job is cancelled.
+
+        :param book: The book.
+        :type book: Book
+        """
+        self.book = book
+        self.job_id: JobId | None = None
+
+    @override
+    async def bind(self, pages: Sequence[BoundPage], details: BookDetails, identifier: str, target: Path) -> None:
+        """Write the book, then cancel its job.
+
+        :param pages: The pages of the book in book order.
+        :type pages: Sequence[BoundPage]
+        :param details: The description of the book.
+        :type details: BookDetails
+        :param identifier: A name every edition of the book carries.
+        :type identifier: str
+        :param target: Path of the file to write.
+        :type target: Path
+        """
+        await super().bind(pages, details, identifier, target)
+        assert self.job_id is not None
+        await self.book.jobs.cancel(self.job_id)
 
 
 @pytest.fixture
@@ -222,10 +263,12 @@ class TestEditions:
         written = await bound(fx_set_kit, actor, book_id, EditionFormat.EPUB)
 
         statuses = await fx_set_kit.editions.editions(open_for(actor, book_id))
+
         expect(written[PAGES_KEY] == [[FIRST_IMAGE.decode()], [SECOND_IMAGE.decode()]])
         expect(written[TITLE_KEY] == make_record().details.title)
         expect(written[IDENTIFIER_KEY] == f'urn:bookreviver:{open_for(actor, book_id).dir_name}')
         expect(PRINTED_KEY in written)
+
         expect([status.edition.format for status in statuses] == [EditionFormat.EPUB])
         expect(all(status.current and status.edition.size_bytes > 0 for status in statuses))
         assert_expectations()
@@ -413,6 +456,34 @@ class TestEditions:
         await fx_set_kit.work_queue()
 
         expect(book.jobs.get(job.id).state is JobState.FAILED)
+        expect(await fx_set_kit.editions.editions(book) == kept)
+        expect(await book.assets.size_of(editions_root(kept[0].edition.id)) == kept[0].edition.size_bytes)
+        assert_expectations()
+
+    async def test_a_cancelled_binding_keeps_the_last_edition_and_its_file(self, fx_set_kit: ProcessingKit) -> None:
+        """Keep the edition bound before, and remove the file of the new one, when the user cancels the binding.
+
+        :param fx_set_kit: What the processing services of the test share.
+        :type fx_set_kit: ProcessingKit
+        """
+        actor, book_id, _ = await seeded(fx_set_kit)
+        book = open_for(actor, book_id)
+        await run_stage(fx_set_kit, actor, book_id, StageRun(stage=Stage.TYPESETTING))
+        await bound(fx_set_kit, actor, book_id, EditionFormat.PDF)
+        kept = await fx_set_kit.editions.editions(book)
+
+        binder = CancellingBinder(book)
+        fx_set_kit.editions = Editions(
+            binders=dict.fromkeys(EditionFormat, binder),
+            label_writers=dict.fromkeys(EditionFormat, FakePageLabelWriter()),
+            starter=fx_set_kit.starter,
+        )
+
+        job = await fx_set_kit.editions.start(book, EditionFormat.PDF)
+        binder.job_id = job.id
+        await fx_set_kit.work_queue()
+
+        expect(book.jobs.get(job.id).state is JobState.CANCELLED)
         expect(await fx_set_kit.editions.editions(book) == kept)
         expect(await book.assets.size_of(editions_root(kept[0].edition.id)) == kept[0].edition.size_bytes)
         assert_expectations()

@@ -842,13 +842,16 @@ class TestProofEdit:
             [{'line': 0, 'read': '', 'text': 'Нынѣшній день.'}],
             [{'line': -1, 'read': 'Нынѣшній день', 'text': 'Нынѣшній день.'}],
             [{'line': 0, 'read': 'дѣло'}],
+            [{'line': 0, 'read': 'дѣло', 'text': 5}],
+            [{'line': 0, 'read': 'дѣло', 'text': None}],
+            [{'line': 1.5, 'read': 'дѣло', 'text': 'дѣло.'}],
         ],
-        ids=['empty-read', 'negative-line', 'no-text'],
+        ids=['empty-read', 'negative-line', 'no-text', 'text-a-number', 'text-null', 'line-not-whole'],
     )
     async def test_corrections_that_do_not_fit_are_a_422_before_the_route_runs(
         self, fx_client: httpx.AsyncClient, fx_book: Book, corrections: list[dict[str, object]]
     ) -> None:
-        """Verify a correction of no read text, of a line before the first, or of no text given answers 422.
+        """Verify a correction of no read text, of a line that is no place, or of no text as a string answers 422.
 
         The form is checked before the route reads the step, so the problem names the shape and not the step.
 

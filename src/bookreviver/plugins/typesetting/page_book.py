@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 TYPE_SIZE: str = 'type_size'
 # The body type of the book is kept to a hundredth of a point, which the form shows as it is
 SIZE_DIGITS: int = 2
+# The largest size of the body type a step may be given, which also bounds what the book gives it
+MAX_TYPE_SIZE: float = 72.0
 NOTHING_TO_MEASURE: str = (
     'Typesetting has not measured the type of any page of the book yet. Run the Typesetting stage first.'
 )
@@ -146,11 +148,12 @@ class TypesetBook(BookStep):
 
         :param versions: Versions of the step.
         :type versions: Sequence[PageVersion]
-        :returns: The median in points rounded to ``SIZE_DIGITS``, or None when none of them measured one.
+        :returns: The median in points rounded to ``SIZE_DIGITS`` and at most ``MAX_TYPE_SIZE``, which a scan that
+                  states a resolution far below the one it was made at exceeds, or None when none of them measured one.
         :rtype: float | None
         """
         sizes = [size for version in versions if (size := measured_size(version)) is not None]
-        return round(median(sizes), SIZE_DIGITS) if sizes else None
+        return min(round(median(sizes), SIZE_DIGITS), MAX_TYPE_SIZE) if sizes else None
 
     def _versions(self, content: BookContent, stage: Stage, leaving_out: Collection[PageId]) -> list[PageVersion]:
         """Find the ready version the step made on the way to the current version of every page but some.

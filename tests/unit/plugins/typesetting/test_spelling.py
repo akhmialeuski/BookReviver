@@ -1,5 +1,7 @@
 """Tests for the spelling the lines of a page are set in."""
 
+import pytest
+
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.text import ReadLine, ReadWord, WordDoubt
 from bookreviver.plugins.typesetting.spelling import Spelling, spelled
@@ -52,6 +54,51 @@ class TestSpelled:
         lines = spelled([_line('ихъ воз-'), _line('питаніе шло')], Spelling.MODERN)
 
         assert [line.text for line in lines] == ['их вос-', 'питание шло']
+
+    @pytest.mark.parametrize(
+        ('printed', 'modern'),
+        [
+            pytest.param(('какъ-', 'то было'), ['как-', 'то было'], id='compound before a consonant'),
+            pytest.param(('Санктъ-', 'Петербургъ'), ['Санкт-', 'Петербург'], id='compound before a capital'),
+            pytest.param(('объ-', 'явленіе'), ['объ-', 'явление'], id='word divided before a vowel'),
+        ],
+    )
+    def test_a_hard_sign_before_the_break_ends_a_word_unless_it_divides_one(
+        self, printed: tuple[str, str], modern: list[str]
+    ) -> None:
+        """Spell the halves of a compound broken at its hyphen apart, and a word the hard sign divides whole.
+
+        :param printed: The two lines as read.
+        :type printed: tuple[str, str]
+        :param modern: The two lines expected in the modern spelling.
+        :type modern: list[str]
+        """
+        lines = spelled([_line(text) for text in printed], Spelling.MODERN)
+
+        assert [line.text for line in lines] == modern
+
+    @pytest.mark.parametrize(
+        ('printed', 'modern'),
+        [
+            pytest.param(
+                'сталъ \N{CYRILLIC SMALL LETTER HARD SIGN} домъ',
+                'стал \N{CYRILLIC SMALL LETTER HARD SIGN} дом',
+                id='lone hard sign',
+            ),
+            pytest.param('онъ \N{CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I} я', 'он и я', id='lone old i'),
+        ],
+    )
+    def test_a_word_of_one_letter_has_only_its_retired_letter_replaced(self, printed: str, modern: str) -> None:
+        """Set a stray hard sign as read and turn a lone old i into the modern Cyrillic letter, not a Latin one.
+
+        :param printed: The line as read.
+        :type printed: str
+        :param modern: The line expected in the modern spelling.
+        :type modern: str
+        """
+        [line] = spelled([_line(printed)], Spelling.MODERN)
+
+        assert line.text == modern
 
     def test_the_spelling_as_printed_leaves_the_text(self) -> None:
         """Leave the words as they were read."""

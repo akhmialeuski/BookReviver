@@ -72,8 +72,11 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   (`leaves_to_book`, `from_book`, `measured`, `page_size`). `services` never names a plugin to do this: it asks
   `BookSteps` which steps of a recipe have that half. A field the half names in `shared_extents` takes, when the
   book fills it in, the largest value across the recipes of the processor. A processor that runs a neural model is
-  also a `ModelUser`, whose `install_models` downloads every file it can need, which `bookreviver-models` asks of all
-  of them so the steps then run without the network.
+  also a `ModelUser`, whose `install_models` downloads every small, pinned file it can need, which
+  `bookreviver-models` asks of all of them so the steps then run without the network. A processor whose step reads
+  with one model of several is also a `ModelChooser`: its spec names the parameter in `model_parameter`, the panel
+  lists the models with whether each is ready, and an `install-model` job installs the chosen one. Such a model is
+  large, needs a key or runs on a server, so `bookreviver-models` does not download it.
 - The built-in plugins lie in `plugins/` by group, which is the stage their steps belong to: `split`, `pages`,
   `geometry`, `layout`, `background`, `cleanup`, `recognition`, `proofreading`, `typesetting`. A group imports
   `plugins/kit`, which holds what plugins share, and never another group. Where the application needs a plugin for work
@@ -125,7 +128,7 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   because the book is busy: a second run waits behind the first and reads what it made. A job that follows from the
   running one, such as the split of the pages an import made or the detection of their content, is put `next_up`,
   ahead of the queued jobs. A preview is the one job that is dropped for another: a run, a measure of the book, a
-  clear of a step, the choice of a version and a new preview cancel it. `app/jobs.py` has one runner for every job and `job_workers`, which names the method of a
+  clear of a step, the choice of a version and a new preview cancel it. `app/jobs.py` has one runner for every job and `JobWorkers`, which names the method of a
   service that does each `JobKind`, each taking the book, the job and its control.
 - A job that does the same work for many pages or scans hands it to `WorkerGroup` of `services/worker_group.py`, which
   does a few at a time. A run of a stage processes as many pages together as the step executor has processes for full

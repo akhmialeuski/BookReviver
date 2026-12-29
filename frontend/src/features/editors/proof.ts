@@ -54,7 +54,9 @@ export interface ProofCounts {
 
 /**
  * Lay the corrections of a person over the text the step reads, as the server does: a correction holds for a free line
- * read as the text it corrected, the nearest one to the place it names.
+ * read as the text it corrected, the nearest one to the place it names. The corrections of one text read take its lines
+ * in the order of their places, each leaving enough lines after it for the ones after it, so a line more or less before
+ * them never swaps two of them.
  *
  * @param text The text the step reads.
  * @param shape The corrections of the person.
@@ -64,21 +66,28 @@ export function proofTextOf(text: PageText, shape: TextCorrectionsShape): ProofT
   const reads = text.lines.map(lineTextOf);
   const given = new Map<number, LineCorrectionShape>();
   const stale: LineCorrectionShape[] = [];
+
+  const byRead = new Map<string, LineCorrectionShape[]>();
   for (const correction of shape.corrections) {
-    let found: number | null = null;
-    reads.forEach((read, index) => {
-      const nearer =
-        found === null || Math.abs(index - correction.line) < Math.abs(found - correction.line);
-      if (read === correction.read && !given.has(index) && nearer) {
-        found = index;
-      }
-    });
-    if (found === null) {
-      stale.push(correction);
-    } else {
-      given.set(found, correction);
-    }
+    byRead.set(correction.read, [...(byRead.get(correction.read) ?? []), correction]);
   }
+
+  for (const [read, group] of byRead) {
+    const ordered = [...group].sort((a, b) => a.line - b.line);
+    let places = reads.flatMap((each, index) => (each === read ? [index] : []));
+    const held = ordered.slice(0, places.length);
+    stale.push(...ordered.slice(places.length));
+
+    held.forEach((correction, position) => {
+      const free = places.slice(0, places.length - (held.length - 1 - position));
+      const taken = free.reduce((best, index) =>
+        Math.abs(index - correction.line) < Math.abs(best - correction.line) ? index : best,
+      );
+      given.set(taken, correction);
+      places = places.slice(places.indexOf(taken) + 1);
+    });
+  }
+
   const lines = text.lines.map((line, index): ProofLine => {
     const correction = given.get(index) ?? null;
     const state =
@@ -89,6 +98,7 @@ export function proofTextOf(text: PageText, shape: TextCorrectionsShape): ProofT
           : ProofState.Sure;
     return { index, line, read: reads[index] ?? '', correction, state };
   });
+
   return { lines, stale };
 }
 
@@ -188,17 +198,20 @@ export interface SuggestedWord {
 export function suggestedWords(read: string, suggestion: string): SuggestedWord[] {
   const before = read.split(/\s+/).filter(Boolean);
   const after = suggestion.split(/\s+/).filter(Boolean);
+
   // The length of the longest common run of words of the two ends of the lines, filled from the last words back, in one
   // row of the words of the suggestion for each word as read
   const width = after.length + 1;
   const common = new Array<number>((before.length + 1) * width).fill(0);
   const at = (i: number, j: number): number => common[i * width + j] ?? 0;
+
   for (let i = before.length - 1; i >= 0; i -= 1) {
     for (let j = after.length - 1; j >= 0; j -= 1) {
       common[i * width + j] =
         before[i] === after[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
     }
   }
+
   const kept = new Set<number>();
   let i = 0;
   let j = 0;
@@ -213,6 +226,7 @@ export function suggestedWords(read: string, suggestion: string): SuggestedWord[
       j += 1;
     }
   }
+
   let start = 0;
   return after.map((text, index) => {
     const word = { text, changed: !kept.has(index), start };

@@ -29,12 +29,10 @@ from typing import TYPE_CHECKING, Self, override
 from anyio import to_thread
 from attrs import frozen
 
-from bookreviver.adapters.imaging.pdf_binder import AUTHOR_SEPARATOR, CREATOR, NO_PAGES, PdfBinder
-from bookreviver.domain.books import ContributorRole
-from bookreviver.domain.languages import language_tag
+from bookreviver.adapters.imaging.pdf_binder import AUTHOR_SEPARATOR, CREATOR, PdfBinder
 from bookreviver.domain.page_label_rules import rule_labels
 from bookreviver.domain.typesetting import PageSetting
-from bookreviver.ports.imaging import BookBinder, PageLabelWriter
+from bookreviver.ports.imaging import NO_PAGES, BookBinder, PageLabelWriter
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -207,18 +205,20 @@ class DjvuBinder(BookBinder):
         """
         settings = [PageSetting.from_data(json.loads(page.setting.read_text(encoding='utf-8'))) for page in pages]
         dpi = min(max(MIN_DPI, *(ceil(setting.dpi) for setting in settings)), MAX_DPI)
+
         with tempfile.TemporaryDirectory() as directory:
             pdf = Path(directory) / PDF_NAME
             PdfBinder.write(pages, details, pdf)
             self._tools.convert(pdf, target, dpi)
-        authors = [person.name for person in details.contributors if person.role is ContributorRole.AUTHOR]
+
         metadata = {
             DjvuMetadata.TITLE: details.title,
-            DjvuMetadata.AUTHOR: AUTHOR_SEPARATOR.join(authors),
+            DjvuMetadata.AUTHOR: AUTHOR_SEPARATOR.join(details.authors),
             DjvuMetadata.SUBJECT: details.subtitle,
-            DjvuMetadata.LANGUAGE: language_tag(details.languages[0]) if details.languages else '',
+            DjvuMetadata.LANGUAGE: details.language_tag,
             DjvuMetadata.CREATOR: CREATOR,
         }
+
         lines = ''.join(f'{key} {self._tools.quoted(value)}\n' for key, value in metadata.items() if value)
         self._tools.edit(target, f'set-meta\n{lines}{META_END}\n')
 

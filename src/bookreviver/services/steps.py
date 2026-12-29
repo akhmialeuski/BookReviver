@@ -128,11 +128,13 @@ class StepRunner:
             if run.skipped:
                 yield self._unchanged(run, image)
                 return
+
             mask = None
             if run.edit is not None and run.edit.mask_key is not None:
                 mask = await stack.enter_async_context(book.assets.readable(run.edit.mask_key))
             references = [await stack.enter_async_context(book.assets.readable(key)) for key in run.references]
             text = None if run.text is None else await stack.enter_async_context(book.assets.readable(run.text))
+
             workdir = stack.enter_context(tempfile.TemporaryDirectory())
             step_input = StepInput(
                 image=image,
@@ -147,6 +149,7 @@ class StepRunner:
                 keys=run.keys,
                 workdir=Path(workdir),
             )
+
             yield await self._executor.run(processor_key=run.processor_key, scale=run.scale, step_input=step_input)
 
     @staticmethod
@@ -200,6 +203,7 @@ class StepRunner:
         directory = BookKeys.version_directory(version)
         await book.assets.delete_prefix(directory)
         renditions: Renditions | None = None
+
         async with book.assets.writable(directory) as target:
             if version.scale is VersionScale.PREVIEW:
                 await anyio.Path(target).mkdir()
@@ -214,10 +218,12 @@ class StepRunner:
                 renditions = Renditions(ready=True, full=info.full)
             for made, rendition in output.files():
                 await anyio.to_thread.run_sync(shutil.copyfile, made, target / rendition)
+
         transform = output.transform
         if output.mesh is not None:
             # The step cannot know where its mesh is stored, so the transform that names the file is made here
             transform = Transform(kind=TransformKind.MESH, mesh_key=BookKeys.version_rendition(version, Rendition.MESH))
+
         stored = evolve(
             version,
             transform=transform,
@@ -226,6 +232,7 @@ class StepRunner:
             renditions=renditions,
             state=VersionState.READY,
         )
+
         if tiles and version.scale is VersionScale.FULL and renditions is not None:
             return await self.cut_tiles(book, stored)
         return stored
