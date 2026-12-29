@@ -126,10 +126,11 @@ export function useEditorSession({
   serverFigure?: FigureState | null;
 }): EditorSession | null {
   const { bookId, stage, catalogue } = processing;
-  const { save, remove } = useEditChanges(bookId, stage);
+  const { save, remove } = useEditChanges(bookId);
   const run = useRunStage(bookId);
   const { mutate: takeBack } = useUndo(bookId);
   const { mutate: startRun } = run;
+
   const activeJobs = useActiveJobs(bookId);
   const [wanted, setWanted] = useState<WantedRun | null>(null);
   const runInFlight = useRunInFlight(bookId);
@@ -334,18 +335,16 @@ export function useEditorSession({
     ) {
       return;
     }
+
     // This is the newest shape of the step on the page, and a save that waits for a pause holds an older one
     if (waiting.current?.key === key) {
       saveWaiting.cancel();
       waiting.current = null;
     }
-    const path = {
-      book_id: bookId,
-      page_id: owner.id,
-      stage,
-      step_id: step.step_id,
-    };
+
+    const path = { book_id: bookId, page_id: owner.id, step_id: step.step_id };
     let taken = false;
+
     try {
       if (next === null) {
         await remove.mutateAsync({ path });
