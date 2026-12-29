@@ -467,7 +467,9 @@ class TestStepRow:
         page_id = PageId(uuid4())
         first, second = Step(processor_key=PERSPECTIVE_KEY), Step(processor_key=DESKEW_KEY)
         chain = [made_by(page_id, first), made_by(page_id, second)]
+
         row = StepRow.of(second.step_id, recipe_of(first, second), chain, None, edited=False)
+
         expect(row.state is FigureState.FOUND)
         expect(row.version is chain[1])
         expect(row.input_version is chain[0])
@@ -487,7 +489,9 @@ class TestStepRow:
         page_id = PageId(uuid4())
         first, second = Step(processor_key=PERSPECTIVE_KEY), Step(processor_key=DESKEW_KEY)
         chain = [made_by(page_id, first)]
+
         row = StepRow.of(second.step_id, recipe_of(first, second), chain, None, edited=False)
+
         expect((row.state, row.version) == (FigureState.DEFAULT, None))
         expect(row.input_version is chain[0])
         assert_expectations()
@@ -499,9 +503,11 @@ class TestStepRow:
         recipe = recipe_of(first, second, third)
         chain = [made_by(page_id, first)]
         before = make_page_version(page_id=page_id)
+
         stopped = StepRow.of(third.step_id, recipe, chain, before, edited=False)
         empty = StepRow.of(third.step_id, recipe, [], None, edited=False)
         at_first = StepRow.of(first.step_id, recipe, chain, before, edited=False)
+
         expect((stopped.input_version, stopped.version) == (None, None))
         expect(stopped.preceding is chain[0])
         expect(empty.preceding is None)
@@ -524,6 +530,7 @@ class TestStepRow:
         first, second = Step(processor_key=DESKEW_KEY), Step(processor_key=CROP_KEY)
         chain = [made_by(page_id, first), made_by(page_id, second)]
         recipe = recipe_of(off, first, second)
+
         expect(StepRow.of(off.step_id, recipe, chain, None, edited=False).version is None)
         expect(StepRow.of(second.step_id, recipe, chain, None, edited=False).version is chain[1])
         assert_expectations()
@@ -544,8 +551,10 @@ class TestStepRow:
         first, second = Step(processor_key=DESKEW_KEY), Step(processor_key=DESKEW_KEY)
         chain = [made_by(page_id, first), made_by(page_id, second)]
         swapped = recipe_of(second, first)
+
         moved_first = StepRow.of(first.step_id, swapped, chain, before, edited=False)
         moved_second = StepRow.of(second.step_id, swapped, chain, before, edited=False)
+
         expect((moved_first.input_version, moved_first.version) == (before, chain[0]))
         expect((moved_second.input_version, moved_second.version) == (chain[0], chain[1]))
         assert_expectations()
@@ -557,8 +566,10 @@ class TestStepRow:
         added, ran = Step(processor_key=DESKEW_KEY), Step(processor_key=DESKEW_KEY)
         chain = [made_by(page_id, ran)]
         recipe = recipe_of(added, ran)
+
         new = StepRow.of(added.step_id, recipe, chain, before, edited=False)
         old = StepRow.of(ran.step_id, recipe, chain, before, edited=False)
+
         expect((new.input_version, new.version, new.preceding) == (before, None, before))
         expect(old.version is chain[0])
         assert_expectations()
@@ -568,7 +579,9 @@ class TestStepRow:
         page_id = PageId(uuid4())
         added, ran, last = (Step(processor_key=key) for key in (PERSPECTIVE_KEY, DESKEW_KEY, CROP_KEY))
         chain = [made_by(page_id, ran)]
+
         row = StepRow.of(last.step_id, recipe_of(added, ran, last), chain, None, edited=False)
+
         expect((row.input_version, row.version) == (None, None))
         expect(row.preceding is chain[0])
         assert_expectations()
@@ -594,6 +607,7 @@ class TestStepRow:
         first, second = Step(processor_key=DESKEW_KEY), Step(processor_key=DESKEW_KEY)
         chain = [made_by(page_id, first, skipped=True), made_by(page_id, second)]
         recipe = recipe_of(first, second)
+
         expect(StepRow.of(first.step_id, recipe, chain, None, edited=False).state is FigureState.SKIPPED)
         expect(StepRow.of(second.step_id, recipe, chain, None, edited=False).state is FigureState.FOUND)
         assert_expectations()
@@ -611,6 +625,7 @@ class TestStepRowFlags:
             made_by(page_id, second, review=ReviewReason.NOT_APPLIED),
         ]
         recipe = recipe_of(first, second)
+
         expect(StepRow.of(first.step_id, recipe, chain, None, edited=False).unsure)
         expect(not StepRow.of(second.step_id, recipe, chain, None, edited=False).unsure)
         assert_expectations()
@@ -657,6 +672,7 @@ class TestStepRowFlags:
         recipe = recipe_of(step)
         far = [made_by(page_id, step, data={VersionData.ANGLE: 4.0})]
         near = [made_by(page_id, step, data={VersionData.ANGLE: 0.5})]
+
         expect(
             StepRow.of(step.step_id, recipe, far, None, edited=False).compared_with(StepMeasure.ANGLE, (0.2,)).unusual
         )

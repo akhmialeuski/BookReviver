@@ -10,12 +10,10 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.processors import ModelProvider
-from bookreviver.domain.provider_keys import ProviderKey
 from tests.harness.builders.domain import new_account_id
+from tests.harness.builders.seeding import provider_keys_of, save_provider_key
 
 if TYPE_CHECKING:
-    from bookreviver.domain.ids import AccountId
-    from bookreviver.domain.provider_keys import ProviderKeys
     from tests.contract.conftest import OwnerFactory
     from tests.harness.adapters.database import CatalogueDatabaseFactory
 
@@ -24,35 +22,6 @@ pytestmark = pytest.mark.anyio
 FIRST_KEY: str = 'sk-first-key-of-a-test'
 SECOND_KEY: str = 'sk-second-key-of-a-test'
 OTHER_KEY: str = 'sk-key-of-another-account'
-
-
-async def save(catalogue: CatalogueDatabaseFactory, account_id: AccountId, provider: ModelProvider, key: str) -> None:
-    """Save the key of a provider for an account in a change of its own.
-
-    :param catalogue: Function opening a new catalogue database over the catalogue of the test.
-    :type catalogue: CatalogueDatabaseFactory
-    :param account_id: The account.
-    :type account_id: AccountId
-    :param provider: The provider.
-    :type provider: ModelProvider
-    :param key: The key.
-    :type key: str
-    """
-    entry = ProviderKey(account_id=account_id, provider=provider, key=key)
-    await catalogue().change(lambda repos: repos.provider_keys.save(entry))
-
-
-async def keys_of(catalogue: CatalogueDatabaseFactory, account_id: AccountId) -> ProviderKeys:
-    """Read the keys of an account in a read of its own.
-
-    :param catalogue: Function opening a new catalogue database over the catalogue of the test.
-    :type catalogue: CatalogueDatabaseFactory
-    :param account_id: The account.
-    :type account_id: AccountId
-    :returns: The keys the account saved.
-    :rtype: ProviderKeys
-    """
-    return await catalogue().read(lambda repos: repos.provider_keys.keys_of(account_id))
 
 
 class TestProviderKeyRepository:
@@ -68,7 +37,7 @@ class TestProviderKeyRepository:
         :param fx_new_owner: Function creating an account.
         :type fx_new_owner: OwnerFactory
         """
-        keys = await keys_of(fx_catalogue, await fx_new_owner())
+        keys = await provider_keys_of(fx_catalogue(), await fx_new_owner())
 
         assert keys.keyed == frozenset()
 
@@ -84,9 +53,9 @@ class TestProviderKeyRepository:
         """
         account_id = await fx_new_owner()
 
-        await save(fx_catalogue, account_id, ModelProvider.ANTHROPIC, FIRST_KEY)
+        await save_provider_key(fx_catalogue(), account_id, FIRST_KEY, provider=ModelProvider.ANTHROPIC)
 
-        keys = await keys_of(fx_catalogue, account_id)
+        keys = await provider_keys_of(fx_catalogue(), account_id)
         expect(keys.key_of(ModelProvider.ANTHROPIC) == FIRST_KEY)
         expect(keys.keyed == frozenset({ModelProvider.ANTHROPIC}))
         assert_expectations()
@@ -102,11 +71,11 @@ class TestProviderKeyRepository:
         :type fx_new_owner: OwnerFactory
         """
         account_id = await fx_new_owner()
-        await save(fx_catalogue, account_id, ModelProvider.GOOGLE, FIRST_KEY)
+        await save_provider_key(fx_catalogue(), account_id, FIRST_KEY, provider=ModelProvider.GOOGLE)
 
-        await save(fx_catalogue, account_id, ModelProvider.GOOGLE, SECOND_KEY)
+        await save_provider_key(fx_catalogue(), account_id, SECOND_KEY, provider=ModelProvider.GOOGLE)
 
-        assert (await keys_of(fx_catalogue, account_id)).by_provider == {ModelProvider.GOOGLE: SECOND_KEY}
+        assert (await provider_keys_of(fx_catalogue(), account_id)).by_provider == {ModelProvider.GOOGLE: SECOND_KEY}
 
     async def test_a_removed_key_is_gone_and_the_others_stay(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory
@@ -119,12 +88,12 @@ class TestProviderKeyRepository:
         :type fx_new_owner: OwnerFactory
         """
         account_id = await fx_new_owner()
-        await save(fx_catalogue, account_id, ModelProvider.GOOGLE, FIRST_KEY)
-        await save(fx_catalogue, account_id, ModelProvider.OPENAI, SECOND_KEY)
+        await save_provider_key(fx_catalogue(), account_id, FIRST_KEY, provider=ModelProvider.GOOGLE)
+        await save_provider_key(fx_catalogue(), account_id, SECOND_KEY, provider=ModelProvider.OPENAI)
 
         await fx_catalogue().change(lambda repos: repos.provider_keys.remove(account_id, ModelProvider.GOOGLE))
 
-        assert (await keys_of(fx_catalogue, account_id)).by_provider == {ModelProvider.OPENAI: SECOND_KEY}
+        assert (await provider_keys_of(fx_catalogue(), account_id)).by_provider == {ModelProvider.OPENAI: SECOND_KEY}
 
     async def test_removing_a_key_never_saved_changes_nothing(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory
@@ -137,11 +106,11 @@ class TestProviderKeyRepository:
         :type fx_new_owner: OwnerFactory
         """
         account_id = await fx_new_owner()
-        await save(fx_catalogue, account_id, ModelProvider.GOOGLE, FIRST_KEY)
+        await save_provider_key(fx_catalogue(), account_id, FIRST_KEY, provider=ModelProvider.GOOGLE)
 
         await fx_catalogue().change(lambda repos: repos.provider_keys.remove(account_id, ModelProvider.ANTHROPIC))
 
-        assert (await keys_of(fx_catalogue, account_id)).by_provider == {ModelProvider.GOOGLE: FIRST_KEY}
+        assert (await provider_keys_of(fx_catalogue(), account_id)).by_provider == {ModelProvider.GOOGLE: FIRST_KEY}
 
     async def test_the_keys_of_one_account_leave_another_untouched(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory
@@ -154,13 +123,13 @@ class TestProviderKeyRepository:
         :type fx_new_owner: OwnerFactory
         """
         account_id, other_id = await fx_new_owner(), await fx_new_owner()
-        await save(fx_catalogue, other_id, ModelProvider.GOOGLE, OTHER_KEY)
+        await save_provider_key(fx_catalogue(), other_id, OTHER_KEY, provider=ModelProvider.GOOGLE)
 
-        await save(fx_catalogue, account_id, ModelProvider.GOOGLE, FIRST_KEY)
+        await save_provider_key(fx_catalogue(), account_id, FIRST_KEY, provider=ModelProvider.GOOGLE)
         await fx_catalogue().change(lambda repos: repos.provider_keys.remove(account_id, ModelProvider.GOOGLE))
 
-        expect((await keys_of(fx_catalogue, other_id)).by_provider == {ModelProvider.GOOGLE: OTHER_KEY})
-        expect((await keys_of(fx_catalogue, account_id)).keyed == frozenset())
+        expect((await provider_keys_of(fx_catalogue(), other_id)).by_provider == {ModelProvider.GOOGLE: OTHER_KEY})
+        expect((await provider_keys_of(fx_catalogue(), account_id)).keyed == frozenset())
         assert_expectations()
 
     async def test_a_key_of_an_account_that_is_not_stored_is_refused(
@@ -174,4 +143,4 @@ class TestProviderKeyRepository:
         account_id = new_account_id()
 
         with pytest.raises(NotFoundError, match=str(account_id)):
-            await save(fx_catalogue, account_id, ModelProvider.GOOGLE, FIRST_KEY)
+            await save_provider_key(fx_catalogue(), account_id, FIRST_KEY, provider=ModelProvider.GOOGLE)

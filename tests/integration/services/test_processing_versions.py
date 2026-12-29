@@ -31,7 +31,7 @@ from bookreviver.domain.versions import (
 from bookreviver.services.processing_jobs import VERSIONS_LEFT, ProcessingJobs
 from bookreviver.services.version_clearing import BEING_COLLECTED
 from tests.harness.builders.domain import EPOCH, make_page_stage, open_for
-from tests.harness.builders.geometry_books import ran_geometry, ran_two_steps
+from tests.harness.builders.geometry_books import ran_geometry, ran_steps
 from tests.harness.builders.processing import (
     IMAGE_CONTENT,
     change_versions,
@@ -449,7 +449,8 @@ class TestVersionsOfAStep:
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        actor, book_id, page, [first, second], [made_first, made_second] = await ran_two_steps(fx_kit)
+        actor, book_id, page, [first, second], [made_first, made_second] = await ran_steps(fx_kit)
+
         service = fx_kit.service()
         by_first = await service.versions(
             fx_open_book(actor, book_id), page.id, VersionFilter(stage=Stage.GEOMETRY, step_id=first), EVERYTHING
@@ -460,6 +461,7 @@ class TestVersionsOfAStep:
             VersionFilter(stage=Stage.GEOMETRY, step_id=second),
             EVERYTHING,
         )
+
         expect(list(by_first.items) == [made_first])
         expect(list(by_second.items) == [made_second])
         expect((by_first.total, by_second.total) == (1, 1))
@@ -475,7 +477,8 @@ class TestVersionsOfAStep:
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        actor, book_id, page, [off, on], [made] = await ran_two_steps(fx_kit, first_on=False)
+        actor, book_id, page, [off, on], [made] = await ran_steps(fx_kit, first_on=False)
+
         service = fx_kit.service()
         of_off = await service.versions(
             fx_open_book(actor, book_id), page.id, VersionFilter(stage=Stage.GEOMETRY, step_id=off), EVERYTHING
@@ -483,6 +486,7 @@ class TestVersionsOfAStep:
         of_on = await service.versions(
             fx_open_book(actor, book_id), page.id, VersionFilter(stage=Stage.GEOMETRY, step_id=on), EVERYTHING
         )
+
         expect(of_off.total == 0)
         expect(list(of_on.items) == [made])
         assert_expectations()
@@ -497,8 +501,9 @@ class TestVersionsOfAStep:
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        actor, book_id, page, [first, _], [made_first, _] = await ran_two_steps(fx_kit)
+        actor, book_id, page, [first, _], [made_first, _] = await ran_steps(fx_kit)
         await mark_version(book_id, made_first, ResultMark.BAD, databases=fx_open_book.databases)
+
         service = fx_kit.service()
         bad_of_step = await service.versions(
             fx_open_book(actor, book_id),
@@ -518,6 +523,7 @@ class TestVersionsOfAStep:
             VersionFilter(stage=Stage.GEOMETRY, mark=ResultMark.BAD),
             EVERYTHING,
         )
+
         expect([version.id for version in bad_of_step.items] == [made_first.id])
         expect(good_of_step.total == 0)
         expect([version.id for version in bad_of_stage.items] == [made_first.id])
@@ -533,7 +539,7 @@ class TestVersionsOfAStep:
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        actor, book_id, page, [first, _], _ = await ran_two_steps(fx_kit)
+        actor, book_id, page, [first, _], _ = await ran_steps(fx_kit)
         window = await fx_kit.service().versions(
             fx_open_book(actor, book_id),
             page.id,
@@ -552,7 +558,7 @@ class TestVersionsOfAStep:
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        actor, book_id, page, [first, _], _ = await ran_two_steps(fx_kit)
+        actor, book_id, page, [first, _], _ = await ran_steps(fx_kit)
         with pytest.raises(NotFoundError):
             await fx_kit.service().versions(
                 fx_open_book(actor, book_id),

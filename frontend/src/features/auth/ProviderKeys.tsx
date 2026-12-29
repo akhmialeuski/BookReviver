@@ -3,13 +3,13 @@ import { KeyRoundIcon, TrashIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ProviderKeyStateSchema } from '@/api';
 import {
-  listModelsApiV1ProcessorsKeyModelsGetQueryKey,
   listProviderKeysApiV1AccountProviderKeysGetOptions,
   listProviderKeysApiV1AccountProviderKeysGetQueryKey,
   removeProviderKeyApiV1AccountProviderKeysProviderDeleteMutation,
   saveProviderKeyApiV1AccountProviderKeysProviderPutMutation,
 } from '@/api/@tanstack/react-query.gen';
 import { describeError } from '@/shared/http/problem';
+import { invalidateModels, refreshQueries } from '@/shared/http/queries';
 import { MESSAGES } from '@/shared/messages';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -31,12 +31,11 @@ const labels = MESSAGES.auth.settings.providerKeys;
 function useRefreshKeys(): () => Promise<void> {
   const queryClient = useQueryClient();
   return async () => {
-    const [{ _id, baseUrl }] = listModelsApiV1ProcessorsKeyModelsGetQueryKey({ path: { key: '' } });
     await Promise.all([
-      queryClient.invalidateQueries({
+      refreshQueries(queryClient, {
         queryKey: listProviderKeysApiV1AccountProviderKeysGetQueryKey(),
       }),
-      queryClient.invalidateQueries({ queryKey: [{ _id, baseUrl }] }),
+      invalidateModels(queryClient),
     ]);
   };
 }
@@ -44,19 +43,24 @@ function useRefreshKeys(): () => Promise<void> {
 function ProviderKeyRow({ state }: { state: ProviderKeyStateSchema }): React.JSX.Element {
   const refresh = useRefreshKeys();
   const [key, setKey] = useState('');
+
   const save = useMutation({
     ...saveProviderKeyApiV1AccountProviderKeysProviderPutMutation(),
+    // The cache keeps what a mutation sent for gcTime after its reset, and what this one sent is the key
+    gcTime: 0,
     onSuccess: async () => {
       setKey('');
-      // The mutation keeps what it sent until it is reset, and what it sent is the key
+      // The reset leaves the mutation unused, which the cache then drops at once
       save.reset();
       await refresh();
     },
   });
+
   const remove = useMutation({
     ...removeProviderKeyApiV1AccountProviderKeysProviderDeleteMutation(),
     onSuccess: refresh,
   });
+
   const busy = save.isPending || remove.isPending;
   const failure = save.error ?? remove.error;
 
@@ -77,6 +81,8 @@ function ProviderKeyRow({ state }: { state: ProviderKeyStateSchema }): React.JSX
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
+          // A row shows the error of one action, so the error of the other is cleared when one starts
+          remove.reset();
           save.mutate({ path: { provider: state.provider }, body: { key } });
         }}
       >
@@ -84,7 +90,7 @@ function ProviderKeyRow({ state }: { state: ProviderKeyStateSchema }): React.JSX
           <TextField
             label={labels.field(state.label)}
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
             spellCheck={false}
             placeholder={state.saved ? labels.replace : labels.placeholder}
             value={key}
@@ -107,7 +113,10 @@ function ProviderKeyRow({ state }: { state: ProviderKeyStateSchema }): React.JSX
             size="sm"
             disabled={busy}
             aria-label={labels.removeFor(state.label)}
-            onClick={() => remove.mutate({ path: { provider: state.provider } })}
+            onClick={() => {
+              save.reset();
+              remove.mutate({ path: { provider: state.provider } });
+            }}
           >
             <TrashIcon />
             {remove.isPending ? labels.removing : labels.remove}

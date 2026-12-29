@@ -14,8 +14,9 @@ PROVIDER_SEPARATOR: str = ':'
 class TextLanguage(LabeledStrEnum):
     """The language and the spelling of the pages, which choose the trained data of Tesseract a step reads with.
 
-    The value is what Tesseract is given: a code of one language, or the codes of several joined by a plus, the one it
-    tries first leading.
+    The value is what a recipe keeps: a code of one language, or the codes of several joined by a plus, the one
+    Tesseract tries first leading. The steps of Recognition map each code to its file of trained data, whose name, the
+    code Tesseract is given, may differ.
     """
 
     PRE_REFORM_RUSSIAN = 'orus', 'Russian in the spelling before 1918'

@@ -2425,6 +2425,7 @@ class TestPageVersionProcessing:
         second = evolve(_version(base), created_at=EPOCH + timedelta(minutes=2))
         preview = evolve(_version(base, scale=VersionScale.PREVIEW), created_at=EPOCH + timedelta(minutes=3))
         cleanup = evolve(_version(base, stage=Stage.CLEANUP), created_at=EPOCH + timedelta(minutes=4))
+
         await (
             fx_databases()
             .open(book_id)
@@ -2432,6 +2433,7 @@ class TestPageVersionProcessing:
                 lambda repos, _book_record: repos.page_versions.add_many([base, first, second, preview, cleanup]),
             )
         )
+
         full_geometry, previews, window = (
             await fx_databases()
             .open(book_id)
@@ -2447,6 +2449,7 @@ class TestPageVersionProcessing:
                 ),
             )
         )
+
         assert (
             [version.id for version in full_geometry.items],
             [version.id for version in previews.items],
@@ -2470,11 +2473,13 @@ class TestPageVersionProcessing:
         bad = evolve(_version(base), mark=ResultMark.BAD, created_at=EPOCH + timedelta(minutes=1))
         good = evolve(_version(base), mark=ResultMark.GOOD, created_at=EPOCH + timedelta(minutes=2))
         unmarked = evolve(_version(base), created_at=EPOCH + timedelta(minutes=3))
+
         await (
             fx_databases()
             .open(book_id)
             .change(lambda repos, _book_record: repos.page_versions.add_many([base, bad, good, unmarked]))
         )
+
         listed_bad, listed_good, listed_all = (
             await fx_databases()
             .open(book_id)
@@ -2490,6 +2495,7 @@ class TestPageVersionProcessing:
                 ),
             )
         )
+
         assert (
             [version.id for version in listed_bad.items],
             [version.id for version in listed_good.items],
@@ -2525,6 +2531,7 @@ class TestPageVersionProcessing:
             repos.page_versions.add_many([base, named, unnamed])
 
         await fx_databases().open(book_id).change(store)
+
         of_step, past = (
             await fx_databases()
             .open(book_id)
@@ -2541,6 +2548,7 @@ class TestPageVersionProcessing:
                 ),
             )
         )
+
         assert ([version.id for version in of_step.items], (list(past.items), past.total)) == ([named.id], ([], 1))
 
     async def test_collectable_is_non_base_and_outside_the_current_chains(

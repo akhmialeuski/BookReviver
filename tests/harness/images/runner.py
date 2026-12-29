@@ -56,6 +56,7 @@ def run_on(
     """
     shape = extras.get('edit')
     edit = None if shape is None else make_geometry_edit(page_id=PageId(uuid4()), geometry=shape)
+
     step_input = StepInput(
         image=image,
         params=processor.validate_params(params or {}),
@@ -66,5 +67,6 @@ def run_on(
         side=extras.get('side'),
         workdir=workdir,
     )
+
     [output] = processor.run(step_input).outputs
     return output

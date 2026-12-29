@@ -1430,6 +1430,8 @@ export const MESSAGES = {
         } satisfies Record<ModelState, string>,
         addKey: 'Add the key of a provider under Provider keys in the settings of your account.',
         openSettings: 'Open the settings',
+        saveBeforeSettings:
+          'Save the recipe first, since leaving the stage drops its unsaved changes.',
         install: (title: string) => `Install ${title}`,
         installHint: 'Download the chosen model to this machine.',
         installing: (percent: number) => `Installing… ${percent}%`,

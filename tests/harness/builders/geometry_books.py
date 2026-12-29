@@ -67,24 +67,29 @@ async def ran_geometry(kit: ProcessingKit) -> tuple[Actor, BookId, Page, PageVer
     return actor, book_id, page, await kit.stored_version(book_id, record.head_version_id)
 
 
-async def ran_two_steps(
-    kit: ProcessingKit, *, first_on: bool = True
+async def ran_steps(
+    kit: ProcessingKit, *, first_on: bool = True, count: int = 2
 ) -> tuple[Actor, BookId, Page, list[StepId], list[PageVersion]]:
-    """Seed a page, save a geometry recipe of two steps of one processor, and run it.
+    """Seed a page, save a geometry recipe of steps of one processor, and run it.
 
     :param kit: What the processing services of the test share.
     :type kit: ProcessingKit
     :param first_on: Whether the first step is switched on.
     :type first_on: bool
-    :returns: The actor, the book, the page, the identifiers of the two steps, and the versions the run made in the
-              order of their steps.
+    :param count: How many steps the recipe has.
+    :type count: int
+    :returns: The actor, the book, the page, the identifiers of the steps, and the versions the run made in the order
+              of their steps.
     :rtype: tuple[Actor, BookRecord, Page, list[StepId], list[PageVersion]]
     """
     actor, book_id = await kit.seed_book()
     page, _ = await kit.seed_scan_page(book_id)
     await kit.seed_base_version(book_id, page)
 
-    steps = [Step(processor_key=FakeProcessor.spec.key, enabled=first_on), Step(processor_key=FakeProcessor.spec.key)]
+    steps = [
+        Step(processor_key=FakeProcessor.spec.key, enabled=first_on),
+        *(Step(processor_key=FakeProcessor.spec.key) for _ in range(count - 1)),
+    ]
     recipe = await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=steps))
     await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
 

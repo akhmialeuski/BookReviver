@@ -4,6 +4,7 @@ The cloud and the local reader are run with a model that answers in the process:
 in the place of the provider, and a client of Ollama that answers from memory, so nothing leaves the machine.
 """
 
+import io
 import json
 import re
 from http import HTTPStatus
@@ -29,13 +30,13 @@ from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.cloud import PROVIDER_RETRIES
-from bookreviver.plugins.kit.numbers import NumberReader
+from bookreviver.plugins.recognition.blocks import ARTWORK_SHARE
 from bookreviver.plugins.recognition.cloud import CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
 from bookreviver.ports.processing import LOCAL_MODELS_URL, ProcessorSettings
 from tests.harness.images.runner import run_on
-from tests.harness.images.scans import SCANS_DIR
+from tests.harness.images.scans import HEAD_NUMBER, PAGE_HEAD, PRINTED_NUMBER, SCANS_DIR
 from tests.harness.models import MODELS_DIR, NUMBER_MISSING, NUMBER_MODEL, PRE_REFORM_MISSING, PRE_REFORM_MODEL
 from tests.harness.ollama import ANSWER_TOKENS, PROMPT_TOKENS, PULL_PROGRESS, MemoryOllama
 
@@ -48,7 +49,8 @@ if TYPE_CHECKING:
     from pydantic_ai.models.function import AgentInfo
     from pydantic_ai.settings import ModelSettings
 
-    from bookreviver.plugins.recognition.reading import TextReader
+    from bookreviver.plugins.recognition.reading import ReadingParams, TextReader
+    from bookreviver.plugins.recognition.vision import Transcript
 
 pytestmark = pytest.mark.skipif(not PRE_REFORM_MODEL.is_file(), reason=PRE_REFORM_MISSING)
 
@@ -58,8 +60,9 @@ SCAN_ON_BINDING: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
 # The size of the reference page, whose type is small enough that Tesseract reads it enlarged
 PAGE_WIDTH: int = 634
 PAGE_HEIGHT: int = 1000
-# Words of the reference page in the spelling before 1918, which the trained data of that spelling reads
-PRE_REFORM_WORDS: tuple[str, ...] = ('крупчатникъ', 'дѣлу')
+# Words of the reference page in the spelling before 1918. The first two are read by the shapes of their letters
+# alone, and the last two, whose yat is worn, only with the dictionary of the trained data.
+PRE_REFORM_WORDS: tuple[str, ...] = ('крупчатникъ', 'дѣлу', 'вопросѣ', 'грѣха')
 # What the answering models write for every block
 ANSWER: str = 'Поздно явился, голубчикъ'
 KEY: str = 'a key of a test'
@@ -83,15 +86,11 @@ LAID_OUT: dict[str, object] = {
         },
     ]
 }
-# The head of a page of an old book scanned at 200 dpi: its number, 29 between two dashes, and the first lines of its
-# text, with the blocks Layout gives it. The frame of the number is the frame of its glyphs, as Layout names it, and a
-# frame Layout could draw round the dash before the number alone holds no digit, so the number reader reads none in it.
-PAGE_HEAD: Path = SCANS_DIR / 'galileo_page_head.png'
+# The resolution of the scanned head of a page and the first lines of its text, which the blocks Layout gives it frame
+# beside its number. The first line of the text holds no number, so the number reader reads none in a frame round it.
 HEAD_DPI: int = 200
-HEAD_NUMBER: Rect = Rect(left=584, top=67, width=32, height=27)
-DASH_ALONE: Rect = Rect(left=520, top=58, width=60, height=45)
 HEAD_TEXT: Rect = Rect(left=170, top=125, width=880, height=205)
-PRINTED_NUMBER: str = '29'
+FIRST_LINE: Rect = Rect(left=170, top=130, width=880, height=36)
 # A test that reads a page number needs the trained data the number reader reads with
 needs_numbers = pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
 # Where the readers of the tests find their trained data
@@ -184,6 +183,35 @@ class AnsweringCloud(CloudReading):
         :rtype: Model
         """
         return FunctionModel(answer)
+
+
+class RecordingCloud(AnsweringCloud):
+    """The answering reader, which keeps the size of each block it was asked for.
+
+    :ivar sizes: The width and the height of each block, in the order they were asked for.
+    """
+
+    def __init__(self) -> None:
+        """Start with no block asked for."""
+        super().__init__()
+        self.sizes: list[tuple[int, int]] = []
+
+    @override
+    def transcribe(self, block: bytes, params: ReadingParams, keys: ProviderKeys) -> Transcript:
+        """Keep the size of the block and answer as the model does.
+
+        :param block: The block as a PNG image.
+        :type block: bytes
+        :param params: Parameters of the step.
+        :type params: ReadingParams
+        :param keys: The keys of the providers of the account that asked for the step.
+        :type keys: ProviderKeys
+        :returns: The answer of the model.
+        :rtype: Transcript
+        """
+        with Image.open(io.BytesIO(block)) as image:
+            self.sizes.append(image.size)
+        return super().transcribe(block, params, keys)
 
 
 def refuse(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
@@ -349,7 +377,9 @@ class TestTesseractReading:
     def test_the_page_is_read_in_the_order_of_the_blocks_of_layout_without_the_text_of_its_pictures(
         self, tmp_path: Path
     ) -> None:
-        """Verify the blocks Layout gave the page set the order of its lines, and the lines in a picture are dropped.
+        """Verify the blocks of Layout set the order of the lines, drop the lines in a picture and go on with the page.
+
+        The blocks go on with the page so a second step of the recipe reads by them too.
 
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
@@ -358,7 +388,8 @@ class TestTesseractReading:
         plain.mkdir()
         laid_out.mkdir()
         read = text_of(run_on(configured(TesseractReading()), CLEAN_PAGE, plain).text)
-        lower = [line for line in read.lines if line.box.top + line.box.height / 2 >= HALF_HEIGHT]
+        # The picture takes only the lines it holds nearly whole, so the line across its lower edge keeps its words
+        lower = [line for line in read.lines if HALF_HEIGHT - line.box.top < ARTWORK_SHARE * line.box.height]
 
         output = run_on(configured(TesseractReading()), CLEAN_PAGE, laid_out, facts=LAID_OUT)
 
@@ -366,6 +397,7 @@ class TestTesseractReading:
         expect(0 < len(lower) < len(read.lines))
         expect([line.text for line in text.lines] == [line.text for line in lower])
         expect({line.block for line in text.lines} == {0})
+        expect(output.data[VersionData.BLOCKS] == LAID_OUT[VersionData.BLOCKS])
         assert_expectations()
 
     @needs_numbers
@@ -391,11 +423,11 @@ class TestTesseractReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(DASH_ALONE))
+        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(FIRST_LINE))
 
         lines = text_of(output.text).lines
         expect(bool(lines))
-        expect([line for line in lines if line.box.top < HEAD_TEXT.top] == [])
+        expect([line for line in lines if FIRST_LINE.shared_area(line.box) >= line.box.area / 2] == [])
         assert_expectations()
 
     @pytest.mark.parametrize(
@@ -501,16 +533,22 @@ class TestCloudReading:
         assert_expectations()
 
     def test_the_model_reads_each_block_of_layout_once(self, tmp_path: Path) -> None:
-        """Verify the model is asked once for the one block of text Layout found, and once for nothing else.
+        """Verify the model is asked once, shown the frame Layout gave the block of text, and asked for nothing else.
+
+        The block is the lower half of the page as wide as the page, which the hull of its lines is not.
 
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(
-            configured(AnsweringCloud()), CLEAN_PAGE, tmp_path, facts=LAID_OUT, keys=keys_of(ModelProvider.GOOGLE)
-        )
+        reader = configured(RecordingCloud())
 
-        assert text_of(output.text).text.split() == ANSWER.split()
+        output = run_on(reader, CLEAN_PAGE, tmp_path, facts=LAID_OUT, keys=keys_of(ModelProvider.GOOGLE))
+
+        [(width, height)] = reader.sizes
+        expect(text_of(output.text).text.split() == ANSWER.split())
+        expect(width == PAGE_WIDTH)
+        expect(height >= HALF_HEIGHT)
+        assert_expectations()
 
     def test_every_request_asks_the_client_of_the_provider_to_retry_a_throttled_one(self, tmp_path: Path) -> None:
         """Verify the step sets the retries of the client, which the client of Google leaves at none by itself.
@@ -593,21 +631,19 @@ class TestLocalReading:
     def test_a_page_number_is_not_sent_to_the_model(self, tmp_path: Path) -> None:
         """Verify the model reads only the text below a page number, whose line keeps the number as it was read.
 
+        No model read the number, so its word is sure and the page waits for no one to check it.
+
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
         server = MemoryOllama({LocalModel.DEEPSEEK_OCR.value}, answer=ANSWER)
-        with Image.open(PAGE_HEAD) as page, NumberReader(page, SETTINGS) as numbers:
-            number = numbers.read(HEAD_NUMBER)
 
         output = run_on(configured(MemoryLocal(server)), PAGE_HEAD, tmp_path, facts=laid_out_head(HEAD_NUMBER))
 
         lines = text_of(output.text).lines
         expect(len(server.asked) == 1)
-        expect(
-            number is not None
-            and [(PRINTED_NUMBER, number.confidence)] == [(word.text, word.confidence) for word in lines[0].words]
-        )
+        expect([(word.text, word.confidence) for word in lines[0].words] == [(PRINTED_NUMBER, FULL_CONFIDENCE)])
+        expect([word.doubt for word in lines[0].words] == [WordDoubt.SURE])
         expect(text_of(output.text).text.split()[1:] == ANSWER.split())
         assert_expectations()
 

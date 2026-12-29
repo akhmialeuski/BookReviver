@@ -17,6 +17,8 @@ from bookreviver.domain.keys import BookKeys
 from bookreviver.domain.labels import LabeledStrEnum
 from bookreviver.domain.library import LibraryEntry
 from bookreviver.domain.pages import PageKind
+from bookreviver.domain.processors import ModelProvider
+from bookreviver.domain.provider_keys import ProviderKey
 from bookreviver.domain.spans import BlockKind
 from bookreviver.domain.versions import VersionState
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import AccountId, BookId, StorageKey
     from bookreviver.domain.pages import ContentType, Page
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.domain.sources import Scan, Source
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories, CatalogueDatabase
@@ -98,6 +101,40 @@ async def commit_account(
         wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS,
     )
     return account_id
+
+
+async def save_provider_key(
+    catalogue: CatalogueDatabase, account_id: AccountId, key: str, *, provider: ModelProvider = ModelProvider.ANTHROPIC
+) -> ProviderKey:
+    """Save the key of a provider for an account in a change of its own.
+
+    :param catalogue: Catalogue database to save into.
+    :type catalogue: CatalogueDatabase
+    :param account_id: The account.
+    :type account_id: AccountId
+    :param key: The key in plain text.
+    :type key: str
+    :param provider: The provider of the key.
+    :type provider: ModelProvider
+    :returns: The key as saved, with its account and its provider.
+    :rtype: ProviderKey
+    """
+    entry = ProviderKey(account_id=account_id, provider=provider, key=key)
+    await catalogue.change(lambda repos: repos.provider_keys.save(entry))
+    return entry
+
+
+async def provider_keys_of(catalogue: CatalogueDatabase, account_id: AccountId) -> ProviderKeys:
+    """Read the keys an account saved in a read of its own.
+
+    :param catalogue: Catalogue database to read.
+    :type catalogue: CatalogueDatabase
+    :param account_id: The account.
+    :type account_id: AccountId
+    :returns: The keys the account saved that open.
+    :rtype: ProviderKeys
+    """
+    return await catalogue.read(lambda repos: repos.provider_keys.keys_of(account_id))
 
 
 async def ensure_account(database: SqlDatabase, account_id: AccountId) -> None:

@@ -195,11 +195,13 @@ class TestRunFollowUp:
         run = await fx_kit.service().start_run(
             fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
+
         async with steps_held(fx_kit):
             await fx_kit.board.cancel(run.id)
             replacement = await fx_kit.service().start_run(
                 fx_open_book(actor, book_id), Stage.CLEANUP, StageRun(stage=Stage.CLEANUP), asker=actor
             )
+
         expect([job.kind for job in fx_kit.board.put_jobs] == [JobKind.RUN_STAGE] * 2 + [JobKind.COLLECT_VERSIONS])
         expect(began(fx_kit)[:2] == [run.id, replacement.id])
         expect(fx_kit.board.get(run.id).state is JobState.CANCELLED)
@@ -233,10 +235,12 @@ class TestCancelledRunHoldsTheBook:
         run = await fx_kit.service().start_run(
             fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
+
         async with steps_held(fx_kit):
             await fx_kit.board.cancel(run.id)
             asked = await ask(fx_kit.service())(fx_open_book(actor, book_id))
             while_held = (fx_kit.board.get(run.id).state, fx_kit.board.get(asked.id).state, began(fx_kit))
+
         published = fx_kit.events.published
         step_returned = next(index for index, event in enumerate(published) if isinstance(event, PageVersionReady))
         asked_began = next(
@@ -244,6 +248,7 @@ class TestCancelledRunHoldsTheBook:
             for index, event in enumerate(published)
             if isinstance(event, JobChanged) and (event.job.id, event.job.state) == (asked.id, JobState.RUNNING)
         )
+
         expect(while_held == (JobState.CANCELLED, JobState.QUEUED, [run.id]))
         expect(step_returned < asked_began)
         expect(began(fx_kit) == [run.id, asked.id])
@@ -339,8 +344,10 @@ class TestFirstInFirstOut:
         """
         actor, book_id, _ = await prepared_page(fx_kit)
         run = StageRun(stage=Stage.GEOMETRY)
+
         first = await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
         second = await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
+
         expect(fx_kit.board.put_jobs == [first, second])
         expect(processing_kinds(fx_kit, book_id) == [JobKind.RUN_STAGE, JobKind.RUN_STAGE])
         assert_expectations()
@@ -422,9 +429,11 @@ class TestRunTakesTheBookFromAPreview:
         actor, book_id, page = await prepared_page(fx_kit)
         starter = fx_kit.starter
         preview = await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview_of(page), asker=actor)
+
         async with steps_held(fx_kit):
             asked = await starter.enqueue(await open_book(fx_kit, book_id), requested, params_of(starter, requested))
             while_held = (fx_kit.board.get(preview.id).state, fx_kit.board.get(asked.id).state, began(fx_kit))
+
         expect(while_held == (JobState.CANCELLED, JobState.QUEUED, [preview.id]))
         expect(began(fx_kit)[:2] == [preview.id, asked.id])
         expect(fx_kit.board.put_jobs[:2] == [preview, asked])
@@ -524,9 +533,11 @@ class TestHousekeepingRequests:
         run = await fx_kit.service().start_run(
             fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
+
         tiles = await fx_kit.starter.enqueue_tiles(await open_book(fx_kit, book_id), [NO_SUCH_VERSION])
         assert tiles is not None
         await fx_kit.work_queue()
+
         expect(tiles.state is JobState.QUEUED)
         expect(tiles.asked(TileCut) == TileCut(version_ids=(NO_SUCH_VERSION,)))
         expect(started_after(fx_kit, run.id, tiles.id))

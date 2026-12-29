@@ -37,8 +37,7 @@ class ProviderKeysService:
         :returns: One state for each provider, in the order of the providers.
         :rtype: list[ProviderKeyState]
         """
-        keys = await self._catalogue.read(lambda repos: repos.provider_keys.keys_of(actor.account_id))
-        return keys.states()
+        return (await self.keys_of(actor.account_id)).states()
 
     async def keyed(self, actor: Actor) -> frozenset[ModelProvider]:
         """Name the providers the account saved a key for, which decide the models its steps find ready.

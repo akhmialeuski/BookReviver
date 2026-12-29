@@ -340,14 +340,17 @@ class StepRow:
         place = None if recipe is None else recipe.place_of(step_id)
         if recipe is None or place is None:
             return None, None, None
+
         step = recipe.enabled_steps[place]
         for index, version in enumerate(chain):
             if version.step_id == step_id and version.processor.key == step.processor_key:
                 read = chain[index - 1] if index else before
                 return read, version, read
+
         earlier = {step.step_id for step in recipe.enabled_steps[:place]}
         reached = [version for version in chain if version.step_id in earlier]
         preceding = reached[-1] if reached else (before if place == 0 else None)
+
         # The page came as far as the step when every step that is on before it has its version in the chain
         return (preceding if len(reached) == place else None), None, preceding
 
