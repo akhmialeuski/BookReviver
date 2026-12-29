@@ -13,7 +13,7 @@ from fastapi import Query
 from fastapi_pagination import Params
 
 from bookreviver.api.schemas.base import ResponseModel
-from bookreviver.api.schemas.books import ContributorSchema, IdentifierSchema
+from bookreviver.api.schemas.books import BookIdentifierSchema, ContributorSchema
 from bookreviver.api.schemas.images import ImagePathsSchema
 from bookreviver.domain.ids import ScanId, SourceId
 from bookreviver.domain.images import ColorMode
@@ -68,7 +68,7 @@ class MetadataSuggestionSchema(ResponseModel):
     publisher: str
     publication_year: str
     languages: list[str]
-    identifiers: list[IdentifierSchema]
+    identifiers: list[BookIdentifierSchema]
     subjects: list[str]
 
 
