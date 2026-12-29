@@ -42,7 +42,7 @@ class Level(LabeledStrEnum):
         'integration',
         'uses one real technology in the process, such as SQLite files or a temporary directory',
     )
-    CONTRACT = 'contract', 'runs the suite of one port on its fake and on every adapter'
+    CONTRACT = 'contract', 'runs the suite of one port on every adapter and on its fake, if it has one'
     COMPONENT = 'component', 'runs the whole backend in the process through an HTTP client'
 
 

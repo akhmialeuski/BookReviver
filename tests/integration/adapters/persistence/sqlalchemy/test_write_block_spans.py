@@ -162,6 +162,7 @@ class TestWriteBlockSpan:
         page = make_page()
         with fx_span_file.tracer.span(SpanName.STEP):
             await fx_traced_databases().open(fx_book).change(lambda repos, _book_record: repos.pages.add(page))
+
         (step,) = fx_span_file.spans(SpanName.STEP)
         (block,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
         assert block.parent_id == step.span_id
@@ -213,6 +214,7 @@ class TestWriteBlockSpan:
         """
         await fx_traced_catalogue().change(lambda _repos: None)
         (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
+
         expect(span.attributes[SpanAttribute.BLOCK_KIND] == BlockKind.OTHER)
         expect(SpanAttribute.BOOK not in span.attributes)
         assert_expectations()
@@ -257,6 +259,7 @@ class TestWriteBlockSpan:
 
         await fx_traced_catalogue(wait_seconds=IMPATIENT_SECONDS).change(last_longer_than_the_limit)
         (span,) = fx_span_file.spans(SpanName.WRITE_BLOCK)
+
         expect(span.attributes[SpanAttribute.BLOCK_OUTCOME] == BlockOutcome.COMMITTED)
         expect(milliseconds(span, SpanAttribute.HOLD_MS) > IMPATIENT_SECONDS * MILLISECONDS_PER_SECOND)
         assert_expectations()

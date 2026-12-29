@@ -14,16 +14,8 @@ from typing import TYPE_CHECKING, NamedTuple, override
 import anyio
 from attrs import field, frozen
 
-from bookreviver.adapters.imaging import (
-    DjvuFormat,
-    DjvuLibreTools,
-    ImageFormat,
-    PdfFormat,
-    SourceReader,
-)
 from bookreviver.adapters.ordering.fractional import FractionalOrderKeys
 from bookreviver.adapters.storage import LocalSourceStore
-from bookreviver.app.settings import ImagingSettings
 from bookreviver.core.book import Book
 from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.pagination import Pagination
@@ -42,7 +34,7 @@ from bookreviver.services.recipes import RecipeBook
 from bookreviver.services.scan_cuts import ScanCutter
 from bookreviver.services.stage_records import StageRecords
 from bookreviver.services.steps import StepRunner
-from tests.harness.adapters.imaging import vips_renditions, vips_tiler
+from tests.harness.adapters.imaging import source_reader, vips_renditions, vips_tiler
 from tests.harness.adapters.recording_events import RecordingEventBus
 from tests.harness.adapters.storage import SharedBookDirectories, upload
 from tests.harness.builders.processing import DEFAULTS, PREVIEW_LONG_SIDE_PX, PREVIEW_RETENTION_HOURS
@@ -468,19 +460,7 @@ class ImportRig:
                   until the test registers others or ends.
         :rtype: ImportRig
         """
-        imaging = ImagingSettings()
-        reader = SourceReader(
-            formats=(
-                PdfFormat(jpeg_quality=imaging.jpeg_quality),
-                ImageFormat(jpeg_quality=imaging.jpeg_quality),
-                DjvuFormat(
-                    tools=DjvuLibreTools.locate(),
-                    jpeg_quality=imaging.jpeg_quality,
-                    timeout_s=imaging.djvulibre_timeout_s,
-                ),
-            )
-        )
-
+        reader = source_reader()
         tiler = vips_tiler()
         events = RecordingEventBus.current()
         files = CrashingBookDirectories(root=root)
