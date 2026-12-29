@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Self
 from pydantic import Field, model_validator
 
 from bookreviver.api.schemas.base import RequestModel, ResponseModel
+from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.processors import OrderRuleKind
 from bookreviver.domain.stages import Stage, StageOrder
 
@@ -51,6 +52,7 @@ class StageOrderIssueSchema(ResponseModel):
     :ivar kind: ``usual`` for an order the book may keep, ``required`` for one the step cannot work in.
     :ivar other_stage: The stage the step reads, which the order puts later.
     :ivar reason: What the step reads of that stage.
+    :ivar kinds: The kinds of page whose recipes have a step that breaks the rule.
     """
 
     stage: Stage
@@ -58,6 +60,7 @@ class StageOrderIssueSchema(ResponseModel):
     kind: OrderRuleKind
     other_stage: Stage
     reason: str
+    kinds: list[RecipeKind]
 
 
 class StageOrderSchema(ResponseModel):

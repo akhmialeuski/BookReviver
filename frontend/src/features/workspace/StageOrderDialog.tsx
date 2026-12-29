@@ -25,7 +25,8 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  * the order is moved again, and one a step only usually avoids is kept and listed under the order with the reason. A
  * saved order that breaks no rule closes the window.
  *
- * The steps the order the book keeps puts off their place are listed in two groups. A step usually avoids such an order,
+ * Each step is named with the kinds of page whose recipes hold it so, since the order is judged by the recipes of every
+ * kind. The steps the order the book keeps puts off their place are listed in two groups. A step usually avoids such an order,
  * which is a warning. A step that cannot work in it got there by a change of its settings after the order was saved,
  * since the server refuses to save such an order, and is listed apart in red.
  */
@@ -45,9 +46,11 @@ function IssueLine({ issue }: { issue: StageOrderIssueSchema }): React.JSX.Eleme
     processors.data?.find((entry) => entry.key === issue.processor_key)?.title ??
     issue.processor_key;
   const names = MESSAGES.stages.names;
+  const kinds = issue.kinds.map((kind) => MESSAGES.processing.recipe.kinds[kind]);
+
   return (
     <li data-testid="stage-order-issue" data-kind={issue.kind}>
-      {labels.issue(title, names[issue.stage], names[issue.other_stage], issue.reason)}
+      {labels.issue(title, names[issue.stage], names[issue.other_stage], kinds, issue.reason)}
     </li>
   );
 }
