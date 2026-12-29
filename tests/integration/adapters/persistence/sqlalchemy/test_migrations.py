@@ -2242,6 +2242,7 @@ class TestVersionStepsRevision:
         expect(named == second.step_id)
         assert_expectations()
 
+
 # The revision before the one that keys the profile of a recipe to the profiles of its book
 BEFORE_PROFILE_KEY: str = '028d183dc11c'
 
