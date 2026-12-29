@@ -191,6 +191,7 @@ class ImportRun:
         :raises JobCancelledError: If the job was cancelled.
         """
         supported: list[str] = []
+
         for name in names:
             if SystemFile.matches(name):
                 await self.reject([name], RejectionReason.SYSTEM_FILE, RejectionReason.SYSTEM_FILE.label)
@@ -198,8 +199,10 @@ class ImportRun:
                 await self.reject([name], RejectionReason.UNSUPPORTED_TYPE, RejectionReason.UNSUPPORTED_TYPE.label)
             else:
                 supported.append(name)
+
         if not supported:
             return
+
         # The upload is listed once for the grouping and every source, since a listing for each source would read
         # thousands of names for every one of thousands of scans
         async with self.book.sources.staged_files(self.job_id) as paths:
