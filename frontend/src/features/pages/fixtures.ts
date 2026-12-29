@@ -4,7 +4,7 @@ import type {
   PageSchema,
   PaginationSectionSchema,
   StageRowSchema,
-  StepPageSchema,
+  StepRowSchema,
 } from '@/api';
 
 /**
@@ -93,7 +93,7 @@ export function row(id: string, overrides: Partial<StageRowSchema> = {}): StageR
 export function stepPage(
   stepId: string,
   state: FigureState = 'found',
-  overrides: Partial<StepPageSchema> = {},
-): StepPageSchema {
+  overrides: Partial<StepRowSchema> = {},
+): StepRowSchema {
   return { step_id: stepId, state, input_version: null, version: null, flags: [], ...overrides };
 }

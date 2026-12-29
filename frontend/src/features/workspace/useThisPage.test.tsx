@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CarryOverSchema, FigureState, StepPageSchema } from '@/api';
+import type { CarryOverSchema, FigureState, StepRowSchema } from '@/api';
 import type { EditorSession } from '@/features/editors/session';
 import { page, row, stepPage } from '@/features/pages/fixtures';
 import { SourceKind } from '@/features/processing/compare';
@@ -81,7 +81,7 @@ describe('useThisPage', () => {
     };
   }
 
-  function openStep(pageOfStep: StepPageSchema | null): OpenStep {
+  function openStep(pageOfStep: StepRowSchema | null): OpenStep {
     return {
       stepId: 'b',
       page: pageOfStep,
@@ -91,7 +91,7 @@ describe('useThisPage', () => {
     };
   }
 
-  function placed(state: FigureState, data: Record<string, unknown> = {}): StepPageSchema {
+  function placed(state: FigureState, data: Record<string, unknown> = {}): StepRowSchema {
     return stepPage('b', state, {
       version: state === 'default' ? null : version('v', { data }),
       flags: state === 'by-hand' ? ['by-hand'] : [],

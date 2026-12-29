@@ -52,32 +52,6 @@ class PageStagePath:
     stage: Annotated[Stage, Path(description=STAGE_DESCRIPTION)]
 
 
-@dataclass(frozen=True)
-class EditsPath:
-    """The identifiers in the address of the edits of one stage of one page.
-
-    :ivar book_id: Identifier of the book.
-    :ivar page_id: Identifier of the page.
-    :ivar stage: The stage.
-    """
-
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    stage: Annotated[Stage, Path(description='Stage of the steps that read the edits')]
-
-
-@dataclass(frozen=True)
-class SettingsPath:
-    """The identifiers in the address of the settings of one stage of one page.
-
-    :ivar page_id: Identifier of the page.
-    :ivar stage: The stage.
-    """
-
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    stage: Annotated[Stage, Path(description='Stage of the steps the settings are for')]
-
-
 @router.get('/{book_id}/pages/{page_id}/stages')
 async def list_page_stages(
     access: AccessDep,
@@ -140,7 +114,7 @@ async def choose_version(
 @router.get('/{book_id}/pages/{page_id}/stages/{stage}/edits')
 async def list_edits(
     access: AccessDep,
-    address: Annotated[EditsPath, Depends()],
+    address: Annotated[PageStagePath, Depends()],
     params: Annotated[Params, Depends()],
     request: Request,
     edits: FromDishka[EditService],
@@ -151,7 +125,7 @@ async def list_edits(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the page and the stage.
-    :type address: EditsPath
+    :type address: PageStagePath
     :param params: Page number and size from the query.
     :type params: Params
     :param request: The request, whose application knows the route that serves a mask.
@@ -182,8 +156,7 @@ async def list_edits(
 @router.get('/{book_id}/pages/{page_id}/stages/{stage}/settings')
 async def list_settings(
     access: AccessDep,
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
-    address: Annotated[SettingsPath, Depends()],
+    address: Annotated[PageStagePath, Depends()],
     params: Annotated[Params, Depends()],
     settings: FromDishka[PageSettingsService],
 ) -> Page[PageStepSettingsSchema]:
@@ -195,10 +168,8 @@ async def list_settings(
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param book_id: Identifier of the book, from the path.
-    :type book_id: BookId
     :param address: Identifiers of the book, the page and the stage.
-    :type address: SettingsPath
+    :type address: PageStagePath
     :param params: Page number and size from the query.
     :type params: Params
     :param settings: Page settings service of the request.
@@ -206,7 +177,7 @@ async def list_settings(
     :returns: One page of the settings, by step.
     :rtype: Page[PageStepSettingsSchema]
     """
-    book = await access.book(book_id)
+    book = await access.book(address.book_id)
 
     def to_schema(entry: PageStepSettings) -> PageStepSettingsSchema:
         """Build the schema of the settings of one step.
