@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, ClassVar, Unpack
 import numpy as np
 import pytest
 from delayed_assert import assert_expectations, expect
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Point, Rect, TransformKind
@@ -79,6 +79,9 @@ INK_LIMIT: int = 128
 # The sheet a block of text lies on in the tests that find the box themselves, and where the block lies on it
 SHEET_SIZE_PX: tuple[int, int] = (1_200, 1_600)
 BLOCK_AT_PX: tuple[int, int] = (300, 400)
+# A cross a reader drew in pencil in the left margin of that sheet, beside the middle of the block, as tall as two lines
+PENCIL_CROSS = Rect(left=220, top=600, width=40, height=48)
+PENCIL_WIDTH_PX: int = 2
 # How far the box a search finds may be from the ink of the block, which it keeps a few pixels of room round
 SEARCH_TOLERANCE_PX: float = 10.0
 HALF_SCALE: float = 0.5
@@ -1269,6 +1272,35 @@ class TestNormalizeUncutInput:
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(0.9))
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == sheet.width)
 
+        assert_expectations()
+
+    def test_a_mark_the_search_leaves_out_sends_the_page_to_review(
+        self, fx_normalize: Processor, tmp_path: Path
+    ) -> None:
+        """Verify a page whose frame is searched here asks for review when the search leaves a mark drawn by hand out.
+
+        No step before recorded a frame, so this step finds the frame itself, and a note it leaves off the page is to be
+        looked at as Select content would ask.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        sheet = sheet_with(text_block())
+        facts: MetadataMap = {**SCAN, VersionData.WIDTH_PX: sheet.width, VersionData.HEIGHT_PX: sheet.height}
+        clean = run_on(fx_normalize, save(sheet, tmp_path / BLOCK_NAME), tmp_path, params=PAGE, facts=facts)
+
+        left, top = PENCIL_CROSS.left, PENCIL_CROSS.top
+        right, bottom = left + PENCIL_CROSS.width, top + PENCIL_CROSS.height
+        pen = ImageDraw.Draw(sheet)
+        pen.line(((left, top), (right, bottom)), fill=INK, width=PENCIL_WIDTH_PX)
+        pen.line(((left, bottom), (right, top)), fill=INK, width=PENCIL_WIDTH_PX)
+        marked = run_on(fx_normalize, save(sheet, tmp_path / BLOCK_NAME), tmp_path, params=PAGE, facts=facts)
+
+        expect(clean.review is None)
+        expect(marked.data[VersionData.CONTENT_BOX] == clean.data[VersionData.CONTENT_BOX])
+        expect(marked.review == ReviewReason.LOW_CONFIDENCE)
         assert_expectations()
 
     def test_a_preview_of_the_whole_page_takes_the_frame_in_the_pixels_of_the_preview(

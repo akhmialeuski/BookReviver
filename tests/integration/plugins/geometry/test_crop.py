@@ -99,6 +99,10 @@ STROKE_WIDTH_PX: int = 2
 # A cross a reader drew in the left margin beside the body, taller than a speck and as tall as two lines
 PENCIL_CROSS = Rect(left=50, top=300, width=40, height=48)
 PENCIL_WIDTH_PX: int = 1
+# A tick in the left margin broken where the pencil was light, and a line that leads from the gap of the tick down to
+# the first word of a line of the body, as a reader marks the line they comment on
+BROKEN_TICK: tuple[tuple[tuple[int, int], ...], ...] = (((60, 300), (70, 324)), ((94, 300), (84, 324)))
+TICK_LEADER: tuple[tuple[int, int], ...] = ((77, 323), (77, 380), (110, 405), (158, 410))
 # How many glyphs a word printed in a margin has
 WORD_GLYPHS: int = 3
 # A note printed in the left margin, two words one under the other
@@ -832,6 +836,31 @@ class TestCropMarksInTheMargins:
         pen.line(((left, top), (right, bottom)), fill=INK, width=PENCIL_WIDTH_PX)
         pen.line(((left, bottom), (right, top)), fill=INK, width=PENCIL_WIDTH_PX)
 
+        marked = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        expect(marked.data[VersionData.FRAME] == clean.data[VersionData.FRAME])
+        expect(marked.review == ReviewReason.LOW_CONFIDENCE)
+        assert_expectations()
+
+    def test_a_stroke_that_ends_inside_a_broken_mark_is_left_out_with_the_mark(
+        self, fx_crop: Processor, tmp_path: Path
+    ) -> None:
+        """Verify a line led from a broken tick to a word is taken out, and the tick is measured without it.
+
+        The closing joins the upper end of the line with the parts of the tick, so the marks are measured on the ink
+        without the stroke, of which the blocks are smeared.
+
+        :param fx_crop: The processor under test.
+        :type fx_crop: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        page, pen = body_page()
+        clean = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
+
+        for arm in BROKEN_TICK:
+            pen.line(arm, fill=INK, width=STROKE_WIDTH_PX)
+        pen.line(TICK_LEADER, fill=INK, width=STROKE_WIDTH_PX)
         marked = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
 
         expect(marked.data[VersionData.FRAME] == clean.data[VersionData.FRAME])

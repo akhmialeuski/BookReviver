@@ -4,19 +4,23 @@ The ink of a page is smeared with a small rectangle so the glyphs of a line join
 of text are rows of glyphs, every piece of ink about as tall as a glyph, and their column is where they lie
 (``TextColumn``). Two kinds of ink are no content of the page.
 
-A mark is a lone small block in a side margin beside the lines: a speck of dirt, one or two pieces of ink no larger than
-a glyph or two, or a cross or a tick a reader drew, which spans a line or two and is drawn with a line so thin that its
-ink fills little of its box. A pencil line breaks where the pencil was light, so a drawn mark may come in more pieces
-than a speck, but they follow one another along the line drawn, while a short note printed in the margin sets its glyphs
-side by side on a row. Printed numbers in a margin, as the line numbers of a poem or the page numbers of a table of
-contents, come in a series one above the other, and a word or a note printed in the margin is wider, so both stay. A
-large initial is taller than a speck and printed solid, so it stays as well.
+A mark is a lone small block in a side margin beside the lines, between the first and the last of them: a speck of dirt,
+one or two pieces of ink no larger than a glyph or two, or a cross or a tick a reader drew, which spans a line or two
+and is drawn with a line so thin that its ink fills little of its box. The first and the last line are often the running
+head and the foot of the page, whose number stands on their row past the column, so nothing on those rows is a mark,
+even where the lines join in the smear into one block. A pencil line breaks where the pencil was light, so a drawn mark
+may come in more pieces than a speck, but they follow one another along the line drawn, while a short note printed in
+the margin sets its glyphs side by side on a row. Printed numbers in a margin, as the line numbers of a poem or the page
+numbers of a table of contents, come in a series one above the other with the other small print beside the lines, and a
+word or a note printed in the margin is wider, so both stay. The letters of a title set with wide spacing are each as
+small as a speck, but they stand side by side on one row, so they stay too. A large initial is taller than a speck and
+printed solid, so it stays as well.
 
 A stroke is a line a reader drew from the text out into a margin: a piece of ink taller than a glyph with an ascender
-and a descender, which starts on a line of text and reaches out of the column, with too little ink to be a picture, and
-which encloses no other ink. A figure set above or below the lines touches no line of them. A frame printed round the
-text or a circle round a caption encloses the print it frames, so it is no stroke either, while a loop of a pen in an
-empty margin encloses nothing.
+and a descender, which starts on a line of text and reaches out of the column, with too little ink to be a picture and
+too little to fill a fifth of its own box as a printed letter does, and which encloses no other ink. A figure set above
+or below the lines touches no line of them. A frame printed round the text or a circle round a caption encloses the
+print it frames, so it is no stroke either, while a loop of a pen in an empty margin encloses nothing.
 
 How tall a glyph is the page tells by the median height of its pieces of ink, so the rules follow the size of the print
 and hold at any resolution of the scan.
@@ -150,9 +154,7 @@ class TextColumn:
 
         self._tall = self._pieces.stats[:, cv2.CC_STAT_HEIGHT] > STROKE_HEIGHTS * glyph_height
         self._tall[0] = False  # Label 0 is the background
-        glyphs = np.where(self._tall[self._pieces.labels], 0, ink).astype(np.uint8)
-
-        lines = smear.blocks(glyphs).stats[1:]
+        lines = smear.blocks(self.without(self._tall)).stats[1:]
         self._lines = lines[lines[:, cv2.CC_STAT_WIDTH] >= LINE_MIN_HEIGHTS * glyph_height]
 
         # The rows of the page a line of text takes
@@ -183,7 +185,12 @@ class TextColumn:
         end = start + self._pieces.stats[:, cv2.CC_STAT_WIDTH]
         reach = self._glyph_height
         crosses = ((start < left - reach) & (end > left)) | ((end > right + reach) & (start < right))
-        light = self._pieces.stats[:, cv2.CC_STAT_AREA] < STROKE_MAX_INK_SHARE * self._ink.size
+
+        area = self._pieces.stats[:, cv2.CC_STAT_AREA]
+        box = self._pieces.stats[:, cv2.CC_STAT_WIDTH] * self._pieces.stats[:, cv2.CC_STAT_HEIGHT]
+        # A line drawn by hand leaves most of its box empty, while a printed letter, such as an initial that hangs in
+        # the margin, fills about half of it
+        light = (area < STROKE_MAX_INK_SHARE * self._ink.size) & (area < DRAWN_MARK_MAX_FILL * box)
 
         strokes = crosses & self._tall & light
         for label in np.flatnonzero(strokes):
@@ -214,14 +221,9 @@ class TextColumn:
         if not self.found:
             return np.zeros(len(blocks.stats), dtype=np.bool_)
 
-        left, right = self._column()
-        top = self._lines[:, cv2.CC_STAT_TOP].min()
-        bottom = (self._lines[:, cv2.CC_STAT_TOP] + self._lines[:, cv2.CC_STAT_HEIGHT]).max()
-
         stats = blocks.stats
-        start, rise = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
         width, height = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
-        beside = ((start + width <= left) | (start >= right)) & (rise + height > top) & (rise < bottom)
+        beside = self._beside(stats)
         candidates = beside & kept
 
         owners = self._owners(blocks)
@@ -233,7 +235,36 @@ class TextColumn:
         candidates &= speck | drawn
         candidates[0] = False  # Label 0 is the background
 
-        return candidates & ~self._in_series(stats, candidates)
+        # The small print beside the lines that a series of numbers is set with: every block a glyph may be, but for a
+        # mark drawn by hand, which a reader repeats at no common edge of the print
+        numbers = beside & kept & (height <= STROKE_HEIGHTS * self._glyph_height) & ~(drawn & ~speck)
+        numbers[0] = False  # Label 0 is the background
+        printed = self._in_series(stats, numbers) | self._in_spaced_row(stats, speck & kept)
+
+        return candidates & ~(speck & printed)
+
+    def _beside(self, stats: Indices) -> NDArray[np.bool_]:
+        """Tell which blocks lie in a side margin, between the first and the last line of text.
+
+        :param stats: The statistics of every block.
+        :type stats: Indices
+        :returns: One flag for each block, set for one wholly outside the column and on no row of the first or the last
+                  line.
+        :rtype: NDArray[np.bool_]
+        """
+        left, right = self._column()
+        tops = self._lines[:, cv2.CC_STAT_TOP]
+        bottoms = tops + self._lines[:, cv2.CC_STAT_HEIGHT]
+        # The bottom of the first line and the top of the last, between which a block lies on no row of either. Lines
+        # set close may join in the smear into one block, whose rows of the first and the last line are as tall as a
+        # glyph with an ascender and a descender
+        reach = STROKE_HEIGHTS * self._glyph_height
+        first = min(bottoms[tops.argmin()], tops.min() + reach)
+        last = max(tops[bottoms.argmax()], bottoms.max() - reach)
+
+        start, rise = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
+        end, fall = start + stats[:, cv2.CC_STAT_WIDTH], rise + stats[:, cv2.CC_STAT_HEIGHT]
+        return ((end <= left) | (start >= right)) & (rise >= first) & (fall <= last)
 
     def _within(self, stats: Indices, heights: float) -> NDArray[np.bool_]:
         """Tell which blocks measure no more than some glyph heights either way.
@@ -334,27 +365,51 @@ class TextColumn:
 
         return rows
 
-    def _in_series(self, stats: Indices, candidates: NDArray[np.bool_]) -> NDArray[np.bool_]:
-        """Tell which candidate blocks stand in a series of two or more one above the other in the same margin.
+    def _in_series(self, stats: Indices, members: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """Tell which blocks stand in a series of two or more one above the other in the same margin.
 
         Printed numbers in a margin are set to a common left or right edge, which a lone speck shares with nothing.
 
         :param stats: The statistics of every block.
         :type stats: Indices
-        :param candidates: Which blocks are small and beside the lines.
-        :type candidates: NDArray[np.bool_]
-        :returns: One flag for each block, set for one that shares an edge with another candidate.
+        :param members: Which blocks may form a series: the small print beside the lines.
+        :type members: NDArray[np.bool_]
+        :returns: One flag for each block, set for a member that shares an edge with another member.
         :rtype: NDArray[np.bool_]
         """
         start = stats[:, cv2.CC_STAT_LEFT]
         end = start + stats[:, cv2.CC_STAT_WIDTH]
         series = np.zeros(len(stats), dtype=np.bool_)
 
-        for label in np.flatnonzero(candidates):
-            others = candidates.copy()
+        for label in np.flatnonzero(members):
+            others = members.copy()
             others[label] = False
             same_left = np.abs(start[others] - start[label]) <= self._glyph_height
             same_right = np.abs(end[others] - end[label]) <= self._glyph_height
             series[label] = bool((same_left | same_right).any())
 
         return series
+
+    @staticmethod
+    def _in_spaced_row(stats: Indices, specks: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """Tell which specks stand on a row with as many specks as the shortest word has glyphs.
+
+        The letters of a title set with wide spacing do not join in the smear, so each is a block as small as a speck,
+        but they stand side by side on one row, which lone specks do not.
+
+        :param stats: The statistics of every block.
+        :type stats: Indices
+        :param specks: Which blocks are as small as a speck and hold enough ink to be content.
+        :type specks: NDArray[np.bool_]
+        :returns: One flag for each block, set for a speck on such a row.
+        :rtype: NDArray[np.bool_]
+        """
+        tops = stats[:, cv2.CC_STAT_TOP]
+        bottoms = tops + stats[:, cv2.CC_STAT_HEIGHT]
+        spaced = np.zeros(len(stats), dtype=np.bool_)
+
+        for label in np.flatnonzero(specks):
+            row = specks & (np.minimum(bottoms, bottoms[label]) > np.maximum(tops, tops[label]))
+            spaced[label] = np.count_nonzero(row) >= MIN_TEXT_PIECES
+
+        return spaced

@@ -48,7 +48,7 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_measures import StepMeasure
 from bookreviver.domain.step_settings import Binarization, CropMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.geometry.text_column import Smear, TextColumn
+from bookreviver.plugins.geometry.text_column import InkBlocks, Smear, TextColumn
 from bookreviver.plugins.kit.base import METHOD_TITLE, ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
@@ -74,7 +74,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.plugins.geometry.text_column import InkBlocks
     from bookreviver.plugins.kit.cv_image import Indices, Samples
     from bookreviver.plugins.kit.heron import Block
     from bookreviver.ports.processing import StepInput
@@ -180,7 +179,8 @@ class Frame:
     """The frame of the content of a page.
 
     :ivar rect: The frame in the pixels of the image it was searched on.
-    :ivar excluded: Whether layout discarded ink which could be a handwritten note.
+    :ivar excluded: Whether the search left out ink that could be a note written by hand: a mark or a stroke in a
+                    margin, or ink no layout region holds.
     :ivar confidence: How sure the search is of the frame, from 0 to 1.
     """
 
@@ -372,7 +372,11 @@ class FrameSearch:
         strokes = column.strokes()
         if not strokes.any():
             return ink, column, False
-        return column.without(strokes), column, True
+
+        # The marks are measured on the pieces of the ink the blocks are smeared from, so the column is found again on
+        # the ink without the strokes. A stroke is taller than a glyph and part of no line, so the lines stay the same
+        ink = column.without(strokes)
+        return ink, TextColumn(ink=ink, glyph_height=glyph_height, smear=self._smear), True
 
     def _supported(self, stats: Indices, regions: tuple[Block, ...]) -> NDArray[np.bool_]:
         """Test lateral isolation by intersecting ink boxes with layout regions on the original scan.
@@ -530,9 +534,8 @@ class FrameSearch:
         :rtype: tuple[Samples, float | None]
         """
         height, width = self._ink.shape
-        _, found, measured, _ = cv2.connectedComponentsWithStats(self._ink, connectivity=8)
-        labels = np.asarray(found, dtype=np.intp)
-        stats = np.asarray(measured, dtype=np.int_)
+        pieces = InkBlocks.of(self._ink)
+        labels, stats = pieces.labels, pieces.stats
         left, top = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
 
         touches = {
@@ -563,11 +566,14 @@ class InputFrame:
     :ivar rect: The frame in the pixels of the image the step reads.
     :ivar confidence: How sure the step that found the frame is of it, from 0 to 1.
     :ivar recorded: Whether a step before recorded the frame, which also measured the lines in it.
+    :ivar excluded: Whether the search of this step left ink out of the frame that could be a note written by hand. A
+                    frame a step before recorded carries the reason of its review in the data of the input instead.
     """
 
     rect: Rect
     confidence: float
     recorded: bool
+    excluded: bool = False
 
 
 def frame_of_input(facts: MetadataMap, image: Samples, scale: float) -> InputFrame | None:
@@ -594,7 +600,7 @@ def frame_of_input(facts: MetadataMap, image: Samples, scale: float) -> InputFra
 
     if (found := FrameSearch(image, CropParams(), cut_edges_of(facts)).find()) is None:
         return None
-    return InputFrame(rect=found.rect, confidence=found.confidence, recorded=False)
+    return InputFrame(rect=found.rect, confidence=found.confidence, recorded=False, excluded=found.excluded)
 
 
 class Crop(ModelProcessor, ModelUser):

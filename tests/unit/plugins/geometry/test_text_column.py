@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.domain.sides import SheetEdge
 from bookreviver.plugins.geometry.text_column import Smear, TextColumn
 
 if TYPE_CHECKING:
@@ -64,6 +65,25 @@ TICK_STROKES: tuple[NDArray[np.int32], ...] = (
 )
 # A faint speck in the margin set to the same left edge as the speck beside the lines, too light to be print
 FAINT_SPECK: Box = (50, 600, 3, 3)
+# A running head above the first line, wider than ten glyph heights, and the two digits of the page number on its row
+# past the right of the column
+RUNNING_HEAD: tuple[Box, ...] = ((200, 122, 60, 12), (270, 122, 80, 12), (360, 122, 60, 12))
+HEAD_NUMBER: tuple[Box, ...] = ((540, 122, 6, 12), (548, 122, 6, 12))
+# A title of seven letters set with wide spacing on the row of a line of the body, its outer letters past the column
+SPACED_LINE: int = 5
+SPACED_LETTERS: int = 7
+SPACED_FIRST_PX: int = 20
+SPACED_PITCH_PX: int = 87
+SPACED_LETTER: tuple[int, int] = (10, 12)
+# A second cross a reader drew lower in the same margin, a few pixels from the edge of the first
+SECOND_CROSS: Box = (48, 500, 54, 56)
+# The line numbers 95, 100 and 105 set to one right edge in the right margin, their digits apart
+DIGIT: tuple[int, int] = (6, 12)
+DIGIT_GAP_PX: int = 2
+NUMBERS_RIGHT_PX: int = 570
+NUMBER_DIGITS: tuple[tuple[int, int], ...] = ((262, 2), (402, 3), (542, 3))
+# An initial printed solid that starts in the margin and ends inside the column, beside the first two lines
+INITIAL_ACROSS: Box = (104, 150, 30, 40)
 
 
 def body() -> NDArray[np.uint8]:
@@ -122,6 +142,40 @@ def light_word(ink: NDArray[np.uint8], box: Box) -> None:
     for glyph in range(WORD_GLYPHS):
         start = left + 2 * glyph * pitch
         cv2.rectangle(ink, (start, top), (start + pitch - 1, top + height - 1), INK, LIGHT_STROKE_PX)
+
+
+def mirrored(ink: NDArray[np.uint8], box: Box, side: SheetEdge) -> tuple[NDArray[np.uint8], Box]:
+    """Turn a page and a box on it over left to right, for a mark in the right margin.
+
+    :param ink: The ink of the page.
+    :type ink: NDArray[np.uint8]
+    :param box: Left, top, width and height of the box.
+    :type box: Box
+    :param side: The margin the mark is to lie in, the left one as drawn.
+    :type side: SheetEdge
+    :returns: The ink and the box, turned over for the right margin.
+    :rtype: tuple[NDArray[np.uint8], Box]
+    """
+    if side is SheetEdge.LEFT:
+        return ink, box
+
+    left, top, width, height = box
+    return np.ascontiguousarray(ink[:, ::-1]), (PAGE_PX[0] - left - width, top, width, height)
+
+
+def number_boxes(top: int, digits: int) -> tuple[Box, ...]:
+    """Lay out the digits of a number that ends at the right edge of the line numbers.
+
+    :param top: Top of the number.
+    :type top: int
+    :param digits: How many digits it has.
+    :type digits: int
+    :returns: Left, top, width and height of each digit.
+    :rtype: tuple[Box, ...]
+    """
+    width, height = DIGIT
+    start = NUMBERS_RIGHT_PX - digits * width - (digits - 1) * DIGIT_GAP_PX
+    return tuple((start + digit * (width + DIGIT_GAP_PX), top, width, height) for digit in range(digits))
 
 
 def column_of(ink: NDArray[np.uint8]) -> TextColumn:
@@ -206,11 +260,18 @@ def stroke_pixels(column: TextColumn, ink: NDArray[np.uint8]) -> int:
 class TestTextColumnMarks:
     """Tests for the blocks TextColumn tells to be marks beside the lines of text."""
 
-    def test_a_speck_beside_the_lines_is_a_mark(self) -> None:
-        """Verify a speck in the margin at the height of the lines is the one block told."""
+    @pytest.mark.parametrize('side', [SheetEdge.LEFT, SheetEdge.RIGHT])
+    def test_a_speck_beside_the_lines_is_a_mark(self, side: SheetEdge) -> None:
+        """Verify a speck in either margin at the height of the lines is the one block told.
+
+        :param side: The margin the speck lies in.
+        :type side: SheetEdge
+        """
         ink = body()
         fill(ink, SPECK)
-        assert marked_boxes(ink) == {SPECK}
+        ink, box = mirrored(ink, SPECK, side)
+
+        assert marked_boxes(ink) == {box}
 
     @pytest.mark.parametrize(
         ('draw', 'box'),
@@ -250,10 +311,52 @@ class TestTextColumnMarks:
             fill(ink, number)
         assert marked_boxes(ink) == set()
 
-    def test_a_cross_drawn_beside_the_lines_is_a_mark(self) -> None:
-        """Verify a thin cross a few glyphs tall in the margin is told, though it is taller than a speck."""
+    def test_a_number_of_two_digits_in_a_series_with_numbers_of_three_is_no_mark(self) -> None:
+        """Verify the line number 95 stays when 100 and 105 below it, too many pieces for a speck, share its edge."""
+        ink = body()
+        for top, digits in NUMBER_DIGITS:
+            for digit in number_boxes(top, digits):
+                fill(ink, digit)
+
+        assert marked_boxes(ink) == set()
+
+    def test_a_page_number_on_the_row_of_the_running_head_is_no_mark(self) -> None:
+        """Verify the two digits of the number beside the running head, past the column of the lines, are kept."""
+        ink = body()
+        for part in (*RUNNING_HEAD, *HEAD_NUMBER):
+            fill(ink, part)
+
+        assert marked_boxes(ink) == set()
+
+    def test_the_letters_of_a_title_set_wide_are_no_marks(self) -> None:
+        """Verify the letters of a spaced title past the column are kept, each as small as a speck but on one row."""
+        ink = body()
+        top = BODY_TOP_PX + SPACED_LINE * LINE_PITCH_PX
+        ink[top : top + GLYPH_HEIGHT_PX] = 0
+        width, height = SPACED_LETTER
+        for letter in range(SPACED_LETTERS):
+            fill(ink, (SPACED_FIRST_PX + letter * SPACED_PITCH_PX, top, width, height))
+
+        assert marked_boxes(ink) == set()
+
+    @pytest.mark.parametrize('side', [SheetEdge.LEFT, SheetEdge.RIGHT])
+    def test_a_cross_drawn_beside_the_lines_is_a_mark(self, side: SheetEdge) -> None:
+        """Verify a thin cross a few glyphs tall in either margin is told, though it is taller than a speck.
+
+        :param side: The margin the cross lies in.
+        :type side: SheetEdge
+        """
         ink, box = drawn_on_body(lambda mark: cross(mark, CROSS))
+        ink, box = mirrored(ink, box, side)
+
         assert marked_boxes(ink) == {box}
+
+    def test_two_crosses_drawn_near_one_edge_are_both_marks(self) -> None:
+        """Verify two crosses a reader drew at about one distance from the text do not pass for a series of numbers."""
+        ink, first = drawn_on_body(lambda mark: cross(mark, CROSS))
+        second_ink, second = drawn_on_body(lambda mark: cross(mark, SECOND_CROSS))
+
+        assert marked_boxes(ink | second_ink) == {first, second}
 
     def test_a_drawn_mark_broken_into_strokes_is_a_mark(self) -> None:
         """Verify a thin tick the smear joins from three strokes is told, though it has as many pieces as a word."""
@@ -285,11 +388,17 @@ class TestTextColumnMarks:
 class TestTextColumnStrokes:
     """Tests for the pieces of ink TextColumn tells to be strokes of a pen."""
 
-    def test_a_stroke_joined_to_a_word_and_running_into_the_margin_is_taken_out(self) -> None:
-        """Verify the stroke and the word it touches are taken out, and the rest of the text stays."""
+    @pytest.mark.parametrize('side', [SheetEdge.LEFT, SheetEdge.RIGHT])
+    def test_a_stroke_joined_to_a_word_and_running_into_the_margin_is_taken_out(self, side: SheetEdge) -> None:
+        """Verify the stroke and the word it touches are taken out in either margin, and the rest of the text stays.
+
+        :param side: The margin the stroke runs into.
+        :type side: SheetEdge
+        """
         ink = body()
         clean = np.count_nonzero(ink)
         cv2.polylines(ink, [STROKE_POINTS], isClosed=False, color=INK, thickness=STROKE_WIDTH_PX)
+        ink = mirrored(ink, (0, 0, 0, 0), side)[0]
 
         gone = stroke_pixels(column_of(ink), ink)
         line = (int(STROKE_POINTS[0][1]) - BODY_TOP_PX) // LINE_PITCH_PX
@@ -301,8 +410,8 @@ class TestTextColumnStrokes:
 
     @pytest.mark.parametrize(
         'box',
-        [PICTURE, RULE, INITIAL],
-        ids=['picture-in-the-margin', 'rule-inside-the-column', 'initial-in-the-margin'],
+        [PICTURE, RULE, INITIAL, INITIAL_ACROSS],
+        ids=['picture-in-the-margin', 'rule-inside-the-column', 'initial-in-the-margin', 'initial-across-the-edge'],
     )
     def test_a_picture_a_rule_and_an_initial_are_no_strokes(self, box: Box) -> None:
         """Verify a dense picture reaching into the margin, a thin rule inside the column and an initial beside it stay.
