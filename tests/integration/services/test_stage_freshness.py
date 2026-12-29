@@ -25,7 +25,7 @@ from tests.harness.builders.geometry_books import (
     on,
     ran_book,
     ran_geometry,
-    ran_two_steps,
+    ran_steps,
     seed_sheet_book,
     step_of,
     strength_field,
@@ -387,7 +387,7 @@ class TestFreshnessThatCannotBeWorkedOut:
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         """
-        _, book_id, page, step_ids, _ = await ran_two_steps(fx_kit, first_on=False)
+        _, book_id, page, step_ids, _ = await ran_steps(fx_kit, first_on=False)
         freshness = StageFreshness(processors=fx_kit.processors)
 
         def work(repos: BookRepositories) -> bool:
@@ -423,7 +423,7 @@ class TestFreshnessThatCannotBeWorkedOut:
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         """
-        _, book_id, page, _, made = await ran_two_steps(fx_kit)
+        _, book_id, page, _, made = await ran_steps(fx_kit)
         sized = FakeCatalogue([SelfSizedProcessor()])
         expect(len(made) == len(('first', 'second')))
         expect(await stale_pages(fx_kit, book_id, [page], processors=sized) == [False])

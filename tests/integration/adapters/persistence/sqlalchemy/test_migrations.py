@@ -2115,9 +2115,11 @@ class TestVersionStepsRevision:
         """
         await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
         await _commit_book(fx_empty_book)
+
         with _session(fx_empty_book) as session:
             page = PageId(session.scalars(select(PageRow.id)).one())
             base = PageVersionId(session.scalars(select(PageVersionRow.id)).one())
+
         crop, normalize = Step(processor_key=CROP_KEY), Step(processor_key=NORMALIZE_KEY, enabled=False)
         recipe = evolve(
             make_recipe(kind=RecipeKind.BLANK),
@@ -2188,6 +2190,57 @@ class TestVersionStepsRevision:
         )
         assert_expectations()
 
+    async def test_a_page_stopped_at_the_second_step_of_one_processor_names_that_step(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify the version of a page stopped at a step after a step of its processor that is off names that step.
+
+        The recipe holds a deskew that is off, a second deskew and a crop, and the page was run through the second
+        deskew. Its version takes that step only when the chain is matched to the steps that are on and the steps are
+        cut where the run stopped: the order of the recipe alone gives the deskew that is off.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        await _commit_book(fx_empty_book)
+
+        with _session(fx_empty_book) as session:
+            page = PageId(session.scalars(select(PageRow.id)).one())
+            base = PageVersionId(session.scalars(select(PageVersionRow.id)).one())
+
+        second = Step(processor_key=DESKEW.key, params=DESKEW_PARAMS)
+        off = Step(processor_key=DESKEW.key, params=DESKEW_PARAMS, enabled=False)
+        stopped = evolve(make_recipe(kind=RecipeKind.BLANK), steps=(off, second, Step(processor_key=CROP_KEY)))
+        deskewed = evolve(make_page_version(page_id=page), stage=Stage.GEOMETRY, processor=DESKEW, input_id=base)
+
+        def record(session: Session) -> None:
+            """Store the recipe, the version and the record of the stage that stands on it, stopped at the second deskew.
+
+            :param session: Session of the transaction.
+            :type session: Session
+            """
+            repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+            repos.recipes.add(stopped)
+            repos.page_versions.add(deskewed)
+            repos.page_stages.save(
+                evolve(
+                    make_page_stage(page_id=page, recipe_id=stopped.id, head_version_id=deskewed.id),
+                    through_step_id=second.step_id,
+                )
+            )
+
+        await fx_empty_book.write(
+            record, kind=BlockKind.BOOK, book=directory_of(BOOK_ID), wait_seconds=DEFAULT_CHANGE_WAIT_SECONDS
+        )
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_VERSION_STEPS)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+
+        with _session(fx_empty_book) as session:
+            named = session.scalars(select(PageVersionRow.step_id).where(PageVersionRow.id == deskewed.id)).one()
+
+        expect(named == second.step_id)
+        assert_expectations()
 
 # The revision before the one that keys the profile of a recipe to the profiles of its book
 BEFORE_PROFILE_KEY: str = '028d183dc11c'

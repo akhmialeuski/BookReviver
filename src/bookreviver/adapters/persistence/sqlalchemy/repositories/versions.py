@@ -171,6 +171,7 @@ class SqlAlchemyPageVersionRepository(
             filters.append(PageVersionRow.scale == version_filter.scale)
         if version_filter.mark is not None:
             filters.append(PageVersionRow.mark == version_filter.mark)
+
         rows, total = self._rows.get_many_and_count(
             LimitOffset(limit=request.limit, offset=request.offset),
             *filters,
@@ -178,6 +179,7 @@ class SqlAlchemyPageVersionRepository(
             # A window past the last version holds no row to carry a count of the window function
             count_with_window_function=False,
         )
+
         return Slice(items=[self._mapper.to_entity(row) for row in rows], total=total)
 
     @override

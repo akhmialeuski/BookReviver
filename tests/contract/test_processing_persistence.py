@@ -38,6 +38,7 @@ from tests.harness.builders.domain import (
     make_page_step_state,
     make_page_version,
     make_recipe,
+    make_recipe_profile,
     make_record,
     make_step_values,
     new_account_id,
@@ -390,6 +391,57 @@ class TestRecipeRepository:
             .read(lambda repos: repos.page_stages.get(PageStageKey(page_id, Stage.GEOMETRY)))
         )
         assert kept.recipe_id is None
+
+    async def test_deleting_a_profile_empties_its_name_in_the_recipes_made_from_it(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify the store empties the name of a deleted profile in its recipes, in the transaction that deletes it.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_id, _page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
+        profile = make_recipe_profile()
+        recipe = evolve(make_recipe(), profile_id=profile.id)
+
+        def add_linked(repos: BookRepositories, _book_record: BookRecord) -> None:
+            """Add the profile and a recipe made from it.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param _book_record: Record of the book, which the work does not need.
+            :type _book_record: BookRecord
+            """
+            repos.recipe_profiles.add(profile)
+            repos.recipes.add(recipe)
+
+        await fx_databases().open(book_id).change(add_linked)
+        await fx_databases().open(book_id).change(lambda repos, _book_record: repos.recipe_profiles.delete(profile.id))
+
+        kept = await fx_databases().open(book_id).read(lambda repos: repos.recipes.get(recipe.id))
+        assert kept.profile_id is None
+
+    async def test_a_recipe_that_names_a_profile_the_book_does_not_hold_is_not_found(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Reject a recipe made from a profile that is not stored in its book.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_id, _page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
+        recipe = evolve(make_recipe(), profile_id=make_recipe_profile().id)
+
+        with pytest.raises(NotFoundError):
+            await fx_databases().open(book_id).change(lambda repos, _book_record: repos.recipes.add(recipe))
 
     async def test_deleting_the_book_deletes_its_recipes(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
@@ -2425,6 +2477,7 @@ class TestPageVersionProcessing:
         second = evolve(_version(base), created_at=EPOCH + timedelta(minutes=2))
         preview = evolve(_version(base, scale=VersionScale.PREVIEW), created_at=EPOCH + timedelta(minutes=3))
         cleanup = evolve(_version(base, stage=Stage.CLEANUP), created_at=EPOCH + timedelta(minutes=4))
+
         await (
             fx_databases()
             .open(book_id)
@@ -2432,6 +2485,7 @@ class TestPageVersionProcessing:
                 lambda repos, _book_record: repos.page_versions.add_many([base, first, second, preview, cleanup]),
             )
         )
+
         full_geometry, previews, window = (
             await fx_databases()
             .open(book_id)
@@ -2447,6 +2501,7 @@ class TestPageVersionProcessing:
                 ),
             )
         )
+
         assert (
             [version.id for version in full_geometry.items],
             [version.id for version in previews.items],
@@ -2470,11 +2525,13 @@ class TestPageVersionProcessing:
         bad = evolve(_version(base), mark=ResultMark.BAD, created_at=EPOCH + timedelta(minutes=1))
         good = evolve(_version(base), mark=ResultMark.GOOD, created_at=EPOCH + timedelta(minutes=2))
         unmarked = evolve(_version(base), created_at=EPOCH + timedelta(minutes=3))
+
         await (
             fx_databases()
             .open(book_id)
             .change(lambda repos, _book_record: repos.page_versions.add_many([base, bad, good, unmarked]))
         )
+
         listed_bad, listed_good, listed_all = (
             await fx_databases()
             .open(book_id)
@@ -2490,6 +2547,7 @@ class TestPageVersionProcessing:
                 ),
             )
         )
+
         assert (
             [version.id for version in listed_bad.items],
             [version.id for version in listed_good.items],
@@ -2525,6 +2583,7 @@ class TestPageVersionProcessing:
             repos.page_versions.add_many([base, named, unnamed])
 
         await fx_databases().open(book_id).change(store)
+
         of_step, past = (
             await fx_databases()
             .open(book_id)
@@ -2541,6 +2600,7 @@ class TestPageVersionProcessing:
                 ),
             )
         )
+
         assert ([version.id for version in of_step.items], (list(past.items), past.total)) == ([named.id], ([], 1))
 
     async def test_collectable_is_non_base_and_outside_the_current_chains(

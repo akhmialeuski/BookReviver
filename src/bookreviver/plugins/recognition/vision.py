@@ -4,8 +4,8 @@ A model reads one block of the page at a time: the frame of a block of Layout wh
 frame Tesseract found round the lines of a paragraph or a column. A block keeps the order of the columns, which a whole
 page leaves to the model, and is what the OCR models were trained on, which a single line is not. The text of the model
 is cut into the lines of Tesseract and each word is judged by how far Tesseract read it the same, as ``agreement``
-explains. A page number is never sent to the model: its line keeps the number the number reader read and how sure the
-reader is of it.
+explains. A page number is never sent to the model: its line keeps the number the number reader read, with full
+confidence, since no model read it to agree with and the reader keeps only a read it is sure of.
 """
 
 from abc import ABC, abstractmethod
@@ -109,17 +109,18 @@ class VisionReader(TextReader, ABC):
         :param keys: The keys of the cloud providers of the account that asked for the job.
         :type keys: ProviderKeys
         :returns: The words of the model on each line, with the share of each Tesseract read the same, the number of a
-                  page number as read, and the words of Tesseract the model left out.
+                  page number with full confidence, and the words of Tesseract the model left out.
         :rtype: Reading
         :raises ConflictError: If the model cannot be asked.
         """
         lines: list[list[tuple[str, float]]] = []
         tokens: int | None = None
         left_out = 0
+
         for number, members in groupby(seen.lines, key=lambda line: line.block):
             block = list(members)
             if number in seen.numbers:
-                lines.extend([(word.text, word.confidence) for word in line.words] for line in block)
+                lines.extend([(word.text, FULL_CONFIDENCE) for word in line.words] for line in block)
                 continue
 
             transcript = self.transcribe(
@@ -130,4 +131,5 @@ class VisionReader(TextReader, ABC):
             left_out += agreement.left_out
             if transcript.tokens is not None:
                 tokens = (tokens or 0) + transcript.tokens
+
         return Reading(lines=lines, tokens=tokens, left_out=left_out)

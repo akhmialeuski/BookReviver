@@ -155,11 +155,15 @@ class WrittenParts:
     def _mark(self, table: str) -> None:
         """Note the part of the book a table holds, which every table but those of ``NO_PART_TABLES`` does.
 
+        A table in neither list fails the first write of it and is named by the error, so a new table is never left out
+        of the parts a change announces.
+
         :param table: Name of a table a statement wrote rows of.
         :type table: str
+        :raises KeyError: If the table is in neither list.
         """
-        if (part := PART_OF_TABLE.get(table)) is not None:
-            self.parts.add(part)
+        if table not in NO_PART_TABLES:
+            self.parts.add(PART_OF_TABLE[table])
 
     def _flushed(self, session: Session, _context: UOWTransaction) -> None:
         """Note the parts of the rows a flush inserted, updated or deleted.

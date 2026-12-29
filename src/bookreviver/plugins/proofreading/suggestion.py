@@ -213,6 +213,7 @@ class _Suggesting:
         self._params = params
         self._scale = step_input.scale
         self._keys = step_input.keys
+
         self._guard = SpellingGuard()
 
         self.text = text

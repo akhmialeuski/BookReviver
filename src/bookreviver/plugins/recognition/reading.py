@@ -192,6 +192,11 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         mode = color_mode_of(samples, facts)
         data = image_data(samples, facts, mode)
         data.update(source_size_data(samples, step_input.scale))
+        # The page passes on unchanged, so the blocks of Layout still fit it, and a second step of the recipe reads by
+        # them too
+        if VersionData.BLOCKS in facts:
+            data[VersionData.BLOCKS] = facts[VersionData.BLOCKS]
+
         review = settle_review(data, self._counted(data, text, reading), facts)
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
         return StepResult(outputs=[output])
@@ -213,10 +218,13 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         dpi = physical_dpi(facts.get(VersionData.DPI))
         files = files_of(params.language)
         folder = trained_folder(self.settings, files)
+
         with PyTessBaseAPI(path=str(folder), lang=joined_languages(files)) as engine:
             lines = read_page(engine, page, None if dpi is None else dpi * step_input.scale)
+
         with NumberReader(page, self.settings) as numbers:
             blocks = PageBlocks.of(facts, step_input.scale).numbered(numbers)
+
         return blocks.arranged(lines)
 
     def _counted(self, data: dict[str, object], text: PageText, reading: Reading) -> ReviewReason | None:

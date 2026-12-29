@@ -369,11 +369,13 @@ class StepClear:
         stored = repos.page_step_states.find(key)
         if stored is not None:
             repos.page_step_states.delete(key)
+
         changes = repos.page_history.delete_for_step(key)
         versions = repos.page_versions.list_for_page(key.page_id)
         chain = StepVersions.of(versions, key.stage, key.step_id)
         if stored is None and not changes and not chain.doomed:
             return ClearedStep(changes=0, versions=()), ()
+
         untiled = self._restore_heads(chain, recipes)
         deleted = tuple(version for version in versions if version.id in chain.doomed)
         repos.page_versions.delete_many([version.id for version in deleted])
@@ -391,17 +393,21 @@ class StepClear:
         """
         repos, key, records = self.step.repos, self.step.key, self.step.records
         untiled: list[PageVersionId] = []
+
         for record in repos.page_stages.list_for_page(key.page_id):
             if record.head_version_id is None or record.head_version_id not in chain.doomed:
                 continue
+
             head = chain.input_of(record.head_version_id) if record.stage is key.stage else None
             if head is None:
                 records.clear(repos, record.key)
                 continue
+
             if (kept := chain.versions[head]).renditions is not None and not kept.tiles_ready:
                 untiled.append(head)
             through_step_id = self._through_step(recipes, record.recipe_id, kept, chain)
             records.stand_on(repos, record.key, head_version_id=head, through_step_id=through_step_id)
+
         return untiled
 
     @staticmethod
@@ -411,9 +417,9 @@ class StepClear:
         """Return the step a page was run through when its new current version is the result of one step.
 
         The page was run through that step only, which is before the last step that is on in the recipe the page was
-        run by. A version that names no step that is on there, as one made before the versions named their step, is
-        taken as the result of the step at its place among the steps that are on, the number of versions of its stage
-        it reads.
+        run by. A version of a step that is off there stops at the last step that is on before it. A version that names
+        no step of the recipe, as one made before the versions named their step, is taken as the result of the step at
+        its place among the steps that are on, the number of versions of its stage it reads.
 
         :param recipes: The recipes of the stage.
         :type recipes: Sequence[Recipe]
@@ -429,7 +435,7 @@ class StepClear:
         recipe = next((recipe for recipe in recipes if recipe.id == recipe_id), None)
         if recipe is None:
             return None
-        if head.step_id is not None and recipe.place_of(head.step_id) is not None:
+        if head.step_id is not None and recipe.holds(head.step_id):
             return recipe.stopped_at(head.step_id)
         enabled = recipe.enabled_steps
         place = chain.depth_of(head.id)

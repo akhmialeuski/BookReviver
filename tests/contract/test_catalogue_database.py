@@ -47,6 +47,7 @@ from tests.harness.builders.domain import (
     make_step_values,
     new_book_id,
 )
+from tests.harness.builders.seeding import save_provider_key
 from tests.harness.concurrency.book_hold import hold_book_in_thread
 
 if TYPE_CHECKING:
@@ -473,8 +474,9 @@ async def fx_rows(
     """
     owner_id = fx_book.owner_id
     entry = await fx_catalogue().read(lambda repos: repos.library.get(fx_book.book_id))
-    key = ProviderKey(account_id=owner_id, provider=ModelProvider.GOOGLE, key=PROVIDER_KEY)
-    await fx_catalogue().change(lambda repos: repos.provider_keys.save(key))
+
+    key = await save_provider_key(fx_catalogue(), owner_id, PROVIDER_KEY, provider=ModelProvider.GOOGLE)
+
     return {
         **fx_book_rows,
         'library': Row(

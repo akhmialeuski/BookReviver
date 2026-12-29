@@ -256,6 +256,7 @@ class ProcessingService:
                 repos.pages.list_by_ids(page_ids)
 
         await self._recipes.recipes(book, stage, checking=check)
+
         if (step_id := run.through_step_id) is not None:
             planned = {recipe.id: recipe for recipe in (await self._plan(book, run).recipes()).values()}
             holding = [recipe for recipe in planned.values() if recipe.holds(step_id)]
@@ -263,10 +264,12 @@ class ProcessingService:
             if refused or (planned and not holding):
                 names = NAME_SEPARATOR.join(recipe.kind.label for recipe in refused or planned.values())
                 raise ConflictError(NO_STEP_TO_RUN_THROUGH.format(step_id=step_id, names=names))
+
         if run.mode is not RunMode.KEEP and not run.confirm_overwrite:
             affected = (await self._plan(book, run).impact()).affected
             if affected:
                 raise ConflictError(NEEDS_CONFIRMATION.format(mode=run.mode.label, pages=affected))
+
         return await self._starter.enqueue(book, JobKind.RUN_STAGE, run, owner=asker.account_id)
 
     async def split_imported(self, book: Book, source_ids: Sequence[SourceId]) -> Job | None:

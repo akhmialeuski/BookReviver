@@ -598,6 +598,7 @@ class PageVersionSchema(ResponseModel):
             preview = iiif_path(request, book_id, BookKeys.version_rendition(version, Rendition.PREVIEW))
 
         text = None
+
         if ready and VersionData.READ_LINES in version.data:
             text = iiif_path(request, book_id, BookKeys.version_rendition(version, Rendition.TEXT))
 

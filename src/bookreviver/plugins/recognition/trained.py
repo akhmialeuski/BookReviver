@@ -16,7 +16,8 @@ can write (https://github.com/slavenica/ru-petr1708-hunspell, MIT License), and 
 the best Russian model compiled again for the characters of ``orus``. On a page of a biography of Galileo printed in the
 old spelling it misreads 14 of 161 words where ``orus`` misreads 23, and on the validation words of iskra_ocr it
 misreads 6.7 percent of them where ``orus`` misreads 7.6. Tesseract compiles a dictionary only with its training
-tools, so the file is built once with them and attached to a release of this repository.
+tools, so ``tools/build-orusd.sh`` builds the file once with them, and it is attached to a release of this repository
+together with the notice and the licences of its inputs, as the header of the script says.
 """
 
 from typing import TYPE_CHECKING

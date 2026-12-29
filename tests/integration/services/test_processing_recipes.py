@@ -539,8 +539,10 @@ class TestStartRun:
         actor, book_id = await fx_kit.seed_book()
         page, _ = await fx_kit.seed_scan_page(book_id)
         run = StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,))
+
         job = await fx_kit.service().start_run(fx_open_book(actor, book_id), Stage.GEOMETRY, run, asker=actor)
         held = fx_kit.board.get(job.id)
+
         expect((held.kind, held.state) == (JobKind.RUN_STAGE, JobState.QUEUED))
         expect(held.asked(StageRun) == run)
         expect(fx_kit.board.put_jobs == [job])
@@ -579,8 +581,10 @@ class TestStartRun:
         await fx_kit.service().start_run(
             fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
+
         starter = fx_kit.starter
         collection = starter.queue_collection(await open_book(fx_kit, book_id))
+
         expect(collection.state is JobState.QUEUED)
         expect([job.kind for job in fx_kit.board.put_jobs] == [JobKind.RUN_STAGE, JobKind.COLLECT_VERSIONS])
         assert_expectations()
