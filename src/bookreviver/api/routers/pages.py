@@ -14,6 +14,7 @@ from fastapi import APIRouter, Body, Depends, Path, Query, Request, Response, st
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
+from bookreviver.api.headers import CONTENT_DISPOSITION_HEADER, LOCATION_HEADER
 from bookreviver.api.pagination import ManifestPage, Pager
 from bookreviver.api.route_names import RouteName
 from bookreviver.api.schemas.jobs import JobSchema
@@ -40,8 +41,6 @@ from bookreviver.services.pages import PageService
 from bookreviver.services.pagination import PaginationService
 
 PAGE_ID_DESCRIPTION: str = 'Identifier of the page'
-LOCATION_HEADER: str = 'Location'
-CONTENT_DISPOSITION_HEADER: str = 'Content-Disposition'
 # The media type of each format of an exported layout, as OCR-D names it, and the name of its file
 LAYOUT_MEDIA_TYPES: dict[LayoutFormat, str] = {LayoutFormat.PAGE_XML: 'application/vnd.prima.page+xml'}
 LAYOUT_DISPOSITION: dict[LayoutFormat, str] = {LayoutFormat.PAGE_XML: 'attachment; filename="{name}.xml"'}
@@ -162,6 +161,7 @@ async def export_layout(
     access: AccessDep,
     path: Annotated[PagePath, Depends()],
     query: Annotated[LayoutQuery, Query()],
+    response: Response,
     export: FromDishka[LayoutExport],
 ) -> Response:
     """Export the blocks of a page in reading order, as the current version of its Layout stage holds them.
@@ -173,6 +173,8 @@ async def export_layout(
     :type path: PagePath
     :param query: The format of the export.
     :type query: LayoutQuery
+    :param response: The response the freshness of the book tagged, whose headers the document is sent with.
+    :type response: Response
     :param export: The export of the layouts of pages.
     :type export: LayoutExport
     :returns: The document of the format, as a file to save.
@@ -185,7 +187,9 @@ async def export_layout(
     return Response(
         document.content,
         media_type=LAYOUT_MEDIA_TYPES[layout_format],
-        headers={CONTENT_DISPOSITION_HEADER: disposition},
+        # The tag and the caching the freshness of the book set reach only a route that returns data, so they are
+        # passed on to the document here
+        headers={**response.headers, CONTENT_DISPOSITION_HEADER: disposition},
     )
 
 
