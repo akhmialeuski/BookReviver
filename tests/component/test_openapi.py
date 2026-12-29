@@ -39,9 +39,18 @@ SCHEMA_SUFFIX: str = 'Schema'
 PAGED_SCHEMA = re.compile(r'^(?:Manifest)?Page_(?P<item>\w+)_$')
 # A reference of a schema to another, by which an answer names the schema it is
 REFERENCE: re.Pattern[str] = re.compile(r'#/components/schemas/(?P<name>\w+)')
-# The answers of routes of the book that are the outcome of an action and no object of the book: the recipe a profile
-# was applied to with the processors it lacked, the file a profile is exported as, and the undos a step was given
-ANSWERS: frozenset[str] = frozenset({'AppliedProfileSchema', 'ProfileFileSchema', 'UndoneSchema'})
+# The answers of routes of the book, and the schemas they hold, that are no object of the book: the recipe a profile
+# was applied to with the processors it lacked, the file a profile is exported as with the steps written in it, the
+# undos a step was given, and the addresses of the images of a page, which the route builds from the request
+ANSWERS: frozenset[str] = frozenset(
+    {
+        'AppliedProfileSchema',
+        'ImagePathsSchema',
+        'ProfileFileSchema',
+        'ProfileFileStep',
+        'UndoneSchema',
+    }
+)
 # The packages of the objects of the book, whose names the schemas take
 OBJECT_PACKAGES: tuple[ModuleType, ...] = (domain, core)
 SUCCESS_PREFIX: str = '2'
@@ -190,6 +199,27 @@ def object_names() -> set[str]:
     }
 
 
+def reached_from(answers: set[str], schemas: dict[str, object]) -> set[str]:
+    """Name the schemas of the answers with every schema they hold, however deep.
+
+    :param answers: The names of the schemas the routes answer with.
+    :type answers: set[str]
+    :param schemas: Every schema of the application by name, as the OpenAPI components hold them.
+    :type schemas: dict[str, object]
+    :returns: The names of the answers and of the schemas they nest.
+    :rtype: set[str]
+    """
+    reached: set[str] = set()
+    waiting = set(answers)
+    while waiting:
+        name = waiting.pop()
+        reached.add(name)
+        nested = {match['name'] for match in REFERENCE.finditer(json.dumps(schemas[name]))}
+        waiting |= nested - reached
+
+    return reached
+
+
 class TestSchemasOfTheBook:
     """Tests for the names of the schemas the routes of a book answer with."""
 
@@ -199,21 +229,24 @@ class TestSchemasOfTheBook:
         :param fx_app: The running application with every router included.
         :type fx_app: FastAPI
         """
+        openapi = fx_app.openapi()
         answers = {
             match['name']
-            for path, item in fx_app.openapi()['paths'].items()
+            for path, item in openapi['paths'].items()
             if path.startswith(BOOKS_PATH)
             for operation in item.values()
             for code, response in operation['responses'].items()
             if code.startswith(SUCCESS_PREFIX)
             for match in REFERENCE.finditer(json.dumps(response))
         }
-        items = {paged['item'] if (paged := PAGED_SCHEMA.match(name)) else name for name in answers}
+
+        reached = reached_from(answers, openapi['components']['schemas'])
+        items = {paged['item'] if (paged := PAGED_SCHEMA.match(name)) else name for name in reached}
         objects = object_names()
         unnamed = sorted(name for name in items - ANSWERS if name.removesuffix(SCHEMA_SUFFIX) not in objects)
 
         expect(items >= ANSWERS)
-        expect(unnamed == [])
+        expect(unnamed == [], unnamed)
         assert_expectations()
 
 
