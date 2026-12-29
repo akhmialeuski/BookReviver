@@ -22,7 +22,10 @@ BODY_TOP: float = 80.0
 BODY_LINES: int = 30
 NOTE_LINES: int = 3
 # Where the merged footnote begins, below the gap after the last line of the body
-NOTE_TOP: float = BODY_TOP + BODY_LINES * BODY_PITCH + 12.0
+NOTE_GAP: float = 12.0
+NOTE_TOP: float = BODY_TOP + BODY_LINES * BODY_PITCH + NOTE_GAP
+# The lines of a paragraph of the lower half of the page that running text follows
+PARAGRAPH_LINES: int = 6
 # A picture of the size of a speck, a stroke the analysis took for a picture, and a rule under a heading
 SPECK: Rect = Rect(left=300, top=200, width=20, height=20)
 STROKE: Rect = Rect(left=100, top=300, width=400, height=3)
@@ -183,6 +186,42 @@ class TestFoundLayout:
 
         assert kinds([body(), first, rest]) == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.FOOTNOTE]
         assert kinds([body(), tall, rest]) == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
+
+    @pytest.mark.parametrize('gap', [12.0, LINE_HEIGHT], ids=['closer-than-a-line', 'a-line-apart'])
+    def test_a_page_number_right_under_the_footnote_stays_text(self, gap: float) -> None:
+        """Leave a page number of digits, lower than a line of the body, as text however close under the footnote.
+
+        :param gap: The white space between the footnote and the page number.
+        :type gap: float
+        """
+        notes = text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+        bottom = notes.rect.top + notes.rect.height
+        number = text(lines(bottom + gap, 1, NOTE_PITCH, LINE_HEIGHT - 1))
+
+        assert kinds([body(), notes, number]) == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.TEXT]
+
+    def test_a_line_of_the_body_merged_above_a_footnote_stays_text(self) -> None:
+        """Split a line of the body a pixel lower than the others off a footnote the analysis merged it with."""
+        above = NOTE_TOP - NOTE_GAP - BODY_PITCH
+        merged = text(
+            lines(above, 1, BODY_PITCH, LINE_HEIGHT - 1) + lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT)
+        )
+
+        made = FoundLayout((body(), merged), PAGE_HEIGHT, CLASSICAL).blocks()
+
+        assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
+        assert made[-1].rect.top == NOTE_TOP
+
+    def test_a_misfitted_end_of_a_paragraph_above_running_text_stays_text(self) -> None:
+        """Keep the last two lines of a paragraph as text when their baseline is fitted high and the body runs below."""
+        paragraph = lines(PAGE_HEIGHT / 2, PARAGRAPH_LINES, BODY_PITCH, LINE_HEIGHT)
+        paragraph[-1] = evolve(paragraph[-1], baseline=paragraph[-1].baseline - (BODY_PITCH - NOTE_PITCH))
+        below = text(
+            lines(PAGE_HEIGHT / 2 + (PARAGRAPH_LINES + 1) * BODY_PITCH, PARAGRAPH_LINES, BODY_PITCH, LINE_HEIGHT)
+        )
+        top = text(lines(BODY_TOP, PARAGRAPH_LINES, BODY_PITCH, LINE_HEIGHT))
+
+        assert kinds([top, text(paragraph), below]) == [BlockKind.TEXT] * 3
 
     def test_a_page_number_apart_from_the_footnote_stays_text(self) -> None:
         """Leave a page number more than a line of the body below the footnote as text."""

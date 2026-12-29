@@ -1,7 +1,8 @@
 """Tests for PageXmlWriter, whose documents are checked against the PAGE XML schema of 2019-07-15.
 
-The schema is ``pagecontent.xsd`` of the PRImA Research Lab, under the Apache License 2.0, as the package
-``ocrd_validators`` 2.67.1 ships it as ``page.xsd``. It is read from the repository, so the test needs no network.
+The schema is ``pagecontent.xsd`` of the PRImA Research Lab, under the Apache License 2.0 whose text lies beside it, as
+the package ``ocrd_validators`` 2.67.1 ships it as ``page.xsd``. It is read from the repository, so the test needs no
+network.
 """
 
 from datetime import UTC, datetime
@@ -23,7 +24,7 @@ IMAGE_NAME: str = 'page-0002.jpg'
 WIDTH, HEIGHT = 1200, 1800
 CREATED: datetime = datetime(2026, 12, 24, 22, 30, tzinfo=UTC)
 NAMESPACES: dict[str, str] = {'pc': PAGE_NAMESPACE}
-# A block of every kind, one under another, the last running past the right and the bottom of the image
+# A block of every kind, one under another, all inside the image
 BLOCK_HEIGHT: int = 60
 EVERY_KIND: tuple[LayoutRegion, ...] = tuple(
     LayoutRegion(kind=kind, rect=Rect(left=40.5, top=40 + index * 80, width=600.25, height=BLOCK_HEIGHT))
@@ -75,6 +76,7 @@ class TestPageXmlWriter:
         page = root.find('pc:Page', NAMESPACES)
         assert page is not None
         assert (page.get('imageFilename'), page.get('imageWidth')) == (IMAGE_NAME, str(WIDTH))
+
         references = [ref.get('regionRef') for ref in page.iterfind('.//pc:RegionRefIndexed', NAMESPACES)]
         regions = [region.get('id') for region in page if region.find('pc:Coords', NAMESPACES) is not None]
         assert references == regions
