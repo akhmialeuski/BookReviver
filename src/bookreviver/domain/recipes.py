@@ -34,11 +34,13 @@ class OrderMode(LabeledStrEnum):
 class ProfileFileVersion(enum.IntEnum):
     """The versions of the format a recipe profile is written to a file in, so a later format can read an older file.
 
-    The second version has no condition on a step, which the first wrote as ``applies_to``.
+    The second version has no condition on a step, which the first wrote as ``applies_to``. In the third the type of
+    the page belongs to the step that measures it, which the first two left to the step that lays out the margins.
     """
 
     V1 = 1
     V2 = 2
+    V3 = 3
 
 
 class StepField(LabeledStrEnum):

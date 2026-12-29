@@ -12,7 +12,14 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.ids import PageId
 from bookreviver.domain.margins import MM_PER_INCH, NormalizeParam
 from bookreviver.domain.stages import Stage
-from bookreviver.domain.text_scale import BookType, TypeMethod, TypeParam, TypeSample
+from bookreviver.domain.text_scale import (
+    DEFAULT_MAX_SCALE_CHANGE,
+    BookType,
+    TypeMethod,
+    TypeParam,
+    TypeSample,
+    TypeTarget,
+)
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.text_size import TEXT_SIZE_KEY, TextSize
@@ -27,6 +34,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.domain.versions import PageVersion
     from tests.harness.builders.processing import ProcessingKit
 
 SCAN: Path = SCANS_DIR / 'book_clean_page.jpg'
@@ -52,6 +60,23 @@ BOOK_DPI: float = sum(SCALES) * BASE_DPI / len(SCALES)
 TARGET_PITCH: float = BASE_PITCH * BOOK_DPI / BASE_DPI
 SHEET: tuple[int, int] = (1300, 1700)
 PAGE: dict[str, int] = {NormalizeParam.PAGE_WIDTH: SHEET[0], NormalizeParam.PAGE_HEIGHT: SHEET[1]}
+# A book of two scans at its resolution and one at twice it, and the letter height a user sets for it by hand
+MIXED_SCALES: tuple[int, ...] = (ORIGINAL, ORIGINAL, DOUBLED)
+HAND_LETTER_PX: float = 20.0
+
+
+def scanned(factor: int, params: MetadataMap) -> PageVersion:
+    """Make the version Text size made of a scan at a multiple of the resolution of the book, its letter as large.
+
+    :param factor: How many times the resolution of the book the scan has.
+    :type factor: int
+    :param params: The parameters the step ran with.
+    :type params: MetadataMap
+    :returns: The version, whose page is a new one.
+    :rtype: PageVersion
+    """
+    data: MetadataMap = {VersionData.SCAN_DPI: BASE_DPI * factor, VersionData.GLYPH_HEIGHT: HAND_LETTER_PX * factor}
+    return evolve(make_page_version(page_id=PageId(uuid4())), params=params, data=data)
 
 
 def copy_of(path: Path, factor: int) -> Path:
@@ -119,7 +144,7 @@ class TestBookType:
     def test_fixed_pitch_still_normalises_dpi(self, tmp_path: Path) -> None:
         """Use one physical frame and one text scale for both copies once the measure gives the book its resolution.
 
-        The pitch settles the type of the book, so a run asks it nothing, and the resolution comes from the measure.
+        The pitch settles the type of the book, and the resolution is left to the book until the measure gives it one.
 
         :param tmp_path: Raster and output directory.
         :type tmp_path: Path
@@ -127,8 +152,9 @@ class TestBookType:
         params: MetadataMap = {TypeParam.METHOD: TypeMethod.LINES, TypeParam.LINE_HEIGHT: TARGET_PITCH}
         samples = [TypeSample(line_height=BASE_PITCH * n, dpi=BASE_DPI * n) for n in SCALES]
 
-        assert not wants_the_book(params)
+        assert wants_the_book(params)
         recipe = {**params, **BookType(samples).settings(params)}
+        assert not wants_the_book(recipe)
 
         frames = []
         for n in SCALES:
@@ -172,3 +198,32 @@ class TestFromBook:
         )
 
         assert fields == {}
+
+    async def test_a_height_set_by_hand_takes_the_resolution_of_the_book(self, fx_kit: ProcessingKit) -> None:
+        """Verify the median resolution of the scans reaches a step whose letter height is set by hand.
+
+        The scan at twice the resolution is then brought to the letter by half, as it is when no height is set.
+
+        :param fx_kit: Test book repositories.
+        :type fx_kit: ProcessingKit
+        """
+        _, book_id = await fx_kit.seed_book()
+        params: MetadataMap = {TypeParam.LETTER_HEIGHT: HAND_LETTER_PX}
+        fresh = {version.page_id: version for version in (scanned(factor, params) for factor in MIXED_SCALES)}
+        plugin = TextSizeBook(TEXT_SIZE_KEY)
+
+        fields = await fx_kit.databases.open(book_id).read(
+            lambda repos: plugin.from_book(BookContent(repos), Stage.GEOMETRY, params, fresh)
+        )
+
+        target = TypeTarget(
+            dpi=float(fields.get(TypeParam.BOOK_DPI, 0)),
+            letters=HAND_LETTER_PX,
+            pitch=0.0,
+            limit=DEFAULT_MAX_SCALE_CHANGE,
+        )
+        assert fields == {TypeParam.BOOK_DPI.value: BASE_DPI}
+        assert target.factor(source=BASE_DPI * DOUBLED, letters=HAND_LETTER_PX * DOUBLED, pitch=0.0, keep=False) == (
+            1 / DOUBLED,
+            None,
+        )
