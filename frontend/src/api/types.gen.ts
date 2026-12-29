@@ -3404,6 +3404,7 @@ export type StageOrderForm = {
  * :ivar kind: ``usual`` for an order the book may keep, ``required`` for one the step cannot work in.
  * :ivar other_stage: The stage the step reads, which the order puts later.
  * :ivar reason: What the step reads of that stage.
+ * :ivar kinds: The kinds of page whose recipes have a step that breaks the rule.
  */
 export type StageOrderIssueSchema = {
     stage: Stage;
@@ -3417,6 +3418,10 @@ export type StageOrderIssueSchema = {
      * Reason
      */
     reason: string;
+    /**
+     * Kinds
+     */
+    kinds: Array<RecipeKind>;
 };
 
 /**
@@ -6247,7 +6252,7 @@ export type DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData = {
         /**
          * Step Id
          *
-         * Identifier of the step of a recipe
+         * Identifier of the step
          */
         step_id: string;
         /**
@@ -6309,7 +6314,7 @@ export type PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData = {
         /**
          * Step Id
          *
-         * Identifier of the step of a recipe
+         * Identifier of the step
          */
         step_id: string;
         /**
@@ -6582,17 +6587,17 @@ export type DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData = {
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe that reads the edit
-         */
-        step_id: string;
     };
     query?: never;
     url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit';
@@ -6634,17 +6639,17 @@ export type PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData = {
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe that reads the edit
-         */
-        step_id: string;
     };
     query?: never;
     url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit';
@@ -6686,17 +6691,17 @@ export type CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPost
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe that reads the edit
-         */
-        step_id: string;
     };
     query?: never;
     url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over';
@@ -6738,17 +6743,17 @@ export type ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData 
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe
-         */
-        step_id: string;
     };
     query?: never;
     url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history';
@@ -6790,17 +6795,17 @@ export type ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData = {
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe
-         */
-        step_id: string;
     };
     query?: {
         /**
@@ -6851,17 +6856,17 @@ export type UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData 
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe
-         */
-        step_id: string;
     };
     query?: never;
     url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history/undo';

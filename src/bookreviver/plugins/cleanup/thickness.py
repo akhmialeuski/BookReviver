@@ -54,7 +54,7 @@ class Thickness(InkProcessor):
     params_model = ThicknessParams
     spec = ProcessorSpec(
         key='cleanup.thickness',
-        version='3',
+        version='4',
         title='Thickness',
         summary='Makes the strokes of the text thinner or thicker',
         stage=Stage.CLEANUP,

@@ -314,7 +314,7 @@ class Despeckle(InkProcessor, ModelUser):
     params_model = DespeckleParams
     spec = ProcessorSpec(
         key='cleanup.despeckle',
-        version='6',
+        version='7',
         title='Despeckle',
         summary='Removes dust and specks from the page',
         stage=Stage.CLEANUP,

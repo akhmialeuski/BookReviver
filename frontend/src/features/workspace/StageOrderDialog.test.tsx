@@ -45,6 +45,7 @@ const PAPER_ISSUE: StageOrderIssueSchema = {
   processor_key: 'background.paper',
   kind: 'usual',
   other_stage: 'layout',
+  kinds: ['text', 'blank'],
   reason: 'Paper and illumination keeps the ink of the blocks Layout found.',
 };
 
@@ -174,7 +175,7 @@ describe('StageOrderDialog', () => {
     ]);
     const issue = byId('stage-order-issue');
     expect(issue?.textContent).toBe(
-      'Paper and illumination in Background comes before Layout. Paper and illumination keeps the ink of the blocks Layout found.',
+      'Paper and illumination in Background comes before Layout in the recipes for Text, Blank page. Paper and illumination keeps the ink of the blocks Layout found.',
     );
     expect(byId('stage-order-save')?.hasAttribute('disabled')).toBe(true);
   });
@@ -185,6 +186,7 @@ describe('StageOrderDialog', () => {
       processor_key: 'cleanup.binarize',
       kind: 'required',
       other_stage: 'layout',
+      kinds: ['blank'],
       reason: 'Mixed output keeps the pictures Layout found.',
     };
     render({ ...PAPER_FIRST, issues: [PAPER_ISSUE, required] });
@@ -193,7 +195,7 @@ describe('StageOrderDialog', () => {
       'Paper and illumination in Background',
     );
     expect(byId('stage-order-issues-required')?.textContent).toContain(
-      'cleanup.binarize in Cleanup comes before Layout.',
+      'cleanup.binarize in Cleanup comes before Layout in the recipes for Blank page.',
     );
   });
 

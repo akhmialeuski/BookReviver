@@ -602,8 +602,14 @@ export const MESSAGES = {
         required:
           'Steps that cannot work in the saved order. Until the stage they read comes before them again, or their settings change, they run without it',
       } satisfies Record<OrderRuleKind, string>,
-      issue: (step: string, stage: string, other: string, reason: string) =>
-        `${step} in ${stage} comes before ${other}. ${reason}`,
+      issue: (
+        step: string,
+        stage: string,
+        other: string,
+        kinds: readonly string[],
+        reason: string,
+      ) =>
+        `${step} in ${stage} comes before ${other} in the recipes for ${kinds.join(', ')}. ${reason}`,
       done: 'Done',
       save: 'Save the order',
       working: 'Saving…',

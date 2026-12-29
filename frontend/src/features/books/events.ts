@@ -206,8 +206,9 @@ const READS_OF_PART: Record<BookResource, readonly BookRead[]> = {
   // The status of each stage and the next stage are part of the book, and its card in the library
   stages: [BookRead.StageSummary, BookRead.StageRows, BookRead.Book, BookRead.BookList],
   // The rows of a stage say what each step holds on a page, such as a shape set by hand, and a change of the settings
-  // of a page whose stage is out of date already writes no record of a stage, so it names this part alone
-  settings: [BookRead.PageLayers, BookRead.StageRows],
+  // of a page whose stage is out of date already writes no record of a stage, so it names this part alone. The order of
+  // the stages is judged by the settings every page runs with, so its issues are read again too
+  settings: [BookRead.PageLayers, BookRead.StageRows, BookRead.StageOrder],
   history: [BookRead.History],
   // The recipe profiles of the book are kept with its recipes, and a step whose type is replaced runs with the settings
   // and edits the pages kept for the new type, which no write of a setting names, so the layers of the pages and the

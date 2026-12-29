@@ -80,7 +80,7 @@ class Eraser(ModelProcessor):
     params_model = EraserParams
     spec = ProcessorSpec(
         key='cleanup.eraser',
-        version='3',
+        version='4',
         title='Fill zones',
         summary='Paints over the areas that were brushed',
         stage=Stage.CLEANUP,
