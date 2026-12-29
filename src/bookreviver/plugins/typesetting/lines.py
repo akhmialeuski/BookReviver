@@ -99,8 +99,10 @@ class PageSetter:
         """Set every line of the page with the body type of the book.
 
         Each block is set in one size: the body type, unless the lines of the block fit another size, such as the
-        smaller type of notes. A line of a block in smaller type that fits the body type is a line of the text read
-        into the block of its notes, and is set in the body type. A line alone in its block, such as a heading, is set
+        smaller type of notes. A line of a block in smaller type that fits the body type and is taller than the lines of
+        its block is a line of the text read into the block of its notes, and is set in the body type. A note that fits
+        the body type only because it lacks words is as low as the notes round it, so it keeps their size and is set
+        loose. A line alone in its block, such as a heading, is set
         in the size it fits.
 
         :param body_size: Size of the body type in points.
@@ -113,19 +115,26 @@ class PageSetter:
         for index, line in enumerate(self.lines):
             blocks.setdefault(line.block, []).append(index)
         sizes = {block: self._snapped(self._low_size(members), body_size) for block, members in blocks.items()}
+        heights = {
+            block: median(self.lines[index].box.height for index in members) for block, members in blocks.items()
+        }
 
         set_lines: list[SetLine] = []
         loose = 0
+
         for line, fit, found in zip(self.lines, self.fits, aligns, strict=True):
             size = sizes[line.block]
+            taller = line.box.height > heights[line.block] * (1 + BODY_SNAP)
             if len(blocks[line.block]) == 1:
                 size = self._snapped(fit, body_size)
-            elif size < body_size and fit >= body_size * (1 - BODY_SNAP):
+            elif size < body_size and taller and fit >= body_size * (1 - BODY_SNAP):
                 size = body_size
+
             align = found
             if found is LineAlign.JUSTIFY and fit > size * (1 + LOOSE_SHARE):
                 align = LineAlign.LEFT
                 loose += 1
+
             set_lines.append(SetLine(text=line.text, box=line.box, size=min(size, fit), align=align, block=line.block))
 
         return SetLines(lines=tuple(set_lines), loose=loose)

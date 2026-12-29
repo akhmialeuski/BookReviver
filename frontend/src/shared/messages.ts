@@ -1338,7 +1338,8 @@ export const MESSAGES = {
         const count = `${pages} ${pages === 1 ? 'page' : 'pages'}`;
         return `${set === pages ? count : `${set} of ${count} set`} · ${size} · ${time}`;
       },
-      outdated: 'Pages were set again or left out since it was bound.',
+      outdated:
+        'The pages, the description or the page numbers of the book changed since it was bound.',
     },
     loading: 'Loading the steps of this stage…',
     loadFailed: 'The steps of this stage could not be read.',

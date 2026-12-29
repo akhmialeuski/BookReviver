@@ -73,3 +73,19 @@ class TestLeftoverRegions:
         assert piece.shape == (100, 100)
         assert int(piece[:10].min()) == PAPER
         assert int(piece[50:].max()) == INK
+
+    def test_a_cut_region_paints_the_margin_of_a_line_white(self) -> None:
+        """Blank the accents and descenders beside a line in the piece, as the regions leave them out."""
+        page = np.full((200, 200), PAPER, dtype=np.uint8)
+        page[0:2, :] = INK
+        page[:, 0:2] = INK
+
+        line = Rect(left=40, top=80, width=120, height=20)
+        page[85:95, 45:155] = INK
+        page[76:79, 60:63] = INK
+        page[101:104, 100:103] = INK
+        [region] = leftover_regions(page, [line])
+
+        piece = cut(page, region, [line])
+
+        assert int(piece[74:106, 38:162].min()) == PAPER

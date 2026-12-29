@@ -124,11 +124,13 @@ class StepRunner:
             if run.skipped:
                 yield self._unchanged(run, image)
                 return
+
             mask = None
             if run.edit is not None and run.edit.mask_key is not None:
                 mask = await stack.enter_async_context(book.assets.readable(run.edit.mask_key))
             references = [await stack.enter_async_context(book.assets.readable(key)) for key in run.references]
             text = None if run.text is None else await stack.enter_async_context(book.assets.readable(run.text))
+
             workdir = stack.enter_context(tempfile.TemporaryDirectory())
             step_input = StepInput(
                 image=image,
@@ -142,6 +144,7 @@ class StepRunner:
                 text=text,
                 workdir=Path(workdir),
             )
+
             yield await self._executor.run(processor_key=run.processor_key, scale=run.scale, step_input=step_input)
 
     @staticmethod

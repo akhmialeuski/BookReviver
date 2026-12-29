@@ -51,6 +51,7 @@ def _page(directory: Path) -> tuple[Path, Path]:
     """
     image = np.full((HEIGHT, WIDTH), PAPER, dtype=np.uint8)
     lines = []
+
     for index, line in enumerate(TEXT):
         top = 100 + index * 40
         right = RIGHT_EDGE if index < len(TEXT) - 1 else 200
@@ -58,11 +59,14 @@ def _page(directory: Path) -> tuple[Path, Path]:
         words = [ReadWord(text=word, confidence=1.0, doubt=WordDoubt.SURE) for word in line.split()]
         lines.append(ReadLine(block=0, box=box, words=words))
         image[top + 4 : top + LINE_HEIGHT - 4, LEFT_EDGE:right] = 0
+
     image[400:600, 150:450] = 0
     image_path = directory / 'page.png'
     cv2.imwrite(str(image_path), image)
+
     text_path = directory / 'text.json'
     text_path.write_text(json.dumps(PageText(lines=lines).to_data()), encoding='utf-8')
+
     return image_path, text_path
 
 
@@ -81,6 +85,7 @@ def _run(directory: Path, *, scale: float = 1.0, **params: object) -> StepOutput
     image, text = _page(directory)
     workdir = directory / 'work'
     workdir.mkdir()
+
     step = TypesetPage()
     step_input = StepInput(
         image=image,
@@ -90,6 +95,7 @@ def _run(directory: Path, *, scale: float = 1.0, **params: object) -> StepOutput
         text=text,
         workdir=workdir,
     )
+
     return step.run(step_input).outputs[0]
 
 
@@ -108,15 +114,18 @@ class TestTypesetPage:
         assert output.document is not None
         assert output.setting is not None
         assert read_samples(output.image).shape[:2] == (HEIGHT, WIDTH)
+
         with pymupdf.open(output.document) as document:
             assert document.page_count == 1
             page = document[0]
             assert (page.rect.width, page.rect.height) == pytest.approx((WIDTH * 72 / DPI, HEIGHT * 72 / DPI))
             text = page.get_text()
         assert all(word in text for line in TEXT for word in line.split())
+
         setting = PageSetting.from_data(json.loads(output.setting.read_text(encoding='utf-8')))
         assert [line.text for line in setting.lines] == list(TEXT)
         assert setting.pictures == (PICTURE,)
+
         assert output.data[VersionData.SET_LINES] == len(TEXT)
         assert output.data[VersionData.KEPT_REGIONS] == 1
 
@@ -173,9 +182,11 @@ class TestTypesetPage:
 
         assert output.setting is not None
         assert output.document is not None
+
         setting = PageSetting.from_data(json.loads(output.setting.read_text(encoding='utf-8')))
         with pymupdf.open(output.document) as document:
             text = document[0].get_text()
+
         expect(setting.lines[0].text.endswith(' лето от сотворения мира семь тысяч двести восьмое'))
         expect(setting.lines[2].text == 'город.')
         expect('лето от сотворения' in text)
@@ -204,6 +215,7 @@ class TestTypesetPage:
         lines = list(read.lines)
         lines[1] = ReadLine(block=0, box=lines[1].box, words=lines[1].words[:1] + lines[1].words[-1:])
         text.write_text(json.dumps(PageText(lines=lines).to_data()), encoding='utf-8')
+
         workdir = tmp_path / 'work'
         workdir.mkdir()
         step = TypesetPage()

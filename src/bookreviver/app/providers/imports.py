@@ -18,7 +18,7 @@ from contextlib import AsyncExitStack
 from dishka import AsyncContainer, Provider, Scope, provide
 
 from bookreviver.adapters.jobs.board import InMemoryJobBoard
-from bookreviver.app.jobs import JobServices, JobWorkers, job_runner, job_workers
+from bookreviver.app.jobs import JobWorkers, job_runner
 from bookreviver.app.settings import Settings
 from bookreviver.ports.imaging import PageRasterizer, SourceInspector
 from bookreviver.ports.ordering import OrderKeys
@@ -34,18 +34,7 @@ from bookreviver.services.steps import StepRunner
 class ImportsProvider(Provider):
     """Builds the job board and the job service once per application, and the import service per request or job."""
 
-    job_services = provide(JobServices, scope=Scope.REQUEST)
-
-    @provide(scope=Scope.REQUEST)
-    def workers(self, services: JobServices) -> JobWorkers:
-        """Name the worker of every kind of job for the request scope one job runs in.
-
-        :param services: The services of the scope.
-        :type services: JobServices
-        :returns: The workers by the kind of job.
-        :rtype: JobWorkers
-        """
-        return job_workers(services)
+    workers = provide(JobWorkers, scope=Scope.REQUEST)
 
     @provide(scope=Scope.APP)
     async def job_board(self, settings: Settings, container: AsyncContainer) -> AsyncIterator[InMemoryJobBoard]:
