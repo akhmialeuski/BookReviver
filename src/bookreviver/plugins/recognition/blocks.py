@@ -120,13 +120,14 @@ class PageBlocks:
     def numbered(self, numbers: NumberReader) -> Self:
         """Read the number of every block that is a page number.
 
-        :param numbers: The number reader of the page the step reads, whose pixels the blocks are in.
+        :param numbers: The number reader of the page the step reads, whose pixels the blocks are in. A page number may
+                        be framed by hand however loosely, so the number is measured by the ink in its frame.
         :type numbers: NumberReader
         :returns: The blocks, each page number with the number read in it, or with none when the reader read none.
         :rtype: Self
         """
         read = {
-            index: numbers.read(block.rect)
+            index: numbers.read_in(block.rect)
             for index, block in enumerate(self._blocks)
             if block.kind is BlockKind.PAGE_NUMBER
         }
@@ -312,8 +313,13 @@ class PageBlocks:
             return None
 
         shares = [block.rect.shared_area(box) / box.area for block in self._blocks]
+
+        # A page number holds only its own line, which the check above found, so a line that holds more than the number
+        # goes to the block beside it with all its words
         for index, block in enumerate(self._blocks):
-            if block.kind in BlockKind.artwork() and shares[index] < ARTWORK_SHARE:
+            if block.kind is BlockKind.PAGE_NUMBER or (
+                block.kind in BlockKind.artwork() and shares[index] < ARTWORK_SHARE
+            ):
                 shares[index] = 0.0
         if not any(shares):
             return None

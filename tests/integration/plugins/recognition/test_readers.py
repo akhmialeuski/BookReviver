@@ -30,14 +30,13 @@ from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.cloud import PROVIDER_RETRIES
-from bookreviver.plugins.kit.numbers import NumberReader
 from bookreviver.plugins.recognition.blocks import ARTWORK_SHARE
 from bookreviver.plugins.recognition.cloud import CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
 from bookreviver.ports.processing import LOCAL_MODELS_URL, ProcessorSettings
 from tests.harness.images.runner import run_on
-from tests.harness.images.scans import SCANS_DIR
+from tests.harness.images.scans import HEAD_NUMBER, PAGE_HEAD, PRINTED_NUMBER, SCANS_DIR
 from tests.harness.models import MODELS_DIR, NUMBER_MISSING, NUMBER_MODEL, PRE_REFORM_MISSING, PRE_REFORM_MODEL
 from tests.harness.ollama import ANSWER_TOKENS, PROMPT_TOKENS, PULL_PROGRESS, MemoryOllama
 
@@ -86,15 +85,11 @@ LAID_OUT: dict[str, object] = {
         },
     ]
 }
-# The head of a page of an old book scanned at 200 dpi: its number, 29 between two dashes, and the first lines of its
-# text, with the blocks Layout gives it. The frame of the number is the frame of its glyphs, as Layout names it, and a
-# frame Layout could draw round the dash before the number alone holds no digit, so the number reader reads none in it.
-PAGE_HEAD: Path = SCANS_DIR / 'galileo_page_head.png'
+# The resolution of the scanned head of a page and the first lines of its text, which the blocks Layout gives it frame
+# beside its number. The first line of the text holds no number, so the number reader reads none in a frame round it.
 HEAD_DPI: int = 200
-HEAD_NUMBER: Rect = Rect(left=584, top=67, width=32, height=27)
-DASH_ALONE: Rect = Rect(left=520, top=58, width=60, height=45)
 HEAD_TEXT: Rect = Rect(left=170, top=125, width=880, height=205)
-PRINTED_NUMBER: str = '29'
+FIRST_LINE: Rect = Rect(left=170, top=130, width=880, height=36)
 # A test that reads a page number needs the trained data the number reader reads with
 needs_numbers = pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
 # Where the readers of the tests find their trained data
@@ -427,11 +422,11 @@ class TestTesseractReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(DASH_ALONE))
+        output = run_on(configured(TesseractReading()), PAGE_HEAD, tmp_path, facts=laid_out_head(FIRST_LINE))
 
         lines = text_of(output.text).lines
         expect(bool(lines))
-        expect([line for line in lines if line.box.top < HEAD_TEXT.top] == [])
+        expect([line for line in lines if FIRST_LINE.shared_area(line.box) >= line.box.area / 2] == [])
         assert_expectations()
 
     @pytest.mark.parametrize(
@@ -635,21 +630,19 @@ class TestLocalReading:
     def test_a_page_number_is_not_sent_to_the_model(self, tmp_path: Path) -> None:
         """Verify the model reads only the text below a page number, whose line keeps the number as it was read.
 
+        No model read the number, so its word is sure and the page waits for no one to check it.
+
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
         server = MemoryOllama({LocalModel.DEEPSEEK_OCR.value}, answer=ANSWER)
-        with Image.open(PAGE_HEAD) as page, NumberReader(page, SETTINGS) as numbers:
-            number = numbers.read(HEAD_NUMBER)
 
         output = run_on(configured(MemoryLocal(server)), PAGE_HEAD, tmp_path, facts=laid_out_head(HEAD_NUMBER))
 
         lines = text_of(output.text).lines
         expect(len(server.asked) == 1)
-        expect(
-            number is not None
-            and [(PRINTED_NUMBER, number.confidence)] == [(word.text, word.confidence) for word in lines[0].words]
-        )
+        expect([(word.text, word.confidence) for word in lines[0].words] == [(PRINTED_NUMBER, FULL_CONFIDENCE)])
+        expect([word.doubt for word in lines[0].words] == [WordDoubt.SURE])
         expect(text_of(output.text).text.split()[1:] == ANSWER.split())
         assert_expectations()
 

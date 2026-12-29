@@ -1,9 +1,8 @@
 """Tests for the blocks of Layout, which put the lines Tesseract read in the reading order of the book."""
 
-from typing import override
+from unittest.mock import NonCallableMagicMock, create_autospec
 
 import pytest
-from PIL import Image
 
 from bookreviver.domain.geometry import LayoutRegion, Rect
 from bookreviver.domain.layout import BlockKind
@@ -61,40 +60,27 @@ RUNNING_HEAD: Rect = Rect(left=250, top=6, width=270, height=26)
 HEAD_PART: Rect = Rect(left=250, top=6, width=230, height=26)
 LEFT_DASH: Rect = Rect(left=430, top=6, width=50, height=26)
 RIGHT_DASH: Rect = Rect(left=520, top=6, width=50, height=26)
+# A running head, a long Roman number and the white between them on one line, where the number holds more of the line
+# than the head but the line is no line of the number alone
+SHORT_HEAD: Rect = Rect(left=100, top=10, width=100, height=24)
+LONG_NUMBER: Rect = Rect(left=340, top=10, width=160, height=24)
+HEAD_AND_NUMBER: Rect = Rect(left=100, top=10, width=400, height=24)
 # The number the number reader reads in the page number, and how sure it is of it
 READ: ReadNumber = ReadNumber(text='29', confidence=0.9, rect=NUMBER)
 
 
-class FixedNumbers(NumberReader):
-    """A number reader that reads one number in one frame and none anywhere else, with no Tesseract.
+def numbers_reading(number: ReadNumber | None) -> NonCallableMagicMock:
+    """Build a number reader that reads one number in every frame, with no Tesseract.
 
-    :ivar frames: Every frame it was asked to read.
+    :param number: The number it reads, or None for a reader that reads none.
+    :type number: ReadNumber | None
+    :returns: The reader, which records the frames it is asked to read.
+    :rtype: NonCallableMagicMock
     """
-
-    def __init__(self, frame: Rect, number: ReadNumber | None) -> None:
-        """Keep the number of the frame.
-
-        :param frame: The frame it reads the number in, in the pixels of the image read.
-        :type frame: Rect
-        :param number: The number it reads there, or None for a reader that reads none.
-        :type number: ReadNumber | None
-        """
-        super().__init__(Image.new('L', (1, 1)), None)
-        self.frames: list[Rect] = []
-        self._frame = frame
-        self._known = number
-
-    @override
-    def read(self, rect: Rect) -> ReadNumber | None:
-        """Read the number of the frame it knows.
-
-        :param rect: The frame asked for.
-        :type rect: Rect
-        :returns: The number when the frame is the one it knows, else None.
-        :rtype: ReadNumber | None
-        """
-        self.frames.append(rect)
-        return self._known if rect == self._frame else None
+    numbers = create_autospec(NumberReader, instance=True)
+    assert isinstance(numbers, NonCallableMagicMock)
+    numbers.read_in.return_value = number
+    return numbers
 
 
 # Tesseract read the two columns as one block, line by line across both, read text inside the picture, and found a
@@ -258,7 +244,7 @@ class TestPageNumbersOfPageBlocks:
     def test_a_page_number_is_one_line_of_the_number_read_in_place_of_the_lines_of_tesseract(self) -> None:
         """Verify the number read stands as the one word of a line framed by the block, the dashes read round it gone."""
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
-        numbers = FixedNumbers(NUMBER.scaled(SCALE), READ)
+        numbers = numbers_reading(READ)
         seen = (line('-29-', 0, DASHED), SEEN[0])
 
         page = PageBlocks.of(facts, SCALE).numbered(numbers).arranged(seen)
@@ -268,14 +254,14 @@ class TestPageNumbersOfPageBlocks:
             (1, SEEN[0].box, SEEN[0].words),
         ]
         assert page.numbers == frozenset({0})
-        assert numbers.frames == [NUMBER.scaled(SCALE)]
+        numbers.read_in.assert_called_once_with(NUMBER.scaled(SCALE))
 
     def test_a_page_number_the_reader_reads_nothing_in_gives_no_line(self) -> None:
         """Verify the lines of a page number the reader reads no number in are left out, the heading kept."""
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
         seen = (line('-29-', 0, DASHED), line('2', 0, NUMBER), SEEN[0])
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER, None)).arranged(seen)
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(None)).arranged(seen)
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('heading', 0)]
         assert page.numbers == frozenset()
@@ -285,7 +271,7 @@ class TestPageNumbersOfPageBlocks:
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER))
         grazing = line('note', 0, Rect(left=510, top=25, width=200, height=20))
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER, None)).arranged([grazing])
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(None)).arranged([grazing])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('note', 0)]
 
@@ -294,7 +280,7 @@ class TestPageNumbersOfPageBlocks:
         facts = stored((BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.TITLE, HEADING))
         head = line('ГЛАВА I. 29', 0, RUNNING_HEAD)
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER.scaled(SCALE), READ)).arranged([head, SEEN[0]])
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(READ)).arranged([head, SEEN[0]])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('heading', 0), ('ГЛАВА I. 29', 1)]
         assert page.numbers == frozenset()
@@ -304,7 +290,7 @@ class TestPageNumbersOfPageBlocks:
         facts = stored((BlockKind.PAGE_HEADER, HEAD_PART), (BlockKind.PAGE_NUMBER, NUMBER))
         head = line('ГЛАВА I. 29', 0, RUNNING_HEAD)
 
-        page = PageBlocks.of(facts, SCALE).numbered(FixedNumbers(NUMBER.scaled(SCALE), READ)).arranged([head])
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(READ)).arranged([head])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('ГЛАВА I. 29', 0)]
         assert (page.frames, page.numbers) == ({0: HEAD_PART.scaled(SCALE)}, frozenset())
@@ -315,11 +301,17 @@ class TestPageNumbersOfPageBlocks:
             (BlockKind.PAGE_HEADER, LEFT_DASH), (BlockKind.PAGE_NUMBER, NUMBER), (BlockKind.PAGE_HEADER, RIGHT_DASH)
         )
 
-        page = (
-            PageBlocks.of(facts, SCALE)
-            .numbered(FixedNumbers(NUMBER.scaled(SCALE), READ))
-            .arranged([line('-29-', 0, DASHED)])
-        )
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(READ)).arranged([line('-29-', 0, DASHED)])
 
         assert [(seen.words[0].text, seen.block) for seen in page.lines] == [(READ.text, 0)]
         assert (page.frames, page.numbers) == ({0: NUMBER.scaled(SCALE)}, frozenset({0}))
+
+    def test_a_line_that_holds_more_than_the_number_goes_to_the_block_beside_it(self) -> None:
+        """Verify a line the number holds the most of, but which is no line of the number, keeps its words in the head."""
+        facts = stored((BlockKind.PAGE_HEADER, SHORT_HEAD), (BlockKind.PAGE_NUMBER, LONG_NUMBER))
+        joined = line('ГЛАВА LXXXVIII', 0, HEAD_AND_NUMBER)
+
+        page = PageBlocks.of(facts, SCALE).numbered(numbers_reading(None)).arranged([joined])
+
+        assert [(seen.words[0].text, seen.block) for seen in page.lines] == [('ГЛАВА LXXXVIII', 0)]
+        assert (page.frames, page.numbers) == ({0: SHORT_HEAD.scaled(SCALE)}, frozenset())
