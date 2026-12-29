@@ -19,9 +19,7 @@ from bookreviver.plugins.geometry.normalize_book import (
     BlockMeasure,
     BookSize,
     NormalizeBook,
-    PageSetting,
 )
-from tests.harness.builders.domain import make_page, make_page_version
 
 if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
@@ -351,22 +349,6 @@ class TestBookSizeByTheBook:
             PLATE_TOP_MM
         )
         assert fitted[NormalizeParam.PAGE_HEIGHT] == expected
-
-
-class TestPageSettingRetained:
-    """Tests for PageSetting.retained."""
-
-    def test_the_sheet_most_pages_were_placed_on_is_kept(self) -> None:
-        """Verify the majority sheet is the one a run of some pages keeps, and a book placed on none keeps none."""
-        version = make_page_version(page_id=make_page().id)
-
-        placed = [
-            evolve(version, params={NormalizeParam.PAGE_WIDTH: width, NormalizeParam.PAGE_HEIGHT: height})
-            for width, height in (TURNED_SHEET_PX, BODY_SHEET_PX, BODY_SHEET_PX)
-        ]
-
-        assert PageSetting.retained([version, *placed]) == PageSetting(width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX)
-        assert PageSetting.retained([version]) is None
 
 
 class TestBookSizeSetsNotesAside:

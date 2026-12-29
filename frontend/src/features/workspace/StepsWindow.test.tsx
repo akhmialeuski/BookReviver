@@ -182,4 +182,18 @@ describe('StepsWindow', () => {
     expect(byId('steps-window')?.textContent).not.toContain('Apply profile');
     expect(byId('steps-reset')?.textContent).toContain('Reset to the default steps');
   });
+
+  // A draft that could not be saved opens no dialog whose button stays disabled with no word why
+  it.each([
+    { savable: true, disabled: false },
+    { savable: false, disabled: true },
+  ])(
+    'offers to keep the steps as a profile only while the recipe could be saved: $savable',
+    async ({ savable, disabled }) => {
+      render({ savable });
+      await open();
+
+      expect(byId('profile-save-open')).toHaveProperty('disabled', disabled);
+    },
+  );
 });
