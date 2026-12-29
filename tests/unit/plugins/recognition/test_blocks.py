@@ -61,7 +61,7 @@ HEAD_PART: Rect = Rect(left=250, top=6, width=230, height=26)
 LEFT_DASH: Rect = Rect(left=430, top=6, width=50, height=26)
 RIGHT_DASH: Rect = Rect(left=520, top=6, width=50, height=26)
 # The number the number reader reads in the page number, and how sure it is of it
-READ: ReadNumber = ReadNumber(text='29', confidence=0.9)
+READ: ReadNumber = ReadNumber(text='29', confidence=0.9, rect=NUMBER)
 
 
 class FixedNumbers(NumberReader):

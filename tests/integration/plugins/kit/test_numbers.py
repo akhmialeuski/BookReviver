@@ -17,6 +17,10 @@ PAPER, INK = 245, 20
 FONT_SIZE: int = 22
 # Where the number is drawn from
 NUMBER_AT: tuple[int, int] = (150, 80)
+# A dash on each side of a number: its length, its thickness and its gap to the frame of the number
+DASH_LENGTH: int = 14
+DASH_THICKNESS: int = 2
+DASH_GAP: int = 6
 SETTINGS: ProcessorSettings = ProcessorSettings(models_dir=MODELS_DIR)
 
 pytestmark = pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
@@ -55,3 +59,23 @@ class TestNumberReader:
 
         assert read is not None
         assert read.text == number
+
+    def test_a_number_between_dashes_is_read_with_the_frame_of_its_digits(self) -> None:
+        """Read a number printed between dashes in the frame of its whole line, giving the frame of its digits alone."""
+        page, frame = drawn('62')
+        draw = ImageDraw.Draw(page)
+        middle = int(frame.top + frame.height / 2)
+        first = int(frame.left) - DASH_GAP - DASH_LENGTH
+        last = int(frame.left + frame.width) + DASH_GAP
+
+        for left in (first, last):
+            draw.rectangle((left, middle, left + DASH_LENGTH, middle + DASH_THICKNESS), fill=INK)
+
+        line = Rect(left=first, top=frame.top, width=last + DASH_LENGTH - first, height=frame.height)
+        with NumberReader(page, SETTINGS) as numbers:
+            read = numbers.read(line)
+
+        assert read is not None
+        assert read.text == '62'
+        assert read.rect.left >= frame.left
+        assert read.rect.left + read.rect.width <= frame.left + frame.width
