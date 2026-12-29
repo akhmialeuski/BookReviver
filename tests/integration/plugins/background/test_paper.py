@@ -33,6 +33,8 @@ if TYPE_CHECKING:
 PAGE_SIZE_PX: tuple[int, int] = (200, 160)
 # The paper is lit from the left, so its tone falls from the first column to the last
 LIT_PAPER: int = 230
+# A tone of a picture that is neither ink nor paper
+MID_TONE: int = 120
 SHADED_PAPER: int = 170
 INK: int = 20
 PICTURE: tuple[slice, slice] = (slice(40, 80), slice(40, 80))
@@ -514,3 +516,65 @@ class TestPaperPrintedMargins:
 
         for result in results[1:]:
             np.testing.assert_array_equal(result, results[0])
+
+
+class TestPaperAfterCleanup:
+    """Tests for Paper.run on a page Cleanup made after Layout, which reads what Layout found through Cleanup."""
+
+    def test_the_header_layout_marked_outside_the_frame_is_kept(self, tmp_path: Path) -> None:
+        """Verify a printed header outside the frame of the text stays when Cleanup stands between Layout and Paper.
+
+        :param tmp_path: Files of the three processors.
+        :type tmp_path: Path
+        """
+        source = tmp_path / 'margins.png'
+        scan = Image.new('RGB', MARGIN_PAGE_SIZE, MARGIN_PAPER)
+        header = MARKS[0].pixel_bounds(*scan.size)
+        scan.paste('black', header)
+        scan.save(source)
+
+        facts = {VersionData.CONTENT_FRAME.value: TEXT_FRAME.to_data()}
+        layout = run_on(Layout(), source, tmp_path, facts=facts, edit=Regions(blocks=(HEADER,)))
+        assert layout.image is not None
+
+        cleanup = run_on(Binarize(), layout.image, tmp_path, facts=layout.data)
+        assert cleanup.image is not None
+
+        paper = run_on(
+            Paper(), cleanup.image, tmp_path, {CLEAR_MARGINS: True, KEEP_MARGIN_TEXT: True}, facts=cleanup.data
+        )
+        assert paper.image is not None
+
+        with Image.open(paper.image) as page:
+            ink = page.convert('L').crop(header)
+            assert ink.getpixel((ink.width // 2, ink.height // 2)) == BLACK
+
+    def test_a_picture_of_a_gray_page_is_kept_as_cleanup_made_it(self, tmp_path: Path) -> None:
+        """Verify the picture Layout found on a page Cleanup made gray is not evened as paper by Paper.
+
+        :param tmp_path: Files of the three processors.
+        :type tmp_path: Path
+        """
+        source = tmp_path / 'picture.png'
+        scan = np.full((*PAGE_SIZE_PX[::-1], 3), LIT_PAPER, dtype=np.uint8)
+        scan[PICTURE] = MID_TONE
+        save(Image.fromarray(scan), source)
+
+        rows, columns = PICTURE
+        drawn = Rect(
+            left=columns.start, top=rows.start, width=columns.stop - columns.start, height=rows.stop - rows.start
+        )
+        edit = Regions(blocks=(LayoutRegion(kind=BlockKind.PICTURE, rect=drawn),))
+        layout = run_on(Layout(), source, tmp_path, edit=edit)
+        assert layout.image is not None
+
+        cleanup = run_on(Binarize(), layout.image, tmp_path, {MODE: OutputMode.GRAY.value}, facts=layout.data)
+        assert cleanup.image is not None
+
+        paper = run_on(Paper(), cleanup.image, tmp_path, facts=cleanup.data)
+        assert paper.image is not None
+
+        with Image.open(cleanup.image) as made, Image.open(paper.image) as page:
+            np.testing.assert_array_equal(
+                np.asarray(page.convert('L'))[PICTURE], np.asarray(made.convert('L'))[PICTURE]
+            )

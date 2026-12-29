@@ -649,6 +649,56 @@ class TestBinarize:
         expect((output.data[VersionData.SOURCE_WIDTH_PX], output.data[VersionData.SOURCE_HEIGHT_PX]) == (width, height))
         assert_expectations()
 
+    def test_the_blocks_of_layout_go_on_with_the_page_in_its_pixels(
+        self, fx_binarize: Processor, tmp_path: Path
+    ) -> None:
+        """Verify a page made at twice the resolution carries the blocks of Layout, their frames twice as large.
+
+        :param fx_binarize: The processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        scan = lit_unevenly(text_ink())
+        image = save(Image.fromarray(scan), tmp_path / PAGE_NAME)
+
+        corrected = LayoutRegion(
+            kind=BlockKind.PAGE_HEADER,
+            rect=Rect(left=10, top=4, width=60, height=12),
+            source=Rect(left=8, top=4, width=64, height=10),
+        )
+        height, width = scan.shape
+        facts: MetadataMap = {
+            VersionData.DPI: SCAN_DPI,
+            VersionData.WIDTH_PX: width,
+            VersionData.HEIGHT_PX: height,
+            VersionData.BLOCKS: [corrected.to_data()],
+        }
+
+        output = run_step(fx_binarize, image, tmp_path, {OUTPUT_DPI_PARAM: OUTPUT_DPI}, facts=facts)
+
+        factor = OUTPUT_DPI / SCAN_DPI
+        expected = attrs.evolve(
+            corrected, rect=corrected.rect.scaled(factor), source=Rect(left=16, top=8, width=128, height=20)
+        )
+        assert [LayoutRegion.from_data(block) for block in output.data[VersionData.BLOCKS]] == [expected]
+
+    def test_a_page_in_tones_keeps_the_pictures_it_was_given(self, fx_binarize: Processor, tmp_path: Path) -> None:
+        """Verify a gray page carries the picture zones of the stage before it, which it keeps at their size.
+
+        :param fx_binarize: The processor under test.
+        :type fx_binarize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        image = save(Image.fromarray(lit_unevenly(text_ink())), tmp_path / PAGE_NAME)
+        zone = Zone(mode=ZoneMode.ADD, points=(Point(x=5, y=5), Point(x=40, y=5), Point(x=40, y=30)))
+        facts: MetadataMap = {VersionData.PICTURE_REGIONS: Regions(zones=(zone,)).to_data()}
+
+        output = run_step(fx_binarize, image, tmp_path, {MODE: OutputMode.GRAY.value}, facts=facts)
+
+        assert Regions.from_data(output.data[VersionData.PICTURE_REGIONS]).zones == (zone,)
+
     def test_a_page_of_unknown_resolution_and_a_preview_are_not_enlarged(
         self, fx_binarize: Processor, tmp_path: Path
     ) -> None:

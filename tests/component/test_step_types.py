@@ -114,9 +114,11 @@ class TestStepType:
         text = (await recipes_of(fx_client, fx_book, 'geometry'))[RecipeKind.TEXT]
         step_id = text.steps[0].step_id
         await set_strength(fx_client, fx_book, str(step_id), 2)
+
         response = await fx_client.put(type_path(fx_book, text), json={'processor_key': MEASURING_KEY})
         held = TypeAdapter(list[RecipeSchema]).validate_json(response.content)
         history = await fx_client.get(f'{fx_book.page_path}/steps/{step_id}/history')
+
         expect(response.status_code == status.HTTP_200_OK)
         expect([recipe.id for recipe in held] == [text.id])
         expect([(step.step_id, step.processor_key) for step in held[0].steps] == [(step_id, MEASURING_KEY)])

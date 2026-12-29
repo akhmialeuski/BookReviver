@@ -12,22 +12,20 @@ its settings and its edit away, and deletes its results with the results that re
 route answers 202 with it, and the job waits behind the jobs the book has queued or running.
 """
 
-from dataclasses import dataclass
 from typing import Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Depends, Form, Path, Request, status
+from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi_pagination import Page, Params
 
-from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
+from bookreviver.api.access import AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import Pager
+from bookreviver.api.routers.steps import PageStepPath
 from bookreviver.api.schemas.edits import CarryForm, CarryOverSchema, EditForm, PageEditSchema
 from bookreviver.api.schemas.jobs import JobSchema
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema, UndoForm, UndoneSchema
 from bookreviver.domain.history import PageHistoryEntry
-from bookreviver.domain.ids import BookId, PageId, StepId
-from bookreviver.domain.page_steps import PageStepAddress
 from bookreviver.domain.slices import Slice
 from bookreviver.services.edits import EditService
 from bookreviver.services.page_carry import CarryOverService
@@ -40,46 +38,10 @@ router = APIRouter(prefix='/books', tags=['page-steps'], route_class=DishkaRoute
 MULTIPART_FORM: str = 'multipart/form-data'
 
 
-@dataclass(frozen=True)
-class EditPath:
-    """The identifiers in the address of the edit one step of a recipe reads on one page.
-
-    :ivar book_id: Identifier of the book.
-    :ivar page_id: Identifier of the page.
-    :ivar step_id: Identifier of the step, which is unique in the book and so names its stage.
-    """
-
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    step_id: Annotated[StepId, Path(description='Identifier of the step of a recipe that reads the edit')]
-
-    @property
-    def step(self) -> PageStepAddress:
-        """The page and the step the edit belongs to."""
-        return PageStepAddress(self.page_id, self.step_id)
-
-
-@dataclass(frozen=True)
-class StepPath:
-    """The identifiers in the address of the history of one step on one page.
-
-    :ivar page_id: Identifier of the page.
-    :ivar step_id: Identifier of the step of a recipe, which is unique in the book and so names its stage.
-    """
-
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    step_id: Annotated[StepId, Path(description='Identifier of the step of a recipe')]
-
-    @property
-    def step(self) -> PageStepAddress:
-        """The page and the step the history belongs to."""
-        return PageStepAddress(self.page_id, self.step_id)
-
-
 @router.put('/{book_id}/pages/{page_id}/steps/{step_id}/edit')
 async def put_edit(
     access: AccessDep,
-    address: Annotated[EditPath, Depends()],
+    address: Annotated[PageStepPath, Depends()],
     form: Annotated[EditForm, Form(media_type=MULTIPART_FORM)],
     request: Request,
     edits: FromDishka[EditService],
@@ -93,7 +55,7 @@ async def put_edit(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the page and the step.
-    :type address: EditPath
+    :type address: PageStepPath
     :param form: The editor, the shape and the mask.
     :type form: EditForm
     :param request: The request, whose application knows the route that serves a mask.
@@ -110,7 +72,7 @@ async def put_edit(
 
 @router.delete('/{book_id}/pages/{page_id}/steps/{step_id}/edit', status_code=status.HTTP_204_NO_CONTENT)
 async def delete_edit(
-    access: AccessDep, address: Annotated[EditPath, Depends()], edits: FromDishka[EditService]
+    access: AccessDep, address: Annotated[PageStepPath, Depends()], edits: FromDishka[EditService]
 ) -> None:
     """Delete the edit a step of a recipe reads, and mark the stage of the page stale.
 
@@ -118,7 +80,7 @@ async def delete_edit(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the page and the step.
-    :type address: EditPath
+    :type address: PageStepPath
     :param edits: Edit service of the request.
     :type edits: EditService
     """
@@ -128,7 +90,7 @@ async def delete_edit(
 
 @router.post('/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over')
 async def carry_over_edit(
-    access: AccessDep, address: Annotated[EditPath, Depends()], form: CarryForm, carry: FromDishka[CarryOverService]
+    access: AccessDep, address: Annotated[PageStepPath, Depends()], form: CarryForm, carry: FromDishka[CarryOverService]
 ) -> CarryOverSchema:
     """Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.
 
@@ -143,7 +105,7 @@ async def carry_over_edit(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the source page and the step.
-    :type address: EditPath
+    :type address: PageStepPath
     :param form: The pages to carry the shape to, and whether to write over a shape of their own.
     :type form: CarryForm
     :param carry: Carry-over service of the request.
@@ -163,8 +125,7 @@ async def carry_over_edit(
 @router.get('/{book_id}/pages/{page_id}/steps/{step_id}/history')
 async def list_history(
     access: AccessDep,
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
-    address: Annotated[StepPath, Depends()],
+    address: Annotated[PageStepPath, Depends()],
     params: Annotated[Params, Depends()],
     history: FromDishka[PageHistoryService],
 ) -> Page[PageHistoryEntrySchema]:
@@ -173,10 +134,8 @@ async def list_history(
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param book_id: Identifier of the book, from the path.
-    :type book_id: BookId
-    :param address: Identifiers of the page and the step.
-    :type address: StepPath
+    :param address: Identifiers of the book, the page and the step.
+    :type address: PageStepPath
     :param params: Page number and size from the query.
     :type params: Params
     :param history: Page history service of the request.
@@ -184,7 +143,7 @@ async def list_history(
     :returns: One page of the changes.
     :rtype: Page[PageHistoryEntrySchema]
     """
-    book = await access.book(book_id)
+    book = await access.book(address.book_id)
     found = await history.list(book, address.step)
     undone = found.undone
 
@@ -207,8 +166,7 @@ async def list_history(
 @router.post('/{book_id}/pages/{page_id}/steps/{step_id}/history/undo')
 async def undo_change(
     access: AccessDep,
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
-    address: Annotated[StepPath, Depends()],
+    address: Annotated[PageStepPath, Depends()],
     form: UndoForm,
     history: FromDishka[PageHistoryService],
 ) -> UndoneSchema:
@@ -221,10 +179,8 @@ async def undo_change(
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param book_id: Identifier of the book, from the path.
-    :type book_id: BookId
-    :param address: Identifiers of the page and the step.
-    :type address: StepPath
+    :param address: Identifiers of the book, the page and the step.
+    :type address: PageStepPath
     :param form: The oldest change to take back, or none for the newest change alone.
     :type form: UndoForm
     :param history: Page history service of the request.
@@ -232,7 +188,7 @@ async def undo_change(
     :returns: The undos that were written.
     :rtype: UndoneSchema
     """
-    book = await access.book(book_id)
+    book = await access.book(address.book_id)
     written = await history.undo(book, address.step, form.change_id)
     return UndoneSchema(changes=[PageHistoryEntrySchema.model_validate(change) for change in written])
 
@@ -240,8 +196,7 @@ async def undo_change(
 @router.delete('/{book_id}/pages/{page_id}/steps/{step_id}/history', status_code=status.HTTP_202_ACCEPTED)
 async def clear_history(
     access: AccessDep,
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
-    address: Annotated[StepPath, Depends()],
+    address: Annotated[PageStepPath, Depends()],
     history: FromDishka[PageHistoryService],
 ) -> JobSchema:
     """Return a step to its initial state on a page in the background, and answer with the queued job.
@@ -257,10 +212,8 @@ async def clear_history(
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param book_id: Identifier of the book, from the path.
-    :type book_id: BookId
-    :param address: Identifiers of the page and the step.
-    :type address: StepPath
+    :param address: Identifiers of the book, the page and the step.
+    :type address: PageStepPath
     :param history: Page history service of the request.
     :type history: PageHistoryService
     :returns: The queued job.
@@ -268,5 +221,5 @@ async def clear_history(
     :raises NotFoundError: If the actor has no such book, the book has no such page or step, or no recipe of the
                            stage of the step holds it.
     """
-    book = await access.book(book_id)
+    book = await access.book(address.book_id)
     return JobSchema.model_validate(await history.start_clear(book, address.step))
