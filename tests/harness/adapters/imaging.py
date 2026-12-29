@@ -1,17 +1,16 @@
-"""The imaging adapters of the application, built with the default imaging settings for the tests that write versions.
+"""The imaging adapters of the application, built by its provider from default settings for the tests that write versions.
 
 A test that watches the writer, or needs it to do something else at one moment, patches its ``write`` with an
 autospec spy that calls the real method.
 """
 
 from contextlib import ExitStack, contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 from uuid import UUID
 
-from bookreviver.adapters.imaging.renditions import VipsRenditionWriter
-from bookreviver.adapters.imaging.tiler import VipsTiler
-from bookreviver.app.settings import ImagingSettings
+from bookreviver.app.providers.imaging import ImagingProvider
+from bookreviver.app.settings import ImagingSettings, Settings
 from bookreviver.domain.ids import PageId
 from bookreviver.domain.keys import KeySegment
 
@@ -20,38 +19,31 @@ if TYPE_CHECKING:
     from pathlib import Path
     from unittest.mock import Mock
 
+    from bookreviver.adapters.imaging.renditions import VipsRenditionWriter
+    from bookreviver.adapters.imaging.tiler import VipsTiler
     from bookreviver.domain.images import ColorMode, Rendition, RenditionInfo
 
 FULL_DISK: str = 'No space left on device'
+# Settings whose imaging group holds its defaults, the one group the imaging provider reads
+SETTINGS: Settings = Settings.model_construct(imaging=ImagingSettings())
 
 
 def vips_tiler() -> VipsTiler:
-    """Build the libvips tiler as the application builds it from default settings.
+    """Build the libvips tiler with the provider of the application, from default settings.
 
     :returns: The tiler, with the default tile, preview and thumbnail sizes and JPEG quality.
     :rtype: VipsTiler
     """
-    imaging = ImagingSettings()
-    return VipsTiler(
-        tile_size_px=imaging.tile_size_px,
-        preview_long_side_px=imaging.preview_long_side_px,
-        thumbnail_long_side_px=imaging.thumbnail_long_side_px,
-        jpeg_quality=imaging.jpeg_quality,
-    )
+    return cast('VipsTiler', ImagingProvider().tiler(SETTINGS))
 
 
 def vips_renditions() -> VipsRenditionWriter:
-    """Build the libvips writer of the files of a version as the application builds it from default settings.
+    """Build the libvips writer of the files of a version with the provider of the application, from default settings.
 
     :returns: The writer, with the default preview and thumbnail sizes and JPEG quality.
     :rtype: VipsRenditionWriter
     """
-    imaging = ImagingSettings()
-    return VipsRenditionWriter(
-        preview_long_side_px=imaging.preview_long_side_px,
-        thumbnail_long_side_px=imaging.thumbnail_long_side_px,
-        jpeg_quality=imaging.jpeg_quality,
-    )
+    return cast('VipsRenditionWriter', ImagingProvider().rendition_writer(SETTINGS))
 
 
 @contextmanager
