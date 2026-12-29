@@ -20,6 +20,7 @@ from pydantic import ValidationError
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
+from bookreviver.api.headers import CONTENT_DISPOSITION_HEADER, LOCATION_HEADER
 from bookreviver.api.pagination import slice_request
 from bookreviver.api.route_names import RouteName
 from bookreviver.api.schemas.books import ArchiveForm, BookCreate, BookSchema, BookUpdate
@@ -30,11 +31,9 @@ from bookreviver.services.stage_summaries import StageSummaries
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-LOCATION_HEADER: str = 'Location'
 ARCHIVE_MEDIA_TYPE: str = 'application/zip'
 MULTIPART_MEDIA_TYPE: str = 'multipart/form-data'
 ARCHIVE_FIELD: str = 'archive'
-CONTENT_DISPOSITION_HEADER: str = 'Content-Disposition'
 # The name of the file of an archive: a plain one for clients that read no other, and the title of the book in UTF-8
 ARCHIVE_DISPOSITION: str = 'attachment; filename="book.zip"; filename*=UTF-8\'\'{title}.zip'
 
