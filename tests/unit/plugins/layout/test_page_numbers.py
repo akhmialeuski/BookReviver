@@ -96,3 +96,11 @@ def test_a_number_is_cut_out_of_a_block_that_keeps_everything_round_it(number: R
 def test_a_block_that_is_only_the_number_is_dropped() -> None:
     """Leave nothing of a block the number covers whole."""
     assert trimmed(BAND, Rect(left=40, top=770, width=520, height=70)) == []
+
+
+def test_the_form_of_a_place_names_it_and_its_sides_in_words() -> None:
+    """Verify the settings of a place read as a place with a left or a right page, not as names from the code."""
+    schema = NumberPlace.model_json_schema()
+
+    assert schema['title'] == 'Page number place'
+    assert [choice['title'] for choice in schema['properties']['side']['oneOf']] == ['Left page', 'Right page']

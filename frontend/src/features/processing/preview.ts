@@ -62,12 +62,12 @@ function lastStepOf(request: PreviewRequest): StepBody | undefined {
 }
 
 /**
- * Tell whether the value of a field of the book leaves it to the book: a size of 0, or a list of no places.
+ * Tell whether the value of a field of the book leaves it to the book: a size of 0, an empty text, or an empty list.
  *
  * @param value The value the ask names.
  */
 function leftToTheBook(value: unknown): boolean {
-  return value === 0 || (Array.isArray(value) && value.length === 0);
+  return value === 0 || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
 /**

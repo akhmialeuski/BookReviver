@@ -44,10 +44,14 @@ BAND_TOP: int = 812
 DIAMOND: int = 10
 DIAMONDS: range = range(60, 600, 24)
 RULE: tuple[int, int, int, int] = (50, 838, 590, 842)
-# A dash on each side of the number: its length, its thickness and its gap to the ink of the number
+# A dash on each side of the number: its length, its thickness and its gap to the ink of the number, set apart as in
+# «— 61 —» or close as in «—61—»
 DASH_LENGTH: int = 14
 DASH_THICKNESS: int = 2
 DASH_GAP: int = 6
+CLOSE_DASH_GAP: int = 2
+# A picture the detector draws round the number and the ornament under it, and the frame it gives the number apart
+ARTWORK_LEFT, ARTWORK_RIGHT = 50, 590
 # A pixel darker than the middle of the paper and the ink is ink
 INK_LEVEL: int = (PAPER + INK) // 2
 CLASSICAL = {'method': LayoutMethod.CLASSICAL}
@@ -106,23 +110,27 @@ def number_ink(number: str, *, outer: bool) -> tuple[int, int]:
     return left, right
 
 
-def dashes(number: str) -> list[tuple[int, int, int, int]]:
+def dashes(number: str, gap: int = DASH_GAP) -> list[tuple[int, int, int, int]]:
     """Give the dash on each side of a number in the middle of the foot, half way up its digits.
 
     :param number: The number the page prints.
     :type number: str
+    :param gap: The gap between each dash and the ink of the number.
+    :type gap: int
     :returns: The left, top, right and bottom end of each dash.
     :rtype: list[tuple[int, int, int, int]]
     """
     left, top, right, bottom = number_box(number, outer=False)
     middle = (top + bottom) // 2
     return [
-        (left - DASH_GAP - DASH_LENGTH, middle, left - DASH_GAP, middle + DASH_THICKNESS),
-        (right + DASH_GAP, middle, right + DASH_GAP + DASH_LENGTH, middle + DASH_THICKNESS),
+        (left - gap - DASH_LENGTH, middle, left - gap, middle + DASH_THICKNESS),
+        (right + gap, middle, right + gap + DASH_LENGTH, middle + DASH_THICKNESS),
     ]
 
 
-def numbered_page(number: str, *, ornament: bool, outer: bool = False, dashed: bool = False) -> Image.Image:
+def numbered_page(
+    number: str, *, ornament: bool, outer: bool = False, dashed: bool = False, gap: int = DASH_GAP
+) -> Image.Image:
     """Draw a page of the body of the reference page with its number in the middle of the foot.
 
     :param number: The number the page prints.
@@ -133,6 +141,8 @@ def numbered_page(number: str, *, ornament: bool, outer: bool = False, dashed: b
     :type outer: bool
     :param dashed: Whether a dash stands on each side of the number.
     :type dashed: bool
+    :param gap: The gap between each dash and the ink of the number.
+    :type gap: int
     :returns: The page.
     :rtype: Image.Image
     """
@@ -152,7 +162,7 @@ def numbered_page(number: str, *, ornament: bool, outer: bool = False, dashed: b
         draw.rectangle(RULE, fill=INK)
 
     if dashed:
-        for dash in dashes(number):
+        for dash in dashes(number, gap):
             draw.rectangle(dash, fill=INK)
     return page
 
@@ -386,17 +396,28 @@ class TestPageNumbers:
         assert wide.rect.left + wide.rect.width == pytest.approx(right, abs=GLYPH_SLACK)
         assert numbers.read(Rect(left=-60, top=-60, width=20, height=20)) is None
 
-    def test_a_number_between_dashes_is_read_without_them(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ('number', 'gap'),
+        [
+            pytest.param('61', DASH_GAP, id='set-apart'),
+            pytest.param('350', CLOSE_DASH_GAP, id='set-close'),
+        ],
+    )
+    def test_a_number_between_dashes_is_read_without_them(self, tmp_path: Path, number: str, gap: int) -> None:
         """Read the number of a page printed between dashes, and give the frame of its digits alone.
 
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
+        :param number: The number the page prints.
+        :type number: str
+        :param gap: The gap between each dash and the ink of the number.
+        :type gap: int
         """
-        left, right = number_ink('61', outer=False)
+        left, right = number_ink(number, outer=False)
 
-        reads = reads_of(run_layout(numbered_page('61', ornament=False, dashed=True), tmp_path, []))
+        reads = reads_of(run_layout(numbered_page(number, ornament=False, dashed=True, gap=gap), tmp_path, []))
 
-        assert [read[PageNumbers.READ_KEY] for read in reads] == ['61']
+        assert [read[PageNumbers.READ_KEY] for read in reads] == [number]
         rect = reads[0][PageNumbers.RECT_KEY]
         assert isinstance(rect, dict)
         assert Rect.from_data(rect).left == pytest.approx(left, abs=GLYPH_SLACK)
@@ -420,6 +441,26 @@ class TestPageNumbers:
         others = [block for block in blocks_of(after) if block.kind is not BlockKind.PAGE_NUMBER]
         assert not [block for block in others if block.rect.intersects(number)]
         assert blank_blocks(page, blocks_of(after)) == []
+
+    def test_a_number_the_detector_found_inside_an_ornament_is_cut_out_of_it(self, tmp_path: Path) -> None:
+        """Name a number found apart and also inside a picture of its ornament, and leave no picture over the number.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        place = place_of('61', tmp_path)
+        page = numbered_page('62', ornament=True)
+        left, top, right, bottom = number_box('62', outer=False)
+        artwork = Rect(left=ARTWORK_LEFT, top=top, width=ARTWORK_RIGHT - ARTWORK_LEFT, height=RULE[3] - top)
+        footer = Rect(left=left, top=top, width=right - left, height=bottom - top)
+        found = [Block(BlockKind.PICTURE, artwork, None), Block(BlockKind.PAGE_FOOTER, footer, None)]
+
+        named = PageNumbers(page, [place], SIDE, SETTINGS).named(found, [])
+
+        numbers = [block.rect for block in named if block.kind is BlockKind.PAGE_NUMBER]
+        assert numbers == [footer]
+        assert not [block for block in named if block.kind is BlockKind.PICTURE and block.rect.intersects(footer)]
+        assert [block for block in named if block.kind is BlockKind.PICTURE]
 
     def test_a_place_without_ink_or_off_the_page_leaves_the_blocks_as_they_were(self) -> None:
         """Leave the blocks as they were when the place of the book holds no ink, or lies off the page."""
