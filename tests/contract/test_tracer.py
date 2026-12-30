@@ -1,8 +1,8 @@
 """Contract of the Tracer port, run against the adapters of ``TracerAdapter``.
 
-What a caller sees holds for the three adapters: a block runs its body once and lets an exception go on unchanged, and
-a started span can be given an attribute and ended. What a reader of the spans sees holds for the two adapters that
-keep them, since the null tracer by its nature keeps none.
+What a caller sees holds for both adapters: a block runs its body once and lets an exception go on unchanged, and a
+started span can be given an attribute and ended. What a reader of the spans sees holds for the OpenTelemetry tracer
+alone, since the null tracer by its nature keeps none.
 """
 
 from http import HTTPStatus

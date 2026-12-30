@@ -47,8 +47,9 @@ ORDER_FIELD: str = 'order'
 PROFILE_ID_FIELD: str = 'profile_id'
 FREE_ORDER: str = 'free'
 VERSION_FIELD: str = 'version'
-FILE_VERSION: int = 2
+FILE_VERSION: int = 3
 FIRST_FILE_VERSION: int = 1
+SECOND_FILE_VERSION: int = 2
 APPLIES_TO_FIELD: str = 'applies_to'
 COPY_NAME: str = 'Photographed book (copy)'
 EXPORT_SUFFIX: str = 'export'
@@ -132,9 +133,9 @@ def _apply_path(book_id: BookId, profile_id: object) -> str:
 
 @pytest.fixture
 def fx_extra_providers() -> Sequence[Provider]:
-    """Replace the catalogue of processors with the fakes of the tests.
+    """Replace the catalogue of processors with the test processors.
 
-    :returns: The provider of the fake catalogue and recipes.
+    :returns: The provider of the catalogue of the test processors and the recipes.
     :rtype: Sequence[Provider]
     """
     return [ProcessingFakesProvider()]
@@ -677,6 +678,24 @@ class TestLibrary:
         ]
         response = await fx_client.post(
             f'{fx_profiles_path}/import', json=_file(**{VERSION_FIELD: FIRST_FILE_VERSION, STEPS_FIELD: steps})
+        )
+        imported = RecipeProfileSchema.model_validate_json(response.content)
+        expect(response.status_code == status.HTTP_201_CREATED)
+        expect([(step.params[STRENGTH], step.enabled) for step in imported.steps] == [(3, False), (2, True)])
+        assert_expectations()
+
+    async def test_a_file_of_the_second_version_imports(
+        self, fx_client: httpx.AsyncClient, fx_profiles_path: str
+    ) -> None:
+        """Verify a file exported before Text size took the type over is still read.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_profiles_path: Path of the recipe profiles of the book of the signed-in account.
+        :type fx_profiles_path: str
+        """
+        response = await fx_client.post(
+            f'{fx_profiles_path}/import', json=_file(**{VERSION_FIELD: SECOND_FILE_VERSION})
         )
         imported = RecipeProfileSchema.model_validate_json(response.content)
         expect(response.status_code == status.HTTP_201_CREATED)

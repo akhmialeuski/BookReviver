@@ -1,4 +1,4 @@
-"""The contract of a plugin, which is one step of a recipe, and the catalogue that finds the plugins.
+"""The contract of a plugin, which is one step of a recipe, and the catalogue that holds the plugins.
 
 A plugin is a step, such as deskewing a page. The built-in ones live in ``plugins/`` and are registered through the
 entry point group ``bookreviver.processors`` that an external package also uses, so the application cannot tell them
@@ -25,12 +25,13 @@ from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.processors import ProcessorRole
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from bookreviver.core.content import BookContent
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.domain.processors import ProcessorSpec
+    from bookreviver.domain.processors import BookMeasures, ProcessorSpec
+    from bookreviver.domain.recipes import ProfileFileVersion, Step
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.processing import ProcessorSettings, StepInput, StepResult
@@ -114,8 +115,18 @@ class BookStep(ABC):
         return [self.from_book(content, stage, params, fresh) for params in steps]
 
     @abstractmethod
-    def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
+    def measured(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        given: Mapping[PageId, MetadataMap],
+    ) -> BookMeasures:
         """Work out what a measure of the book writes into the steps of the plugin in the recipes of a stage.
+
+        The steps that read the book are measured in the order the recipes run them, so a step that reads what an
+        earlier one made is given what the measure of the earlier one changes on each page, and measures the pages as
+        a run after the measure would place them.
 
         :param content: The book as the transaction of the caller sees it.
         :type content: BookContent
@@ -123,8 +134,12 @@ class BookStep(ABC):
         :type stage: Stage
         :param steps: Parameters of the step of the plugin in each recipe of the stage that has one.
         :type steps: Sequence[MetadataMap]
-        :returns: The fields to write over the parameters of each of the steps, in the same order.
-        :rtype: Sequence[MetadataMap]
+        :param given: What the measures of the steps before it give each page, by page, to read over the data of the
+                      version of the page the step made, empty when no earlier step changes a page.
+        :type given: Mapping[PageId, MetadataMap]
+        :returns: The fields to write over the parameters of each of the steps, in the same order, and what the step
+                  would record on each page by them.
+        :rtype: BookMeasures
         :raises ConflictError: If the step has no result on any page yet, so there is nothing to measure.
         """
 
@@ -184,6 +199,21 @@ class Processor(ABC):
         :raises DomainError: If the step cannot run on this input, which fails its version with the message.
         """
 
+    def steps_of_file(self, steps: Sequence[Step], _version: ProfileFileVersion, /) -> Sequence[Step]:
+        """Read the steps of a profile file of an earlier format as the current format states them.
+
+        A processor whose parameters moved to another step in a later format moves them where they belong now, adding
+        the step when the file has none. The steps of a file pass through every processor in turn.
+
+        :param steps: The steps of the file, in their order.
+        :type steps: Sequence[Step]
+        :param _version: Version of the format the file was written in.
+        :type _version: ProfileFileVersion
+        :returns: The steps as the current format states them, which by default are the steps as they came.
+        :rtype: Sequence[Step]
+        """
+        return steps
+
     def preview(self, step_input: StepInput) -> StepResult:
         """Run the step on the downscaled image of a preview, which a processor may do faster than a full run.
 
@@ -213,10 +243,29 @@ class ModelUser(ABC):
         """
 
 
-class ProcessorCatalog(ABC):
-    """The processors the application can run, found by their key."""
+class ProcessorCatalog:
+    """The processors the application can run, found by their key.
 
-    @abstractmethod
+    The catalogue only holds the processors it is given. Where they come from is the business of ``app``, which loads
+    them from the entry points of their packages.
+    """
+
+    def __init__(self, processors: Iterable[Processor]) -> None:
+        """Offer the given processors under the keys of their specs.
+
+        :param processors: The processors, each with a key of its own.
+        :type processors: Iterable[Processor]
+        :raises ValueError: If two processors have the same key, naming the classes of both.
+        """
+        self._processors: dict[str, Processor] = {}
+        for processor in processors:
+            key = processor.spec.key
+            if (held := self._processors.get(key)) is not None:
+                err_msg = f'Two processors have the key {key}: {type(held)} and {type(processor)}.'
+                raise ValueError(err_msg)
+
+            self._processors[key] = processor
+
     def get(self, key: str) -> Processor:
         """Return the processor with this key.
 
@@ -226,14 +275,17 @@ class ProcessorCatalog(ABC):
         :rtype: Processor
         :raises NotFoundError: If no processor has this key.
         """
+        if (processor := self._processors.get(key)) is None:
+            raise NotFoundError(key)
+        return processor
 
-    @abstractmethod
     def specs(self) -> Sequence[ProcessorSpec]:
         """List what every processor says about itself, by key.
 
         :returns: The specs of all the processors of the catalogue.
         :rtype: Sequence[ProcessorSpec]
         """
+        return [self._processors[key].spec for key in sorted(self._processors)]
 
     def of_role(self, role: ProcessorRole) -> ProcessorSpec:
         """Find the processor the application asks for a job of its own, by the role its spec declares.

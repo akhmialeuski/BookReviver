@@ -10,6 +10,7 @@ from delayed_assert import assert_expectations, expect
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.ids import StepId
 from bookreviver.domain.jobs import StageRun
@@ -33,13 +34,11 @@ from tests.harness.builders.geometry_books import (
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import head_of, run_stage
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeProcessor
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from bookreviver.core.plugins import ProcessorCatalog
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
@@ -367,7 +366,7 @@ class TestFreshnessThatCannotBeWorkedOut:
         :type fx_kit: ProcessingKit
         """
         _, book_id, page, _ = await ran_geometry(fx_kit)
-        assert await stale_pages(fx_kit, book_id, [page], processors=FakeCatalogue([])) == [False]
+        assert await stale_pages(fx_kit, book_id, [page], processors=ProcessorCatalog([])) == [False]
 
     async def test_parameters_the_processor_refuses_make_the_page_stale(self, fx_kit: ProcessingKit) -> None:
         """Verify a page whose stored parameters the processor now refuses is stale, as a run would make no version.
@@ -376,7 +375,7 @@ class TestFreshnessThatCannotBeWorkedOut:
         :type fx_kit: ProcessingKit
         """
         _, book_id, page, _ = await ran_geometry(fx_kit)
-        refusing = FakeCatalogue([RefusingProcessor()])
+        refusing = ProcessorCatalog([RefusingProcessor()])
         assert await stale_pages(fx_kit, book_id, [page], processors=refusing) == [True]
 
     async def test_a_record_through_a_step_that_is_off_is_stale(self, fx_kit: ProcessingKit) -> None:
@@ -424,7 +423,7 @@ class TestFreshnessThatCannotBeWorkedOut:
         :type fx_kit: ProcessingKit
         """
         _, book_id, page, _, made = await ran_two_steps(fx_kit)
-        sized = FakeCatalogue([SelfSizedProcessor()])
+        sized = ProcessorCatalog([SelfSizedProcessor()])
         expect(len(made) == len(('first', 'second')))
         expect(await stale_pages(fx_kit, book_id, [page], processors=sized) == [False])
         assert_expectations()
@@ -527,7 +526,9 @@ class TestFreshnessOfAStepThatReadsTheBook:
         in_full = evolve(by_the_book, params={**by_the_book.params, **same})
 
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[in_full]))
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+        # The pages are fresh by the recipe that gives the size in full, so the run names them to go over them
+        named = StageRun(stage=Stage.GEOMETRY, page_ids=tuple(page.id for page in pages))
+        await run_stage(fx_cv_kit, actor, book_id, named)
         given_in_full = await head_of(fx_cv_kit, book_id, pages[0], Stage.GEOMETRY)
 
         await fx_cv_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[by_the_book]))

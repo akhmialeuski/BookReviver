@@ -133,10 +133,12 @@ class PagesRun:
         self.recipes = recipes
 
     async def measure_book(self, pages: Sequence[Page]) -> None:
-        """Take the pages as far as the step that reads the book, and ask its plugin what the book gives the pages.
+        """Take the pages as far as each step that reads the book, and ask its plugin what the book gives the pages.
 
-        A page that fails on the way is left for the run to fail with its reason, and is not read. Every step of the
-        pass is a task of the job, which the executor counts as it makes the versions.
+        The processors that read the book are settled one after the other, in the order their steps stand in the
+        recipes, so a page is taken to a later step with what the book gave the earlier ones. A page that fails on the
+        way is left for the run to fail with its reason, and is not read. Every step of the pass is a task of the job,
+        which the executor counts as it makes the versions.
 
         :param pages: The pages whose recipe has a step that leaves a field to the book, none of which measures
                       nothing.
@@ -146,16 +148,16 @@ class PagesRun:
         if not pages:
             return
         recipes, through_step_id = self.recipes, self.job.run.through_step_id
+        executor = self.executor
 
-        # Pool by processor: text and plates can use different recipes for the same physical sheet.
-        # Keep blank measurements too, so a previous box on a now empty page cannot pin the size.
-        made: dict[str, dict[PageId, PageVersion]] = {}
-        versions = await WorkerGroup(self.job.runs.engine.parallel_pages).run(pages, self._measured)
-        for page, version in zip(pages, versions, strict=True):
-            if version is not None:
-                made.setdefault(version.processor.key, {})[page.id] = version
+        for key in executor.settling(recipes, through_step_id=through_step_id):
+            # Pool by processor: text and plates can use different recipes for the same physical sheet.
+            # Keep blank measurements too, so a previous box on a now empty page cannot pin the size.
+            versions = await WorkerGroup(self.job.runs.engine.parallel_pages).run(pages, partial(self._measured, key))
+            made = {page.id: version for page, version in zip(pages, versions, strict=True) if version is not None}
+            await executor.settle_book(recipes, key, made, through_step_id=through_step_id)
 
-        await self.executor.settle_book(recipes, made, through_step_id=through_step_id)
+        executor.share_extents(list({recipe.id: recipe for recipe in recipes.values()}.values()), through_step_id)
 
     async def page(self, page: Page) -> RunOutcome:
         """Run the recipe on one page, so that whatever goes wrong on it fails the page and not the job.
@@ -184,17 +186,20 @@ class PagesRun:
             span.set_attribute(SpanAttribute.RUN_OUTCOME, outcome)
             return outcome
 
-    async def _measured(self, page: Page) -> PageVersion | None:
-        """Take one page as far as the step that reads the book, so that a fault of the page fails only the page.
+    async def _measured(self, key: str, page: Page) -> PageVersion | None:
+        """Take one page as far as the step of a processor that reads the book, so a fault fails only the page.
 
+        :param key: Key of the processor of the step.
+        :type key: str
         :param page: The page.
         :type page: Page
-        :returns: The version of the step on the page, or None when the page could not be taken that far.
+        :returns: The version of the step on the page, or None when the page could not be taken that far, or its recipe
+                  has no such step that leaves a field to the book.
         :rtype: PageVersion | None
         """
         try:
             return await self.executor.measure(
-                page, self.recipes[page.id], through_step_id=self.job.run.through_step_id
+                page, self.recipes[page.id], key, through_step_id=self.job.run.through_step_id
             )
         except Exception:
             logger.exception('Page %s could not be taken as far as the step that reads the book', page.id)

@@ -1,6 +1,7 @@
 """Tests for the base versions of pages: how their rows are built."""
 
 from typing import TYPE_CHECKING
+from unittest.mock import create_autospec
 
 import pytest
 from attrs import evolve
@@ -11,13 +12,24 @@ from bookreviver.domain.images import ColorMode, Rendition, Renditions
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import BlankParam, PaperFill
 from bookreviver.domain.versions import PageSize, VersionInputs, VersionState
+from bookreviver.ports.imaging import Tiler
 from tests.harness.builders.domain import EPOCH, PAGES_BLANK, SPLIT_NONE, make_page, make_scan, make_source
 from tests.harness.builders.page_services import make_base_versions
 
 if TYPE_CHECKING:
     from bookreviver.domain.sources import Scan
+    from bookreviver.services.base_versions import BaseVersions
 
 pytestmark = pytest.mark.anyio
+
+
+def _base_versions() -> BaseVersions:
+    """Build the builder of base versions over a mock of the tiler, since building a row cuts no file.
+
+    :returns: The builder.
+    :rtype: BaseVersions
+    """
+    return make_base_versions(create_autospec(Tiler, spec_set=True, instance=True))
 
 
 def _cut_scan(*, dpi_x: float | None = None, dpi_y: float | None = None, full: Rendition = Rendition.FULL_JPEG) -> Scan:
@@ -51,7 +63,7 @@ class TestSplitNone:
         scan = _cut_scan(full=Rendition.FULL_PNG)
         page = make_page(scan=scan)
 
-        version = make_base_versions().split_none(page=page, scan=scan, state=state, moment=EPOCH)
+        version = _base_versions().split_none(page=page, scan=scan, state=state, moment=EPOCH)
 
         expect((version.stage, version.processor, version.state) == (Stage.PAGE_SPLIT, SPLIT_NONE, state))
         expect(version.renditions == Renditions(ready=state is VersionState.READY, full=Rendition.FULL_PNG))
@@ -76,7 +88,7 @@ class TestSplitNone:
         scan = _cut_scan(dpi_x=dpi_x, dpi_y=dpi_y)
         page = make_page(scan=scan)
 
-        version = make_base_versions().split_none(page=page, scan=scan, state=VersionState.READY, moment=EPOCH)
+        version = _base_versions().split_none(page=page, scan=scan, state=VersionState.READY, moment=EPOCH)
 
         assert PageSize.from_data(version.data) == PageSize(width_px=640, height_px=480, dpi=expected)
 
@@ -89,7 +101,7 @@ class TestBlank:
         page = make_page()
         size = PageSize(width_px=100, height_px=150, dpi=96.0)
 
-        version = make_base_versions().blank(page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH)
+        version = _base_versions().blank(page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH)
 
         expect(
             (version.stage, version.processor, version.state) == (Stage.PAGE_ORDER, PAGES_BLANK, VersionState.PENDING)
@@ -103,7 +115,7 @@ class TestBlank:
         page = make_page()
         size = PageSize(width_px=100, height_px=150, dpi=96.0)
 
-        version = make_base_versions().blank(page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH)
+        version = _base_versions().blank(page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH)
 
         assert version.params == size.as_data()
 
@@ -113,14 +125,12 @@ class TestBlank:
         size = PageSize(width_px=100, height_px=150)
         pages = [PageVersionId('b' * 16), PageVersionId('a' * 16)]
 
-        paper = make_base_versions().blank(
-            page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH, paper_from=pages
-        )
-        again = make_base_versions().blank(
+        paper = _base_versions().blank(page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH, paper_from=pages)
+        again = _base_versions().blank(
             page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH, paper_from=list(reversed(pages))
         )
-        white = make_base_versions().blank(page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH)
-        other = make_base_versions().blank(
+        white = _base_versions().blank(page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH)
+        other = _base_versions().blank(
             page=page, size=size, full=Rendition.FULL_PNG, moment=EPOCH, paper_from=[PageVersionId('c' * 16)]
         )
 
@@ -136,7 +146,7 @@ class TestProcessorsOfBaseVersions:
 
     def test_the_processors_are_those_the_catalogue_lists_for_the_roles(self) -> None:
         """Verify the builder takes the key and the version of each processor from its spec, and prepares both."""
-        base_versions = make_base_versions()
+        base_versions = _base_versions()
         expect(base_versions.scan_copy.ref == SPLIT_NONE)
         expect(base_versions.blank_leaf.ref == PAGES_BLANK)
         expect(base_versions.prepared_keys == {SPLIT_NONE.key, PAGES_BLANK.key})

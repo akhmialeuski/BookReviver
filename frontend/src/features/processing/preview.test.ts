@@ -112,11 +112,11 @@ describe('answersPreview for the step that places the content box', () => {
   const ask: PreviewRequest = {
     pageId: 'page',
     stepIndex: 0,
-    bookFields: ['page_width', 'page_height', 'line_height'],
+    bookFields: ['page_width', 'page_height'],
     steps: [
       {
         processor_key: 'geometry.normalize',
-        params: { page_width: 0, page_height: 0, line_height: 0, margin_top: 150 },
+        params: { page_width: 0, page_height: 0, margin_top: 150 },
       },
     ],
   };
@@ -130,20 +130,14 @@ describe('answersPreview for the step that places the content box', () => {
 
   it('takes the size the book gave for a size the ask left at 0', () => {
     expect(
-      answersPreview(
-        made({ page_width: 1400, page_height: 2000, line_height: 31.5, margin_top: 150 }),
-        ask,
-      ),
+      answersPreview(made({ page_width: 1400, page_height: 2000, margin_top: 150 }), ask),
     ).toBe(true);
   });
 
   it('still tells a margin that differs from the one asked for', () => {
-    expect(
-      answersPreview(
-        made({ page_width: 1400, page_height: 2000, line_height: 31.5, margin_top: 90 }),
-        ask,
-      ),
-    ).toBe(false);
+    expect(answersPreview(made({ page_width: 1400, page_height: 2000, margin_top: 90 }), ask)).toBe(
+      false,
+    );
   });
 
   it('does not take a size from the book for a step that leaves nothing to the book', () => {

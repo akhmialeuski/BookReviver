@@ -9,6 +9,11 @@ nothing written. What is measured and how is the plugin's own: ``BookMeasure`` f
 for the steps of the stage together, since a plugin may give the recipes of a stage one value they share, and writes
 the answers.
 
+The plugins are asked in the order the recipes run their steps, and each is given what the measures of the ones before
+it change on each page, as a run would hand it on. Margins is given the factor Text size brings each page to by the
+type the measure writes, so one measure writes a type and a sheet that belong together, even when the targets of the
+type changed since the pages were run.
+
 Changing the parameters of a recipe leaves the pages it processed stale by the rules every change of a recipe follows,
 and runs nothing.
 """
@@ -20,6 +25,7 @@ from attrs import evolve, frozen
 from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.recipes import OrderMode, RecipeDraft
+from bookreviver.services.book_steps import BookSteps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -27,6 +33,7 @@ if TYPE_CHECKING:
     from bookreviver.core.book import Book
     from bookreviver.core.plugins import BookStep
     from bookreviver.domain.books import BookRecord
+    from bookreviver.domain.ids import PageId, RecipeId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import Recipe, Step
     from bookreviver.domain.stages import Stage
@@ -105,35 +112,48 @@ class BookMeasure:
             stored = {recipe.id: recipe.updated_at for recipe in repos.recipes.list_all()}
             if any(stored.get(holder.recipe.id) != holder.recipe.updated_at for holder in holders):
                 raise ConflictError(MEASURE_OUTDATED)
+            # A recipe with several steps that read the book is written once, with every one of them measured
+            recipes = {holder.recipe.id: holder.recipe for holder in holders}
+            steps = {recipe_id: list(recipe.steps) for recipe_id, recipe in recipes.items()}
             for holder, fields in zip(holders, measured, strict=True):
-                written = evolve(holder.step, params={**holder.step.params, **fields})
-                if written.params != holder.step.params:
-                    self._write(repos, holder, written)
+                steps[holder.recipe.id][holder.position] = evolve(holder.step, params={**holder.step.params, **fields})
+            for recipe_id, recipe in recipes.items():
+                if tuple(steps[recipe_id]) != tuple(recipe.steps):
+                    self._write(repos, recipe, steps[recipe_id])
 
         await book.change(work)
 
     @staticmethod
     def _measured(content: BookContent, holders: Sequence[_Holder]) -> list[MetadataMap]:
-        """Ask each plugin what a measure writes into its steps, the steps of one stage together.
+        """Ask each plugin what a measure writes into its steps, the steps of one stage together, in settling order.
 
         :param content: The book as the transaction of the caller sees it.
         :type content: BookContent
-        :param holders: The steps a measure writes into.
+        :param holders: The steps a measure writes into, of one stage, in the order of the steps of each recipe.
         :type holders: Sequence[_Holder]
         :returns: The fields to write over the parameters of each step, in the order of the holders.
         :rtype: list[MetadataMap]
-        :raises ConflictError: If a step has no result on any page yet.
+        :raises ConflictError: If a step has no result on any page yet, or two recipes put two of the steps in opposite
+                               orders.
         """
-        fields: dict[int, MetadataMap] = {}
-        groups: dict[tuple[str, str], list[int]] = {}
+        groups: dict[str, list[int]] = {}
+        sequences: dict[RecipeId, list[str]] = {}
         for index, holder in enumerate(holders):
-            groups.setdefault((holder.recipe.stage, holder.step.processor_key), []).append(index)
-        for indexes in groups.values():
+            groups.setdefault(holder.step.processor_key, []).append(index)
+            sequences.setdefault(holder.recipe.id, []).append(holder.step.processor_key)
+
+        fields: dict[int, MetadataMap] = {}
+        given: dict[PageId, MetadataMap] = {}
+        for key in BookSteps.settling_order(sequences.values()):
+            indexes = groups[key]
             first = holders[indexes[0]]
-            answers = first.book_step.measured(
-                content, first.recipe.stage, [holders[index].step.params for index in indexes]
+            answer = first.book_step.measured(
+                content, first.recipe.stage, [holders[index].step.params for index in indexes], dict(given)
             )
-            fields.update(zip(indexes, answers, strict=True))
+            fields.update(zip(indexes, answer.steps, strict=True))
+            for page_id, data in answer.pages.items():
+                given[page_id] = {**given.get(page_id, {}), **data}
+
         return [fields[index] for index in range(len(holders))]
 
     async def _holders(self, book: Book, stage: Stage) -> list[_Holder]:
@@ -145,7 +165,7 @@ class BookMeasure:
         :type book: Book
         :param stage: The stage whose recipes are read.
         :type stage: Stage
-        :returns: The steps a measure writes into, the first of each recipe.
+        :returns: The steps a measure writes into, the first of each processor in each recipe.
         :rtype: list[_Holder]
         :raises NotFoundError: If the stage has no recipe.
         """
@@ -153,23 +173,22 @@ class BookMeasure:
             return []
         holders: list[_Holder] = []
         for recipe in await self._recipes.recipes(book, stage):
-            if (found := self._recipes.book_step_of(recipe)) is not None:
-                position, book_step = found
-                holders.append(_Holder(recipe=recipe, position=position, book_step=book_step))
+            holders.extend(
+                _Holder(recipe=recipe, position=position, book_step=book_step)
+                for position, book_step in self._recipes.book_steps_of(recipe)
+            )
         return holders
 
-    def _write(self, repos: BookRepositories, holder: _Holder, step: Step) -> None:
-        """Store the recipe with the measured step, which leaves the pages it processed stale, for the caller.
+    def _write(self, repos: BookRepositories, recipe: Recipe, steps: Sequence[Step]) -> None:
+        """Store the recipe with the measured steps, which leaves the pages it processed stale, for the caller.
 
         :param repos: Repositories of the transaction the caller runs in.
         :type repos: BookRepositories
-        :param holder: The recipe and the place of the step in it.
-        :type holder: _Holder
-        :param step: The step with the measured parameters.
-        :type step: Step
+        :param recipe: The recipe as it was read.
+        :type recipe: Recipe
+        :param steps: The steps of the recipe, with the measured parameters.
+        :type steps: Sequence[Step]
         :raises InvalidParametersError: If what was measured does not fit the bounds of the step.
         """
-        recipe, position = holder.recipe, holder.position
-        steps = (*recipe.steps[:position], step, *recipe.steps[position + 1 :])
         # The steps keep the order they were saved in, whatever mode that was
-        self._recipes.rewrite(repos, recipe, RecipeDraft(steps=steps, order=OrderMode.FREE))
+        self._recipes.rewrite(repos, recipe, RecipeDraft(steps=tuple(steps), order=OrderMode.FREE))

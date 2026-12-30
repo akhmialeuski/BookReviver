@@ -1,4 +1,8 @@
-"""Tests for the geometry.normalize processor, on blocks of text and on sheets with a block, drawn at different scales."""
+"""Tests for the geometry.normalize processor, on blocks of text and on sheets with a block, drawn at different scales.
+
+A test that asks for the type of the page to be brought to a size runs ``geometry.text_size`` before the step, as a
+recipe does, and the step places the block at the factor Text size chose.
+"""
 
 from typing import TYPE_CHECKING, ClassVar, Unpack
 
@@ -15,8 +19,11 @@ from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
+from bookreviver.domain.text_scale import TypeMethod, TypeParam
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.deskew import Deskew
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize
+from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.plugins.kit.cv_image import line_pitch
 from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
@@ -34,6 +41,10 @@ if TYPE_CHECKING:
 KEY_PATTERN: str = r'geometry\.normalize'
 BLOCK_NAME: str = 'block.png'
 SCALES: tuple[float, ...] = (0.8, 1.0, 1.2)
+# A block printed larger than the target, which Text size scales down
+SCALED_TYPE: float = 1.2
+# The page the first Margins step placed, kept apart from the file the second one writes
+PLACED_NAME: str = 'placed.png'
 # The resolution of the input of the tests, which makes ten pixels of a millimetre, so a margin in millimetres is that
 # many tens of pixels
 TEST_DPI: float = 254.0
@@ -74,7 +85,9 @@ BLOCK_AT_PX: tuple[int, int] = (300, 400)
 # How far the box a search finds may be from the ink of the block, which it keeps a few pixels of room round
 SEARCH_TOLERANCE_PX: float = 10.0
 HALF_SCALE: float = 0.5
-LINE_HEIGHT: str = NormalizeParam.LINE_HEIGHT
+LINE_HEIGHT: str = TypeParam.LINE_HEIGHT
+# The names of the parameters of Text size, which a test gives beside those of the step
+TYPE_NAMES: frozenset[str] = frozenset(TypeParam)
 TARGET_LINE_PX: float = float(LINE_PITCH_PX)
 # The largest change of size the tests allow a page, in percent of the target line height
 LIMIT_PERCENT: float = 25.0
@@ -87,8 +100,8 @@ SHEET: tuple[int, int] = (600, 800)
 FORMAT: dict[str, object] = {
     NormalizeParam.PAGE_WIDTH: SHEET[0],
     NormalizeParam.PAGE_HEIGHT: SHEET[1],
-    NormalizeParam.BOOK_DPI: BOOK_DPI,
-    NormalizeParam.LETTER_HEIGHT: BODY_PX,
+    TypeParam.BOOK_DPI: BOOK_DPI,
+    TypeParam.LETTER_HEIGHT: BODY_PX,
     NormalizeParam.MARGIN_TOP: 12.7,
     NormalizeParam.MARGIN_BOTTOM: 12.7,
     NormalizeParam.MARGIN_INNER: 12.7,
@@ -107,7 +120,7 @@ ENDING_HEIGHT_PX: int = 412
 TALL_HEIGHT_PX: int = 917
 TALL_COUNT: int = 3
 CLEAN_BOOK: tuple[BlockMeasure, ...] = tuple(
-    BlockMeasure(width=CLEAN_BODY.width, height=height, line_height=TARGET_LINE_PX, dpi=CLEAN_SCAN_DPI)
+    BlockMeasure(width=CLEAN_BODY.width, height=height, text=True, dpi=CLEAN_SCAN_DPI)
     for height in (*[CLEAN_BODY.height] * ORDINARY_COUNT, ENDING_HEIGHT_PX, *[TALL_HEIGHT_PX] * TALL_COUNT)
 )
 REPRESENTATIVE: dict[str, object] = {NormalizeParam.REPRESENTATIVE_BLOCK: True}
@@ -186,6 +199,43 @@ def sheet_with(block: Image.Image) -> Image.Image:
     return sheet
 
 
+def typed(
+    image: Path, workdir: Path, params: MetadataMap, **extras: Unpack[StepExtras]
+) -> tuple[MetadataMap, MetadataMap]:
+    """Run Text size before the step when the parameters ask for the type of the page, as a recipe of both does.
+
+    Text size measures the type by the ink of the block, so no model is needed.
+
+    :param image: Image both steps read.
+    :type image: Path
+    :param workdir: Directory the steps write into.
+    :type workdir: Path
+    :param params: Parameters of both steps, those of Text size among them.
+    :type params: MetadataMap
+    :param extras: The facts of the input, its scale and its side, which Text size reads too.
+    :type extras: Unpack[StepExtras]
+    :returns: The parameters of the step and the data of its input, which Text size made when it ran.
+    :rtype: tuple[MetadataMap, MetadataMap]
+    """
+    facts = extras.get('facts', {})
+    type_params = {name: value for name, value in params.items() if name in TYPE_NAMES}
+    margins = {name: value for name, value in params.items() if name not in TYPE_NAMES}
+
+    if not type_params:
+        return margins, facts
+
+    measured = run_on(
+        TextSize(),
+        image,
+        workdir,
+        {TypeParam.METHOD: TypeMethod.LINES, **type_params},
+        facts=facts,
+        scale=extras.get('scale', 1.0),
+    )
+
+    return margins, measured.data
+
+
 def normalized(
     processor: Processor,
     block: Image.Image,
@@ -211,7 +261,9 @@ def normalized(
     :rtype: StepOutput
     """
     extras['facts'] = {**SCAN, **crop_facts(block, extras.get('scale', 1.0)), **extras.get('facts', {})}
-    return run_on(processor, save(block, workdir / BLOCK_NAME), workdir, params={**PAGE, **(params or {})}, **extras)
+    image = save(block, workdir / BLOCK_NAME)
+    margins, extras['facts'] = typed(image, workdir, {**PAGE, **(params or {})}, **extras)
+    return run_on(processor, image, workdir, params=margins, **extras)
 
 
 def stems(height: int, spacing: int, lines: int) -> Image.Image:
@@ -250,14 +302,10 @@ def place(processor: Processor, path: Path, block: Image.Image, dpi: int, params
     :rtype: StepOutput
     """
     frame = Rect(left=0, top=0, width=block.width, height=block.height)
-    return run_on(
-        processor=processor,
-        image=save(image=block, path=path / 'input.png'),
-        workdir=path,
-        params=params,
-        facts={VersionData.DPI: dpi, VersionData.CONTENT_FRAME: frame.to_data()},
-        side=PageSide.RIGHT,
-    )
+    image = save(image=block, path=path / 'input.png')
+    facts: MetadataMap = {VersionData.DPI: dpi, VersionData.CONTENT_FRAME: frame.to_data()}
+    margins, measured = typed(image, path, params, facts=facts)
+    return run_on(processor=processor, image=image, workdir=path, params=margins, facts=measured, side=PageSide.RIGHT)
 
 
 class TestNormalize:
@@ -302,38 +350,6 @@ class TestNormalize:
         expect(output.review is None)
         expect(output.transform.kind is TransformKind.PLACE)
         assert_expectations()
-
-    @pytest.mark.parametrize('recorded', [False, True])
-    def test_rejected_reference_excludes_footnote_pitch(
-        self, fx_normalize: Processor, tmp_path: Path, *, recorded: bool
-    ) -> None:
-        """Preserve physical DPI scaling after Text size rejects the available type.
-
-        :param fx_normalize: Processor under test.
-        :type fx_normalize: Processor
-        :param tmp_path: Isolated image directory.
-        :type tmp_path: Path
-        :param recorded: Whether the crop supplied a pitch.
-        :type recorded: bool
-        """
-        reduction = min(SCALES)
-        block = text_block(reduction)
-        facts: dict[str, float] = {VersionData.REFERENCE_HEIGHT: 0.0}
-
-        if recorded:
-            facts[VersionData.LINE_HEIGHT_PX] = TARGET_LINE_PX * reduction
-
-        output = normalized(
-            fx_normalize,
-            block,
-            tmp_path,
-            params={LINE_HEIGHT: TARGET_LINE_PX / reduction, NormalizeParam.BOOK_DPI: TEST_DPI / reduction},
-            facts=facts,
-        )
-
-        assert output.review is ReviewReason.LOW_CONFIDENCE
-        assert output.data[VersionData.BLOCK_SCALE] == pytest.approx(1 / reduction)
-        assert VersionData.LINE_HEIGHT_PX not in output.data
 
     def test_the_line_height_the_crop_recorded_is_used_without_measuring_again(
         self, fx_normalize: Processor, tmp_path: Path
@@ -415,7 +431,7 @@ class TestNormalize:
             fx_normalize,
             block,
             tmp_path,
-            params={LINE_HEIGHT: TARGET_LINE_PX, NormalizeParam.MAX_SCALE_CHANGE: LIMIT_PERCENT},
+            params={LINE_HEIGHT: TARGET_LINE_PX, TypeParam.MAX_SCALE_CHANGE: LIMIT_PERCENT},
             facts={VersionData.LINE_HEIGHT_PX: TARGET_LINE_PX * ratio},
         )
         frame = Rect.from_data(output.data[VersionData.FRAME])
@@ -700,7 +716,6 @@ class TestNormalize:
             {NormalizeParam.PAGE_WIDTH: 10},
             {NormalizeParam.MARGIN_TOP: -1},
             {NormalizeParam.MARGIN_TOP: 51},
-            {'max_scale_change': 150},
             {ALIGN_Y: 'middle'},
             {MARGINS_BY: 'both'},
             {'margin': 5},
@@ -709,7 +724,6 @@ class TestNormalize:
             'page-too-small',
             'negative-margin',
             'margin-beyond-the-bound',
-            'change-over-a-hundred-percent',
             'unknown-vertical-alignment',
             'unknown-margins',
             'unknown-parameter',
@@ -728,6 +742,18 @@ class TestNormalize:
         with pytest.raises(InvalidParametersError, match=KEY_PATTERN):
             fx_normalize.validate_params({**PAGE, **raw})
 
+    @pytest.mark.parametrize('name', [TypeParam.LINE_HEIGHT, TypeParam.KEEP_TYPE, TypeParam.BOOK_DPI])
+    def test_a_parameter_of_the_type_is_refused(self, fx_normalize: Processor, name: TypeParam) -> None:
+        """Verify the type belongs to Text size, which takes it from the books and the files of an earlier release.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param name: The parameter of the type.
+        :type name: TypeParam
+        """
+        with pytest.raises(InvalidParametersError, match=name):
+            fx_normalize.validate_params({**PAGE, name: True})
+
     def test_a_missing_image_is_refused(self, fx_normalize: Processor, tmp_path: Path) -> None:
         """Verify a step with no image says so.
 
@@ -738,6 +764,52 @@ class TestNormalize:
         """
         with pytest.raises(ConflictError, match=KEY_PATTERN):
             fx_normalize.run(StepInput(image=None, params=fx_normalize.validate_params({}), workdir=tmp_path))
+
+
+class TestNormalizeInAChainOfSteps:
+    """Tests for the factor of the type Margins takes from the steps before it in a recipe."""
+
+    def test_a_step_between_text_size_and_margins_keeps_the_factor_of_the_type(
+        self, fx_normalize: Processor, tmp_path: Path
+    ) -> None:
+        """Verify Margins scales the page by the factor Text size chose when Deskew stands between them.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        block = text_block(SCALED_TYPE)
+        image = save(block, tmp_path / BLOCK_NAME)
+        facts = {**SCAN, **crop_facts(block)}
+        margins, measured = typed(image, tmp_path, {**PAGE, LINE_HEIGHT: TARGET_LINE_PX}, facts=facts)
+
+        deskewed = run_on(Deskew(), image, tmp_path, facts=measured)
+        assert deskewed.image is not None
+        output = run_on(fx_normalize, deskewed.image, tmp_path, params=margins, facts=deskewed.data)
+
+        expect(output.data[VersionData.BLOCK_SCALE] == pytest.approx(measured[VersionData.TYPE_SCALE]))
+        expect(output.data[VersionData.DPI] == measured[VersionData.TYPE_DPI])
+        assert_expectations()
+
+    def test_a_second_margins_step_does_not_scale_the_page_again(self, fx_normalize: Processor, tmp_path: Path) -> None:
+        """Verify a second Margins step of a recipe places the placed page at its size and keeps its resolution.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        first = normalized(fx_normalize, text_block(SCALED_TYPE), tmp_path, params={LINE_HEIGHT: TARGET_LINE_PX})
+        assert first.image is not None
+        margins = {name: value for name, value in PAGE.items() if name not in TYPE_NAMES}
+
+        placed = first.image.rename(tmp_path / PLACED_NAME)
+        second = run_on(fx_normalize, placed, tmp_path, params=margins, facts=first.data)
+
+        expect(second.data[VersionData.TYPE_SCALE] == pytest.approx(1.0))
+        expect(second.data[VersionData.DPI] == first.data[VersionData.DPI])
+        assert_expectations()
 
 
 class TestNormalizeMillimetres:
@@ -902,8 +974,8 @@ class TestNormalizeContentBox:
     ) -> None:
         """Verify the step finds the block on a sheet when no Select content cut it, and puts that block on the page.
 
-        The sheet is much larger than the block, and the block is at the target line height, so it is placed as it is
-        at the top margin and its width is the width it has on the sheet.
+        The sheet is much larger than the block, and no Text size scales it, so it is placed as it is at the top margin
+        and its width is the width it has on the sheet.
 
         :param fx_normalize: The processor under test.
         :type fx_normalize: Processor
@@ -912,13 +984,15 @@ class TestNormalizeContentBox:
         """
         block = text_block()
         sheet = sheet_with(block)
+
         output = run_on(
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX, ALIGN_Y: VerticalAlign.TOP},
+            params={**PAGE, ALIGN_Y: VerticalAlign.TOP},
             facts=SCAN,
         )
+
         assert output.image is not None
         left, top, right, bottom = ink_box(output.image)
         found = Rect.from_data(output.data[VersionData.CONTENT_BOX])
@@ -932,6 +1006,7 @@ class TestNormalizeContentBox:
         expect(output.data[VersionData.BLOCK_SCALE] == pytest.approx(1.0, rel=LINE_TOLERANCE))
         expect(output.review is None)
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == SHEET_SIZE_PX[0])
+
         assert_expectations()
 
     def test_a_sheet_with_no_ink_fits_the_frame_and_is_marked(self, fx_normalize: Processor, tmp_path: Path) -> None:
@@ -948,7 +1023,7 @@ class TestNormalizeContentBox:
             fx_normalize,
             save(blank, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=SCAN,
         )
 
@@ -959,6 +1034,7 @@ class TestNormalizeContentBox:
         expect(placed.width / placed.height == pytest.approx(SHEET_SIZE_PX[0] / SHEET_SIZE_PX[1]))
         expect(VersionData.CONTENT_BOX not in output.data)
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(0.0))
+
         assert_expectations()
 
     def test_the_box_of_the_user_replaces_the_one_that_is_found_and_the_rest_of_the_sheet_is_dropped(
@@ -976,20 +1052,23 @@ class TestNormalizeContentBox:
         block = text_block()
         sheet = sheet_with(block)
         edit = ContentBox(left=BLOCK_AT_PX[0], top=BLOCK_AT_PX[1], width=block.width // 2, height=block.height)
+
         output = run_on(
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=SCAN,
             edit=edit,
         )
+
         assert output.image is not None
         left, _top, right, _bottom = ink_box(output.image)
         expect(Rect.from_data(output.data[VersionData.CONTENT_BOX]) == Rect(**edit.to_data()))
         expect(right - left <= edit.width + EDGE_TOLERANCE_PX)
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(1.0))
         expect(output.review is None)
+
         assert_expectations()
 
     def test_a_frame_of_the_old_kind_is_not_a_box_of_the_content(self, fx_normalize: Processor, tmp_path: Path) -> None:
@@ -1001,15 +1080,17 @@ class TestNormalizeContentBox:
         :type tmp_path: Path
         """
         block = text_block()
+
         output = run_on(
             fx_normalize,
             save(sheet_with(block), tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=SCAN,
             edit=Rect(left=0, top=0, width=50, height=50),
         )
         expect(abs(Rect.from_data(output.data[VersionData.CONTENT_BOX]).width - block.width) <= SEARCH_TOLERANCE_PX)
+
         assert_expectations()
 
     def test_the_box_grown_by_the_margins_is_recorded_in_the_pixels_of_the_input(
@@ -1043,6 +1124,7 @@ class TestNormalizeContentBox:
         expect(grown.top == pytest.approx(-MARGIN_TOP_PX / factor, abs=1))
         expect(grown.width == pytest.approx(block.width + (MARGIN_INNER_PX + MARGIN_OUTER_PX) / factor, abs=1))
         expect(grown.height == pytest.approx(block.height + (MARGIN_TOP_PX + MARGIN_BOTTOM_PX) / factor, abs=1))
+
         assert_expectations()
 
 
@@ -1073,19 +1155,22 @@ class TestNormalizeUncutInput:
             VersionData.CONTENT_FRAME: frame.to_data(),
             VersionData.CONFIDENCE: 0.9,
         }
+
         output = run_on(
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=facts,
         )
+
         assert output.image is not None
         left, _top, right, _bottom = ink_box(output.image)
         expect(Rect.from_data(output.data[VersionData.CONTENT_BOX]) == frame)
         expect(right - left <= frame.width + EDGE_TOLERANCE_PX)
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(0.9))
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == sheet.width)
+
         assert_expectations()
 
     def test_a_preview_of_the_whole_page_takes_the_frame_in_the_pixels_of_the_preview(
@@ -1108,17 +1193,20 @@ class TestNormalizeUncutInput:
             VersionData.HEIGHT_PX: half.height,
             VersionData.CONTENT_FRAME: frame.to_data(),
         }
+
         output = run_on(
             fx_normalize,
             save(half, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={**PAGE, LINE_HEIGHT: TARGET_LINE_PX},
+            params=PAGE,
             facts=facts,
             scale=HALF_SCALE,
         )
+
         found = Rect.from_data(output.data[VersionData.CONTENT_BOX])
         expect(found.left == pytest.approx(frame.left, abs=1))
         expect(found.width == pytest.approx(frame.width, abs=1))
+
         assert_expectations()
 
     @pytest.mark.parametrize('anchor', [VerticalAlign.TOP, VerticalAlign.CENTER, VerticalAlign.BOTTOM])
@@ -1186,12 +1274,7 @@ class TestNormalizeUncutInput:
             fx_normalize,
             save(sheet, tmp_path / BLOCK_NAME),
             tmp_path,
-            params={
-                **PAGE,
-                NormalizeParam.BOOK_DPI: TEST_DPI,
-                LINE_HEIGHT: TARGET_LINE_PX,
-                ALIGN_X: HorizontalAlign.OUTER,
-            },
+            params={**PAGE, ALIGN_X: HorizontalAlign.OUTER},
             facts=facts,
             side=PageSide.RIGHT,
         )
@@ -1314,36 +1397,17 @@ class TestBookFormat:
             params=FORMAT,
         )
 
-        blank = run_on(
-            processor=fx_normalize,
-            image=save(image=Image.new('L', SHEET, PAPER), path=tmp_path / 'blank.png'),
-            workdir=tmp_path,
-            params=FORMAT,
-        )
+        image = save(image=Image.new('L', SHEET, PAPER), path=tmp_path / 'blank.png')
+        margins, facts = typed(image, tmp_path, FORMAT)
+        blank = run_on(processor=fx_normalize, image=image, workdir=tmp_path, params=margins, facts=facts)
 
         assert short.data[VersionData.CONTENT_FRAME] == blank.data[VersionData.CONTENT_FRAME] == WORK_AREA.to_data()
         assert Rect.from_data(short.data[VersionData.FRAME]).height == BODY_PX
 
         assert blank.image is not None
-        with Image.open(blank.image) as image:
-            assert image.size == SHEET
-            assert image.getextrema() == (PAPER, PAPER)
-
-    def test_many_tiny_specks_do_not_outvote_the_ink_of_one_line(self, fx_normalize: Processor, tmp_path: Path) -> None:
-        """Mix dust with one line and verify the measured ink height.
-
-        :param fx_normalize: Processor under test.
-        :type fx_normalize: Processor
-        :param tmp_path: Work directory.
-        :type tmp_path: Path
-        """
-        line = stems(height=BODY_PX, spacing=BODY_PX, lines=1)
-        page = Image.new('L', (line.width, line.height * 2), PAPER)
-        page.paste(line)
-        for x in range(0, line.width, 3):
-            page.putpixel((x, page.height - 1), INK)
-        output = place(processor=fx_normalize, path=tmp_path, block=page, dpi=BOOK_DPI, params=FORMAT)
-        assert output.data[VersionData.GLYPH_HEIGHT] == BODY_PX
+        with Image.open(blank.image) as raster:
+            assert raster.size == SHEET
+            assert raster.getextrema() == (PAPER, PAPER)
 
     def test_special_chapter_only_converts_dpi(self, fx_normalize: Processor, tmp_path: Path) -> None:
         """Keep small type while converting 600 dpi to 300 dpi.
@@ -1359,7 +1423,7 @@ class TestBookFormat:
             path=tmp_path,
             block=block,
             dpi=600,
-            params={**FORMAT, NormalizeParam.KEEP_TYPE: True},
+            params={**FORMAT, TypeParam.KEEP_TYPE: True},
         )
         assert result.data[VersionData.BLOCK_SCALE] == pytest.approx(0.5)
         assert result.data[VersionData.CONTENT_FRAME] == WORK_AREA.to_data()
@@ -1404,7 +1468,7 @@ class TestBookFormat:
         :type tmp_path: Path
         """
         block = stems(height=BODY_PX, spacing=40, lines=20)
-        params = {name: value for name, value in FORMAT.items() if name != NormalizeParam.BOOK_DPI}
+        params = {name: value for name, value in FORMAT.items() if name != TypeParam.BOOK_DPI}
 
         result = place(processor=fx_normalize, path=tmp_path, block=block, dpi=BOOK_DPI, params=params)
 
@@ -1414,36 +1478,6 @@ class TestBookFormat:
         dpi = result.data[VersionData.DPI]
         assert isinstance(dpi, float)
         assert WORK_AREA.left / dpi * MM_PER_INCH == pytest.approx(FORMAT[NormalizeParam.MARGIN_INNER])
-
-    def test_rejected_scan_tags_cannot_change_the_margin_scale(self, fx_normalize: Processor, tmp_path: Path) -> None:
-        """Share the physical frame when none of the original DPI tags are reliable.
-
-        :param fx_normalize: The processor under test.
-        :type fx_normalize: Processor
-        :param tmp_path: Test files.
-        :type tmp_path: Path
-        """
-        frames = []
-
-        for tag in (0, 72, 600):
-            placed = run_on(
-                fx_normalize,
-                SCANS_DIR / 'book_clean_page.jpg',
-                tmp_path,
-                {NormalizeParam.PAGE_WIDTH: 900, NormalizeParam.PAGE_HEIGHT: 1200, NormalizeParam.LETTER_HEIGHT: 9},
-                facts={
-                    VersionData.REFERENCE_HEIGHT: 9,
-                    VersionData.MATCH_TYPE: True,
-                    VersionData.DPI: tag,
-                    VersionData.CONTENT_FRAME: Rect(left=61, top=81, width=518, height=728).to_data(),
-                },
-            )
-
-            frames.append(placed.data[VersionData.CONTENT_FRAME])
-            assert not placed.data.get(VersionData.DPI)
-            assert placed.data[VersionData.SCAN_DPI] == tag
-
-        assert frames[0] == frames[1] == frames[2]
 
 
 class TestNormalizeMirroredSides:
@@ -1463,13 +1497,13 @@ class TestNormalizeMirroredSides:
         :type alignment: HorizontalAlign
         """
         params: dict[str, object] = {
-            NormalizeParam.BOOK_DPI: SPREAD_DPI,
+            TypeParam.BOOK_DPI: SPREAD_DPI,
             NormalizeParam.PAGE_WIDTH: SPREAD_SHEET[0],
             NormalizeParam.PAGE_HEIGHT: SPREAD_SHEET[1],
             NormalizeParam.MARGIN_INNER: EDGE_MM,
             NormalizeParam.MARGIN_OUTER: EDGE_MM,
             NormalizeParam.MARGIN_BOTTOM: EDGE_MM,
-            NormalizeParam.KEEP_TYPE: True,
+            TypeParam.KEEP_TYPE: True,
             ALIGN_X: alignment,
             ALIGN_Y: VerticalAlign.BOTTOM,
         }
@@ -1477,9 +1511,11 @@ class TestNormalizeMirroredSides:
 
         edge = round(MarginScale.from_dpi(SPREAD_DPI).pixels(EDGE_MM))
 
+        margins, measured = typed(CLEAN_SCAN, tmp_path, params, facts=facts)
+
         frames = {}
         for side in (PageSide.LEFT, PageSide.RIGHT):
-            output = run_on(fx_normalize, CLEAN_SCAN, tmp_path, params, facts=facts, side=side)
+            output = run_on(fx_normalize, CLEAN_SCAN, tmp_path, margins, facts=measured, side=side)
             frames[side] = Rect.from_data(output.data[VersionData.SCAN_FRAME])
 
         left, right = frames[PageSide.LEFT], frames[PageSide.RIGHT]

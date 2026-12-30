@@ -16,17 +16,17 @@ from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
 from tests.harness.builders.domain import SPLIT_NONE
 from tests.harness.builders.processing import ProcessingKit, found_stage
 from tests.harness.builders.spreads import run_stage
-from tests.harness.concurrency.meanwhile import change_while_writing
 from tests.harness.fakes.processors import FakeProcessor
 
 if TYPE_CHECKING:
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
-    from bookreviver.domain.ids import BookId
+    from bookreviver.domain.ids import BookId, PageId
     from bookreviver.domain.pages import Page
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.processing import StepInput
     from tests.harness.adapters.database import LocatedBookDatabases
+    from tests.harness.adapters.imaging import WriterSpies
     from tests.harness.builders.domain import BookOpener
 
 pytestmark = pytest.mark.anyio
@@ -145,7 +145,7 @@ class TestPageSide:
         assert_expectations()
 
     async def test_a_page_moved_to_the_other_side_while_its_step_runs_is_skipped(
-        self, fx_sided_kit: ProcessingKit, monkeypatch: pytest.MonkeyPatch
+        self, fx_sided_kit: ProcessingKit, fx_writers: WriterSpies
     ) -> None:
         """Verify a run whose page changes sides while the step computes makes nothing current.
 
@@ -154,19 +154,23 @@ class TestPageSide:
 
         :param fx_sided_kit: The processing kit with the step that reads the side.
         :type fx_sided_kit: ProcessingKit
-        :param monkeypatch: Fixture that restores the writer of renditions.
-        :type monkeypatch: pytest.MonkeyPatch
+        :param fx_writers: Lets a change land while the kit's writer writes the files of the first version.
+        :type fx_writers: WriterSpies
         """
         actor, book_id = await fx_sided_kit.seed_book()
         page, _ = await fx_sided_kit.seed_scan_page(book_id, order_key='b0')
         await fx_sided_kit.seed_base_version(book_id, page)
 
-        async def put_a_page_before() -> None:
-            """Put a page before the page, which moves it to the left side."""
+        async def put_a_page_before(_page_id: PageId) -> None:
+            """Put a page before the page, which moves it to the left side.
+
+            :param _page_id: Page whose version is written, which is the page of the run.
+            :type _page_id: PageId
+            """
             newcomer, _ = await fx_sided_kit.seed_scan_page(book_id, order_key='a0')
             await fx_sided_kit.seed_base_version(book_id, newcomer)
 
-        change_while_writing(fx_sided_kit, monkeypatch, put_a_page_before)
+        fx_writers.acting_on_first(put_a_page_before, writer=fx_sided_kit.writer)
         await run_stage(fx_sided_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=(page.id,)))
 
         assert await found_stage(book_id, page, Stage.GEOMETRY, databases=fx_sided_kit.databases) is None
