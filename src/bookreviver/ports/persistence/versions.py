@@ -107,11 +107,12 @@ class PageVersionRepository(Repository[PageVersion, PageVersionId]):
         """Return the versions a collection may delete: not base, and read by no version that stays.
 
         A version stays when a stage record names it as its head, when it is a base version, which has no input, when
-        it is a preview too young to go, when the user marked it Good or wrote a comment on it, and when a version that
-        stays reads it, directly or through the chain of inputs. Deleting an input would leave the version that reads
-        it with no input, which the database allows and which would make it look like a base version for ever. A full
-        run goes as soon as it is none of these, with no age to wait for, and a preview once it was created before
-        ``previews_older_than``, since the editor that asked for it is still showing it.
+        it is a preview too young to go, when the user marked it Good or wrote a comment on it, when a leaf that waits
+        for its job takes the paper of it, and when a version that stays reads it, directly or through the chain of
+        inputs. Deleting an input would leave the version that reads it with no input, which the database allows and
+        which would make it look like a base version for ever. A full run goes as soon as it is none of these, with no
+        age to wait for, and a preview once it was created before ``previews_older_than``, since the editor that asked
+        for it is still showing it.
 
         :param previews_older_than: Previews created before this moment may go.
         :type previews_older_than: datetime

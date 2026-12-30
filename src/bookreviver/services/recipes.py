@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepKey
     from bookreviver.domain.pages import Page
+    from bookreviver.domain.processors import MissingStep
     from bookreviver.domain.recipes import ProfileFileVersion
     from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories, RecipeRepository
@@ -433,6 +434,18 @@ class RecipeBook:
             steps = self._processors.get(spec.key).steps_of_file(steps, version)
 
         return list(steps)
+
+    def missing(self, stage: Stage, steps: Sequence[Step]) -> tuple[MissingStep, ...]:
+        """Find the processors every recipe of a stage keeps a step of, which the steps go without.
+
+        :param stage: Stage the recipe processes.
+        :type stage: Stage
+        :param steps: The steps of a recipe, whether they are on or off. A step that is off does not count.
+        :type steps: Sequence[Step]
+        :returns: One entry for each such processor with no step switched on.
+        :rtype: tuple[MissingStep, ...]
+        """
+        return self._order.missing(stage, steps)
 
     def installed(self, steps: Sequence[Step]) -> tuple[tuple[Step, ...], tuple[str, ...]]:
         """Split steps into those whose processor the catalogue offers and the keys of the processors it does not.

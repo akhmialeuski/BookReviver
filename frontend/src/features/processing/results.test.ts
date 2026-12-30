@@ -130,6 +130,11 @@ describe('readResult', () => {
     );
   });
 
+  it('leaves the anchors out when one is missing or is not a place the step lays a box at', () => {
+    expect(readResult({ data: { sheet_anchors: ['middle', 'start'] } }).sheetAnchors).toBeNull();
+    expect(readResult({ data: { sheet_anchors: ['center'] } }).sheetAnchors).toBeNull();
+  });
+
   it('reads the curves a dewarping followed, how bent the lines were and how many there were', () => {
     const rows = [
       [
