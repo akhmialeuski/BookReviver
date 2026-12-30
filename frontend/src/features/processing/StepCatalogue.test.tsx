@@ -194,6 +194,35 @@ describe('StepCatalogue', () => {
     expect(onAdded).not.toHaveBeenCalled();
   });
 
+  describe('with a step every recipe keeps', () => {
+    const K_REASON = 'K sets the page of the book, so every Geometry recipe keeps it switched on.';
+    const KEPT = [
+      ...CATALOGUE,
+      processor('geometry.k', { title: 'K', required_in_recipe: K_REASON }),
+    ];
+
+    it('sends nothing for another step while the recipe goes without the kept one, and says what to do', async () => {
+      render({ catalogue: KEPT });
+      await open();
+      await choose('geometry.a');
+
+      expect(sdk.save).not.toHaveBeenCalled();
+      expect(byId('catalogue-refused')?.textContent).toBe(
+        MESSAGES.workspace.steps.catalogue.missing(K_REASON),
+      );
+    });
+
+    it('sends the kept step itself, which the recipe then keeps', async () => {
+      sdk.save.mockResolvedValue({ data: SAVED });
+      render({ catalogue: KEPT });
+      await open();
+      await choose('geometry.k');
+
+      expect(sdk.save).toHaveBeenCalledTimes(1);
+      expect(byId('catalogue-refused')).toBeNull();
+    });
+  });
+
   it('sends the step in the free order, which only warns', async () => {
     const saved = recipe('r1', { steps: [step('geometry.e', { step_id: 'se' })] });
     sdk.save.mockResolvedValue({ data: saved });
