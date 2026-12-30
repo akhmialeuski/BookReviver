@@ -248,7 +248,7 @@ class StageProgress:
 class BookProgress:
     """How far a book has come along the pipeline, one status for each stage.
 
-    :ivar stages: The status of every stage, in the order of the pipeline.
+    :ivar stages: The status of every stage, in the order the book puts its stages in.
     :ivar next_stage: The first available stage that has work to do or is being worked, or None when there is none.
     """
 
@@ -259,7 +259,7 @@ class BookProgress:
     def of(cls, summaries: Sequence[StageSummary], running: Collection[Stage]) -> Self:
         """Sum a book up from the summaries of its stages.
 
-        :param summaries: The summaries of the stages, in the order of the pipeline.
+        :param summaries: The summaries of the stages, in the order the book puts its stages in.
         :type summaries: Sequence[StageSummary]
         :param running: The stages a job of the book is running.
         :type running: Collection[Stage]
