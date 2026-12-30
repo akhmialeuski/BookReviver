@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from bookreviver.core.book import Book
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.changes import PageChanges
-    from bookreviver.domain.ids import PageId, ScanId, SourceId
+    from bookreviver.domain.ids import PageId, ScanId, SourceId, StepId
     from bookreviver.domain.jobs import Job, JobEnd
     from bookreviver.domain.pages import NewPage, PageAnchor, PageOverview
     from bookreviver.domain.slices import SliceRequest
@@ -439,7 +439,7 @@ class PageService:
         if page_ids := await book.read(read_pages):
             await book.change(partial(work, page_ids))
 
-    async def follow_sheet(self, book: Book) -> LeafRedraw:
+    async def follow_sheet(self, book: Book, through_step_id: StepId | None) -> LeafRedraw:
         """Give the leaves of the book whose size is not the sheet a run placed the pages on the leaf of the sheet.
 
         The leaves are given their versions in one change, and the files a failed attempt left of a waiting leaf that
@@ -448,6 +448,8 @@ class PageService:
 
         :param book: The open book.
         :type book: Book
+        :param through_step_id: The last step the run went through, or None for every step of the stage.
+        :type through_step_id: StepId | None
         :returns: What the drawing of the leaves did.
         :rtype: LeafRedraw
         """
@@ -462,7 +464,7 @@ class PageService:
             :returns: What the drawing of the leaves did.
             :rtype: LeafRedraw
             """
-            return self._leaves(self._pages(repos)).follow_sheet(book_record)
+            return self._leaves(self._pages(repos)).follow_sheet(book_record, through_step_id)
 
         redraw = await book.change(work)
         for version in redraw.dropped:
