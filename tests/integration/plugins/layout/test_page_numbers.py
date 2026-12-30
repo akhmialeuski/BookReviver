@@ -316,6 +316,18 @@ class TestPageNumbers:
 
         assert page_number(after).rect.top == pytest.approx(NUMBER_TOP, abs=8)
 
+    def test_a_small_roman_number_whose_l_may_be_an_i_is_named_a_page_number(self, tmp_path: Path) -> None:
+        """Rename the block of xlii, whose l Tesseract may read for an i, as the number of a page of a preface.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        place = place_of('xli', tmp_path)
+
+        after = run_layout(numbered_page('xlii', ornament=False), tmp_path, [place])
+
+        assert page_number(after).rect.top == pytest.approx(NUMBER_TOP, abs=8)
+
     @pytest.mark.parametrize('outer', [False, True], ids=['in-the-middle', 'at-the-outer-edge'])
     def test_a_number_longer_than_its_place_is_cut_out_whole(self, tmp_path: Path, *, outer: bool) -> None:
         """Cut out every digit of a number of three digits from the place of the numbers of two.
