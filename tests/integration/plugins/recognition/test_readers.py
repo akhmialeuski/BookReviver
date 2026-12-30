@@ -21,7 +21,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
-from bookreviver.domain.geometry import LayoutRegion, Rect
+from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ModelProvider, ModelState
 from bookreviver.domain.provider_keys import ProviderKeys
@@ -34,6 +34,7 @@ from bookreviver.plugins.recognition.blocks import ARTWORK_SHARE
 from bookreviver.plugins.recognition.cloud import CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
+from bookreviver.plugins.recognition.trained import files_of
 from bookreviver.ports.processing import LOCAL_MODELS_URL, ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
@@ -396,12 +397,26 @@ class TestTesseractReading:
 
         assert output.review == review
 
-    def test_the_trained_data_of_each_language_is_listed_as_ready(self) -> None:
-        """Verify every language is a model of the step, ready once its files are in the models directory."""
-        models = configured(TesseractReading()).models(frozenset())
+    def test_a_language_is_ready_once_all_its_files_are_there(self, tmp_path: Path) -> None:
+        """Verify every language is a model of the step, ready once its files lie in the models directory, else missing.
 
-        expect([model.name for model in models] == [language.value for language in TextLanguage])
-        expect({model.state for model in models} == {ModelState.READY})
+        The directory is the test's own, so the test does not hang on which files a run downloaded to the shared one.
+
+        :param tmp_path: Temporary directory of the test, the models directory of the step.
+        :type tmp_path: Path
+        """
+        for file in files_of(TextLanguage.PRE_REFORM_RUSSIAN):
+            target = file.target(tmp_path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.touch()
+        reader = TesseractReading()
+        reader.configure(ProcessorSettings(models_dir=tmp_path))
+
+        states = {model.name: model.state for model in reader.models(frozenset())}
+
+        expect(list(states) == [language.value for language in TextLanguage])
+        expect(states.pop(TextLanguage.PRE_REFORM_RUSSIAN) is ModelState.READY)
+        expect(set(states.values()) == {ModelState.MISSING})
         assert_expectations()
 
     def test_a_page_of_large_type_is_read_as_it_is_with_the_resolution_of_its_scan(self, tmp_path: Path) -> None:
@@ -437,6 +452,21 @@ class TestTesseractReading:
         expect(output.data[VersionData.READ_LINES] == 0)
         expect(output.review is None)
         assert_expectations()
+
+    def test_the_picture_zones_of_the_page_go_on_with_its_text(self, tmp_path: Path) -> None:
+        """Verify the zones Layout recorded on the image read are kept, so Typesetting keeps the pictures whole.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        blank = tmp_path / 'blank.png'
+        Image.new('L', (PAGE_WIDTH, PAGE_HEIGHT), color=WHITE).save(blank)
+        corners = ((10, 10), (60, 10), (60, 60), (10, 60))
+        zones = Regions(zones=(Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x, y=y) for x, y in corners)),)).to_data()
+
+        output = run_on(configured(TesseractReading()), blank, tmp_path, facts={VersionData.PICTURE_REGIONS: zones})
+
+        assert output.data[VersionData.PICTURE_REGIONS] == zones
 
     def test_the_language_is_the_model_and_is_checked_when_installed(self) -> None:
         """Verify the language of a step names its model, whose files on disk are checked one by one."""
@@ -537,8 +567,7 @@ class TestCloudReading:
 
         built = {choice: reader._model(choice, keys_of(*ModelProvider)) for choice in CloudModel}
 
-        expect(all(model.model_name == choice.model_name for choice, model in built.items()))
-        expect(all(model.system == choice.provider.value for choice, model in built.items()))
+        expect(all(f'{model.system}:{model.model_name}' == choice.value for choice, model in built.items()))
         assert_expectations()
 
     def test_a_provider_that_refuses_the_request_fails_the_run_with_its_reason(self, tmp_path: Path) -> None:

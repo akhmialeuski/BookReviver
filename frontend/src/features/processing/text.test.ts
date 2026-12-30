@@ -4,6 +4,7 @@ import {
   blocksOf,
   countsOf,
   DOUBT_CLASS,
+  leftOutOf,
   lineAt,
   parsePageText,
   placedWords,
@@ -169,6 +170,13 @@ describe('DOUBT_CLASS', () => {
     expect(DOUBT_CLASS.sure).toBe('');
     expect(DOUBT_CLASS.doubtful).toContain('decoration-status-attention');
     expect(DOUBT_CLASS['likely-wrong']).toContain('decoration-status-failed');
+  });
+});
+
+describe('leftOutOf', () => {
+  it('gives the words the step recorded as left out, and 0 when it recorded none', () => {
+    expect(leftOutOf(version('v', { data: { left_out_words: 24 } }))).toBe(24);
+    expect(leftOutOf(version('v'))).toBe(0);
   });
 });
 

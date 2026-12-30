@@ -25,6 +25,8 @@ LOW_DPI: float = 50.0
 IDENTIFIER: str = 'urn:bookreviver:book'
 # A title with a quote, a backslash and a control character, which a string of djvused writes as escapes
 TITLE: str = 'A "title"\\ with\x01a mark'
+# The longest argument Linux gives a program, which a script of the titles of a book of thousands of pages passes
+LONGEST_ARGUMENT: int = 128 * 1024
 
 
 def _page(directory: Path, dpi: float) -> BoundPage:
@@ -129,3 +131,18 @@ class TestDjvuBinder:
 
         printed = _djvused(target, 'print-meta')
         assert 'title\t"A \\"title\\"\\\\ with\\001a mark"' in printed
+
+    async def test_a_script_longer_than_one_argument_is_run(self, fx_binder: DjvuBinder, tmp_path: Path) -> None:
+        """Keep a title longer than one argument may be, as the script of the titles of a long book is.
+
+        :param fx_binder: The binder.
+        :type fx_binder: DjvuBinder
+        :param tmp_path: Directory of the test.
+        :type tmp_path: Path
+        """
+        target = tmp_path / 'book.djvu'
+        title = 'T' * LONGEST_ARGUMENT
+
+        await fx_binder.bind([_page(tmp_path, float(MIN_DPI))], BookDetails(title=title), IDENTIFIER, target)
+
+        assert f'title\t"{title}"' in _djvused(target, 'print-meta')
