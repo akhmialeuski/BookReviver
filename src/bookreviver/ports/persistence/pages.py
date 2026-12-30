@@ -18,7 +18,7 @@ if TYPE_CHECKING:
         ScanId,
         SourceId,
     )
-    from bookreviver.domain.pages import BookOrder, RecipeKind
+    from bookreviver.domain.pages import BookOrder, PageKind, RecipeKind
     from bookreviver.domain.sides import Side
     from bookreviver.domain.slices import Slice, SliceRequest
 
@@ -188,4 +188,20 @@ class PaginationSectionRepository(Repository[PaginationSection, PaginationSectio
 
         :returns: Every section of the book.
         :rtype: Sequence[PaginationSection]
+        """
+
+    @abstractmethod
+    def has_any(self) -> bool:
+        """Tell whether the book has a section, without reading them.
+
+        :returns: Whether the book has at least one section.
+        :rtype: bool
+        """
+
+    @abstractmethod
+    def series_kinds(self) -> frozenset[PageKind]:
+        """Return the kinds of page that a series by kind of the book takes, without reading the sections whole.
+
+        :returns: Every kind some series of the book takes; empty for a book whose sections are all of the main flow.
+        :rtype: frozenset[PageKind]
         """
