@@ -11,7 +11,7 @@ is not told apart.
 """
 
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar, Final, Self
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Self
 
 import cv2
 import numpy as np
@@ -20,7 +20,7 @@ from pydantic import ConfigDict, Field
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.sides import PageSide
-from bookreviver.plugins.kit.base import Params
+from bookreviver.plugins.kit.base import Params, labelled
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.numbers import NumberReader
@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 
 # Whether the step names page numbers by the book when its parameters do not say, which is the default of the step
 DEFAULT_BOOK_PAGE_NUMBERS: Final[bool] = True
+# Tesseract takes the i and the l of a Roman number for each other and for the digit 1, so the three are one glyph
+# when a read is compared with the number a page prints
+ALIKE: Final[dict[int, str]] = str.maketrans({'1': 'i', 'l': 'i'})
 # Where a page number may stand: within this share of the height of the page from its top or its bottom, no higher
 # than this share of the height of the page and no wider than this share of its width
 EDGE_SHARE: float = 0.15
@@ -63,7 +66,7 @@ class NumberPlace(Params):
 
     model_config = ConfigDict(title='Page number place')
 
-    side: PageSide = Field(title='Side')
+    side: Annotated[PageSide, labelled(PageSide)] = Field(title='Side')
     left: float = Field(ge=0, le=1, title='Left')
     top: float = Field(ge=0, le=1, title='Top')
     width: float = Field(gt=0, le=1, title='Width')
@@ -104,6 +107,19 @@ class NumberPlace(Params):
         return Rect(
             left=self.left * width, top=self.top * height, width=self.width * width, height=self.height * height
         )
+
+
+def same_number(read: str, label: str) -> bool:
+    """Tell whether a number read is the number a page prints, whatever its case and with i, l and 1 taken as one.
+
+    :param read: The number as Tesseract read it.
+    :type read: str
+    :param label: The number the page prints.
+    :type label: str
+    :returns: Whether the two are the same number.
+    :rtype: bool
+    """
+    return read.casefold().translate(ALIKE) == label.casefold().translate(ALIKE)
 
 
 def _covers(pinned: Rect, place: Rect) -> bool:
@@ -286,6 +302,9 @@ class PageNumbers:
     def _in_place(self, blocks: list[Block], place: Rect) -> list[Block]:
         """Name the number in one place, renaming the block that holds it alone or cutting it out of a larger one.
 
+        The glyphs of the number are cut out of every other block they meet, since a detector may find a number apart
+        and also inside the ornament it stands against.
+
         :param blocks: The blocks of the page.
         :type blocks: list[Block]
         :param place: The place, in the pixels of the run.
@@ -295,19 +314,17 @@ class PageNumbers:
         """
         inside = [block for block in blocks if block.rect.intersects(place)]
         alone = next((b for b in inside if self._candidate(b) and self.read(b.rect) is not None), None)
-        if alone is not None:
-            return [Block(BlockKind.PAGE_NUMBER, b.rect, BOOK_SCORE) if b is alone else b for b in blocks]
-
-        found = self.read(place)
+        found = self.read(place if alone is None else alone.rect)
         if found is None:
             return blocks
 
         number = found.rect
-        kept = [b for b in blocks if not b.rect.intersects(number)]
+        others = [b for b in blocks if b is not alone]
+        kept = [b for b in others if not b.rect.intersects(number)]
         kept.extend(
-            part for b in blocks if b.rect.intersects(number) for part in trimmed(b, number) if self._printed(part.rect)
+            part for b in others if b.rect.intersects(number) for part in trimmed(b, number) if self._printed(part.rect)
         )
-        return [*kept, Block(BlockKind.PAGE_NUMBER, number, BOOK_SCORE)]
+        return [*kept, Block(BlockKind.PAGE_NUMBER, number if alone is None else alone.rect, BOOK_SCORE)]
 
     def _printed(self, rect: Rect) -> bool:
         """Tell whether a part of a block holds ink, so a part of blank paper round a number is not kept as a block.
