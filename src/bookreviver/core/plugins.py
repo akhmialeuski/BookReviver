@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from bookreviver.core.content import BookContent
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.domain.processors import ProcessorSpec
+    from bookreviver.domain.processors import BookMeasures, ProcessorSpec
     from bookreviver.domain.recipes import ProfileFileVersion, Step
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
@@ -115,8 +115,18 @@ class BookStep(ABC):
         return [self.from_book(content, stage, params, fresh) for params in steps]
 
     @abstractmethod
-    def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
+    def measured(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        given: Mapping[PageId, MetadataMap],
+    ) -> BookMeasures:
         """Work out what a measure of the book writes into the steps of the plugin in the recipes of a stage.
+
+        The steps that read the book are measured in the order the recipes run them, so a step that reads what an
+        earlier one made is given what the measure of the earlier one changes on each page, and measures the pages as
+        a run after the measure would place them.
 
         :param content: The book as the transaction of the caller sees it.
         :type content: BookContent
@@ -124,8 +134,12 @@ class BookStep(ABC):
         :type stage: Stage
         :param steps: Parameters of the step of the plugin in each recipe of the stage that has one.
         :type steps: Sequence[MetadataMap]
-        :returns: The fields to write over the parameters of each of the steps, in the same order.
-        :rtype: Sequence[MetadataMap]
+        :param given: What the measures of the steps before it give each page, by page, to read over the data of the
+                      version of the page the step made, empty when no earlier step changes a page.
+        :type given: Mapping[PageId, MetadataMap]
+        :returns: The fields to write over the parameters of each of the steps, in the same order, and what the step
+                  would record on each page by them.
+        :rtype: BookMeasures
         :raises ConflictError: If the step has no result on any page yet, so there is nothing to measure.
         """
 
