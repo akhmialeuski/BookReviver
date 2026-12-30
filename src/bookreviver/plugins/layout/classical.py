@@ -76,6 +76,9 @@ FRAGMENT_LINES: float = 3.0
 # The fewest pitches above the middle of the page that measure the body, since a heading alone there has fewer
 BODY_PITCHES: int = 5
 
+# The slope of a line the analysis gives no baseline for, which stands level on the bottom of its box
+LEVEL: float = 0.0
+
 
 class ClassicalParams(BlocksParams):
     """The blocks found by the page layout analysis of Tesseract.
@@ -107,7 +110,8 @@ class ClassicalParams(BlocksParams):
         ge=0,
         title='Smallest picture, lines',
         description='A picture or a rule smaller than this many lines of the body on both sides is left out as a '
-        'fragment of ink. A picture thinner than one line is always left out.',
+        'fragment of ink, and inside a paragraph so is a picture smaller than this on one side. A picture thinner '
+        'than one line, or one that holds lines of text as a printed frame does, is always left out.',
     )
 
     def detect(self, page: Image.Image, _settings: ProcessorSettings | None) -> list[Block]:
@@ -136,24 +140,6 @@ def _overlap(rect: Rect, other: Rect) -> bool:
     return min(rect.left + rect.width, other.left + other.width) > max(rect.left, other.left)
 
 
-def _within(outer: Rect, inner: Rect) -> bool:
-    """Tell a block that lies wholly inside another.
-
-    :param outer: The block around.
-    :type outer: Rect
-    :param inner: The block inside.
-    :type inner: Rect
-    :returns: Whether every edge of the inner block lies within the outer one.
-    :rtype: bool
-    """
-    return (
-        outer.left <= inner.left
-        and outer.top <= inner.top
-        and inner.left + inner.width <= outer.left + outer.width
-        and inner.top + inner.height <= outer.top + outer.height
-    )
-
-
 def _rect(box: tuple[int, int, int, int] | None) -> Rect | None:
     """Read a box of Tesseract, whose right and bottom bounds are exclusive.
 
@@ -175,10 +161,38 @@ class Line:
 
     :ivar rect: Where the line lies on the page.
     :ivar baseline: How far down the page the letters of the line stand, in the middle of the line.
+    :ivar slope: How far the baseline falls for every pixel to the right, which a tilted page gives every line.
     """
 
     rect: Rect
     baseline: float
+    slope: float = LEVEL
+
+    def below(self, other: Line) -> float:
+        """Measure how far this line stands below another, where the two stand one above the other.
+
+        The baselines are compared in the middle of the width the lines share, so a short line at the end of a
+        paragraph on a tilted page is measured where it stands under the line above and not at its own middle.
+
+        :param other: The line above.
+        :type other: Line
+        :returns: The distance from the baseline of the other line down to the baseline of this one.
+        :rtype: float
+        """
+        left = max(self.rect.left, other.rect.left)
+        right = min(self.rect.left + self.rect.width, other.rect.left + other.rect.width)
+        middle = (left + right) / 2
+        return self._at(middle) - other._at(middle)
+
+    def _at(self, x: float) -> float:
+        """Give the height of the baseline at a point across the page.
+
+        :param x: The distance from the left edge of the page.
+        :type x: float
+        :returns: How far down the page the baseline stands there.
+        :rtype: float
+        """
+        return self.baseline + self.slope * (x - self.rect.left - self.rect.width / 2)
 
 
 @frozen
@@ -202,7 +216,7 @@ class FoundBlock:
         :returns: The distance from the baseline of each line to the baseline of the next one.
         :rtype: list[float]
         """
-        return [below.baseline - above.baseline for above, below in pairwise(self.lines)]
+        return [below.below(above) for above, below in pairwise(self.lines)]
 
     def block(self, kind: BlockKind | None = None) -> Block:
         """Give the block the step records, of its own kind or of the one named.
@@ -276,19 +290,22 @@ class FoundLayout:
     def blocks(self) -> list[Block]:
         """Split the footnotes off and leave the fragments out, measured on the running text of the page.
 
-        Without two lines of running text in one block there is nothing to measure a footnote or a fragment by, so
-        every block the analysis found is kept as it is. The pitch of the body is measured on the lines above the
-        middle of the page, where no footnote stands, so a footnote longer than the body does not set it, and on all
-        the lines when too few stand there, as on the first page of a chapter whose upper half holds a heading alone.
+        The picture the analysis makes of a frame printed around the text is left out first, since that needs no
+        measure. Without two lines of running text in one block there is nothing to measure a footnote or a fragment
+        by, so every other block the analysis found is kept as it is. The pitch of the body is measured on the lines
+        above the middle of the page, where no footnote stands, so a footnote longer than the body does not set it,
+        and on all the lines when too few stand there, as on the first page of a chapter whose upper half holds a
+        heading alone.
 
         :returns: The blocks in the order the analysis found them.
         :rtype: list[Block]
         """
-        body = [item for item in self.found if item.body]
+        found = tuple(item for item in self.found if not self._frame(item))
+        body = [item for item in found if item.body]
         pitches = [pitch for item in body for pitch in item.pitches()]
 
         if not pitches:
-            return [item.block() for item in self.found]
+            return [item.block() for item in found]
 
         upper = [
             pitch
@@ -298,7 +315,19 @@ class FoundLayout:
         ]
         heights = [line.rect.height for item in body for line in item.lines]
         pitch = median(upper if len(upper) >= BODY_PITCHES else pitches)
-        return MeasuredLayout(self, Body(median(heights), pitch)).blocks()
+        return MeasuredLayout(evolve(self, found=found), Body(median(heights), pitch)).blocks()
+
+    def _frame(self, item: FoundBlock) -> bool:
+        """Tell the picture the analysis makes of a frame printed around the text, as on a page or a title page.
+
+        :param item: The block the analysis found.
+        :type item: FoundBlock
+        :returns: Whether the block is a picture whose box holds blocks of running text of more lines, together, than
+                  a footnote, such as the headings of a title page, of one or two lines each.
+        :rtype: bool
+        """
+        inside = [other for other in self.found if other.body and item.rect.holds(other.rect)]
+        return item.kind in BlockKind.artwork() and sum(len(other.lines) for other in inside) > FOOTNOTE_LINES
 
 
 @frozen
@@ -344,15 +373,11 @@ class MeasuredLayout:
         :type item: FoundBlock
         :returns: Whether the block is drawn and smaller than the fragment size on both sides, or a picture thinner
                   than one line of the body, or than the fragment size inside a block of running text, since a picture
-                  the text runs around is taller than that, or a picture around a block of running text, whose box is
-                  a printed frame around that text.
+                  the text runs around is taller than that. Inside the paragraph the limit is never less than a line.
         :rtype: bool
         """
         if item.kind not in DRAWN_KINDS:
             return False
-
-        if item.kind is not BlockKind.RULE and self._around_text(item.rect):
-            return True
 
         short, long = sorted((item.rect.width, item.rect.height))
         line = self.body.height
@@ -360,7 +385,7 @@ class MeasuredLayout:
         if long < size:
             return True
 
-        return item.kind is not BlockKind.RULE and short < (size if self._in_text(item.rect) else line)
+        return item.kind is not BlockKind.RULE and short < (max(size, line) if self._in_text(item.rect) else line)
 
     def _in_text(self, rect: Rect) -> bool:
         """Tell a block that lies wholly inside a block of lines of text, as a smudge between its letters does.
@@ -375,20 +400,7 @@ class MeasuredLayout:
         return any(
             (other.body or other.kind is BlockKind.TABLE)
             and len(other.lines) > FOOTNOTE_LINES
-            and _within(other.rect, rect)
-            for other in self.layout.found
-        )
-
-    def _around_text(self, rect: Rect) -> bool:
-        """Tell a picture whose box holds a block of running text, as the box of a frame printed around it does.
-
-        :param rect: The picture.
-        :type rect: Rect
-        :returns: Whether it holds the whole of a block of running text longer than a footnote.
-        :rtype: bool
-        """
-        return any(
-            other.body and len(other.lines) > FOOTNOTE_LINES and _within(rect, other.rect)
+            and other.rect.holds(rect)
             for other in self.layout.found
         )
 
@@ -410,7 +422,7 @@ class MeasuredLayout:
                   in its column, as it does below a paragraph whose last baseline the analysis fitted high.
         :rtype: bool
         """
-        if item.kind is not BlockKind.TEXT or not item.body:
+        if not item.body:
             return False
 
         rect = item.rect
@@ -464,11 +476,11 @@ class MeasuredLayout:
                   first baseline of a footnote in its column as close as the lines of a footnote stand to each other.
         :rtype: bool
         """
-        if item.kind is not BlockKind.TEXT or not item.body or len(item.lines) <= FOOTNOTE_LINES:
+        if not item.body or len(item.lines) <= FOOTNOTE_LINES:
             return False
 
-        close, last = self._close, item.lines[-1].baseline
-        return any(_overlap(item.rect, note.rect) and 0 < note.lines[0].baseline - last < close for note in notes)
+        close, last = self._close, item.lines[-1]
+        return any(_overlap(item.rect, note.rect) and 0 < note.lines[0].below(last) < close for note in notes)
 
     def _beside(self, item: FoundBlock, block: Block, notes: list[Note]) -> bool:
         """Tell the lines of a footnote the analysis set apart as a text block of their own.
@@ -492,7 +504,7 @@ class MeasuredLayout:
         close = self._close
         return any(
             _overlap(block.rect, note.rect)
-            and any(abs(line.baseline - other.baseline) < close for line in item.lines for other in note.lines)
+            and any(abs(line.below(other)) < close for line in item.lines for other in note.lines)
             for note in notes
         )
 
@@ -530,6 +542,27 @@ class ClassicalPage:
         return distinct(FoundLayout(found, self._page.height, self._params).blocks(), self._params.overlap)
 
 
+def _line(rect: Rect, baseline: tuple[tuple[int, int], tuple[int, int]] | None) -> Line:
+    """Read a line of the analysis with the height and the slope of its baseline in its middle.
+
+    :param rect: Where the line lies on the page.
+    :type rect: Rect
+    :param baseline: The left and the right end of the baseline, or None for an element without one.
+    :type baseline: tuple[tuple[int, int], tuple[int, int]] | None
+    :returns: The line, standing level on the bottom of its box when it has no baseline.
+    :rtype: Line
+    """
+    if baseline is None:
+        return Line(rect, rect.top + rect.height)
+
+    (left, left_y), (right, right_y) = baseline
+    if right <= left:
+        return Line(rect, (left_y + right_y) / 2)
+
+    slope = (right_y - left_y) / (right - left)
+    return Line(rect, left_y + slope * (rect.left + rect.width / 2 - left), slope)
+
+
 def _found(iterator: PyPageIterator) -> Iterator[FoundBlock]:
     """Group the lines the analysis found by the block they begin, the kinds the step records alone.
 
@@ -544,10 +577,7 @@ def _found(iterator: PyPageIterator) -> Iterator[FoundBlock]:
             blocks.append((item.BlockType(), _rect(item.BoundingBox(BLOCK_LEVEL)), []))
 
         if blocks and (rect := _rect(item.BoundingBox(LINE_LEVEL))):
-            # An element without a baseline stands on the bottom of its box
-            baseline = item.Baseline(LINE_LEVEL)
-            middle = (baseline[0][1] + baseline[1][1]) / 2 if baseline else rect.top + rect.height
-            blocks[-1][2].append(Line(rect, middle))
+            blocks[-1][2].append(_line(rect, item.Baseline(LINE_LEVEL)))
 
     for kind, rect, lines in blocks:
         if kind in KINDS and rect is not None and lines:

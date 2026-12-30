@@ -442,3 +442,38 @@ class TestRectPixelBounds:
         assert Rect(left=1.75, top=-2, width=0.5, height=3).pixel_bounds(3, 2) == (1, 0, 3, 1)
         assert Rect(left=-5, top=2, width=4, height=1).pixel_bounds(3, 2) == (0, 2, 0, 2)
         assert Rect(left=3, top=0, width=1, height=4).pixel_bounds(3, 2) == (3, 0, 3, 2)
+
+
+class TestRectRelations:
+    """Tests for Rect.holds, Rect.shared_area and Rect.union_share."""
+
+    def test_a_rectangle_holds_one_inside_it_with_edges_on_its_edges(self) -> None:
+        """Hold a rectangle that touches the edges from inside, and not one that crosses an edge."""
+        outer = Rect(left=10, top=20, width=100, height=50)
+
+        expect(outer.holds(Rect(left=10, top=20, width=100, height=50)))
+        expect(outer.holds(Rect(left=30, top=30, width=80, height=40)))
+
+        expect(not outer.holds(Rect(left=30, top=30, width=81, height=40)))
+        expect(not outer.holds(Rect(left=9, top=30, width=20, height=20)))
+        expect(not outer.holds(Rect(left=30, top=19, width=20, height=20)))
+        expect(not outer.holds(Rect(left=30, top=30, width=20, height=41)))
+        assert_expectations()
+
+    def test_the_shared_area_is_zero_for_rectangles_that_only_touch(self) -> None:
+        """Measure the common area of two half open rectangles, none where they only share an edge."""
+        rect = Rect(left=0, top=0, width=10, height=10)
+
+        expect(rect.shared_area(Rect(left=5, top=4, width=10, height=10)) == 5 * 6)
+        expect(rect.shared_area(Rect(left=10, top=0, width=5, height=5)) == 0)
+        expect(rect.shared_area(Rect(left=20, top=20, width=5, height=5)) == 0)
+        assert_expectations()
+
+    def test_the_union_share_is_the_intersection_over_the_union(self) -> None:
+        """Give one for equal rectangles, zero for apart ones and the ratio of the areas in between."""
+        rect = Rect(left=0, top=0, width=10, height=10)
+
+        expect(rect.union_share(rect) == 1)
+        expect(rect.union_share(Rect(left=20, top=0, width=10, height=10)) == 0)
+        expect(rect.union_share(Rect(left=5, top=0, width=10, height=10)) == pytest.approx(50 / 150))
+        assert_expectations()
