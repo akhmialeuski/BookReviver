@@ -50,8 +50,14 @@ LAID_OUT_DATA: dict[str, object] = {
     VersionData.SOURCE_WIDTH_PX: WIDTH,
     VersionData.SOURCE_HEIGHT_PX: HEIGHT,
 }
-# A version of Layout from before its versions kept the size of the image they lie on
-SIZELESS_DATA: dict[str, object] = {VersionData.BLOCKS: LAID_OUT_DATA[VersionData.BLOCKS]}
+# What the Layout version of a leaf the program drew holds: the input it passed on unchanged, a leaf of 100 by 140 pixels
+LEAF_WIDTH, LEAF_HEIGHT = 100, 140
+LEAF_DATA: dict[str, object] = {
+    VersionData.WIDTH_PX: LEAF_WIDTH,
+    VersionData.HEIGHT_PX: LEAF_HEIGHT,
+    VersionData.SKIPPED: True,
+    VersionData.SKIPPED_LEAF: True,
+}
 # The finished, up to date layout of the laid out page, which a test changes in part
 LAID_OUT_HEAD: HeadSeed = HeadSeed(data=LAID_OUT_DATA)
 
@@ -192,6 +198,26 @@ class TestPageLayout:
         assert response.status_code == status.HTTP_200_OK
         assert response.headers['content-type'].startswith(PAGE_MEDIA_TYPE)
 
+    @pytest.mark.parametrize('fx_seeding', [HeadSeed(data=LEAF_DATA)])
+    async def test_a_leaf_the_program_drew_is_a_page_without_blocks_of_its_own_size(
+        self, fx_client: httpx.AsyncClient, fx_book: Book
+    ) -> None:
+        """Verify a leaf the Layout stage passed on unchanged is exported with the size it was drawn at and no region.
+
+        :param fx_client: Client of the running application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: Book of the signed-in account, whose laid out page is a leaf the program drew.
+        :type fx_book: Book
+        """
+        response = await fx_client.get(fx_book.layout_path(LAID_OUT))
+
+        assert response.status_code == status.HTTP_200_OK
+
+        page = fromstring(response.content).find('pc:Page', NAMESPACES)
+        expect((page.get('imageWidth'), page.get('imageHeight')) == (str(LEAF_WIDTH), str(LEAF_HEIGHT)))
+        expect([region for region in page if region.find('pc:Coords', NAMESPACES) is not None] == [])
+        assert_expectations()
+
     async def test_a_page_without_a_finished_layout_is_a_conflict(
         self, fx_client: httpx.AsyncClient, fx_book: Book
     ) -> None:
@@ -212,13 +238,12 @@ class TestPageLayout:
         [
             pytest.param(evolve(LAID_OUT_HEAD, state=StageState.STALE), 'no longer matches', id='stale'),
             pytest.param(evolve(LAID_OUT_HEAD, state=StageState.FAILED), 'failed', id='failed'),
-            pytest.param(HeadSeed(data=SIZELESS_DATA), 'no finished layout', id='without-the-size-of-its-image'),
         ],
     )
     async def test_a_layout_that_cannot_be_placed_on_the_page_is_a_conflict(
         self, fx_client: httpx.AsyncClient, fx_book: Book, message: str
     ) -> None:
-        """Verify a layout out of date, or one that does not say the size of its image, answers 409.
+        """Verify a layout out of date or one whose last run failed answers 409.
 
         :param fx_client: Client of the running application.
         :type fx_client: httpx.AsyncClient
