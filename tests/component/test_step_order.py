@@ -19,7 +19,6 @@ from bookreviver.services.recipes import DefaultRecipes
 from tests.harness.builders.domain import make_record
 from tests.harness.builders.processing import DEFAULTS
 from tests.harness.builders.seeding import store_book
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import (
     FIRST_KEY,
     KEPT_KEY,
@@ -57,7 +56,7 @@ FAKE_KEY: str = FakeProcessor.spec.key
 
 
 class OrderedFakesProvider(Provider):
-    """Replaces the catalogue of processors with the fakes of the tests, among which some declare a place."""
+    """Replaces the catalogue of processors with the test processors, among which some declare a place."""
 
     scope = Scope.APP
 
@@ -68,7 +67,7 @@ class OrderedFakesProvider(Provider):
         :returns: The catalogue of the tests.
         :rtype: ProcessorCatalog
         """
-        return FakeCatalogue(
+        return ProcessorCatalog(
             [
                 SplitNone(),
                 BlankPage(),
@@ -102,7 +101,7 @@ class KeptFakesProvider(OrderedFakesProvider):
         :returns: The catalogue of the tests.
         :rtype: ProcessorCatalog
         """
-        return FakeCatalogue([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), KeptProcessor()])
+        return ProcessorCatalog([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), KeptProcessor()])
 
 
 @pytest.fixture

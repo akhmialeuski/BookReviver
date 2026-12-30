@@ -720,7 +720,10 @@ class TypeMove:
         return step_id
 
     def _place_before(self, recipe_id: UUID, places: Sequence[Place], text: Place, margins: Place) -> None:
-        """Put the Text size step of a recipe right before Margins when it stands after it.
+        """Put the Text size step of a recipe right before Margins unless it stands there already.
+
+        The earlier release measured the type on the image Margins read, so a step that stood anywhere else, such as
+        one that was off before Deskew, measures the same image once it stands right before Margins.
 
         :param recipe_id: The recipe.
         :type recipe_id: UUID
@@ -731,7 +734,8 @@ class TypeMove:
         :param margins: The place of Margins.
         :type margins: Place
         """
-        if text.order_key < margins.order_key:
+        index = next(index for index, place in enumerate(places) if place.step_id == margins.step_id)
+        if index and places[index - 1].step_id == text.step_id:
             return
 
         others = [place for place in places if place.step_id != text.step_id]

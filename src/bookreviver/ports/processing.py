@@ -59,6 +59,9 @@ class StepInput:
     :ivar keys: The keys of the cloud providers of the account that asked for the job, which a step that asks a cloud
                 model sends, none for a job no account asked for. They are kept out of the representation, so no log
                 or traceback shows them, and pickle with the input into the process of the step.
+    :ivar measured: ``data`` of a ready version the step made of the same input with other fields of the book, which a
+                    step that reads the book may take what it measured of the page from instead of measuring it again,
+                    or None when no such version exists.
     :ivar workdir: Empty directory the step writes its output files into.
     """
 
@@ -72,6 +75,7 @@ class StepInput:
     references: Sequence[Path] = ()
     text: Path | None = None
     keys: ProviderKeys = field(factory=ProviderKeys, repr=False)
+    measured: MetadataMap | None = None
     workdir: Path
 
 

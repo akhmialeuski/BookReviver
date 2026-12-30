@@ -34,6 +34,7 @@ from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.processors import BookMeasures
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
 from bookreviver.plugins.geometry.block_fit import SheetConstraint, representative_frame, smallest_block
@@ -150,7 +151,7 @@ class BlockMeasure:
             height=rect.height,
             scale=placed_scale(data) if earlier else type_scale(data),
             text=brought_to_type(version) if earlier else data.get(VersionData.BODY_TYPE) is True,
-            dpi=physical_dpi(data.get(VersionData.DPI)),
+            dpi=page_dpi(data),
             body_height=body if isinstance(body, int | float) and 0 < body < rect.height else None,
             note_min_scale=float(data.get(VersionData.NOTE_MIN_SCALE, 0.0)),
         )
@@ -206,6 +207,21 @@ def type_scale(data: MetadataMap) -> float:
     """
     factor = data.get(VersionData.TYPE_SCALE)
     return float(factor) if isinstance(factor, int | float) and factor > 0 else 1.0
+
+
+def page_dpi(data: MetadataMap) -> float | None:
+    """Read the resolution of the page of the book: the one Text size chose, else the one the page has.
+
+    Text size records the resolution its factor brings the page to, which the step reads from its input and leaves out
+    of its result, so the data of a version of the step holds it only when a measure of the book lays over it what
+    Text size gives the page by the targets it writes.
+
+    :param data: Data of the input of the step, or of a version of the step.
+    :type data: MetadataMap
+    :returns: The resolution, or None when the page has none.
+    :rtype: float | None
+    """
+    return physical_dpi(data.get(VersionData.TYPE_DPI if VersionData.TYPE_DPI in data else VersionData.DPI))
 
 
 @frozen(kw_only=True)
@@ -485,11 +501,7 @@ class BookBlocks:
             if data.get(VersionData.SKIPPED) or not (isinstance(width, int) and isinstance(height, int)):
                 continue
             if width > 0 and height > 0:
-                blocks.append(
-                    BlockMeasure(
-                        width=width, height=height, scale=type_scale(data), dpi=physical_dpi(data.get(VersionData.DPI))
-                    )
-                )
+                blocks.append(BlockMeasure(width=width, height=height, scale=type_scale(data), dpi=page_dpi(data)))
 
         return blocks
 
@@ -525,18 +537,24 @@ class BookBlocks:
 
         return reference
 
-    def read(self, stage: Stage, shared: MetadataMap) -> BookSize:
+    def read(self, stage: Stage, shared: MetadataMap, given: Mapping[PageId, MetadataMap]) -> BookSize:
         """Collect current dimensions for the explicit measurement job.
 
         :param stage: Stage to read.
         :type stage: Stage
         :param shared: Settings common to all recipes.
         :type shared: MetadataMap
+        :param given: What the measure of Text size gives each page, read over the data of the version of the page, so
+                      the boxes are scaled by the type the measure writes.
+        :type given: Mapping[PageId, MetadataMap]
         :returns: All measured blocks with an optional template.
         :rtype: BookSize
         :raises ConflictError: When no usable page exists.
         """
-        versions = self._versions(stage=stage, leaving_out=())
+        versions = [
+            evolve(version, data={**version.data, **given[version.page_id]}) if version.page_id in given else version
+            for version in self._versions(stage=stage, leaving_out=())
+        ]
         measures = self.measures(versions=versions)
         if not measures:
             raise ConflictError(NOTHING_TO_MEASURE)
@@ -717,7 +735,13 @@ class NormalizeBook(BookStep):
         return BookBlocks(content, self.key).for_run(stage, steps, fresh, participating)
 
     @override
-    def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
+    def measured(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        given: Mapping[PageId, MetadataMap],
+    ) -> BookMeasures:
         """Measure the pages of the book for the normalize step of each recipe of the stage.
 
         The margins of each recipe are measured by its own parameters, since the margins of a kind of page are its own,
@@ -730,18 +754,22 @@ class NormalizeBook(BookStep):
         :type stage: Stage
         :param steps: Parameters of the normalize step in each recipe of the stage that has one.
         :type steps: Sequence[MetadataMap]
-        :returns: The fields to write over the parameters of each of the steps, in the same order.
-        :rtype: Sequence[MetadataMap]
+        :param given: What the measure of Text size gives each page: the factor of its type, the resolution and whether
+                      it is a page of text by the targets that measure writes.
+        :type given: Mapping[PageId, MetadataMap]
+        :returns: The fields to write over the parameters of each of the steps, in the same order, and nothing for the
+                  pages, since no later step reads the box.
+        :rtype: BookMeasures
         :raises ConflictError: If the step has placed no page of the book yet.
         """
         shared = self.common_inputs(steps=steps)
-        sizes = BookBlocks(content=content, key=self.key).read(stage=stage, shared=shared)
+        sizes = BookBlocks(content=content, key=self.key).read(stage=stage, shared=shared, given=given)
         own = [sizes.measured(current={**params, **shared}) for params in steps]
         page: dict[str, int] = {
             name: max(int(fields[name]) for fields in own)
             for name in (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
         }
-        return [{**fields, **page} for fields in own]
+        return BookMeasures(steps=[{**fields, **page} for fields in own])
 
     @override
     def page_size(self, params: MetadataMap) -> tuple[int, int] | None:
