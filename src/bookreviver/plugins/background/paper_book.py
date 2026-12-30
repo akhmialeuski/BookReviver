@@ -7,6 +7,7 @@ from attrs import frozen
 
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.processors import BookMeasures
 from bookreviver.domain.step_settings import PaperParam, PaperSurface
 from bookreviver.domain.versions import VersionData, VersionState
 
@@ -105,7 +106,13 @@ class PaperBook(BookStep):
         return {PaperParam.BOOK_COLOUR: book_colour(fixed or samples)} if fixed or samples else {}
 
     @override
-    def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
+    def measured(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        given: Mapping[PageId, MetadataMap],
+    ) -> BookMeasures:
         """Freeze the measured tone only in recipes that request common paper.
 
         :param content: The book of the transaction.
@@ -114,9 +121,12 @@ class PaperBook(BookStep):
         :type stage: Stage
         :param steps: Parameters of the step in each recipe that has it.
         :type steps: Sequence[MetadataMap]
+        :param given: What the measures of the steps before it give each page, which the sample of the paper does not
+                      depend on.
+        :type given: Mapping[PageId, MetadataMap]
         :returns: The colour of the paper of the book for each recipe whose step takes one paper for the book, and
-                  nothing for the others.
-        :rtype: Sequence[MetadataMap]
+                  nothing for the others, and nothing for the pages, since no later step reads the paper.
+        :rtype: BookMeasures
         :raises ConflictError: If no page of the step has a sample of its paper.
         """
         versions = content.pages.made_by(stage, self.key, leaving_out=())
@@ -129,7 +139,9 @@ class PaperBook(BookStep):
             raise ConflictError(NO_PAPER_SEEN)
 
         value = book_colour(samples)
-        return [{PaperParam.BOOK_COLOUR: value} if _surface(step) is PaperSurface.BOOK else {} for step in steps]
+        return BookMeasures(
+            steps=[{PaperParam.BOOK_COLOUR: value} if _surface(step) is PaperSurface.BOOK else {} for step in steps]
+        )
 
     @override
     def page_size(self, params: MetadataMap) -> None:
