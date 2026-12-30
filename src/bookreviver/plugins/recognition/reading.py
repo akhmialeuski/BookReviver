@@ -196,7 +196,7 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         mode = color_mode_of(samples, facts)
         data = image_data(samples, facts, mode)
         data.update(source_size_data(samples, step_input.scale))
-        data.update({key: facts[key] for key in PASSED_ON if key in facts})
+        data.update({key.value: facts[key] for key in PASSED_ON if key in facts})
 
         review = settle_review(data, self._counted(data, text, reading), facts)
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
