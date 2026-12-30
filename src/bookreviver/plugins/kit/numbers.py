@@ -35,11 +35,14 @@ if TYPE_CHECKING:
 # Digits and Roman numerals are read alike in every language, and English knows the letters of the Roman ones
 NUMBER_LANGUAGE: OcrLanguage = OcrLanguage.ENG
 NUMBER_SYMBOLS: str = '0123456789IVXLCivxlc'
-NUMBER_TEXT: re.Pattern[str] = re.compile(r'\d{1,4}|[ivxlc]{1,8}', re.IGNORECASE)
+# Tesseract takes the i and the l of a Roman number for the digit 1, so a Roman number may hold one
+NUMBER_TEXT: re.Pattern[str] = re.compile(r'\d{1,4}|[1ivxlc]{1,8}', re.IGNORECASE)
 # Every Roman number, in small letters, a read in Roman letters must spell
 NUMERALS: frozenset[str] = frozenset(LabelStyle.ROMAN_LOWER.write(number) for number in range(1, ROMAN_MAX + 1))
-# The small letter Tesseract reads for a capital I without serifs, and the letter it stands for
+# The small letter Tesseract reads for a capital I without serifs, the digit it reads for an i, and the letter both
+# stand for
 LOOKALIKE_L: str = 'l'
+LOOKALIKE_ONE: str = '1'
 ROMAN_ONE: str = 'i'
 # The letters whose small and capital shapes differ, which tell the case of a Roman number. V, X and C look alike in
 # both cases, and a small l stands for an i of either case, so without these the first letter gives the case.
@@ -50,8 +53,9 @@ WHITELIST_VARIABLE: str = 'tessedit_char_whitelist'
 ONE_LINE = cast('PSM', PSM.SINGLE_LINE)
 # The least mean confidence of Tesseract, from 0 to 100, at which a read is a number and not a word squeezed into digits
 MIN_CONFIDENCE: float = 60.0
-# A glyph of a number is at most this many times as wide as it is high, and a gap of this share of the height is left
-MAX_GLYPH_RATIO: float = 1.0
+# A glyph of a number, the x of a Roman one included, is at most this many times as wide as it is high, and a gap of
+# this share of the height is left
+MAX_GLYPH_RATIO: float = 1.1
 GLYPH_GAP: float = 0.25
 # The white read round the frame of a number, as a share of its height, with the ink beside the glyphs made white and
 # the crop brought to READ_HEIGHT. With a quarter of the height round it, Tesseract reads the 29 at the head of a page
@@ -89,6 +93,26 @@ class ReadNumber:
     confidence: float
     rect: Rect
 
+    @classmethod
+    def accepted(cls, text: str, confidence: float, rect: Rect) -> Self | None:
+        """Keep what Tesseract read in the frame of some glyphs only when it is a number that fits them.
+
+        :param text: What Tesseract read.
+        :type text: str
+        :param confidence: The mean confidence of Tesseract in it, from 0 to 100.
+        :type confidence: float
+        :param rect: The frame of the glyphs, whose shape tells whether the number read fits them.
+        :type rect: Rect
+        :returns: The number, or None when Tesseract is not sure of it, it spells no number or the glyphs are too wide
+                  for it.
+        :rtype: Self | None
+        """
+        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text) or (number := settled_number(text)) is None:
+            return None
+        if rect.width > rect.height * (MAX_GLYPH_RATIO * len(number) + GLYPH_GAP):
+            return None
+        return cls(text=number, confidence=confidence / FULL_CONFIDENCE, rect=rect)
+
 
 def install_number_reader(settings: ProcessorSettings | None) -> None:
     """Download the trained data the number reader reads with, so a step later reads numbers without the network.
@@ -113,9 +137,12 @@ def settled_number(text: str) -> str | None:
     if text.isdigit():
         return text
 
-    spellings = {text.casefold(), text.replace(LOOKALIKE_L, ROMAN_ONE).casefold()}
+    spellings = {
+        text.replace(LOOKALIKE_ONE, ROMAN_ONE).casefold(),
+        text.replace(LOOKALIKE_L, ROMAN_ONE).replace(LOOKALIKE_ONE, ROMAN_ONE).casefold(),
+    }
     found = [spelt for spelt in spellings if spelt in NUMERALS]
-    if len(found) != 1 or any(letter.swapcase() in text for letter in text):
+    if len(found) != 1 or any(letter.swapcase() != letter and letter.swapcase() in text for letter in text):
         return None
 
     [numeral] = found
@@ -259,13 +286,7 @@ class NumberReader:
         size = (max(1, round(crop.width * factor)), max(1, round(crop.height * factor)))
 
         self._engine.SetImage(crop.resize(size, Image.Resampling.LANCZOS))
-        text, confidence = self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf()
-
-        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text) or (number := settled_number(text)) is None:
-            return None
-        if glyphs.width > glyphs.height * (MAX_GLYPH_RATIO * len(number) + GLYPH_GAP):
-            return None
-        return ReadNumber(text=number, confidence=confidence / FULL_CONFIDENCE, rect=glyphs)
+        return ReadNumber.accepted(self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf(), glyphs)
 
     def _glyphs(self, rect: Rect) -> Rect | None:
         """Find the glyphs of a number: the ink of the height of the rectangle in it, and the glyphs on their line.
