@@ -200,7 +200,10 @@ class LocalSourceStore(_BookTree, SourceStore):
         :rtype: AsyncIterator[Mapping[str, Path]]
         :raises NotFoundError: If the job has no staged upload, when the context opens.
         """
-        yield await _staged_paths(await self._existing(BookKeys.incoming(job_id)))
+        directory = Path(await self._existing(BookKeys.incoming(job_id)))
+        # One call to a worker thread, since a listing that waited on the file system for every entry would cost a
+        # thread hop for each of the thousands of files of a book of scans
+        yield await anyio.to_thread.run_sync(_list_files, directory)
 
     @override
     def source_files(self, source_id: SourceId) -> AbstractAsyncContextManager[Sequence[Path]]:
@@ -627,20 +630,6 @@ def _named_files(directory: Path, *, names: Sequence[str]) -> dict[str, Path]:
         if str(parsed) == name and path.is_file() and path.resolve().is_relative_to(root):
             found[name] = path
     return found
-
-
-async def _staged_paths(directory: anyio.Path) -> dict[str, Path]:
-    """Find the files of an upload under ``directory``, however deep, in one call to a worker thread.
-
-    A listing that waited on the file system for every entry would cost a thread hop per file, and the upload of a book
-    of scans holds thousands of files, which an import lists once for the whole job.
-
-    :param directory: Existing directory of an upload.
-    :type directory: anyio.Path
-    :returns: Path of every file by its ``/`` separated path relative to ``directory``, in the order of the paths.
-    :rtype: dict[str, Path]
-    """
-    return await anyio.to_thread.run_sync(_list_files, Path(directory))
 
 
 async def _return_to_staging(hidden: anyio.Path, *, staged: Mapping[str, Path]) -> None:
