@@ -966,7 +966,7 @@ class TestFollowSheet:
         jobs = len(fx_desk.prepare_jobs())
 
         await place(fx_desk, book, [0], NORMALIZED_SIZE)
-        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id), None)
         queued = len(fx_desk.prepare_jobs())
         fx_desk.service().prepare_next(open_for(fx_desk.actor, book.book_id))
         await fx_desk.prepare()
@@ -1003,7 +1003,7 @@ class TestFollowSheet:
         await fx_desk.choose(book, [1], BlankFill.WHITE)
         await place(fx_desk, book, [0], NORMALIZED_SIZE)
 
-        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id), None)
 
         leaves = await fx_desk.leaves(book.book_id, book.pages[1])
         expect(redraw.pages == (book.pages[1].id,))
@@ -1032,7 +1032,7 @@ class TestFollowSheet:
         await fx_desk.databases.open(book.book_id).change(lambda repos, _book_record: repos.page_versions.update(lost))
 
         await place(fx_desk, book, [0], NORMALIZED_SIZE)
-        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id), None)
 
         leaf = (await fx_desk.leaves(book.book_id, book.pages[1]))[-1]
         assert leaf.params[BlankParam.PAPER_FROM] == before.params[BlankParam.PAPER_FROM]
@@ -1059,7 +1059,7 @@ class TestFollowSheet:
         if placed:
             await place(fx_desk, book, [0], (SCAN_WIDTH_PX, SCAN_HEIGHT_PX))
 
-        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id))
+        redraw = await fx_desk.service().follow_sheet(open_for(fx_desk.actor, book.book_id), None)
 
         expect(redraw.pages == ())
         expect(len(await fx_desk.leaves(book.book_id, book.pages[1])) == 1)
