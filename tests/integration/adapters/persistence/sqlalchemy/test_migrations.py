@@ -47,6 +47,7 @@ from bookreviver.adapters.tracing.null import NullTracer
 from bookreviver.app.container import build_container
 from bookreviver.app.main import create_app
 from bookreviver.app.providers.database import MIGRATE_COMMAND, MIGRATE_DOWNGRADE_COMMAND, RUN, SCHEMA_AT
+from bookreviver.domain.geometry import ContentBox, Rect
 from bookreviver.domain.history import ChangeSource, PageHistoryEntry
 from bookreviver.domain.ids import BookId, ChangeBatchId, PageHistoryEntryId, PageId, PageVersionId, RecipeId, StepId
 from bookreviver.domain.page_steps import PageStepKey, StepLayer
@@ -56,6 +57,7 @@ from bookreviver.domain.spans import BlockKind
 from bookreviver.domain.stages import Stage, StageState
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.text_scale import TypeMethod, TypeParam
+from bookreviver.plugins.geometry.crop import Crop
 from bookreviver.plugins.geometry.normalize import NORMALIZE_KEY
 from bookreviver.plugins.geometry.text_size import TEXT_SIZE_KEY
 from bookreviver.ports.persistence import DEFAULT_CHANGE_WAIT_SECONDS
@@ -69,6 +71,7 @@ from tests.harness.builders.domain import (
     EPOCH,
     directory_of,
     make_book_place,
+    make_geometry_edit,
     make_page,
     make_page_history_entry,
     make_page_stage,
@@ -91,6 +94,7 @@ if TYPE_CHECKING:
     from bookreviver.app.settings import Settings
     from bookreviver.domain.ids import AccountId
     from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.domain.page_steps import PageEdit
 
 pytestmark = pytest.mark.anyio
 
@@ -1598,12 +1602,19 @@ THIRD_CHANGE_AT: datetime = EPOCH + timedelta(minutes=2)
 # The name of the profile that holds the steps of the recipe of pictures
 PICTURES: str = 'Pictures'
 BY_THE_LINES: MetadataMap = {TypeParam.METHOD: TypeMethod.LINES}
+# The Select content step of the test of a box redrawn on Margins, the box, and a frame the page drew on Select content
+SELECT_STEP: StepId = StepId(UUID('5a1f0000-0000-4000-8000-00000005e1ec'))
+REDRAWN_BOX: ContentBox = ContentBox(left=40, top=60, width=900, height=1400)
+OWN_FRAME: Rect = Rect(left=20, top=30, width=980, height=1500)
 
 
-async def _margins_book(database: SqlDatabase) -> tuple[PageId, RecipeId, RecipeId]:
+async def _margins_book(
+    database: SqlDatabase, *, pictures_margins_on: bool = True
+) -> tuple[PageId, RecipeId, RecipeId]:
     """Store a book whose Margins step holds the type, in a text recipe without Text size and a picture recipe with it.
 
-    The two recipes share the Margins step. The Text size step of the picture recipe is off and stands after Margins,
+    The two recipes share the Margins step, which the picture recipe and its profile may turn off. The Text size step of
+    the picture recipe is off and stands after Margins,
     with a resolution of the scan it holds without effect, which the even pages give it too. The page is processed by
     the text recipe and gives Margins a margin and then a letter height, the even pages give it a line height, and the
     history of the page holds the three changes. The two profiles of the book hold the steps of the two recipes after
@@ -1611,6 +1622,8 @@ async def _margins_book(database: SqlDatabase) -> tuple[PageId, RecipeId, Recipe
 
     :param database: Database of a book with no table.
     :type database: SqlDatabase
+    :param pictures_margins_on: Whether Margins runs in the picture recipe and its profile.
+    :type pictures_margins_on: bool
     :returns: The page, the text recipe and the picture recipe.
     :rtype: tuple[PageId, RecipeId, RecipeId]
     """
@@ -1631,7 +1644,10 @@ async def _margins_book(database: SqlDatabase) -> tuple[PageId, RecipeId, Recipe
         (deskew,) = repos.recipes.list_for_stage(Stage.GEOMETRY)
         typed = evolve(deskew, steps=(*deskew.steps, margins))
         repos.recipes.update(typed)
-        pictures = evolve(make_recipe(kind=RecipeKind.COLOR_PICTURE), steps=(*typed.steps, text_size))
+        pictures_margins = evolve(margins, enabled=pictures_margins_on)
+        pictures = evolve(
+            make_recipe(kind=RecipeKind.COLOR_PICTURE), steps=(*deskew.steps, pictures_margins, text_size)
+        )
         repos.recipes.add(pictures)
 
         repos.page_stages.add(make_page_stage(page_id=page, recipe_id=typed.id))
@@ -1644,7 +1660,9 @@ async def _margins_book(database: SqlDatabase) -> tuple[PageId, RecipeId, Recipe
         repos.page_history.add_many(_margins_changes(page))
 
         repos.recipe_profiles.add(make_recipe_profile(steps=(margins,)))
-        repos.recipe_profiles.add(evolve(make_recipe_profile(steps=(margins, text_size), minutes=1), name=PICTURES))
+        repos.recipe_profiles.add(
+            evolve(make_recipe_profile(steps=(pictures_margins, text_size), minutes=1), name=PICTURES)
+        )
 
     await _migrate(database, database.migrations.downgrade, BEFORE_TEXT_SIZE)
     return page, typed.id, pictures.id
@@ -1677,6 +1695,96 @@ def _margins_changes(page: PageId) -> list[PageHistoryEntry]:
     )
 
     return [margin, typed, even]
+
+
+async def _framed_book(database: SqlDatabase, *, frame: Rect | None) -> PageId:
+    """Store a book whose page redrew the box of Margins, in a recipe that runs Select content right before Margins.
+
+    :param database: Database of a book with no table.
+    :type database: SqlDatabase
+    :param frame: The frame the page drew on Select content, or None for none.
+    :type frame: Rect | None
+    :returns: The page.
+    :rtype: PageId
+    """
+    await _migrate(database, database.migrations.upgrade, HEAD)
+    await _commit_book(database)
+    select = Step(processor_key=Crop.spec.key, step_id=SELECT_STEP)
+    margins = Step(processor_key=NORMALIZE_KEY, params=RECIPE_TYPE, step_id=MARGINS_STEP)
+
+    with _session(database) as session, session.begin():
+        page = PageId(UUID(bytes=session.scalars(text('SELECT id FROM pages')).one()))
+        repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+
+        (deskew,) = repos.recipes.list_for_stage(Stage.GEOMETRY)
+        framed = evolve(deskew, steps=(*deskew.steps, select, margins))
+        repos.recipes.update(framed)
+        repos.page_stages.add(make_page_stage(page_id=page, recipe_id=framed.id))
+
+        box = make_geometry_edit(page_id=page, geometry=REDRAWN_BOX, step_id=MARGINS_STEP)
+        repos.page_step_states.save(make_page_step_state(page_id=page, step_id=MARGINS_STEP, edit=box))
+        if frame is not None:
+            own = make_geometry_edit(page_id=page, geometry=frame, step_id=SELECT_STEP)
+            repos.page_step_states.save(make_page_step_state(page_id=page, step_id=SELECT_STEP, edit=own))
+
+    await _migrate(database, database.migrations.downgrade, BEFORE_TEXT_SIZE)
+    return page
+
+
+def _kept_edits(database: SqlDatabase, page: PageId) -> dict[StepId, PageEdit | None]:
+    """Read the edits the page keeps for its Geometry steps.
+
+    :param database: Database of the book.
+    :type database: SqlDatabase
+    :param page: The page of the book.
+    :type page: PageId
+    :returns: The edit of each step the page keeps a state for, or None for a state without one.
+    :rtype: dict[StepId, PageEdit | None]
+    """
+    with _session(database) as session:
+        repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+        return {state.step_id: state.edit for state in repos.page_step_states.list_for_page(page)}
+
+
+async def _two_steps_book(database: SqlDatabase) -> PageId:
+    """Store a book whose page gives a letter to the Text size step that runs, and then a letter height to Margins.
+
+    The text recipe of the page holds Deskew, an enabled Text size step and Margins, and the history of the page holds
+    the two changes, the one of Text size first.
+
+    :param database: Database of a book with no table.
+    :type database: SqlDatabase
+    :returns: The page.
+    :rtype: PageId
+    """
+    await _migrate(database, database.migrations.upgrade, HEAD)
+    await _commit_book(database)
+    margins = Step(processor_key=NORMALIZE_KEY, params=MARGINS_OWN, step_id=MARGINS_STEP)
+    text_size = Step(processor_key=TEXT_SIZE_KEY, step_id=TEXT_SIZE_STEP)
+
+    with _session(database) as session, session.begin():
+        page = PageId(UUID(bytes=session.scalars(text('SELECT id FROM pages')).one()))
+        repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+
+        (deskew,) = repos.recipes.list_for_stage(Stage.GEOMETRY)
+        typed = evolve(deskew, steps=(*deskew.steps, text_size, margins))
+        repos.recipes.update(typed)
+        repos.page_stages.add(make_page_stage(page_id=page, recipe_id=typed.id))
+
+        repos.page_step_states.save(make_page_step_state(page_id=page, step_id=TEXT_SIZE_STEP, params=TEXT_SIZE_OWN))
+        repos.page_step_states.save(make_page_step_state(page_id=page, step_id=MARGINS_STEP, params=PAGE_TYPE))
+        repos.page_history.add_many(
+            [
+                evolve(make_page_history_entry(page_id=page, after=TEXT_SIZE_OWN), step_id=TEXT_SIZE_STEP),
+                evolve(
+                    make_page_history_entry(page_id=page, after=PAGE_TYPE, created_at=SECOND_CHANGE_AT),
+                    step_id=MARGINS_STEP,
+                ),
+            ]
+        )
+
+    await _migrate(database, database.migrations.downgrade, BEFORE_TEXT_SIZE)
+    return page
 
 
 class KeptSteps(NamedTuple):
@@ -1765,6 +1873,31 @@ class TestTextSizeRevision:
 
         assert_expectations()
 
+    async def test_a_text_size_step_that_was_off_stays_off_where_margins_is_off(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify the picture recipe and its profile, with both steps off, take the type and run neither step.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        page, _, pictures_id = await _margins_book(fx_empty_book, pictures_margins_on=False)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        kept = _kept_steps(fx_empty_book, page)
+
+        measure = {**TEXT_SIZE_OWN, **BY_THE_LINES, **RECIPE_TYPE}
+        _, pictures_profile = kept.profiles
+
+        expect(
+            [(step.step_id, step.params, step.enabled) for step in kept.recipes[pictures_id][1:]]
+            == [(TEXT_SIZE_STEP, measure, False), (MARGINS_STEP, MARGINS_OWN, False)]
+        )
+        expect(
+            [(step.step_id, step.params, step.enabled) for step in pictures_profile]
+            == [(TEXT_SIZE_STEP, measure, False), (MARGINS_STEP, MARGINS_OWN, False)]
+        )
+        assert_expectations()
+
     async def test_the_downgrade_gives_the_type_back_and_turns_off_the_text_size_that_measured_by_the_lines(
         self, fx_empty_book: SqlDatabase
     ) -> None:
@@ -1828,6 +1961,76 @@ class TestTextSizeRevision:
         expect(kept.states == {})
         expect(kept.values == {MARGINS_STEP: {}})
 
+        assert_expectations()
+
+    async def test_both_changes_of_a_page_with_settings_on_both_steps_are_taken_back(
+        self, fx_empty_book: SqlDatabase
+    ) -> None:
+        """Verify the Text size step takes back the letter height it took from Margins, and then its own letter.
+
+        The layer of Text size holds both fields after the upgrade, so each change is taken back only while it holds
+        the field of the other kind as well. Margins keeps the empty row the move left, as the application keeps it.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        page = await _two_steps_book(fx_empty_book)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        layer = _kept_steps(fx_empty_book, page).states
+
+        # Neither the recipes nor the records are asked, since no change of a type is taken back
+        types = StepTypes(
+            recipes=create_autospec(RecipeBook, instance=True), records=create_autospec(StageRecords, instance=True)
+        )
+
+        with _session(fx_empty_book) as session, session.begin():
+            repos = SqlAlchemyBookRepositories(session, order_keys=FractionalOrderKeys())
+            undo = StepOnPage(types, repos, PageStepKey(page, Stage.GEOMETRY, TEXT_SIZE_STEP))
+            undone = [len(undo.undo(None)) for _ in range(2)]
+
+        expect(layer == {TEXT_SIZE_STEP: {**TEXT_SIZE_OWN, **PAGE_TYPE}, MARGINS_STEP: {}})
+        expect(undone == [1, 1])
+        expect(_kept_steps(fx_empty_book, page).states == {MARGINS_STEP: {}})
+        assert_expectations()
+
+    @pytest.mark.parametrize(
+        ('frame', 'carried'),
+        [
+            pytest.param(None, Rect(**REDRAWN_BOX.to_data()), id='box carried'),
+            pytest.param(OWN_FRAME, OWN_FRAME, id='own frame kept'),
+        ],
+    )
+    async def test_a_box_redrawn_on_margins_frames_the_type_on_select_content(
+        self, fx_empty_book: SqlDatabase, frame: Rect | None, carried: Rect
+    ) -> None:
+        """Verify the box becomes the frame of Select content where the page drew none, and the downgrade takes it back.
+
+        Margins keeps its box, which still places the content on the page.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        :param frame: The frame the page drew on Select content, or None for none.
+        :type frame: Rect | None
+        :param carried: The frame Select content has after the upgrade.
+        :type carried: Rect
+        """
+        page = await _framed_book(fx_empty_book, frame=frame)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        upgraded = _kept_edits(fx_empty_book, page)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.downgrade, BEFORE_TEXT_SIZE)
+        downgraded = _kept_edits(fx_empty_book, page)
+
+        box = make_geometry_edit(page_id=page, geometry=REDRAWN_BOX, step_id=MARGINS_STEP)
+        drawn = make_geometry_edit(page_id=page, geometry=carried, step_id=SELECT_STEP)
+        upgraded_frame = upgraded[SELECT_STEP]
+
+        expect(upgraded[MARGINS_STEP] == box)
+        expect(
+            upgraded_frame is not None
+            and (upgraded_frame.geometry, upgraded_frame.edit_hash) == (carried, drawn.edit_hash)
+        )
+        expect(downgraded[MARGINS_STEP] == box)
+        expect(downgraded[SELECT_STEP] == (None if frame is None else drawn))
         assert_expectations()
 
 
