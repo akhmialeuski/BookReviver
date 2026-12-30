@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
     from pydantic_ai.providers import Provider
 
+    from bookreviver.domain.processors import ModelProvider
     from bookreviver.domain.provider_keys import ProviderKeys
 
 NO_KEY: str = (
