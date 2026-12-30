@@ -190,7 +190,7 @@ async def update_book(
     responses={status.HTTP_200_OK: {'content': {ARCHIVE_MEDIA_TYPE: {}}, 'description': 'The archive of the book'}},
 )
 async def export_book(
-    access: AccessDep, book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
+    access: AccessDep, book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)], response: Response
 ) -> StreamingResponse:
     """Download the archive of a book, which another instance imports as a book of its own.
 
@@ -202,6 +202,8 @@ async def export_book(
     :type access: Access
     :param book_id: Identifier of the book, from the path.
     :type book_id: BookId
+    :param response: The response the freshness of the book tagged, whose headers the archive is sent with.
+    :type response: Response
     :returns: The stream of the archive.
     :rtype: StreamingResponse
     """
@@ -209,7 +211,11 @@ async def export_book(
     archived = await book.export()
     disposition = ARCHIVE_DISPOSITION.format(title=quote(archived.title, safe=''))
     return StreamingResponse(
-        archived.pieces, media_type=ARCHIVE_MEDIA_TYPE, headers={CONTENT_DISPOSITION_HEADER: disposition}
+        archived.pieces,
+        media_type=ARCHIVE_MEDIA_TYPE,
+        # The tag and the caching the freshness of the book set reach only a route that returns data, so they are
+        # passed on to the archive here
+        headers={**response.headers, CONTENT_DISPOSITION_HEADER: disposition},
     )
 
 
