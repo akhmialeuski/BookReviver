@@ -20,6 +20,7 @@ from attrs import frozen
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
+from bookreviver.domain.processors import BookMeasures
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.step_measures import MIN_READINGS
 from bookreviver.domain.step_settings import LayoutParam
@@ -286,7 +287,13 @@ class LayoutBook(BookStep):
         return [((keep and places.kept()) or places.found) if self.leaves_to_book(params) else {} for params in steps]
 
     @override
-    def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
+    def measured(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        given: Mapping[PageId, MetadataMap],
+    ) -> BookMeasures:
         """Write the places the pages read into the steps that name page numbers by the book.
 
         :param content: The book of the transaction.
@@ -295,19 +302,23 @@ class LayoutBook(BookStep):
         :type stage: Stage
         :param steps: Parameters of the step in each recipe that has it.
         :type steps: Sequence[MetadataMap]
-        :returns: The places for each step that names page numbers by the book, and nothing for the others.
-        :rtype: Sequence[MetadataMap]
+        :param given: What the measures of the steps before it give each page, which the places of the numbers do not
+                      depend on.
+        :type given: Mapping[PageId, MetadataMap]
+        :returns: The places for each step that names page numbers by the book, and nothing for the others, and nothing
+                  for the pages, since no later step reads the places.
+        :rtype: BookMeasures
         :raises ConflictError: If a step names page numbers by the book and too few pages print a number where they
                                read one.
         """
         if not any(_by_the_book(step) for step in steps):
-            return [{} for _ in steps]
+            return BookMeasures(steps=[{} for _ in steps])
 
         places = BookPlaces(content, self.key, stage, {}).found
         if not places:
             raise ConflictError(NO_NUMBERS_SEEN)
 
-        return [places if _by_the_book(step) else {} for step in steps]
+        return BookMeasures(steps=[places if _by_the_book(step) else {} for step in steps])
 
     @override
     def page_size(self, params: MetadataMap) -> None:

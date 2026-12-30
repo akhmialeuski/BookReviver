@@ -21,7 +21,7 @@ from bookreviver.domain.margins import MM_PER_INCH, MarginsSource, NormalizePara
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
-from bookreviver.domain.text_scale import TypeParam
+from bookreviver.domain.text_scale import DEFAULT_MAX_SCALE_CHANGE, TypeParam
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
 from bookreviver.plugins.background.paper_book import NO_PAPER_SEEN
 from bookreviver.plugins.geometry.text_size_book import TextSizeBook
@@ -77,6 +77,11 @@ TOO_WIDE_PX: float = 30_000
 # size by half, and the factor it is placed at then
 FAR_LINE_HEIGHT_PX: float = 20.0
 FAR_SCALE: float = MEDIAN_LINE_HEIGHT_PX / FAR_LINE_HEIGHT_PX
+FAR_LIMIT: float = 50.0
+# The line height a run set by hand placed the pages at, a fifth above the one they are on
+PLACED_LINE_PX: float = 36.0
+# The pages of text of the book that goes to another resolution, beside its one plate
+TEXT_PAGES: int = 5
 # The margins the measure writes add 18 percent to the block each way
 MARGINS_SHARE: float = 1.18
 SIZE_TOLERANCE_PX: float = 3.0
@@ -99,10 +104,12 @@ class Placed(NamedTuple):
 
     :ivar type_data: The data of the version of Text size.
     :ivar data: The data of the version of Margins.
+    :ivar type_params: The parameters of the version of Text size.
     """
 
     type_data: dict[str, object]
     data: dict[str, object]
+    type_params: dict[str, object]
 
 
 class Earlier(NamedTuple):
@@ -121,10 +128,12 @@ class BookOfType(NamedTuple):
 
     :ivar line_height: The line height of the book in its pixels.
     :ivar dpi: The resolution of the book, or None when the page keeps the one of its scan.
+    :ivar limit: How far the run may change the type of the page, in percent, which a measure brings it by again.
     """
 
     line_height: float
     dpi: float | None = None
+    limit: float = DEFAULT_MAX_SCALE_CHANGE
 
 
 class StepAt(NamedTuple):
@@ -185,6 +194,7 @@ async def placed_page(
         stage=Stage.GEOMETRY,
         processor=ProcessorRef(key=TEXT_SIZE_KEY, version='9'),
         state=VersionState.READY,
+        params={} if placed is None else placed.type_params,
         data={} if placed is None else placed.type_data,
     )
 
@@ -256,7 +266,7 @@ def block_data(
         type_data[VersionData.SCAN_DPI] = dpi
         data[VersionData.DPI] = book.dpi or dpi
 
-    return Placed(type_data=type_data, data=data)
+    return Placed(type_data=type_data, data=data, type_params={TypeParam.MAX_SCALE_CHANGE: book.limit})
 
 
 async def measure(kit: ProcessingKit, actor: Actor, book_id: BookId, stage: Stage = Stage.GEOMETRY) -> Job:
@@ -567,7 +577,8 @@ class TestMeasureBook:
         actor, book_id = await fx_cv_kit.seed_book()
         recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
         on_target = block_data(300, 600, MEDIAN_LINE_HEIGHT_PX)
-        far = block_data(300, 600, None if scale is None else FAR_LINE_HEIGHT_PX)
+        far_type = BookOfType(MEDIAN_LINE_HEIGHT_PX, limit=FAR_LIMIT)
+        far = block_data(300, 600, None if scale is None else FAR_LINE_HEIGHT_PX, book=far_type)
 
         for index, placed in enumerate((on_target, on_target, far)):
             await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', placed)
@@ -578,6 +589,72 @@ class TestMeasureBook:
         expect(after[NormalizeParam.PAGE_WIDTH] == pytest.approx(width, abs=SIZE_TOLERANCE_PX))
         expect(after[NormalizeParam.PAGE_HEIGHT] == pytest.approx(width * 2, abs=SIZE_TOLERANCE_PX))
 
+        assert_expectations()
+
+    async def test_the_sheet_is_sized_by_the_type_the_measure_writes_and_not_the_one_the_pages_were_placed_at(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify pages placed at a line height set by hand give the sheet of the line height the measure writes.
+
+        The pages are on 30 pixels, and a run by 36 set by hand placed their boxes of 300 by 600 at 1.2. The measure
+        works the line height out again as 30, so the boxes are 300 by 600 by it, as a run after the measure places them.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        placed = block_data(300, 600, MEDIAN_LINE_HEIGHT_PX, book=BookOfType(PLACED_LINE_PX))
+        for index in range(len(BLOCKS)):
+            await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', placed)
+
+        await measure(fx_cv_kit, actor, book_id)
+        types = await normalize_params(fx_cv_kit, actor, book_id, key=TEXT_SIZE_KEY)
+        after = await normalize_params(fx_cv_kit, actor, book_id)
+
+        expect(types[TypeParam.LINE_HEIGHT] == pytest.approx(MEDIAN_LINE_HEIGHT_PX))
+        sheet = (NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT)
+        expect({name: after[name] for name in sheet} == {name: EXPECTED_PAGE[name] for name in sheet})
+        assert_expectations()
+
+    @pytest.mark.parametrize('body', [False, True], ids=['placed-by-the-old-type', 'placed-by-the-new-type'])
+    async def test_a_new_resolution_of_the_book_counts_the_pages_of_text_by_the_type_the_measure_writes(
+        self, fx_cv_kit: ProcessingKit, *, body: bool
+    ) -> None:
+        """Verify the sheet holds the block of the text and not the larger plate, however the run before counted the text.
+
+        The book goes from 300 to 600 dpi. A run by the line height of 300 dpi finds every page of text twice as far from
+        it as it may be, so none counts as text, and a run by the line height of 600 counts them all. The measure writes
+        the line height of 600 dpi either way, by which every page of text is text, so the sheet is the block of 300 by
+        600 at twice the scan with its margins, and the plate of 400 by 700 is fitted into it.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        :param body: Whether the run before the measure counted the pages of text as text.
+        :type body: bool
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        doubled = BookOfType(MEDIAN_LINE_HEIGHT_PX * DOUBLED_DPI / SCAN_DPI, DOUBLED_DPI)
+
+        text = block_data(300, 600, MEDIAN_LINE_HEIGHT_PX, dpi=SCAN_DPI, book=doubled)
+        text.data[VersionData.BODY_TYPE] = body
+        plate = block_data(400, 700, None, dpi=SCAN_DPI, book=doubled)
+        plate.data[VersionData.TYPE_SCALE] = DOUBLED_DPI / SCAN_DPI
+        for index, placed in enumerate((*[text] * TEXT_PAGES, plate)):
+            await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', placed)
+
+        # Every kind of page shares the resolution of the book
+        for kind in RecipeKind:
+            at = StepAt(kind=kind, key=TEXT_SIZE_KEY)
+            await set_normalize_params(fx_cv_kit, actor, book_id, {TypeParam.BOOK_DPI: DOUBLED_DPI}, at)
+
+        await measure(fx_cv_kit, actor, book_id)
+        after = await normalize_params(fx_cv_kit, actor, book_id)
+
+        factor = DOUBLED_DPI / SCAN_DPI
+        expect(after[NormalizeParam.PAGE_WIDTH] == pytest.approx(300 * factor * MARGINS_SHARE, abs=SIZE_TOLERANCE_PX))
+        expect(after[NormalizeParam.PAGE_HEIGHT] == pytest.approx(600 * factor * MARGINS_SHARE, abs=SIZE_TOLERANCE_PX))
         assert_expectations()
 
     async def test_the_pages_the_recipe_processed_go_out_of_date(self, fx_cv_kit: ProcessingKit) -> None:
