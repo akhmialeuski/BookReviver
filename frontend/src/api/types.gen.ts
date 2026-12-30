@@ -595,7 +595,7 @@ export type BookPlaceSchema = {
  * :ivar page_count: Number of pages of the book, without the pages kept out of it.
  * :ivar source_count: Number of sources the book was assembled from.
  * :ivar scan_count: Number of scans in all the sources.
- * :ivar progress: The status of every stage of the book, in the order of the pipeline.
+ * :ivar progress: The status of every stage of the book, in the order the book puts its stages in.
  * :ivar next_stage: The first available stage with work to do or being worked, or None when there is none.
  * :ivar created_at: When the book was created.
  * :ivar updated_at: When the book was last changed.
