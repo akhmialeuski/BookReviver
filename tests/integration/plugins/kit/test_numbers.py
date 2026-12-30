@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from bookreviver.domain.geometry import Rect
-from bookreviver.plugins.kit.numbers import NumberReader
+from bookreviver.plugins.kit.numbers import NumberReader, settled_number
 from bookreviver.plugins.typesetting.faces import FACES, FONTS_DIR, Typeface
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.images.scans import HEAD_NUMBER, PAGE_HEAD, PRINTED_NUMBER
@@ -30,6 +30,8 @@ SETTINGS: ProcessorSettings = ProcessorSettings(models_dir=MODELS_DIR)
 BOOK_FONT: ImageFont.FreeTypeFont = ImageFont.truetype(FONTS_DIR / FACES[Typeface.PT_SERIF].file, size=37)
 # How many times the scanned head of a page is drawn larger or smaller than it was scanned
 SCALES: tuple[float, ...] = (0.5, 0.75, 1.0, 1.5, 2.0, 3.0)
+# How many pixels a frame drawn by hand lies inside the digits on each side, a quarter of a millimetre at 200 dpi
+CUT_PX: int = 2
 
 pytestmark = pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
 
@@ -57,7 +59,7 @@ class TestNumberReader:
 
     @pytest.mark.parametrize('number', ['XIV', 'LXV', 'xii', 'xiv'])
     def test_a_roman_page_number_is_read(self, number: str) -> None:
-        """Read a page number in Roman letters, capital or small, as it is printed.
+        """Read a page number in Roman letters, capital or small, whose spelling settles to the number printed.
 
         :param number: The number.
         :type number: str
@@ -68,11 +70,13 @@ class TestNumberReader:
             read = numbers.read(frame)
 
         assert read is not None
-        assert read.text == number
+        assert settled_number(read.text) == number
 
     @pytest.mark.parametrize('number', ['VIII', 'III', 'iii'])
     def test_a_roman_page_number_in_a_book_face_is_read_as_printed(self, number: str) -> None:
-        """Read a Roman page number in a face with serifs in its own case, though Tesseract reads an i as an l in it.
+        """Read a Roman page number in a face with serifs, though Tesseract reads an i as an l in it and mixes its case.
+
+        The reader gives the letters as Tesseract read them, and their spelling settles to the number printed.
 
         :param number: The number.
         :type number: str
@@ -83,7 +87,7 @@ class TestNumberReader:
             read = numbers.read(frame)
 
         assert read is not None
-        assert read.text == number
+        assert settled_number(read.text) == number
 
     @pytest.mark.parametrize('scale', SCALES)
     def test_the_number_of_a_scanned_page_is_read_at_every_size(self, scale: float) -> None:
@@ -114,6 +118,21 @@ class TestNumberReader:
 
         with Image.open(PAGE_HEAD) as page, NumberReader(page, SETTINGS) as numbers:
             read = numbers.read_in(loose)
+
+        assert read is not None
+        assert read.text == PRINTED_NUMBER
+
+    def test_a_frame_drawn_inside_the_digits_reads_the_number(self) -> None:
+        """Read the number in a frame two pixels inside its digits on every side, as a hand may draw it."""
+        tight = Rect(
+            left=HEAD_NUMBER.left + CUT_PX,
+            top=HEAD_NUMBER.top + CUT_PX,
+            width=HEAD_NUMBER.width - 2 * CUT_PX,
+            height=HEAD_NUMBER.height - 2 * CUT_PX,
+        )
+
+        with Image.open(PAGE_HEAD) as page, NumberReader(page, SETTINGS) as numbers:
+            read = numbers.read_in(tight)
 
         assert read is not None
         assert read.text == PRINTED_NUMBER

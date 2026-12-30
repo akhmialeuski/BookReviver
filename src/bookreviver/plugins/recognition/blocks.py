@@ -36,14 +36,14 @@ from attrs import field, frozen
 from bookreviver.domain.geometry import LayoutRegion, Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.kit.numbers import READ_MARGIN
+from bookreviver.plugins.kit.numbers import READ_MARGIN, settled_number
 from bookreviver.plugins.recognition.seen import SeenLine, SeenWord
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.plugins.kit.numbers import NumberReader
+    from bookreviver.plugins.kit.numbers import NumberReader, ReadNumber
 
 # The share of the area of a line the blocks of Layout must hold together for the line to belong to one of them
 LINE_SHARE: float = 0.5
@@ -81,16 +81,16 @@ class PageBlocks:
     """The blocks of Layout of a page, in reading order, with the number read in each page number.
 
     :ivar _blocks: The blocks, in the pixels of the image the step reads.
-    :ivar _numbers: The number the number reader read in a page number, by the index of the block.
+    :ivar _numbers: The number the number reader read in a page number, its spelling settled, by the index of the block.
     """
 
-    def __init__(self, blocks: Sequence[LayoutRegion], numbers: Mapping[int, SeenWord] | None = None) -> None:
+    def __init__(self, blocks: Sequence[LayoutRegion], numbers: Mapping[int, ReadNumber] | None = None) -> None:
         """Keep the blocks.
 
         :param blocks: The blocks, in reading order, in the pixels of the image the step reads.
         :type blocks: Sequence[LayoutRegion]
         :param numbers: The number read in each page number by the index of its block, none before they are read.
-        :type numbers: Mapping[int, SeenWord] | None
+        :type numbers: Mapping[int, ReadNumber] | None
         """
         self._blocks = tuple(blocks)
         self._numbers = dict(numbers or {})
@@ -120,12 +120,13 @@ class PageBlocks:
         return cls([attrs.evolve(region, rect=region.rect.scaled(scale)) for region in regions])
 
     def numbered(self, numbers: NumberReader) -> Self:
-        """Read the number of every block that is a page number.
+        """Read the number of every block that is a page number, spelt as the text of the book writes it.
 
         :param numbers: The number reader of the page the step reads, whose pixels the blocks are in. A page number may
                         be framed by hand however loosely, so the number is measured by the ink in its frame.
         :type numbers: NumberReader
-        :returns: The blocks, each page number with the number read in it, or with none when the reader read none.
+        :returns: The blocks, each page number with the number read in it, or with none when the reader read none or
+                  its letters spell no one number.
         :rtype: Self
         """
         read = {
@@ -133,12 +134,12 @@ class PageBlocks:
             for index, block in enumerate(self._blocks)
             if block.kind is BlockKind.PAGE_NUMBER
         }
-        words = {
-            index: SeenWord(text=number.text, confidence=number.confidence, box=number.rect)
+        settled = {
+            index: attrs.evolve(number, text=spelt)
             for index, number in read.items()
-            if number is not None
+            if number is not None and (spelt := settled_number(number.text)) is not None
         }
-        return type(self)(self._blocks, words)
+        return type(self)(self._blocks, settled)
 
     def arranged(self, seen: Sequence[SeenLine]) -> SeenPage:
         """Put the lines Tesseract read into the blocks of Layout, in the reading order of Layout.
@@ -161,7 +162,7 @@ class PageBlocks:
 
         for index in sorted(held):
             number = len(frames)
-            frames[number] = self._frame(index, held[index])
+            frames[number] = self._frame(index, held)
             if self._blocks[index].kind is BlockKind.PAGE_NUMBER:
                 numbers.add(number)
             lines.extend(attrs.evolve(line, block=number) for line in held[index])
@@ -217,22 +218,27 @@ class PageBlocks:
         """
         return block.kind is not BlockKind.PAGE_NUMBER and block.kind not in BlockKind.artwork()
 
-    @staticmethod
-    def _is_number_line(block: LayoutRegion, box: Rect) -> bool:
+    def _is_number_line(self, index: int, box: Rect) -> bool:
         """Tell whether a line is the line of a page number, lying mostly inside the number and the dashes round it.
 
-        :param block: The block.
-        :type block: LayoutRegion
+        The reach is measured by the glyphs of the number read, so a frame drawn loosely round it reaches no farther,
+        and by the frame of the block where no number was read.
+
+        :param index: The index of the block.
+        :type index: int
         :param box: Frame of the line.
         :type box: Rect
-        :returns: Whether the block is a page number and holds ``LINE_SHARE`` of the line once grown by
-                  ``NUMBER_REACH`` of its height left and right and by ``READ_MARGIN`` of it up and down.
+        :returns: Whether the block is a page number and holds ``LINE_SHARE`` of the line, or the glyphs of its number
+                  do once grown by ``NUMBER_REACH`` of their height left and right and by ``READ_MARGIN`` of it up and
+                  down.
         :rtype: bool
         """
+        block = self._blocks[index]
         if block.kind is not BlockKind.PAGE_NUMBER:
             return False
 
-        frame = block.rect
+        number = self._numbers.get(index)
+        frame = block.rect if number is None else number.rect
         across, upright = frame.height * NUMBER_REACH, frame.height * READ_MARGIN
         grown = Rect(
             left=frame.left - across,
@@ -240,7 +246,7 @@ class PageBlocks:
             width=frame.width + 2 * across,
             height=frame.height + 2 * upright,
         )
-        return grown.shared_area(box) >= box.area * LINE_SHARE
+        return max(grown.shared_area(box), block.rect.shared_area(box)) >= box.area * LINE_SHARE
 
     def _number_line(self, index: int, kept: Sequence[SeenLine]) -> SeenLine | None:
         """Give the line of the number read in a page number, unless a line kept with its words already holds it.
@@ -250,18 +256,18 @@ class PageBlocks:
         :param kept: The lines of Tesseract kept with their words, in other blocks or in none.
         :type kept: Sequence[SeenLine]
         :returns: The line whose one word is the number, framed by the block, or None for a block with no number read
-                  and for a number that holds ``LINE_SHARE`` of its frame in a kept line.
+                  and for a number whose glyphs lie ``LINE_SHARE`` in a kept line.
         :rtype: SeenLine | None
         """
         number = self._numbers.get(index)
         if number is None:
             return None
 
-        frame = self._blocks[index].rect
-        if any(frame.shared_area(line.box) >= frame.area * LINE_SHARE for line in kept):
+        if any(number.rect.shared_area(line.box) >= number.rect.area * LINE_SHARE for line in kept):
             return None
 
-        return SeenLine(block=0, box=frame, words=[number])
+        word = SeenWord(text=number.text, confidence=number.confidence, box=number.rect)
+        return SeenLine(block=0, box=self._blocks[index].rect, words=[word])
 
     def _parts(self, line: SeenLine) -> list[SeenLine]:
         """Cut a line Tesseract joined across printed blocks into the runs of its words each block holds.
@@ -289,28 +295,31 @@ class PageBlocks:
 
         return [attrs.evolve(line, box=Rect.enclosing([word.box for word in words]), words=words) for _, words in parts]
 
-    def _frame(self, index: int, held: Sequence[SeenLine]) -> Rect:
+    def _frame(self, index: int, held: Mapping[int, Sequence[SeenLine]]) -> Rect:
         """Widen the frame of a block to each line it holds that reaches past it, while it reaches into no other block.
 
         A frame drawn a little too narrow would otherwise cut the end of its lines out of the crop. A frame may reach
         into another printed block by less than ``REACH_LINES`` of the line either way, which holds no line of it, so a
-        frame that overlaps its neighbour by a pixel or two is still widened.
+        frame that overlaps its neighbour by a pixel or two is still widened. A page number that gives no line of its
+        own, such as the number at the end of a running head, may be widened over, since nothing else reads it.
 
         :param index: The index of the block.
         :type index: int
-        :param held: The lines the block holds.
-        :type held: Sequence[SeenLine]
+        :param held: The lines each block holds by its index.
+        :type held: Mapping[int, Sequence[SeenLine]]
         :returns: The frame a vision model is shown.
         :rtype: Rect
         """
         others = [
             block.rect
             for other, block in enumerate(self._blocks)
-            if other != index and block.kind not in BlockKind.artwork()
+            if other != index
+            and block.kind not in BlockKind.artwork()
+            and (block.kind is not BlockKind.PAGE_NUMBER or other in held)
         ]
 
         frame = self._blocks[index].rect
-        for line in held:
+        for line in held[index]:
             wider = Rect.enclosing([frame, line.box])
             slack = line.box.height * REACH_LINES
             if not any(_reaches(wider, other, slack) for other in others):
@@ -335,7 +344,7 @@ class PageBlocks:
         if box.area <= 0:
             return None
 
-        number = next((index for index, block in enumerate(self._blocks) if self._is_number_line(block, box)), None)
+        number = next((index for index in range(len(self._blocks)) if self._is_number_line(index, box)), None)
         if number is not None:
             return number
 
