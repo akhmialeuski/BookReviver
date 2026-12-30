@@ -19,6 +19,8 @@ from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.text_scale import BookType, TypeParam, TypeSample, TypeSetting
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
+from bookreviver.plugins.geometry.normalize import NORMALIZE_KEY
+from bookreviver.plugins.geometry.normalize_book import is_earlier_placement, placed_scale
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -31,6 +33,8 @@ if TYPE_CHECKING:
 
 # The fields of the Text size step that are 0 until the book gives them a value
 BOOK_FIELDS: tuple[TypeParam, ...] = (TypeParam.LINE_HEIGHT, TypeParam.BOOK_DPI, TypeParam.LETTER_HEIGHT)
+# The heights of the type, which a measure of the book always works out again
+MEASURED_HEIGHTS: tuple[TypeParam, ...] = (TypeParam.LETTER_HEIGHT, TypeParam.LINE_HEIGHT)
 
 
 def wants_the_book(params: MetadataMap) -> bool:
@@ -53,7 +57,10 @@ def wants_the_book(params: MetadataMap) -> bool:
 def sample_of(version: PageVersion) -> TypeSample | None:
     """Read what a version of the Text size step measured of the type of its page.
 
-    :param version: The version the step made.
+    A version of Margins an earlier release made measured the type too, and recorded the line height after it scaled
+    the box, so the line height is brought back to the pixels of the scan by the factor of the box.
+
+    :param version: The version the step made, or a version of Margins an earlier release made.
     :type version: PageVersion
     :returns: The sample, or None for a page the step passed unchanged.
     :rtype: TypeSample | None
@@ -61,10 +68,13 @@ def sample_of(version: PageVersion) -> TypeSample | None:
     data = version.data
     if data.get(VersionData.SKIPPED) is True:
         return None
+
     letters, pitch = data.get(VersionData.GLYPH_HEIGHT), data.get(VersionData.LINE_HEIGHT_PX)
+    scaled = placed_scale(data) if VersionData.BLOCK_SCALE in data else 1.0
+
     return TypeSample(
         letters=float(letters) if isinstance(letters, int | float) else 0.0,
-        line_height=float(pitch) if isinstance(pitch, int | float) else 0.0,
+        line_height=float(pitch) / scaled if isinstance(pitch, int | float) else 0.0,
         dpi=physical_dpi(data.get(VersionData.SCAN_DPI)),
         keep_type=bool(version.params.get(TypeParam.KEEP_TYPE)),
         match=bool(data.get(VersionData.MATCH_TYPE)),
@@ -227,7 +237,11 @@ class TextSizeBook(BookStep):
 
         shared = self.common_inputs(steps)
         book = BookType(samples)
-        return [book.settings({**params, **shared}) for params in steps]
+
+        # The recipe cannot tell a height an earlier measure wrote from one set by hand, so the measure works both out
+        # again, while a run keeps a height set by hand
+        kept = [{name: value for name, value in params.items() if name not in MEASURED_HEIGHTS} for params in steps]
+        return [book.settings({**params, **shared}) for params in kept]
 
     @override
     def page_size(self, params: MetadataMap) -> tuple[int, int] | None:
@@ -260,7 +274,10 @@ class TextSizeBook(BookStep):
         return {name.value: settings[name] for name in names if name in settings and not params.get(name)}
 
     def _versions(self, content: BookContent, stage: Stage, leaving_out: Collection[PageId]) -> list[PageVersion]:
-        """Find the ready version the step made on the way to the current version of every page but some.
+        """Find the ready version that measured the type on the way to the current version of every page but some.
+
+        The step measures the type of a page it ran on. A page an earlier release placed has a version of the step
+        that measured nothing, and its type in the version of Margins, which measured it then.
 
         :param content: The book as the transaction of the caller sees it.
         :type content: BookContent
@@ -272,4 +289,15 @@ class TextSizeBook(BookStep):
         :rtype: list[PageVersion]
         """
         made = content.pages.made_by(stage, self.key, leaving_out=leaving_out)
-        return [version for version in made if version.state is VersionState.READY]
+        ready = [each for each in made if each.state is VersionState.READY]
+        typed = {each.page_id for each in ready if VersionData.TYPE_SCALE in each.data}
+
+        placed = content.pages.made_by(stage, NORMALIZE_KEY, leaving_out=leaving_out)
+        earlier = [
+            each
+            for each in placed
+            if each.state is VersionState.READY and each.page_id not in typed and is_earlier_placement(each)
+        ]
+
+        untyped = {each.page_id for each in earlier}
+        return [*(each for each in ready if each.page_id not in untyped), *earlier]
