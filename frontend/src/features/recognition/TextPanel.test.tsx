@@ -49,6 +49,7 @@ describe('TextPanel', () => {
       root.render(
         <TextPanel
           text={TEXT}
+          leftOut={0}
           failed={false}
           selected={null}
           onSelect={() => undefined}
@@ -106,6 +107,16 @@ describe('TextPanel', () => {
     expect(container.querySelector('[data-testid="text-counts"]')?.textContent).toBe(
       '3 lines · 1 doubtful · 1 likely wrong',
     );
+  });
+
+  it('says how many words the model left out, and says nothing when it left out none', () => {
+    render({ leftOut: 3 });
+    expect(container.querySelector('[data-testid="text-left-out"]')?.textContent).toBe(
+      '3 words on the page left out by the model. Compare the text with the page.',
+    );
+
+    render({ leftOut: 0 });
+    expect(container.querySelector('[data-testid="text-left-out"]')).toBeNull();
   });
 
   it('selects the line that is clicked, and marks the one selected', () => {
