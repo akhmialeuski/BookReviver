@@ -4,12 +4,12 @@ import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.recipes import Step
 from bookreviver.services.book_steps import BookSteps
 from tests.harness.builders.domain import make_recipe
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import BOOK_SIZED_KEY, BookSizedProcessor, FakeProcessor
 
 PLAIN_KEY: str = FakeProcessor.spec.key
@@ -33,7 +33,7 @@ def finder() -> BookSteps:
     :returns: The finder.
     :rtype: BookSteps
     """
-    return BookSteps(FakeCatalogue([FakeProcessor(), BookSizedProcessor()]))
+    return BookSteps(ProcessorCatalog([FakeProcessor(), BookSizedProcessor()]))
 
 
 class TestOf:
@@ -67,7 +67,7 @@ class TestStages:
     def test_the_stages_are_those_of_the_plugins_that_read_the_book(self) -> None:
         """Verify only a stage with an installed plugin that reads the book is listed, and none without one."""
         expect(finder().stages() == [BookSizedProcessor.spec.stage])
-        expect(BookSteps(FakeCatalogue([FakeProcessor()])).stages() == [])
+        expect(BookSteps(ProcessorCatalog([FakeProcessor()])).stages() == [])
         assert_expectations()
 
 

@@ -14,7 +14,6 @@ from bookreviver.domain.pages import RecipeKind
 from bookreviver.plugins.pages.blank import BlankPage
 from bookreviver.plugins.split.split_none import SplitNone
 from tests.harness.builders.processing import ProcessingFakesProvider
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import MEASURING_KEY, CleanupProcessor, FakeProcessor, MeasuringProcessor
 from tests.harness.http.processing import ITEMS, recipes_of, scanned_book, set_strength
 
@@ -36,22 +35,22 @@ CONTENT_TYPE_HEADER: str = 'content-type'
 
 
 class TypesProvider(ProcessingFakesProvider):
-    """Offers a second processor of the geometry beside the fakes of the tests, which a step can take as its type."""
+    """Offers a second processor of the geometry beside the test processors, which a step can take as its type."""
 
     @override
     @provide(override=True)
     def processor_catalog(self) -> ProcessorCatalog:
-        """Offer the fakes of the tests and ``geometry.measuring``.
+        """Offer the test processors and ``geometry.measuring``.
 
         :returns: The catalogue of the tests.
         :rtype: ProcessorCatalog
         """
-        return FakeCatalogue([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), MeasuringProcessor()])
+        return ProcessorCatalog([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), MeasuringProcessor()])
 
 
 @pytest.fixture
 def fx_extra_providers() -> Sequence[Provider]:
-    """Replace the catalogue of processors with the fakes of the tests and a second processor of the geometry.
+    """Replace the catalogue of processors with the test processors and a second processor of the geometry.
 
     :returns: The provider of the catalogue and the recipes.
     :rtype: Sequence[Provider]

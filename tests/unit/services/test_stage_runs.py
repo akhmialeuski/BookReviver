@@ -7,6 +7,7 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.core.book import Book
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.recipes import Step
 from bookreviver.ports.runtime import JobControl
@@ -14,7 +15,6 @@ from bookreviver.services.book_steps import BookSteps
 from bookreviver.services.stage_runs import RecipeRun, StageRuns
 from bookreviver.services.stage_work import StageEngine
 from tests.harness.builders.domain import make_recipe, make_record
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import BOOK_SIZED_KEY, BookSizedProcessor, FakeProcessor
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ ALL_GIVEN: dict[str, object] = {
 
 
 def recipe_run(books: dict[RecipeId, MetadataMap]) -> RecipeRun:
-    """Build the work of a run whose recipes the book already gave some fields, over a catalogue with the fakes.
+    """Build the work of a run whose recipes the book already gave some fields, over a catalogue with the test processors.
 
     :param books: What the book gave each recipe.
     :type books: dict[RecipeId, MetadataMap]
@@ -41,7 +41,7 @@ def recipe_run(books: dict[RecipeId, MetadataMap]) -> RecipeRun:
     :rtype: RecipeRun
     """
     engine = Mock(spec=StageEngine)
-    engine.book_steps = BookSteps(FakeCatalogue([FakeProcessor(), BookSizedProcessor()]))
+    engine.book_steps = BookSteps(ProcessorCatalog([FakeProcessor(), BookSizedProcessor()]))
     runs = Mock(spec=StageRuns)
     runs.engine = engine
 

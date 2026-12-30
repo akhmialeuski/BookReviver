@@ -303,7 +303,7 @@ class TestApplyProfile:
         A save of a recipe never changes the type of a step it keeps, so the profile puts a new step of its own type in
         place of the retyped one, and the recipe reads as the profile again.
 
-        :param fx_measuring_kit: The processing kit whose catalogue holds ``geometry.measuring`` beside the fakes.
+        :param fx_measuring_kit: The processing kit whose catalogue holds ``geometry.measuring`` beside the test processors.
         :type fx_measuring_kit: ProcessingKit
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
