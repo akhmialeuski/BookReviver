@@ -9,7 +9,7 @@ books of a test copies the template of a book for every new book, and the tests 
 the migrations build the same schemas as the models.
 """
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, override
 
@@ -34,7 +34,7 @@ from bookreviver.ports.storage import BookDirectory
 from tests.harness.builders.domain import DESKEW, EPOCH, directory_of, step_of_stage
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Callable, Iterator
 
     from sqlalchemy.orm import Session
 
@@ -291,27 +291,42 @@ class SharedDatabaseProvider(Provider):
         return self._books
 
 
+@contextmanager
+def schema_file(path: Path, schema: Schema) -> Iterator[SqlDatabase]:
+    """Open the database of a schema over a new SQLite file, and close both its engines when the block ends.
+
+    A template file is built once per test process, before any event loop runs, so both engines are disposed of here
+    directly. ``SqlDatabase.dispose`` is the same disposal moved to a worker thread to keep a running loop free.
+
+    :param path: Where the file is created, which must not exist yet.
+    :type path: Path
+    :param schema: The schema of the file.
+    :type schema: Schema
+    :returns: The database over the file, open until the block ends.
+    :rtype: Iterator[SqlDatabase]
+    """
+    database = SqlDatabase(f'sqlite:///{path}', schema=schema, tracer=NullTracer())
+    try:
+        yield database
+    finally:
+        database.engine.dispose()
+        database.read_engine.dispose()
+
+
 def create_schema_template(path: Path, schema: Schema) -> None:
     """Create every table of a schema in a new SQLite file, and record the file at the head revision of the schema.
-
-    The template is built once per test process, before any event loop runs, so both engines are disposed of here
-    directly. ``SqlDatabase.dispose`` is the same disposal moved to a worker thread to keep a running loop free.
 
     :param path: Where the file is created, which must not exist yet.
     :type path: Path
     :param schema: The schema whose tables the file holds.
     :type schema: Schema
     """
-    database = SqlDatabase(f'sqlite:///{path}', schema=schema, tracer=NullTracer())
-    script = ScriptDirectory.from_config(database.migrations.config)
-    options = {'version_table': database.config.alembic_config.version_table_name}
-    try:
+    with schema_file(path, schema) as database:
+        script = ScriptDirectory.from_config(database.migrations.config)
+        options = {'version_table': database.config.alembic_config.version_table_name}
         with database.engine.begin() as connection:
             schema.metadata.create_all(connection)
             MigrationContext.configure(connection, opts=options).stamp(script, 'head')
-    finally:
-        database.engine.dispose()
-        database.read_engine.dispose()
 
 
 def database_file(settings: Settings) -> Path:
@@ -331,7 +346,7 @@ def database_file(settings: Settings) -> Path:
 async def copy_schema_template(template: Path, target: Path) -> None:
     """Copy the schema template to the place a test opens its database at, and create the directory that holds it.
 
-    :param template: File ``create_schema_template`` made.
+    :param template: File holding every table of a schema, such as one ``create_schema_template`` made.
     :type template: Path
     :param target: Where the database of the test is to be, such as ``database_file(fx_settings)``.
     :type target: Path
