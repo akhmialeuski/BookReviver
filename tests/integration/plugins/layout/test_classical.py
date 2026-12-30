@@ -49,6 +49,13 @@ ACROSS_SIZE: tuple[int, int] = (1240, 700)
 ACROSS_WIDTH: int = 1118
 ACROSS_AT: tuple[int, int] = (60, 480)
 
+# A spread of an old book of headings, paragraphs and footnotes, whose right page gets a frame printed around it, a
+# line of three pixels in the preview
+SPREAD: Path = SCANS_DIR / 'spread_1880s.jpg'
+FRAME_MARGIN: int = 40
+FRAME_WIDTH: int = 6
+FRAME_TONE: int = 0
+
 
 def enlarged(image: Image.Image) -> Image.Image:
     """Draw a page at twice its size, as a scan at twice the resolution would give it.
@@ -100,6 +107,22 @@ def across_page() -> Image.Image:
     page.paste(note.resize((ACROSS_WIDTH, note.height), Image.Resampling.LANCZOS), ACROSS_AT)
 
     return enlarged(page)
+
+
+def framed_page() -> Image.Image:
+    """Draw a frame around the right page of the spread, as a book printed with a frame around its type area has.
+
+    :returns: The page of several blocks inside the frame.
+    :rtype: Image.Image
+    """
+    with Image.open(SPREAD) as source:
+        spread = source.convert('L')
+
+    page = enlarged(spread.crop((spread.width // 2, 0, spread.width, spread.height)))
+    edges = (FRAME_MARGIN, FRAME_MARGIN, page.width - FRAME_MARGIN, page.height - FRAME_MARGIN)
+    ImageDraw.Draw(page).rectangle(edges, outline=FRAME_TONE, width=FRAME_WIDTH)
+
+    return page
 
 
 def holds(outer: Rect, inner: Rect) -> bool:
@@ -260,6 +283,25 @@ class TestClassicalLayout:
         text = [block.rect for block in found if block.kind is BlockKind.TEXT]
         pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
         assert [picture for picture in pictures if any(holds(paragraph, picture) for paragraph in text)] == []
+
+    def test_a_frame_printed_around_the_page_is_no_picture(self, tmp_path: Path, scale: float) -> None:
+        """Leave out the picture the analysis makes of a frame around a page of several blocks, and keep its text.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        found = on_scale(framed_page(), scale, tmp_path)
+
+        kinds = [block.kind for block in found]
+        text = [block.rect for block in found if block.kind is BlockKind.TEXT]
+        pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
+
+        expect([picture for picture in pictures if any(holds(picture, paragraph) for paragraph in text)] == [])
+        expect(len(text) > 1)
+        expect(BlockKind.FOOTNOTE in kinds)
+        assert_expectations()
 
     def test_a_printed_rule_is_recorded_once(self, tmp_path: Path, scale: float) -> None:
         """Keep one block of a tilted rule the analysis reports several times, as Docling Heron keeps one detection.
