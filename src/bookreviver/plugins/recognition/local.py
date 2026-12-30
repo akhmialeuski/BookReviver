@@ -75,9 +75,8 @@ class LocalReading(VisionReader, OllamaModels):
         """
         choice = LocalParams.model_validate(params.model_dump()).model
         message = {'role': USER_ROLE, 'content': PROMPTS[choice], 'images': [block]}
-        response = self.ask_local(choice, [message], None)
-        tokens = (response.prompt_eval_count or 0) + (response.eval_count or 0)
-        return Transcript(text=response.message.content or '', tokens=tokens)
+        content, tokens = self.ask_local(choice, [message], None)
+        return Transcript(text=content, tokens=tokens)
 
     @override
     def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:

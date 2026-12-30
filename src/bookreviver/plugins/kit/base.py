@@ -23,7 +23,7 @@ from pydantic import (
     WithJsonSchema,
 )
 
-from bookreviver.core.plugins import Processor
+from bookreviver.core.plugins import ModelChooser, Processor
 from bookreviver.domain.errors import InvalidParametersError
 
 if TYPE_CHECKING:
@@ -153,3 +153,19 @@ class ModelProcessor(Processor, ABC):
         except ValidationError as error:
             err_msg = f'The parameters of {self.spec.key} are not valid: {error}'
             raise InvalidParametersError(err_msg) from error
+
+
+class ModelChooserProcessor(ModelProcessor, ModelChooser, ABC):
+    """A processor whose step reads with one model of several, chosen by the parameter its spec names."""
+
+    @override
+    def model_of(self, params: MetadataMap) -> str:
+        """Name the model a step reads with.
+
+        :param params: Parameters of the step, as a recipe stores them.
+        :type params: MetadataMap
+        :returns: The value of the parameter the spec names as the one that chooses the model.
+        :rtype: str
+        :raises InvalidParametersError: If the parameters are not valid for the processor.
+        """
+        return str(self.validate_params(params)[self.spec.model_parameter])

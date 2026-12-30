@@ -10,7 +10,6 @@ the page reads as any more, after Recognition read the page again, sends the pag
 was lost.
 """
 
-import json
 from typing import TYPE_CHECKING, override
 
 import numpy as np
@@ -20,10 +19,9 @@ from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, TextCorrections
 from bookreviver.domain.processors import OrderRule, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
-from bookreviver.domain.text import PageText
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.base import ModelProcessor, Params
-from bookreviver.plugins.kit.blocks import TEXT_FILE
+from bookreviver.plugins.kit.blocks import read_text, write_text
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
 from bookreviver.plugins.proofreading.cloud import CLOUD_KEY
 from bookreviver.plugins.proofreading.local import LOCAL_KEY
@@ -77,11 +75,10 @@ class LineCorrections(ModelProcessor):
         if step_input.text is None:
             raise ConflictError(NO_TEXT.format(key=self.spec.key))
 
-        read = PageText.from_data(json.loads(step_input.text.read_text(encoding='utf-8')))
+        read = read_text(step_input.text)
         geometry = None if step_input.edit is None else step_input.edit.geometry
         corrected = read.corrected(geometry if isinstance(geometry, TextCorrections) else TextCorrections())
-        target = step_input.workdir / TEXT_FILE
-        target.write_text(json.dumps(corrected.text.to_data(), ensure_ascii=False), encoding='utf-8')
+        target = write_text(corrected.text, step_input.workdir)
 
         with Image.open(step_input.image) as image:
             samples = np.asarray(image)

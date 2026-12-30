@@ -123,9 +123,11 @@ class VisionReader(TextReader, ABC):
                 lines.extend([(word.text, FULL_CONFIDENCE) for word in line.words] for line in block)
                 continue
 
+            others = [line.box for line in seen.lines if line.block != number]
             transcript = self.transcribe(
-                cropped_block(page, [line.box for line in block], seen.frames.get(number)), params, keys
+                cropped_block(page, [line.box for line in block], seen.frames.get(number), others), params, keys
             )
+
             agreement = Agreement([line.text for line in block], transcript.text)
             lines.extend([(word.text, word.confidence) for word in words] for words in agreement.lines())
             left_out += agreement.left_out

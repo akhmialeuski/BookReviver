@@ -45,6 +45,7 @@ describe('the panels of the cleanup editors', () => {
   describe('RegionsPanel', () => {
     function render(props: { zones?: ReturnType<typeof newZone>[]; size?: typeof SIZE | null }) {
       const onCommit = vi.fn();
+
       act(() =>
         root.render(
           <RegionsPanel
@@ -58,6 +59,7 @@ describe('the panels of the cleanup editors', () => {
           />,
         ),
       );
+
       return onCommit;
     }
 
@@ -106,6 +108,7 @@ describe('the panels of the cleanup editors', () => {
   describe('BrushPanel', () => {
     function render(strokes: number) {
       const onCommit = vi.fn();
+
       act(() =>
         root.render(
           <BrushPanel
@@ -124,6 +127,7 @@ describe('the panels of the cleanup editors', () => {
           />,
         ),
       );
+
       return onCommit;
     }
 

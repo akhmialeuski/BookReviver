@@ -31,10 +31,10 @@ from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Regions
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
-from bookreviver.domain.text import PageText
 from bookreviver.domain.typesetting import POINTS_PER_INCH, PageSetting
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
+from bookreviver.plugins.kit.blocks import read_text
 from bookreviver.plugins.kit.cv_image import (
     COLOR_PLANES,
     color_mode_of,
@@ -186,7 +186,7 @@ class PageTypesetting:
         self.step_input = step_input
         self.params = TypesetParams.model_validate(step_input.params)
         scale = step_input.scale
-        read = PageText.from_data(json.loads(text.read_text(encoding='utf-8')))
+        read = read_text(text)
         self.lines = [evolve(line, box=line.box.scaled(scale)) for line in read.lines]
 
         self.image = read_samples(image)

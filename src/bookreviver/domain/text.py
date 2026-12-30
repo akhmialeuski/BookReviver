@@ -18,7 +18,7 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.labels import LabeledStrEnum
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from bookreviver.domain.geometry import LineCorrection, TextCorrections
 
@@ -245,10 +245,9 @@ class PageText:
         """Give the lines the texts a person gave them.
 
         A correction holds for a line that reads as the text it corrected, the nearest of such lines to the number it
-        names, and each line takes one correction at most. The corrections of one text read take its lines in the order
-        of the numbers they name, each leaving enough lines after it for the ones after it, so a line more or less
-        before them never swaps two of them. A correction no line reads as any more is stale and is left out, since the
-        reading it corrected is gone.
+        names, and each line takes one correction at most. A correction no line reads so any more holds for a free line
+        that already reads as the text it gave, since a new reading agrees with the person there. A correction that
+        neither places is stale and is left out, since the reading it corrected is gone.
 
         :param corrections: The corrections of the person.
         :type corrections: TextCorrections
@@ -256,13 +255,45 @@ class PageText:
         :rtype: CorrectedText
         """
         given: dict[int, LineCorrection] = {}
-        stale = 0
-        ordered = sorted(corrections.corrections, key=lambda each: (each.read, each.line))
+        lost = self._placed(corrections.corrections, given, lambda each: each.read)
+        lost = self._placed(lost, given, lambda each: WORD_SEPARATOR.join(each.text.split()))
 
-        for read, members in groupby(ordered, key=lambda each: each.read):
+        lines: list[ReadLine] = []
+        for index, line in enumerate(self.lines):
+            if (taken := given.get(index)) is None:
+                lines.append(line)
+            elif (made := line.corrected(taken.text)) is not None:
+                lines.append(made)
+
+        return CorrectedText(text=PageText(lines=lines), stale=len(lost))
+
+    def _placed(
+        self,
+        corrections: Iterable[LineCorrection],
+        given: dict[int, LineCorrection],
+        key: Callable[[LineCorrection], str],
+    ) -> list[LineCorrection]:
+        """Place corrections on the free lines that read as the text the key gives of each.
+
+        The corrections of one text take its lines in the order of the numbers they name, each leaving enough lines
+        after it for the ones after it, so a line more or less before them never swaps two of them.
+
+        :param corrections: The corrections to place.
+        :type corrections: Iterable[LineCorrection]
+        :param given: The corrections already placed by the index of their line, which the ones placed here join.
+        :type given: dict[int, LineCorrection]
+        :param key: Gives the text a line must read as to take a correction.
+        :type key: Callable[[LineCorrection], str]
+        :returns: The corrections no free line reads as.
+        :rtype: list[LineCorrection]
+        """
+        lost: list[LineCorrection] = []
+        ordered = sorted(corrections, key=lambda each: (key(each), each.line))
+
+        for read, members in groupby(ordered, key=key):
             group = list(members)
-            places = [index for index, line in enumerate(self.lines) if line.text == read]
-            stale += max(0, len(group) - len(places))
+            places = [index for index, line in enumerate(self.lines) if index not in given and line.text == read]
+            lost += group[len(places) :]
             group = group[: len(places)]
 
             for left, correction in zip(reversed(range(len(group))), group, strict=True):
@@ -271,13 +302,7 @@ class PageText:
                 given[place] = correction
                 places = places[places.index(place) + 1 :]
 
-        lines: list[ReadLine] = []
-        for index, line in enumerate(self.lines):
-            if (taken := given.get(index)) is None:
-                lines.append(line)
-            elif (made := line.corrected(taken.text)) is not None:
-                lines.append(made)
-        return CorrectedText(text=PageText(lines=lines), stale=stale)
+        return lost
 
     def to_data(self) -> dict[str, object]:
         """Return the text as JSON data.

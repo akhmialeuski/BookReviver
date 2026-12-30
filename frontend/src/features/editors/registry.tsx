@@ -33,6 +33,7 @@ function register<K extends EditableKind>(
 ): RegisteredEditor {
   function Canvas(props: GeometryCanvasProps): React.JSX.Element | null {
     const shape = definition.read(props.geometry);
+
     return shape === null ? null : (
       <definition.Canvas
         scene={props.scene}
@@ -46,9 +47,11 @@ function register<K extends EditableKind>(
       />
     );
   }
+
   function Panel(props: GeometryPanelProps): React.JSX.Element | null {
     const shape = definition.read(props.geometry);
     const { Panel: Content } = definition;
+
     return shape === null || Content === undefined ? null : (
       <Content
         shape={shape}
@@ -61,7 +64,9 @@ function register<K extends EditableKind>(
       />
     );
   }
+
   const { mask } = definition;
+
   return {
     picture: definition.picture,
     alwaysOn: definition.alwaysOn,
