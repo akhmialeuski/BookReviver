@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import type { PageVersionSchema } from '@/api';
 import { LineHighlight } from '@/features/editors/LineHighlight';
 import type { EditorScene } from '@/features/editors/scene';
-import { type PageText, textSizeOf } from '@/features/processing/text';
+import { leftOutOf, type PageText, textSizeOf } from '@/features/processing/text';
 import { usePageText } from '@/features/processing/textQueries';
 import { TextPanel } from '@/features/recognition/TextPanel';
 
@@ -88,6 +88,7 @@ export function ReadingSplit({
       <div className="h-2/5 min-h-0 shrink-0 border-t bg-background md:h-auto md:w-2/5 md:border-t-0 md:border-l">
         <TextPanel
           text={reading.text.data}
+          leftOut={leftOutOf(reading.version)}
           failed={reading.text.isError}
           selected={reading.selected}
           onSelect={reading.select}

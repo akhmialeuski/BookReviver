@@ -1,11 +1,15 @@
 """Tests for the jobs of a book: their states, their work and their progress."""
 
 import pytest
+from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import InvalidParametersError
-from bookreviver.domain.jobs import JobKind, JobState, Progress, StageRun, TileCut
+from bookreviver.domain.jobs import JobKind, JobState, ModelInstall, Progress, StageRun, TileCut
 from bookreviver.domain.stages import Stage
 from tests.harness.builders.domain import make_job
+
+READER_KEY: str = 'recognition.tesseract'
+MODEL: str = 'orus'
 
 
 class TestJobState:
@@ -41,6 +45,18 @@ class TestJobStage:
         """Verify a job that was asked for nothing gives no stage and no error."""
         job = make_job(kind=JobKind.RUN_STAGE)
         assert job.stage is None
+
+
+class TestJobModel:
+    """Tests for Job.model."""
+
+    def test_an_install_job_names_the_model_it_installs(self) -> None:
+        """Verify the model comes out of what an install job was asked to do, and other jobs name none."""
+        install = make_job(kind=JobKind.INSTALL_MODEL, work=ModelInstall(processor_key=READER_KEY, model=MODEL))
+
+        expect(install.model == MODEL)
+        expect(make_job(kind=JobKind.RUN_STAGE, work=StageRun(stage=Stage.CLEANUP)).model is None)
+        assert_expectations()
 
 
 class TestJobAsked:
