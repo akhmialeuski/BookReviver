@@ -32,6 +32,10 @@ NOT_EXPORTED: dict[StageState, str] = {
     StageState.STALE: 'The layout of the page {page_id} no longer matches the page. Run the Layout stage on it again.',
     StageState.FAILED: 'The last run of the Layout stage on the page {page_id} failed. Run it on the page again.',
 }
+# The keys of the size of the image the blocks lie on
+IMAGE_SIZE: tuple[VersionData, VersionData] = (VersionData.SOURCE_WIDTH_PX, VersionData.SOURCE_HEIGHT_PX)
+# The keys of the size a leaf the program drew keeps, which on any other page hold the size from before Geometry
+LEAF_SIZE: tuple[VersionData, VersionData] = (VersionData.WIDTH_PX, VersionData.HEIGHT_PX)
 
 
 class LayoutExport:
@@ -71,8 +75,8 @@ class LayoutExport:
     def _layout(self, repos: BookRepositories, page_id: PageId) -> tuple[str, PageLayout]:
         """Read the blocks of the current Layout version of the page and the image they lie on.
 
-        A version of Layout made before its versions kept the size of their image cannot be placed on the image, so it
-        counts as no finished layout.
+        A leaf the program drew passes the stage unchanged, so its version holds no blocks and keeps the size the leaf
+        was drawn at, and it is exported as a page without blocks.
 
         :param repos: Repositories of the transaction.
         :type repos: BookRepositories
@@ -91,21 +95,19 @@ class LayoutExport:
 
         head = page.head(Stage.LAYOUT)
         data = {} if head is None else head.data
-        blocks = data.get(VersionData.BLOCKS)
-        width, height = data.get(VersionData.SOURCE_WIDTH_PX), data.get(VersionData.SOURCE_HEIGHT_PX)
+        leaf = data.get(VersionData.SKIPPED_LEAF) is True
+        blocks = [] if leaf else data.get(VersionData.BLOCKS)
+        width_key, height_key = LEAF_SIZE if leaf else IMAGE_SIZE
 
         if head is None or head.state is not VersionState.READY or not isinstance(blocks, list):
-            raise ConflictError(NO_LAYOUT.format(page_id=page_id))
-
-        if not isinstance(width, int) or not isinstance(height, int):
             raise ConflictError(NO_LAYOUT.format(page_id=page_id))
 
         name = self.NAME.format(position=repos.pages.count_before(page.page) + 1)
         full = (head.renditions or Renditions()).full
         return name, PageLayout(
             image_name=f'{name}{PurePath(full.value).suffix}',
-            width=width,
-            height=height,
+            width=data[width_key],
+            height=data[height_key],
             blocks=tuple(LayoutRegion.from_data(block) for block in blocks),
             created=head.created_at,
         )
