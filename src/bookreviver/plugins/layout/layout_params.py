@@ -57,8 +57,9 @@ class BlocksParams(Params):
             'it touches. Until the book is measured, a run goes over the pages twice when they print numbers.'
         ),
     )
+    # A default of a value, which pydantic copies for each model, so the form of a new step knows it is empty
     page_number_places: list[NumberPlace] = Field(
-        default_factory=list,
+        default=[],
         title='Page number places',
         description='Where the pages print their number, as shares of the page. Leave empty to find them by the book.',
     )
