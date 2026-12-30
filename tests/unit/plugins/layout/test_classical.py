@@ -42,6 +42,26 @@ COLUMN_LINES: int = 20
 MISFITTED_LINES: tuple[int, ...] = (3, 8)
 CLASSICAL = ClassicalParams()
 
+# The box of a frame printed around the column and its footnote, which the analysis takes for one picture
+FRAME_MARGIN: float = 10.0
+FRAME: Rect = Rect(
+    left=COLUMN_LEFT - FRAME_MARGIN,
+    top=BODY_TOP - FRAME_MARGIN,
+    width=COLUMN_WIDTH + 2 * FRAME_MARGIN,
+    height=NOTE_TOP + NOTE_LINES * NOTE_PITCH - BODY_TOP + 2 * FRAME_MARGIN,
+)
+
+# A short column in the upper half of the page above a footnote of more lines, from the middle of the page down
+SHORT_COLUMN_LINES: int = 14
+LONGER_NOTE_LINES: int = 20
+LONGER_NOTE_TOP: float = PAGE_HEIGHT * 0.6
+
+# A heading of two lines alone in the upper half of a first page of a chapter, set wider apart than the body
+HEADING_PITCH: float = 40.0
+HEADING_HEIGHT: float = 30.0
+HEADING_LINES: int = 2
+CHAPTER_LINES: int = 12
+
 
 def lines(top: float, count: int, pitch: float, height: float) -> list[Line]:
     """Set lines of text one under another, each standing on its baseline.
@@ -184,6 +204,34 @@ class TestFoundLayout:
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
         assert made[-1].rect.top == NOTE_TOP
 
+    def test_the_first_line_of_a_footnote_at_the_end_of_the_column_joins_the_footnote(self) -> None:
+        """Split the first line of a footnote off the column the analysis ended with it, the rest set apart below."""
+        column = text(
+            lines(BODY_TOP, BODY_LINES, BODY_PITCH, LINE_HEIGHT) + lines(NOTE_TOP, 1, NOTE_PITCH, NOTE_HEIGHT)
+        )
+        rest = text(lines(NOTE_TOP + NOTE_PITCH, NOTE_LINES - 1, NOTE_PITCH, NOTE_HEIGHT))
+
+        made = FoundLayout((column, rest), PAGE_HEIGHT, CLASSICAL).blocks()
+
+        assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.FOOTNOTE]
+        assert made[1].rect.top == NOTE_TOP
+
+    def test_a_footnote_longer_than_the_column_is_a_footnote(self) -> None:
+        """Name a footnote of more lines than the column above it a footnote, the body measured in the upper half."""
+        column = text(lines(BODY_TOP, SHORT_COLUMN_LINES, BODY_PITCH, LINE_HEIGHT))
+        notes = text(lines(LONGER_NOTE_TOP, LONGER_NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+
+        assert kinds([column, notes]) == [BlockKind.TEXT, BlockKind.FOOTNOTE]
+
+    def test_a_heading_alone_in_the_upper_half_leaves_the_body_measured_on_every_line(self) -> None:
+        """Measure the body on every line where the upper half of the page holds only a heading of two lines."""
+        heading = text(lines(BODY_TOP, HEADING_LINES, HEADING_PITCH, HEADING_HEIGHT))
+        column = text(lines(PAGE_HEIGHT / 2, CHAPTER_LINES, BODY_PITCH, LINE_HEIGHT))
+        last = column.rect.top + column.rect.height
+        notes = text(lines(last + NOTE_GAP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+
+        assert kinds([heading, column, notes]) == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
+
     def test_vertical_text_is_never_a_footnote(self) -> None:
         """Leave a block of vertical text as text, whose baselines stand side by side rather than one under another."""
         side = [
@@ -278,6 +326,10 @@ class TestFoundLayout:
 
         assert kinds([body(), caption]) == [BlockKind.TEXT, BlockKind.CAPTION]
 
+
+class TestDrawnBlocks:
+    """Tests for FoundLayout.blocks on the pictures and the rules of a page."""
+
     @pytest.mark.parametrize(
         ('kind', 'rect', 'kept'),
         [
@@ -303,6 +355,12 @@ class TestFoundLayout:
         :type kept: bool
         """
         assert kinds([body(), drawn(kind, rect)]) == [BlockKind.TEXT, *([kind] if kept else [])]
+
+    def test_a_picture_around_the_column_is_left_out(self) -> None:
+        """Leave out the picture the analysis makes of a frame printed around the column, which holds the text."""
+        notes = text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+
+        assert kinds([body(), notes, drawn(BlockKind.PICTURE, FRAME)]) == [BlockKind.TEXT, BlockKind.FOOTNOTE]
 
     def test_a_page_without_running_text_keeps_every_block(self) -> None:
         """Keep every block of a page whose text gives no pitch to measure a fragment or a footnote by."""
