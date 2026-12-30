@@ -10,23 +10,23 @@ cannot be imported is a broken installation and stops the application from start
 cannot be imported, because something it needs is not installed on this machine, is left out with a warning, so the
 application offers the processors that can run there. A processor of a pool this process does not serve is left out
 too. A key registered under a name that is not the key of its processor is an error, since a recipe would address it by
-one name and the version records the other.
+one name and the version records the other. Two processors of one key, which two packages can register, are an error
+that names the classes of both, since a recipe could not tell them apart.
 """
 
 import logging
 from importlib.metadata import entry_points
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from bookreviver.core.plugins import Processor, ProcessorCatalog
-from bookreviver.domain.errors import NotFoundError
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection
     from importlib.metadata import EntryPoint
 
-    from bookreviver.domain.processors import ProcessorSpec, WorkerPool
+    from bookreviver.domain.processors import WorkerPool
     from bookreviver.ports.processing import ProcessorSettings
 
 # The entry point group the processors are registered in
@@ -55,11 +55,11 @@ class EntryPointCatalog(ProcessorCatalog):
         :type registered: Collection[EntryPoint] | None
         :param settings: What every loaded processor is told about the machine, or None to tell it nothing.
         :type settings: ProcessorSettings | None
-        :raises ValueError: If a processor is registered under a name that is not its key.
+        :raises ValueError: If a processor is registered under a name that is not its key, or two under one key.
         :raises TypeError: If an entry point registers something that is not a processor.
         :raises ImportError: If a built-in plugin cannot be imported.
         """
-        self._processors: dict[str, Processor] = {}
+        loaded: list[Processor] = []
         for entry_point in registered if registered is not None else entry_points(group=PROCESSOR_GROUP):
             try:
                 processor_class = entry_point.load()
@@ -72,6 +72,7 @@ class EntryPointCatalog(ProcessorCatalog):
                     exc_info=True,
                 )
                 continue
+
             processor = processor_class()
             if not isinstance(processor, Processor):
                 err_msg = f'The entry point {entry_point.name} registers {processor_class}, which is no processor.'
@@ -79,33 +80,13 @@ class EntryPointCatalog(ProcessorCatalog):
             if processor.spec.key != entry_point.name:
                 err_msg = f'The entry point {entry_point.name} registers the processor {processor.spec.key}.'
                 raise ValueError(err_msg)
+
             if processor.spec.pool in pools:
                 if settings is not None:
                     processor.configure(settings)
-                self._processors[entry_point.name] = processor
+                loaded.append(processor)
 
-    @override
-    def get(self, key: str) -> Processor:
-        """Return the processor with this key.
-
-        :param key: Key of the processor, such as ``geometry.deskew``.
-        :type key: str
-        :returns: The processor.
-        :rtype: Processor
-        :raises NotFoundError: If no loaded processor has this key.
-        """
-        if (processor := self._processors.get(key)) is None:
-            raise NotFoundError(key)
-        return processor
-
-    @override
-    def specs(self) -> Sequence[ProcessorSpec]:
-        """List the specs of the loaded processors by key.
-
-        :returns: The specs, ordered by key.
-        :rtype: Sequence[ProcessorSpec]
-        """
-        return [self._processors[key].spec for key in sorted(self._processors)]
+        super().__init__(loaded)
 
 
 @frozen(kw_only=True)
