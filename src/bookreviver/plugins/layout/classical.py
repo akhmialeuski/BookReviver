@@ -363,15 +363,19 @@ class MeasuredLayout:
         return item.kind is not BlockKind.RULE and short < (size if self._in_text(item.rect) else line)
 
     def _in_text(self, rect: Rect) -> bool:
-        """Tell a block that lies wholly inside a block of running text, as a smudge between its letters does.
+        """Tell a block that lies wholly inside a block of lines of text, as a smudge between its letters does.
+
+        The analysis may take a few lines of a paragraph for a table, so the lines of a table hold a smudge as well.
 
         :param rect: The block.
         :type rect: Rect
-        :returns: Whether a block of running text longer than a footnote holds the whole of it.
+        :returns: Whether a block of running text or a table, of more lines than a footnote, holds the whole of it.
         :rtype: bool
         """
         return any(
-            other.body and len(other.lines) > FOOTNOTE_LINES and _within(other.rect, rect)
+            (other.body or other.kind is BlockKind.TABLE)
+            and len(other.lines) > FOOTNOTE_LINES
+            and _within(other.rect, rect)
             for other in self.layout.found
         )
 
