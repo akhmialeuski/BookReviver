@@ -19,8 +19,7 @@ class BlocksParams(Params):
     """What every method of the step shares: how pins replace detections, and how pictures are protected.
 
     :ivar overlap: Share of a found block's own area a pinned block may hold before the found block yields to it, and
-                   for Docling Heron the share of the union two detections may have in common before the weaker is
-                   dropped.
+                   the share of the union two found blocks may have in common before the weaker is dropped.
     :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
     :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
     """
@@ -31,8 +30,8 @@ class BlocksParams(Params):
         le=1,
         title='Maximum shared area',
         description=(
-            'Drop a found block when a pinned block holds more than this share of it. '
-            'Docling Heron also drops the weaker of two blocks that share more than this share of their union.'
+            'Drop a found block when a pinned block holds more than this share of it, '
+            'and the weaker of two found blocks that share more than this share of their union.'
         ),
     )
     protect_blocks: bool = Field(

@@ -7,7 +7,8 @@ class BlockKind(LabeledStrEnum):
     """What a block of a page holds.
 
     The kinds up to the key and value region are the classes of the Docling Heron model, in the order it numbers them.
-    The rest only a person gives, when they draw the blocks of a page by hand.
+    The classical method also finds rules. The page number and the ornament only a person gives, when they draw the
+    blocks of a page by hand.
     """
 
     CAPTION = 'caption', 'Caption'

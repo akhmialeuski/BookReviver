@@ -1,5 +1,6 @@
 """Tests for the classical method of ``layout.blocks``, which finds the blocks of a page with the analysis of Tesseract."""
 
+from itertools import combinations
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -10,7 +11,7 @@ from PIL import Image, ImageDraw
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind, LayoutMethod
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.kit.heron import Block
+from bookreviver.plugins.kit.heron import OVERLAP, Block
 from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.ports.processing import FULL_SCALE
 from tests.harness.images.runner import run_on
@@ -97,6 +98,40 @@ def across_page() -> Image.Image:
     page.paste(note.resize((ACROSS_WIDTH, note.height), Image.Resampling.LANCZOS), ACROSS_AT)
 
     return enlarged(page)
+
+
+def holds(outer: Rect, inner: Rect) -> bool:
+    """Tell whether one block lies wholly inside another.
+
+    :param outer: The block around.
+    :type outer: Rect
+    :param inner: The block inside.
+    :type inner: Rect
+    :returns: Whether every edge of the inner block lies within the outer one.
+    :rtype: bool
+    """
+    return (
+        outer.left <= inner.left
+        and outer.top <= inner.top
+        and inner.left + inner.width <= outer.left + outer.width
+        and inner.top + inner.height <= outer.top + outer.height
+    )
+
+
+def shared(rect: Rect, other: Rect) -> float:
+    """Give the share of their union two blocks have in common.
+
+    :param rect: One block.
+    :type rect: Rect
+    :param other: The other block.
+    :type other: Rect
+    :returns: The area of their intersection over the area of their union.
+    :rtype: float
+    """
+    width = min(rect.left + rect.width, other.left + other.width) - max(rect.left, other.left)
+    height = min(rect.top + rect.height, other.top + other.height) - max(rect.top, other.top)
+    common = max(width, 0) * max(height, 0)
+    return common / (rect.width * rect.height + other.width * other.height - common)
 
 
 def blocks_of(output_data: dict[str, object]) -> list[Block]:
@@ -206,3 +241,35 @@ class TestClassicalLayout:
             page = source.convert('L')
 
         assert BlockKind.FOOTNOTE not in [block.kind for block in on_scale(page, scale, tmp_path)]
+
+    def test_no_picture_lies_inside_a_paragraph(self, tmp_path: Path, scale: float) -> None:
+        """Leave out the smudges between the letters the analysis takes for pictures inside a paragraph.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        with Image.open(BINDING_PAGE) as source:
+            page = source.convert('L')
+
+        found = on_scale(page, scale, tmp_path)
+
+        text = [block.rect for block in found if block.kind is BlockKind.TEXT]
+        pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
+        assert [picture for picture in pictures if any(holds(paragraph, picture) for paragraph in text)] == []
+
+    def test_a_printed_rule_is_recorded_once(self, tmp_path: Path, scale: float) -> None:
+        """Keep one block of a tilted rule the analysis reports several times, as Docling Heron keeps one detection.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        with Image.open(BINDING_PAGE) as source:
+            page = source.convert('L')
+
+        found = on_scale(page, scale, tmp_path)
+
+        assert [(a.rect, b.rect) for a, b in combinations(found, 2) if shared(a.rect, b.rect) > OVERLAP] == []
