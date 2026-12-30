@@ -183,3 +183,14 @@ export function lineAt(lines: readonly ReadLine[], point: Point): number | null 
 export function textSizeOf(version: Pick<PageVersionSchema, 'data'>): Size | null {
   return sourceSize(readResult(version));
 }
+
+/**
+ * Count the words Tesseract found on the page that the model of the step left out, which the text cannot show.
+ *
+ * @param version The result the text was read for.
+ * @returns The words the step recorded as left out, or 0 when it recorded none, as a step reading alone does.
+ */
+export function leftOutOf(version: Pick<PageVersionSchema, 'data'>): number {
+  const count = version.data.left_out_words;
+  return typeof count === 'number' ? count : 0;
+}

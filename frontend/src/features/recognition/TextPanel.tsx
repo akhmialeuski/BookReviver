@@ -74,12 +74,15 @@ function LineButton({
 
 export function TextPanel({
   text,
+  leftOut,
   failed,
   selected,
   onSelect,
 }: {
   /** The text of the page, or undefined while it is read. */
   text: PageText | undefined;
+  /** How many words found on the page the model of the step left out, which the lines do not show. */
+  leftOut: number;
   /** Whether the text could not be read. */
   failed: boolean;
   /** The place of the selected line, or null when none is. */
@@ -109,6 +112,11 @@ export function TextPanel({
         <p className="text-xs text-muted-foreground" data-testid="text-counts">
           {labels.counts(counts.lines, counts.doubtful, counts.likelyWrong)}
         </p>
+        {leftOut > 0 ? (
+          <p className="text-xs text-status-attention" data-testid="text-left-out">
+            {labels.leftOut(leftOut)}
+          </p>
+        ) : null}
       </header>
       {text.lines.length === 0 ? (
         <p className="p-3 text-sm text-muted-foreground">{labels.empty}</p>

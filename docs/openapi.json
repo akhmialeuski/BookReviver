@@ -10963,6 +10963,17 @@
               }
             ]
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "state": {
             "$ref": "#/components/schemas/JobState"
           },
@@ -11008,6 +11019,7 @@
           "id",
           "kind",
           "stage",
+          "model",
           "state",
           "progress",
           "error",
@@ -11016,7 +11028,7 @@
           "finished_at"
         ],
         "title": "JobSchema",
-        "description": "A background job, its state and its progress; also the data of a ``job-changed`` event.\n\nA job lives in the memory of the API process, so a job the process does not hold, such as one that ended before the\nprocess started, is answered as not found.\n\n:ivar id: Identifier of the job.\n:ivar kind: What the job does.\n:ivar stage: The stage a ``run-stage`` job runs, or None for any other kind of job.\n:ivar state: Where the job is in its life cycle.\n:ivar progress: How many of its tasks are done; for an import the files dealt with and the scans cut.\n:ivar error: Why the job failed, shown to the user, or empty.\n:ivar created_at: When the job was queued.\n:ivar started_at: When its book began to run the job, or None while it is queued.\n:ivar finished_at: When the job reached a final state, or None before."
+        "description": "A background job, its state and its progress; also the data of a ``job-changed`` event.\n\nA job lives in the memory of the API process, so a job the process does not hold, such as one that ended before the\nprocess started, is answered as not found.\n\n:ivar id: Identifier of the job.\n:ivar kind: What the job does.\n:ivar stage: The stage a ``run-stage`` job runs, or None for any other kind of job.\n:ivar model: The model an ``install-model`` job installs, or None for any other kind of job.\n:ivar state: Where the job is in its life cycle.\n:ivar progress: How many of its tasks are done; for an import the files dealt with and the scans cut.\n:ivar error: Why the job failed, shown to the user, or empty.\n:ivar created_at: When the job was queued.\n:ivar started_at: When its book began to run the job, or None while it is queued.\n:ivar finished_at: When the job reached a final state, or None before."
       },
       "JobState": {
         "type": "string",
