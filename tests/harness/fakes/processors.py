@@ -38,6 +38,8 @@ STRENGTH_PARAMETER: str = 'strength'
 KNOWN_PARAMETERS: frozenset[str] = frozenset({STRENGTH_PARAMETER, FAILING_PARAMETER})
 # The largest strength the ranged fake processor accepts
 MAX_STRENGTH: int = 10
+# The largest strength the paired fake processor accepts for a step told to fail
+MAX_FAILING_STRENGTH: int = 1
 # How long a held step waits for its release, so a test that forgets to let it go ends and does not hang
 HOLD_LIMIT_S: float = 10.0
 
@@ -187,6 +189,27 @@ class RangedProcessor(FakeProcessor):
             raise InvalidParametersError(err_msg)
 
         return {**checked, STRENGTH_PARAMETER: strength}
+
+
+class PairedProcessor(FakeProcessor):
+    """A fake processor that refuses two values together which it accepts one at a time, as a real one may."""
+
+    @override
+    def validate_params(self, raw: MetadataMap) -> MetadataMap:
+        """Check the names, and refuse a step told to fail with a strength over ``MAX_FAILING_STRENGTH``.
+
+        :param raw: Parameters to check.
+        :type raw: MetadataMap
+        :returns: The parameters with the default strength.
+        :rtype: MetadataMap
+        :raises InvalidParametersError: If a parameter is not known or the two values do not go together.
+        """
+        checked = super().validate_params(raw)
+        if checked[FAILING_PARAMETER] and int(str(checked[STRENGTH_PARAMETER])) > MAX_FAILING_STRENGTH:
+            err_msg = f'A step told to fail has a strength of at most {MAX_FAILING_STRENGTH}.'
+            raise InvalidParametersError(err_msg)
+
+        return checked
 
 
 class MeasuringProcessor(FakeProcessor):

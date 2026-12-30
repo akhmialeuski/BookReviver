@@ -43,6 +43,7 @@ from tests.harness.fakes.processors import (
     MAX_STRENGTH,
     STRENGTH_PARAMETER,
     FakeProcessor,
+    PairedProcessor,
     RangedProcessor,
 )
 
@@ -104,6 +105,9 @@ FIRST: ValueField = strength_field(STEP_ID, on(ValueScope.PAGES, PAGES[0]))
 FIRST_AND_THIRD: ValueField = strength_field(STEP_ID, on(ValueScope.PAGES, PAGES[0], PAGES[2]))
 EVEN: ValueField = strength_field(STEP_ID, on(ValueScope.EVEN))
 IN_GROUP: ValueField = strength_field(STEP_ID, on(ValueScope.GROUP, label=GROUP))
+# The fields of a step told to fail and of one told to run, which the paired processor takes with a strength
+FAILS: MetadataMap = {FAILING_PARAMETER: True}
+RUNS: MetadataMap = {FAILING_PARAMETER: False}
 
 
 def own(index: int, params: MetadataMap, *, edit: PageEdit | None = None) -> PageStepState:
@@ -134,8 +138,9 @@ class Settings:
         states: Sequence[PageStepState] = (),
         parts: Sequence[StepValues] = (),
         processor: Processor | None = None,
+        recipes: Sequence[Recipe] = (RECIPE,),
     ) -> None:
-        """Hold the pages, the recipe, the states of the step on the pages and the values of the parts.
+        """Hold the pages, the recipes, the states of the step on the pages and the values of the parts.
 
         :param states: The states of the step on the pages that have one.
         :type states: Sequence[PageStepState]
@@ -143,6 +148,8 @@ class Settings:
         :type parts: Sequence[StepValues]
         :param processor: The processor of the step, the fake one that accepts any strength unless given.
         :type processor: Processor | None
+        :param recipes: The recipes of the book, the one recipe of the text pages unless given.
+        :type recipes: Sequence[Recipe]
         """
         held = (*PAGES, PLACEHOLDER, PLATE, make_page(order_key='a7'), LEAF)
         self.mocked = MockedBook()
@@ -167,7 +174,7 @@ class Settings:
                 if state.page_id in page_ids and state.stage is stage and state.step_id == step_id
             ]
 
-        mocks.recipes.list_for_stage.side_effect = lambda stage: [RECIPE] if stage is RECIPE.stage else []
+        mocks.recipes.list_for_stage.side_effect = lambda stage: [recipe for recipe in recipes if recipe.stage is stage]
         mocks.pages.count_before.side_effect = held.index
 
         mocks.step_values.list_for_step.side_effect = lambda step_id: [p for p in parts if p.step_id == step_id]
@@ -502,6 +509,16 @@ class TestValuesForParts:
 
         assert reached(changes) == [PAGES[3].id]
 
+    async def test_a_page_whose_recipe_already_gives_the_value_is_not_reached(self) -> None:
+        """Verify each page is compared with the recipe of its own kind when two recipes hold the step."""
+        [step] = RECIPE.steps
+        pictures = evolve(RECIPE, kind=PLATE.recipe_kind, steps=(evolve(step, params={STRENGTH_PARAMETER: STRONGER}),))
+        settings = Settings(recipes=(RECIPE, pictures))
+
+        changes = await settings.change(EVEN, STRONGER)
+
+        assert reached(changes) == [PAGES[1].id, PAGES[3].id]
+
     @pytest.mark.parametrize(
         CASE_ARG,
         [
@@ -569,19 +586,42 @@ class TestListing:
     """Tests for PageSettingsService.list() of the steps of a page that have values."""
 
     @pytest.mark.parametrize(
-        'page',
-        [pytest.param(PAGES[0], id='step-with-no-value'), pytest.param(PLATE, id='no-recipe-for-the-kind-of-the-page')],
+        ('page', 'parts'),
+        [
+            pytest.param(PAGES[0], [], id='step-with-no-value'),
+            pytest.param(
+                PLATE,
+                [make_step_values(params={STRENGTH_PARAMETER: STRONGER})],
+                id='no-recipe-for-the-kind-of-the-page',
+            ),
+            pytest.param(
+                PAGES[1],
+                [make_step_values(step_id=StepId(uuid4()), params={STRENGTH_PARAMETER: STRONGER})],
+                id='value-of-another-step',
+            ),
+        ],
     )
-    async def test_a_page_with_nothing_to_list_lists_nothing(self, page: Page) -> None:
-        """Verify a step neither the page nor a part changes is left out, and a page no recipe is for lists nothing.
+    async def test_a_page_with_nothing_to_list_lists_nothing(self, page: Page, parts: Sequence[StepValues]) -> None:
+        """Verify a step with no value of its own is left out, and a page no recipe is for lists nothing.
 
         :param page: The page listed.
         :type page: Page
+        :param parts: The values of the parts of the pages.
+        :type parts: Sequence[StepValues]
         """
-        even = make_step_values(scope=ValueScope.EVEN, params={STRENGTH_PARAMETER: STRONGER})
-        settings = Settings(parts=[even] if page is PLATE else [])
+        settings = Settings(parts=parts)
 
         assert await settings.service.list(settings.mocked.book, page.id, Stage.GEOMETRY) == []
+
+    async def test_a_page_with_a_manual_edit_alone_has_no_moment_of_its_settings(self) -> None:
+        """Verify a step listed for a part gives no moment for a page that keeps an edit and changes no field."""
+        edit = make_page_edit(page_id=PAGES[0].id)
+        even = make_step_values(scope=ValueScope.EVEN, params={STRENGTH_PARAMETER: STRONGER})
+        settings = Settings(states=[own(0, {}, edit=edit)], parts=[even])
+
+        [listed] = await settings.service.list(settings.mocked.book, PAGES[0].id, Stage.GEOMETRY)
+
+        assert (listed.params, listed.updated_at) == ({}, None)
 
     async def test_the_fields_of_the_page_are_listed_with_when_it_changed_them(self) -> None:
         """Verify the listing gives the fields the page changes and the moment of its state."""
@@ -631,3 +671,42 @@ class TestListing:
         [listed] = await settings.service.list(settings.mocked.book, PAGES[2].id, Stage.GEOMETRY)
 
         assert listed.effective[STRENGTH_PARAMETER] == STRONGER
+
+
+class TestValueBesideOtherFields:
+    """Tests for the check of a value together with the other fields the step runs with."""
+
+    @pytest.mark.parametrize(
+        ('field', 'states', 'parts'),
+        [
+            pytest.param(FIRST, [own(0, FAILS)], [], id='own-field-of-the-page'),
+            pytest.param(
+                FIRST, [], [make_step_values(scope=ValueScope.ODD, params=FAILS)], id='field-of-the-side-of-the-page'
+            ),
+            pytest.param(EVEN, [own(3, FAILS)], [], id='own-field-of-a-page-the-part-reaches'),
+            pytest.param(
+                EVEN,
+                [own(1, RUNS), own(3, RUNS)],
+                [make_step_values(scope=ValueScope.EVEN, params=FAILS)],
+                id='other-field-of-the-part-on-no-page',
+            ),
+        ],
+    )
+    async def test_a_value_refused_beside_another_field_is_not_written(
+        self, field: ValueField, states: Sequence[PageStepState], parts: Sequence[StepValues]
+    ) -> None:
+        """Verify a value is refused with the field of the page or of a part it does not go with.
+
+        :param field: The field and the pages the value is for.
+        :type field: ValueField
+        :param states: The states of the step on the pages.
+        :type states: Sequence[PageStepState]
+        :param parts: The values of the parts of the pages.
+        :type parts: Sequence[StepValues]
+        """
+        settings = Settings(states=states, parts=parts, processor=PairedProcessor())
+
+        with pytest.raises(InvalidParametersError):
+            await settings.change(field, STRONGER)
+
+        assert settings.mocked.writes() == []
