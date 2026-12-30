@@ -13,6 +13,7 @@ function job(id: string, state: JobSchema['state'], startedAt: string | null): J
     id,
     kind: 'run-stage',
     stage: 'geometry',
+    model: null,
     state,
     progress: { done: 1, total: 4, fraction: 0.25 },
     error: '',

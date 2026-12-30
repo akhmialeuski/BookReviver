@@ -51,11 +51,12 @@ const MODELS: ModelChoiceSchema[] = [
   { name: 'near', title: 'Local reader', state: 'no-server', installable: false },
 ];
 
-function job(state: JobSchema['state'], fraction: number, error = ''): JobSchema {
+function job(state: JobSchema['state'], fraction: number, error = '', model = 'old'): JobSchema {
   return {
     id: 'job-1',
     kind: 'install-model',
     stage: null,
+    model,
     state,
     progress: { done: Math.round(fraction * 100), total: 100, fraction },
     error,
@@ -238,6 +239,16 @@ describe('ModelChoice', () => {
 
     await vi.waitFor(() => expect(button()?.textContent).toContain('Installing… 60%'));
     expect(button()?.disabled).toBe(true);
+  });
+
+  it('shows no install of another model the book is running as the install of the chosen one', async () => {
+    sdk.jobs.mockResolvedValue({ data: listOf([job('running', 0.6, '', 'new')]) });
+
+    render({ language: 'old' });
+
+    await vi.waitFor(() => expect(button()?.textContent).toBe('Install Russian before 1918'));
+    expect(button()?.disabled).toBe(false);
+    expect(container.querySelector('[data-testid="model-install-progress"]')).toBeNull();
   });
 
   it('asks for the models again while the server of a model does not answer, and stops once it does', async () => {

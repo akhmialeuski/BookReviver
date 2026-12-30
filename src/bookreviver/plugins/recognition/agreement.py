@@ -101,6 +101,36 @@ class _Gap:
             return self.joined[self.start : self.start + shift] == self.joined[self.end : self.end + shift]
         return self.joined[self.start + shift : self.start] == self.joined[self.end + shift : self.end]
 
+    def at_line_break(self) -> bool:
+        """Tell whether the run starts or ends at a line break of Tesseract, as a line the model left out does.
+
+        :returns: Whether a line break lies just before the run or at its first character.
+        :rtype: bool
+        """
+        return LINE_SEPARATOR in {self.joined[self.start - 1 : self.start], self.joined[self.start : self.start + 1]}
+
+    def covers(self, position: int) -> bool:
+        """Tell whether a place of the text of Tesseract lies in the run where it was found or where it was placed.
+
+        :param position: Index in the joined lines of Tesseract.
+        :type position: int
+        :returns: Whether the place lies between the first start and the last end of the two.
+        :rtype: bool
+        """
+        return min(self.start, self.start - self.shift) <= position < max(self.end, self.end - self.shift)
+
+    def carried(self, position: int) -> int:
+        """Carry a place the run covers over to the text of the model, through the run where it was placed.
+
+        :param position: Index in the joined lines of Tesseract, which the run covers.
+        :type position: int
+        :returns: The place before the run for a place before it, and the place of the run or past it for the rest.
+        :rtype: int
+        """
+        if position < self.start:
+            return self.place - (self.start - position)
+        return self.place + max(position - self.end, 0)
+
     def cut_letters(self) -> int:
         """Count the letters of the run that belong to a word of Tesseract the model wrote.
 
@@ -179,6 +209,8 @@ class Agreement:
         # The letters of Tesseract the model left out of a word it wrote, at the place of the text of the model they
         # were left out at
         self._missed = [0] * (len(self.text) + 1)
+        # The runs the model left out, where they were placed, which the lines are cut through
+        self._gaps: list[_Gap] = []
         self.left_out = 0
 
         for index, (tag, i1, i2, j1, j2) in enumerate(self._opcodes):
@@ -208,15 +240,20 @@ class Agreement:
     def _left_out(self, gap: _Gap) -> None:
         """Count a run of the text of Tesseract the model left out against the word it was left out of, or as words.
 
-        Where the run may slide over the same letters, it is placed where it holds the most of whole words, since
-        ``SequenceMatcher`` places it anywhere among those places. A piece of the run that goes on into a word of
+        Where the run may slide over the same letters, it is placed where it holds the most of whole words, and of those
+        at a line break, since ``SequenceMatcher`` places it anywhere among those places and a whole line the model left
+        out starts or ends at one. A piece of the run that goes on into a word of
         Tesseract beyond the run is a part of a word the model wrote, such as a final hard sign, and counts against
         that word. A word the run holds whole is a word the model left out, which no word of the model stands for.
 
         :param gap: The run.
         :type gap: _Gap
         """
-        placed = min((gap.slid(shift) for shift in gap.room), key=lambda slid: (slid.cut_letters(), abs(slid.shift)))
+        placed = min(
+            (gap.slid(shift) for shift in gap.room),
+            key=lambda slid: (slid.cut_letters(), not slid.at_line_break(), abs(slid.shift)),
+        )
+        self._gaps.append(placed)
         self._missed[placed.place] += placed.cut_letters()
         self.left_out += placed.whole_words()
 
@@ -240,9 +277,16 @@ class Agreement:
 
         :param position: Index in the joined lines of Tesseract.
         :type position: int
-        :returns: The index of the same place in the text of the model, in proportion inside a run the two differ on.
+        :returns: The index of the same place in the text of the model, through the place a run the model left out was
+                  given, and in proportion inside a run the two differ on.
         :rtype: int
         """
+        # A run the model left out is cut where it was placed, not where SequenceMatcher put it, so a line it holds
+        # whole takes no letter of the next line
+        for gap in self._gaps:
+            if gap.covers(position):
+                return gap.carried(position)
+
         for tag, i1, i2, j1, j2 in self._opcodes:
             if i1 <= position < i2:
                 if tag == EQUAL:

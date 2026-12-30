@@ -371,3 +371,12 @@ class Job:
         :rtype: Stage | None
         """
         return self.work.stage if self.kind is JobKind.RUN_STAGE and isinstance(self.work, StageRun) else None
+
+    @property
+    def model(self) -> str | None:
+        """Name the model the job installs, or None for a job that installs none.
+
+        :returns: The model of an ``install-model`` job, as the parameters of its step name it.
+        :rtype: str | None
+        """
+        return self.work.model if isinstance(self.work, ModelInstall) else None

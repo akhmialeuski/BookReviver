@@ -44,6 +44,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PDF_NAME: str = 'book.pdf'
+# The file djvused reads its script from, which, unlike one argument, has no limit of length
+SCRIPT_NAME: str = 'script.djvused'
+SCRIPT_OPTION: str = '-f'
 # The resolutions pdf2djvu renders a page at, which it refuses outside
 MIN_DPI: int = 72
 MAX_DPI: int = 6000
@@ -121,6 +124,9 @@ class DjvuBindingTools:
     def edit(self, target: Path, script: str) -> str:
         """Run a script of ``djvused`` on a document, its strings in UTF-8, and save what it changed.
 
+        The script is given as a file, since the titles of the pages of a long book pass the length Linux allows one
+        argument.
+
         :param target: The DjVu document.
         :type target: Path
         :param script: The commands, one a line.
@@ -129,8 +135,11 @@ class DjvuBindingTools:
         :rtype: str
         :raises subprocess.SubprocessError: If the tool fails or runs past the timeout.
         """
-        arguments: list[str | Path] = [UTF8_OPTION, target, '-e', script, SAVE_OPTION]
-        return self._run(self.djvused, arguments)
+        with tempfile.TemporaryDirectory() as directory:
+            commands = Path(directory) / SCRIPT_NAME
+            commands.write_text(script, encoding='utf-8')
+            arguments: list[str | Path] = [UTF8_OPTION, target, SCRIPT_OPTION, commands, SAVE_OPTION]
+            return self._run(self.djvused, arguments)
 
     def _run(self, tool: Path, arguments: Sequence[str | Path]) -> str:
         """Run a tool, and log what it said when it fails, which the error alone does not carry.
