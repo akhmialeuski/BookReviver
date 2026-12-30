@@ -6024,9 +6024,9 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the steps that read the edits"
+              "description": "Stage of the pipeline"
             },
-            "description": "Stage of the steps that read the edits"
+            "description": "Stage of the pipeline"
           },
           {
             "name": "page",
@@ -6464,9 +6464,9 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Stage",
-              "description": "Stage of the steps the settings are for"
+              "description": "Stage of the pipeline"
             },
-            "description": "Stage of the steps the settings are for"
+            "description": "Stage of the pipeline"
           },
           {
             "name": "page",

@@ -1161,6 +1161,7 @@ class TestCarryOverOfAShape:
         step_id = await text_step_id(fx_client, fx_book, Stage.GEOMETRY)
         page, _ = await add_page(fx_book, 'a1', databases=fx_databases())
         own = f'{fx_book.path}/pages/{page.id}/stages/geometry/edits'
+
         await fx_client.put(
             f'{fx_book.page_path}/steps/{step_id}/edit', data={'kind': 'rotation', 'geometry': '{"degrees": 1.5}'}
         )
@@ -1168,10 +1169,12 @@ class TestCarryOverOfAShape:
             f'{fx_book.path}/pages/{page.id}/steps/{step_id}/edit',
             data={'kind': 'rotation', 'geometry': '{"degrees": 2.5}'},
         )
+
         path = f'{fx_book.page_path}/steps/{step_id}/edit/carry-over'
         skipped = await fx_client.post(path, json={'scope': 'kind'})
         kept = await fx_client.get(own)
         overwritten = await fx_client.post(path, json={'scope': 'kind', 'overwrite': True})
+
         expect(skipped.json()['skipped'] == [str(page.id)] and skipped.json()['changes'] == [])
         expect([item['geometry'] for item in kept.json()[ITEMS]] == [{'degrees': 2.5}])
         expect(overwritten.json()['skipped'] == [] and len(overwritten.json()['changes']) == 1)

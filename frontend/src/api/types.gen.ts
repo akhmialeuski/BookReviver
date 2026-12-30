@@ -6942,7 +6942,7 @@ export type ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData = {
          */
         page_id: string;
         /**
-         * Stage of the steps that read the edits
+         * Stage of the pipeline
          */
         stage: Stage;
     };
@@ -7157,7 +7157,7 @@ export type ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData = 
          */
         page_id: string;
         /**
-         * Stage of the steps the settings are for
+         * Stage of the pipeline
          */
         stage: Stage;
     };
