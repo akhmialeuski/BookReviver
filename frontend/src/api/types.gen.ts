@@ -1187,6 +1187,7 @@ export type JobKind = 'import-source' | 'prepare-pages' | 'run-stage' | 'preview
  * :ivar id: Identifier of the job.
  * :ivar kind: What the job does.
  * :ivar stage: The stage a ``run-stage`` job runs, or None for any other kind of job.
+ * :ivar model: The model an ``install-model`` job installs, or None for any other kind of job.
  * :ivar state: Where the job is in its life cycle.
  * :ivar progress: How many of its tasks are done; for an import the files dealt with and the scans cut.
  * :ivar error: Why the job failed, shown to the user, or empty.
@@ -1201,6 +1202,10 @@ export type JobSchema = {
     id: string;
     kind: JobKind;
     stage: Stage | null;
+    /**
+     * Model
+     */
+    model: string | null;
     state: JobState;
     progress: ProgressSchema;
     /**

@@ -10,21 +10,22 @@ face a little narrower than the one printed leaves it where it was.
 The size of the body type is the size at which the lines of the page fill their frames. Each line of a few words is
 measured: its frame over its width at one point is the largest size it fits at. A justified line had its spaces
 stretched, so it fits a size a little larger than it was printed in, while a line set flush left fits the size it was
-printed in. The sizes are grouped by the share of one another a block snaps within, and the low quantile of the
-group most lines fall into is the body type of the page, so notes in smaller type below the text, or caught in the
-same block as it, leave the body type as it is. A block of lines, such as a paragraph or a note, is measured the same
-way, and is set in the body type when it fits within that share of it and in its own size otherwise, which keeps a
-heading large and a note small. No line is set larger
-than it fits, so no line runs out of its frame. A justified line that fits a size much larger than its block lacks
-some of the words printed in its frame, since the spaces between its words would have to be wider than a printer sets
-them, so it is set flush left and counted, and the page is marked for a look.
+printed in. The sizes are grouped by the share of one another a block snaps within, and the low quantile of the group
+most lines fall into is the body type of the page, so notes in smaller type below the text, or caught in the same block
+as it, leave the body type as it is. A block of lines, such as a paragraph or a note, is measured the same way, and is
+set in the body type when it fits within that share of it and in its own size otherwise, which keeps a heading large and
+a note small. No line is set larger than it fits, so no line runs out of its frame, and a line given a text of another
+spelling, which is wider when it spells the old i with the wider modern letter, is set no larger than its new text fits.
+A justified line that fits a size much larger than its block lacks some of the words printed in its frame, since the
+spaces between its words would have to be wider than a printer sets them, so it is set flush left and counted, and the
+page is marked for a look.
 """
 
 from bisect import bisect_right
 from statistics import median, quantiles
 from typing import TYPE_CHECKING
 
-from attrs import frozen
+from attrs import evolve, frozen
 
 from bookreviver.domain.typesetting import LineAlign, SetLine
 
@@ -68,6 +69,7 @@ class PageSetter:
 
     :ivar lines: The lines of the page in reading order.
     :ivar fits: For each line, the size in points at which it fills the width of its frame.
+    :ivar points_per_pixel: Points of the paper in a pixel of the image.
     """
 
     def __init__(self, lines: Sequence[ReadLine], *, widths: Sequence[float], points_per_pixel: float) -> None:
@@ -81,6 +83,7 @@ class PageSetter:
         :type points_per_pixel: float
         """
         self.lines = tuple(lines)
+        self.points_per_pixel = points_per_pixel
         self.fits = [
             min(line.box.width * points_per_pixel / width, line.box.height * points_per_pixel / MIN_INK_SHARE)
             for line, width in zip(self.lines, widths, strict=True)
@@ -138,6 +141,27 @@ class PageSetter:
             set_lines.append(SetLine(text=line.text, box=line.box, size=min(size, fit), align=align, block=line.block))
 
         return SetLines(lines=tuple(set_lines), loose=loose)
+
+    def respelled(self, set_lines: SetLines, texts: Sequence[str], widths: Sequence[float]) -> SetLines:
+        """Give the set lines their text in another spelling, each no larger than the new text fits in its frame.
+
+        The sizes stay those the text as printed fits, so the body type is the same in either spelling, and only a
+        line whose new text is wider is set smaller.
+
+        :param set_lines: The lines as set from the text as printed.
+        :type set_lines: SetLines
+        :param texts: The text of each line in the new spelling, in the order of the lines.
+        :type texts: Sequence[str]
+        :param widths: The width of each new text set in the typeface at one point, in points.
+        :type widths: Sequence[float]
+        :returns: The lines in the new spelling.
+        :rtype: SetLines
+        """
+        lines = tuple(
+            evolve(line, text=text, size=min(line.size, line.box.width * self.points_per_pixel / width))
+            for line, text, width in zip(set_lines.lines, texts, widths, strict=True)
+        )
+        return evolve(set_lines, lines=lines)
 
     def _low_size(self, members: Iterable[int]) -> float | None:
         """Take the size most of some lines of a few words are printed in.

@@ -33,6 +33,7 @@ function job(state: JobSchema['state'], done = 1, total = 4): JobSchema {
     id: 'j-1',
     kind: 'import-source',
     stage: null,
+    model: null,
     state,
     progress: { done, total, fraction: total === 0 ? 0 : done / total },
     error: '',

@@ -51,6 +51,7 @@ class JobSchema(ResponseModel):
     :ivar id: Identifier of the job.
     :ivar kind: What the job does.
     :ivar stage: The stage a ``run-stage`` job runs, or None for any other kind of job.
+    :ivar model: The model an ``install-model`` job installs, or None for any other kind of job.
     :ivar state: Where the job is in its life cycle.
     :ivar progress: How many of its tasks are done; for an import the files dealt with and the scans cut.
     :ivar error: Why the job failed, shown to the user, or empty.
@@ -62,6 +63,7 @@ class JobSchema(ResponseModel):
     id: JobId
     kind: JobKind
     stage: Stage | None
+    model: str | None
     state: JobState
     progress: ProgressSchema
     error: str

@@ -83,6 +83,7 @@ export function job(id: string, overrides: Partial<JobSchema> = {}): JobSchema {
     id,
     kind: 'import-source',
     stage: null,
+    model: null,
     state: 'running',
     progress: { done: 12, total: 18, fraction: 12 / 18 },
     error: '',
