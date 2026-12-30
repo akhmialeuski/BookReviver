@@ -5,7 +5,7 @@ import type { EditorScene } from '@/features/editors/scene';
 import { LineHighlight } from '@/features/recognition/LineHighlight';
 import { usePageText } from '@/features/recognition/queries';
 import { TextPanel } from '@/features/recognition/TextPanel';
-import { type PageText, textSizeOf } from '@/features/recognition/text';
+import { leftOutOf, type PageText, textSizeOf } from '@/features/recognition/text';
 
 /**
  * The text of the open page beside the page, for a result that holds the text a step read.
@@ -88,6 +88,7 @@ export function ReadingSplit({
       <div className="h-2/5 min-h-0 shrink-0 border-t bg-background md:h-auto md:w-2/5 md:border-t-0 md:border-l">
         <TextPanel
           text={reading.text.data}
+          leftOut={leftOutOf(reading.version)}
           failed={reading.text.isError}
           selected={reading.selected}
           onSelect={reading.select}

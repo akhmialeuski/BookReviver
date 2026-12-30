@@ -86,6 +86,14 @@ class TestAgreement:
         assert {word.confidence for line in agreement.lines() for word in line} == {FULL_CONFIDENCE}
         assert agreement.left_out == len(reference[1].split())
 
+    def test_a_line_left_out_before_one_that_begins_alike_takes_no_word_of_it(self) -> None:
+        """Verify a line the model left out stays empty, though the next line begins with the same letters."""
+        reference = ['and went home', 'and lay down', 'and rose early']
+
+        lines = Agreement(reference, LINE_SEPARATOR.join([reference[0], reference[2]])).lines()
+
+        assert [' '.join(word.text for word in line) for line in lines] == [reference[0], '', reference[2]]
+
     def test_a_letter_the_model_left_out_of_a_word_counts_against_that_word(self) -> None:
         """Verify a final hard sign the model drops lowers that word and leaves out no word."""
         agreement = Agreement(['и безъ тебя'], 'и без тебя')

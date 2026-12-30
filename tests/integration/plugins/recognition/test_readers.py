@@ -30,6 +30,7 @@ from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.recognition.cloud import PROVIDER_RETRIES, CloudReading
 from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
+from bookreviver.plugins.recognition.trained import files_of
 from bookreviver.ports.processing import LOCAL_MODELS_URL, ProcessorSettings
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
@@ -410,12 +411,26 @@ class TestTesseractReading:
 
         assert output.review == review
 
-    def test_the_trained_data_of_each_language_is_listed_as_ready(self) -> None:
-        """Verify every language is a model of the step, ready once its files are in the models directory."""
-        models = configured(TesseractReading()).models()
+    def test_a_language_is_ready_once_all_its_files_are_there(self, tmp_path: Path) -> None:
+        """Verify every language is a model of the step, ready once its files lie in the models directory, else missing.
 
-        expect([model.name for model in models] == [language.value for language in TextLanguage])
-        expect({model.state for model in models} == {ModelState.READY})
+        The directory is the test's own, so the test does not hang on which files a run downloaded to the shared one.
+
+        :param tmp_path: Temporary directory of the test, the models directory of the step.
+        :type tmp_path: Path
+        """
+        for file in files_of(TextLanguage.PRE_REFORM_RUSSIAN):
+            target = file.target(tmp_path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.touch()
+        reader = TesseractReading()
+        reader.configure(ProcessorSettings(models_dir=tmp_path))
+
+        states = {model.name: model.state for model in reader.models()}
+
+        expect(list(states) == [language.value for language in TextLanguage])
+        expect(states.pop(TextLanguage.PRE_REFORM_RUSSIAN) is ModelState.READY)
+        expect(set(states.values()) == {ModelState.MISSING})
         assert_expectations()
 
     def test_a_page_of_large_type_is_read_as_it_is_with_the_resolution_of_its_scan(self, tmp_path: Path) -> None:
@@ -546,8 +561,7 @@ class TestCloudReading:
 
         built = {choice: reader._model(choice) for choice in CloudModel}
 
-        expect(all(model.model_name == choice.model_name for choice, model in built.items()))
-        expect(all(model.system == choice.provider.value for choice, model in built.items()))
+        expect(all(f'{model.system}:{model.model_name}' == choice.value for choice, model in built.items()))
         assert_expectations()
 
     def test_a_provider_that_refuses_the_request_fails_the_run_with_its_reason(self, tmp_path: Path) -> None:

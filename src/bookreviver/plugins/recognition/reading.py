@@ -26,8 +26,8 @@ from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, Re
 from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
-from bookreviver.plugins.kit.models import models_dir
-from bookreviver.plugins.kit.tess import install_trained, joined_languages, trained_folder
+from bookreviver.plugins.kit.models import install_model, models_dir
+from bookreviver.plugins.kit.tess import joined_languages, trained_folder
 from bookreviver.plugins.recognition.seen import read_page
 from bookreviver.plugins.recognition.trained import files_of
 from bookreviver.ports.processing import StepOutput, StepResult
@@ -298,6 +298,9 @@ def install_language(reader: TextReader, name: str, progress: Callable[[int, int
     if name not in set(TextLanguage):
         raise NotFoundError(UNKNOWN_MODEL.format(key=reader.spec.key, name=name))
     files = files_of(TextLanguage(name))
+    directory = models_dir(reader.settings)
+    # An install the user asks for looks at the disk every time, since a file verified earlier in the process may have
+    # been removed since, while a run reads through the cache of the verified files
     for done, trained in enumerate(files, start=1):
-        install_trained(models_dir(reader.settings), trained)
+        install_model(trained.target(directory), trained.url, trained.digest)
         progress(done, len(files))

@@ -1,6 +1,9 @@
 """Tests for the catalogue of processors found through entry points."""
 
 import logging
+import re
+import subprocess
+import sys
 from importlib.metadata import EntryPoint
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,6 +22,14 @@ if TYPE_CHECKING:
     from collections.abc import Collection
 
 FAKE_MODULE: str = 'tests.harness.fakes.processors'
+# Builds the catalogue of every pool in a new interpreter and prints the clients of the cloud providers it imported
+CLIENTS_OF_THE_CATALOGUE: str = (
+    'import sys\n'
+    'from bookreviver.app.plugins import EntryPointCatalog\n'
+    'from bookreviver.domain.processors import WorkerPool\n'
+    'EntryPointCatalog(pools=set(WorkerPool)).specs()\n'
+    "print(','.join(name for name in ('anthropic', 'openai', 'google.genai') if name in sys.modules))\n"
+)
 
 
 def entry_point(name: str, target: str) -> EntryPoint:
@@ -36,6 +47,14 @@ def entry_point(name: str, target: str) -> EntryPoint:
 
 class TestEntryPointCatalog:
     """Tests for EntryPointCatalog."""
+
+    def test_the_catalogue_imports_no_client_of_a_cloud_provider(self) -> None:
+        """Verify a process that builds the catalogue loads no client of a cloud provider until a step reads with one."""
+        found = subprocess.run(
+            [sys.executable, '-c', CLIENTS_OF_THE_CATALOGUE], capture_output=True, text=True, check=True
+        )
+
+        assert found.stdout.strip() == ''
 
     def test_built_in_processors_are_found_through_their_entry_points(self) -> None:
         """Verify the catalogue lists the processors the project's own metadata registers, by key."""
@@ -185,3 +204,9 @@ class TestEntryPointCatalog:
             EntryPointCatalog(
                 pools=set(WorkerPool), registered=[entry_point('geometry.other', f'{FAKE_MODULE}:FakeProcessor')]
             )
+
+    def test_two_processors_registered_under_one_key_are_rejected(self) -> None:
+        """Reject a key two packages register, since a recipe could not tell their processors apart."""
+        registered = [entry_point('geometry.fake', f'{FAKE_MODULE}:FakeProcessor')] * 2
+        with pytest.raises(ValueError, match=re.escape('Two processors have the key geometry.fake')):
+            EntryPointCatalog(pools=set(WorkerPool), registered=registered)
