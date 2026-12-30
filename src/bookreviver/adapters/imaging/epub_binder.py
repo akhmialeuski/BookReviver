@@ -12,6 +12,7 @@ by ``EpubPageList``, which is why EbookLib writes none.
 """
 
 import json
+import re
 from io import BytesIO
 from typing import TYPE_CHECKING, override
 from xml.etree import ElementTree as ET
@@ -47,8 +48,17 @@ UNDETERMINED_LANGUAGE: str = 'und'
 # The rendition of every page, whole and as large as its paper, and how a reading system may pair them into spreads
 RENDITION_VOCABULARY: tuple[str, str] = ('rendition:layout', 'pre-paginated')
 SPREAD_VOCABULARY: tuple[str, str] = ('rendition:spread', 'auto')
-# The writer leaves out the page list, the guide of EPUB 2 and the landmarks, which a book of image pages has none of
-WRITER_OPTIONS: dict[str, bool] = {'epub3_pages': False, 'epub2_guide': False, 'epub3_landmark': False}
+# The writer leaves out the page list, the guide of EPUB 2 and the landmarks, which a book of image pages has none of,
+# and raises what fails in the writing, which EbookLib otherwise swallows, leaving a file that lacks pages
+WRITER_OPTIONS: dict[str, bool] = {
+    'epub3_pages': False,
+    'epub2_guide': False,
+    'epub3_landmark': False,
+    'raise_exceptions': True,
+}
+# The characters XML 1.0 refuses, which the description of a book may hold and which are written as a space
+NOT_XML: re.Pattern[str] = re.compile(r'[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]')
+XML_SPACE: str = ' '
 # Lengths of CSS are written to a hundredth of a point
 LENGTH_DIGITS: int = 2
 FONT_FACE: str = "@font-face {{ font-family: '{family}'; src: url('{file}'); }}\n"
@@ -63,6 +73,17 @@ STYLE: str = (
 VIEWPORT: str = 'width={width}, height={height}'
 BOX_STYLE: str = 'left: {left}px; top: {top}px; width: {width}px; height: {height}px;'
 LINE_STYLE: str = "font-family: '{family}'; font-size: {size}px; line-height: {height}px;"
+
+
+def _xml_text(text: str) -> str:
+    """Write a text of the description of the book with a space for every character XML 1.0 refuses.
+
+    :param text: The text, such as the title or an author.
+    :type text: str
+    :returns: The text XML holds.
+    :rtype: str
+    """
+    return NOT_XML.sub(XML_SPACE, text)
 
 
 def _px(points: float) -> str:
@@ -120,12 +141,15 @@ class EpubBinder(BookBinder):
         :param target: Path of the file to write.
         :type target: Path
         """
+        title = _xml_text(details.title)
+
         book = epub.EpubBook()
         book.set_identifier(identifier)
-        book.set_title(details.title)
+        book.set_title(title)
         book.set_language(details.language_tag or UNDETERMINED_LANGUAGE)
+
         for author in details.authors:
-            book.add_author(author)
+            book.add_author(_xml_text(author))
         for name, value in (RENDITION_VOCABULARY, SPREAD_VOCABULARY):
             book.add_metadata(None, 'meta', value, {'property': name})
 
@@ -148,7 +172,7 @@ class EpubBinder(BookBinder):
 
         style.content = ''.join(FONT_FACE.format(family=family, file=file) for family, file in families.items()) + STYLE
 
-        book.toc = [epub.Link(documents[0].file_name, details.title, documents[0].id)]
+        book.toc = [epub.Link(documents[0].file_name, title, documents[0].id)]
         # EbookLib names the NCX in the spine whether the book has one or not
         book.add_item(epub.EpubNcx())
         book.add_item(epub.EpubNav())

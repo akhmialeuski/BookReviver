@@ -176,3 +176,15 @@ class TestPageSetter:
         set_lines = _setter(lines, [WIDTH_AT_ONE_POINT, 50.0]).set(BODY)
 
         assert set_lines.lines[1].size == pytest.approx(8.0)
+
+    def test_a_line_wider_in_another_spelling_is_set_no_larger_than_its_new_text_fits(self) -> None:
+        """Set a line whose new text is wider smaller, and keep the size of one whose new text is as wide or narrower."""
+        lines = [_line(LEFT_EDGE, RIGHT_EDGE, top) for top in (0, 30)]
+        setter = _setter(lines)
+
+        respelled = setter.respelled(setter.set(BODY), ['wider', 'narrower'], [50.0, 30.0])
+
+        expect([line.text for line in respelled.lines] == ['wider', 'narrower'])
+        expect(respelled.lines[0].size == pytest.approx(8.0))
+        expect(respelled.lines[1].size == pytest.approx(BODY))
+        assert_expectations()
