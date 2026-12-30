@@ -5,8 +5,10 @@ raises. A rule that needs a later read to see an earlier write, such as the numb
 scenario of the database and stays in ``tests/integration/services/test_pagination.py``.
 """
 
+from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
+from unittest.mock import patch
 
 import pytest
 from attrs import asdict, evolve, fields_dict
@@ -30,11 +32,16 @@ from tests.harness.builders.pagination import FIRST_NUMBER, HAND_WRITTEN, LAYOUT
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from unittest.mock import Mock
 
     from bookreviver.domain.pages import Page
     from bookreviver.domain.pagination import PaginationSection
 
 pytestmark = pytest.mark.anyio
+
+# The clock of the service, which a test fixes at ``MOMENT``, a day after the time the builders give a section
+CLOCK: str = 'bookreviver.services.pagination.datetime'
+MOMENT: datetime = datetime(2026, 1, 2, tzinfo=UTC)
 
 SKIPPED: frozenset[PageKind] = frozenset({PageKind.COVER, PageKind.PLATE})
 # The pages of the layout a numbering of the whole book counts when it skips the cover and the plate
@@ -256,8 +263,14 @@ class TestSections:
 
         assert mocked.writes() == []
 
-    async def test_an_update_keeps_the_identity_and_the_age_of_the_section(self) -> None:
-        """Verify the stored section takes the new draft and keeps its identifier and the time it was made."""
+    @patch(CLOCK, autospec=True)
+    async def test_an_update_keeps_the_identity_and_the_age_of_the_section(self, clock: Mock) -> None:
+        """Verify the stored section takes the new draft, keeps its identifier and the time it was made, and is updated now.
+
+        :param clock: The clock of the service.
+        :type clock: Mock
+        """
+        clock.now.return_value = MOMENT
         pages = _pages(4)
         body = make_section(page=pages[2])
         mocked = _holding(pages, [body])
@@ -268,8 +281,7 @@ class TestSections:
         written = mocked.mocks.pagination_sections.update.call_args.args[0]
 
         expect(_draft_of(written) == draft)
-        expect((written.id, written.created_at) == (body.id, body.created_at))
-        expect(written.updated_at > body.updated_at)
+        expect((written.id, written.created_at, written.updated_at) == (body.id, body.created_at, MOMENT))
         expect(updated == _stored(written))
         expect(mocked.writes() == [UPDATE_SECTION])
         assert_expectations()
