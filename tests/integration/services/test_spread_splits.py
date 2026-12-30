@@ -1,7 +1,6 @@
 """Tests for splitting a scan into the two pages of a spread, and undoing the split, with the real OpenCV plugin."""
 
 import io
-from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -39,7 +38,6 @@ from tests.harness.builders.spreads import (
     stage_of,
     use_recipe,
 )
-from tests.harness.concurrency.meanwhile import change_while_writing
 from tests.harness.images.samples import png_bytes, spread
 
 if TYPE_CHECKING:
@@ -52,6 +50,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
     from tests.harness.adapters.database import LocatedBookDatabases
+    from tests.harness.adapters.imaging import WriterSpies
     from tests.harness.builders.domain import BookOpener
     from tests.harness.builders.processing import ProcessingKit
 
@@ -524,7 +523,7 @@ class TestSplitApplyStep:
     async def test_a_split_whose_basis_changed_meanwhile_is_skipped_and_stores_nothing(
         self,
         fx_cv_kit: ProcessingKit,
-        monkeypatch: pytest.MonkeyPatch,
+        fx_writers: WriterSpies,
         change: Callable[[ProcessingKit, SplitBook], Awaitable[None]],
         pages_left: int,
         fx_open_book: BookOpener,
@@ -536,8 +535,8 @@ class TestSplitApplyStep:
 
         :param fx_cv_kit: The processing kit with the OpenCV plugins.
         :type fx_cv_kit: ProcessingKit
-        :param monkeypatch: Fixture that restores the writer of renditions.
-        :type monkeypatch: pytest.MonkeyPatch
+        :param fx_writers: Lets a change land while the kit's writer writes the files of the first version.
+        :type fx_writers: WriterSpies
         :param change: The change another request makes while the job runs.
         :type change: Callable[[ProcessingKit, SplitBook], Awaitable[None]]
         :param pages_left: How many pages the book has after the change, none of them made by the split.
@@ -551,7 +550,16 @@ class TestSplitApplyStep:
         job = await fx_cv_kit.service().start_run(
             fx_open_book(actor, book_id), Stage.PAGE_SPLIT, StageRun(stage=Stage.PAGE_SPLIT)
         )
-        change_while_writing(fx_cv_kit, monkeypatch, partial(change, fx_cv_kit, book))
+
+        async def change_the_basis(_: PageId) -> None:
+            """Make the change of the case while the halves of the scan are written.
+
+            :param _: Page whose halves are written, which is the scan of the book.
+            :type _: PageId
+            """
+            await change(fx_cv_kit, book)
+
+        fx_writers.acting_on_first(change_the_basis, writer=fx_cv_kit.writer)
         await fx_cv_kit.work_queue()
 
         def read_what_is_stored(repos: BookRepositories) -> tuple[Slice[PageVersion], PageStage | None]:
