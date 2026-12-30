@@ -105,8 +105,9 @@ npm --prefix frontend run e2e            # builds, then Playwright, each worker 
   list of books declares `access: AccessDep`. `Access.book` opens a book of the signed-in account and answers one of
   another account like a missing one, `Access.books` reads the account's list, and `Access.actor` is the owner of a
   record the route creates. Services, the domain and the jobs check no owner: a use case works on the `Book` it is
-  given, and takes an account as the owner of a record it creates or of the provider keys it reads. A job carries the
-  account that asked for it in `Job.owner`, and its steps send the keys of that account alone. A recipe profile
+  given, and takes an account as the owner of a record it creates or of the provider keys it reads. A run of a stage
+  and a preview carry the account that asked for them in `Job.owner`, and their steps send the keys of that account
+  alone. Every other job has no owner, and its steps get no keys. A recipe profile
   lives in its book and is reached through the routes of the book. A route of a book declares
   `book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]` in place (or takes it from a path dataclass) and
   calls `await access.book(book_id)`. A new router is added to `GUARDED_ROUTERS` in `api/routing.py`.

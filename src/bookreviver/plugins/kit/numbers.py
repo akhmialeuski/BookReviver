@@ -69,9 +69,10 @@ READ_HEIGHT: int = 30
 # rectangle runs on
 MIN_GLYPH_SHARE: float = 0.5
 MAX_GLYPH_SHARE: float = 1.5
-# The pixels a frame is widened by on each side before the ink that lies whole in it is looked for, so the glyphs a
-# tight frame touches count as lying in it
-FRAME_SLACK: float = 1.0
+# How many heights of a frame drawn round a number its ink is looked for round it, so a frame drawn a little inside the
+# digits still finds them, and the least share of a piece of that ink that lies in the frame for it to be the number's
+INK_REACH: float = 1.0
+MIN_INSIDE_SHARE: float = 0.5
 # How many heights of the rectangle the glyphs of its number are looked for round it, across and up and down
 ACROSS_REACH: float = 2.0
 UPRIGHT_REACH: float = 1.0
@@ -97,21 +98,25 @@ class ReadNumber:
     def accepted(cls, text: str, confidence: float, rect: Rect) -> Self | None:
         """Keep what Tesseract read in the frame of some glyphs only when it is a number that fits them.
 
+        The read keeps the letters Tesseract gave. Layout compares it with the numbers of the pages around, taking the
+        letters that look alike as one, and Recognition settles its spelling with ``settled_number`` before it writes
+        it into the text, so a small Roman number whose l may be an i, such as xl, is still a number here.
+
         :param text: What Tesseract read.
         :type text: str
         :param confidence: The mean confidence of Tesseract in it, from 0 to 100.
         :type confidence: float
         :param rect: The frame of the glyphs, whose shape tells whether the number read fits them.
         :type rect: Rect
-        :returns: The number, or None when Tesseract is not sure of it, it spells no number or the glyphs are too wide
-                  for it.
+        :returns: The number, or None when Tesseract is not sure of it, it is made of no digits or Roman letters, or
+                  the glyphs are too wide for it.
         :rtype: Self | None
         """
-        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text) or (number := settled_number(text)) is None:
+        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text):
             return None
-        if rect.width > rect.height * (MAX_GLYPH_RATIO * len(number) + GLYPH_GAP):
+        if rect.width > rect.height * (MAX_GLYPH_RATIO * len(text) + GLYPH_GAP):
             return None
-        return cls(text=number, confidence=confidence / FULL_CONFIDENCE, rect=rect)
+        return cls(text=text, confidence=confidence / FULL_CONFIDENCE, rect=rect)
 
 
 def install_number_reader(settings: ProcessorSettings | None) -> None:
@@ -229,24 +234,28 @@ class NumberReader:
         return self._opened
 
     def read_in(self, frame: Rect) -> ReadNumber | None:
-        """Read the number in a frame drawn round it however loosely, measured by the ink that lies whole in the frame.
+        """Read the number in a frame drawn round it however loosely, measured by the ink that lies mostly in the frame.
 
-        The tallest piece of ink that lies whole in the frame is a glyph of the number, since the dashes and the specks
-        round a number are lower than its glyphs, and the number is read from it as from a tight frame.
+        The ink is looked for ``INK_REACH`` heights of the frame round it, so a frame drawn a little inside the digits
+        still finds them whole. The tallest piece of ink that lies at least ``MIN_INSIDE_SHARE`` in the frame is a glyph
+        of the number, since the dashes and the specks round a number are lower than its glyphs, and the number is
+        read from it as from a tight frame.
 
         :param frame: The frame, in the pixels of the page.
         :type frame: Rect
-        :returns: The number and the frame of its glyphs, or None when no ink lies whole in the frame or no number is
+        :returns: The number and the frame of its glyphs, or None when no ink lies mostly in the frame or no number is
                   read from the tallest piece of it.
         :rtype: ReadNumber | None
         """
+        reach = frame.height * INK_REACH
         window = Rect(
-            left=frame.left - FRAME_SLACK,
-            top=frame.top - FRAME_SLACK,
-            width=frame.width + 2 * FRAME_SLACK,
-            height=frame.height + 2 * FRAME_SLACK,
+            left=frame.left - reach,
+            top=frame.top - reach,
+            width=frame.width + 2 * reach,
+            height=frame.height + 2 * reach,
         )
-        tallest = max(self._ink(window), key=lambda ink: ink.height, default=None)
+        inside = [ink for ink in self._ink(window) if frame.shared_area(ink) >= ink.area * MIN_INSIDE_SHARE]
+        tallest = max(inside, key=lambda ink: ink.height, default=None)
         return None if tallest is None else self.read(tallest)
 
     def read(self, rect: Rect) -> ReadNumber | None:

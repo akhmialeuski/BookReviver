@@ -9,9 +9,9 @@ A job is what was asked for: a step or a stage, the pages it goes over, and its 
 put: first in, first out. A run of the geometry followed by a run of the cleanup is two jobs, and the second starts when
 the first has ended, so it reads what the first made. Nothing is refused because the book is busy. A job that follows
 from the one that is running, such as the split of the pages an import made, is put next up, ahead of the queued jobs,
-so that what the user asked for meanwhile works on what the follow-up made. A job records the account that asked for
-it, whose keys of the cloud providers its steps send, and a job that follows from the running one is put with the owner
-of that job.
+so that what the user asked for meanwhile works on what the follow-up made. A run of a stage and a preview record the
+account that asked for them, whose keys of the cloud providers their steps send, and the run of the leaves that follows
+a run keeps its owner. Every other job has no owner, whoever asked for it, since its steps send no key.
 
 A preview is the one job that is dropped for another. It is a look at one page that changes nothing that is current,
 so a run, a measure of the book, a collection, a clear of a step on a page and a choice of a version the user asks for
@@ -95,8 +95,9 @@ class JobStarter:
         :param next_up: Whether the job follows from the one that is running, so it runs before the jobs that are
                         queued already.
         :type next_up: bool
-        :param owner: The account that asked for the job, whose keys of the cloud providers its steps send, or None for
-                      a job whose steps send none.
+        :param owner: The account whose keys of the cloud providers the steps of the job send: the one that asked for a
+                      run of a stage or a preview, kept by the run of the leaves that follows. None for every other
+                      job, whoever asked for it, since its steps send no key.
         :type owner: AccountId | None
         :returns: The job as the queue holds it, queued.
         :rtype: Job
@@ -195,7 +196,8 @@ class JobStarter:
         :type kind: JobKind
         :param work: What the job was asked to do, or None for a job that takes nothing.
         :type work: JobWork | None
-        :param owner: The account that asked for the job, or None for a job no account asked for.
+        :param owner: The account whose keys of the cloud providers the steps of the job send, or None for a job whose
+                      steps send no key.
         :type owner: AccountId | None
         :returns: The job, queued as of now.
         :rtype: Job

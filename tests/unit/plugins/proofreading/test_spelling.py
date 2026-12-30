@@ -4,6 +4,9 @@ import pytest
 
 from bookreviver.plugins.proofreading.spelling import SpellingGuard
 
+# The modern pronoun of the old genitive ``ея`` without the dots of yo, whose letters all look like Latin ones
+DOTLESS_HER: str = '\N{CYRILLIC SMALL LETTER IE}\N{CYRILLIC SMALL LETTER IE}'
+
 
 class TestModernises:
     """Tests for SpellingGuard.modernises."""
@@ -25,6 +28,10 @@ class TestModernises:
             pytest.param('добраго', 'доброго', True, id='genitive-ending'),
             pytest.param('безполезный', 'бесполезный', True, id='prefix'),
             pytest.param('ея', 'её', True, id='pronoun-from-the-dictionary'),
+            pytest.param('ея', DOTLESS_HER, True, id='pronoun-without-the-dots-of-yo'),
+            pytest.param('нея', 'нее', True, id='pronoun-after-a-preposition-without-the-dots-of-yo'),
+            pytest.param('звѣзды', 'звёзды', True, id='yat-become-yo'),
+            pytest.param('пріобрѣлъ', 'приобрёл', True, id='yat-become-yo-with-decimal-i-and-hard-sign'),
             pytest.param('однѣ', 'одни', True, id='plural-from-the-dictionary'),
             pytest.param('вѣкъ', 'вѣк', True, id='only-the-hard-sign-dropped'),
             pytest.param('дело', 'дѣло', False, id='yat-added'),
