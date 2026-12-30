@@ -244,12 +244,16 @@ class VersionFilter:
     :ivar step_id: Step of a recipe of the stage whose versions are listed, or None for the versions of every step. A
                    step belongs to a stage, so it comes with one.
     :ivar mark: Mark the versions carry, or None for every version, whether marked or not.
+    :ivar processor_key: Processor of the present type of the step, or None for the versions of every processor. A step
+                         keeps its identifier when its type is replaced, so the results of its earlier types are told
+                         apart by their processor.
     """
 
     stage: Stage | None = None
     scale: VersionScale | None = None
     step_id: StepId | None = None
     mark: ResultMark | None = None
+    processor_key: str | None = None
 
 
 @frozen(kw_only=True)

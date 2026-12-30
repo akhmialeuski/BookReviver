@@ -21,7 +21,8 @@ from attrs import frozen
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
-    from bookreviver.domain.ids import PageVersionId, StepId
+    from bookreviver.domain.ids import PageVersionId
+    from bookreviver.domain.recipes import Step
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
 
@@ -89,7 +90,10 @@ def readers_first(versions: Sequence[PageVersion]) -> list[list[PageVersion]]:
 class StepVersions:
     """The versions one step of a stage made on a page, and the versions that read them.
 
-    A version names the step whose run last made it or found it made. A step that was cleared takes its versions and
+    A version names the step whose run last made it or found it made, and the processor of the type the step had then.
+    The versions of a step are the ones of its present type, since a step keeps its identifier when its type is
+    replaced and the results of an earlier type stay with what the page keeps for that type. A step that was cleared
+    takes its versions and
     every version that read one of them, directly or through a chain, whatever stage that is, since a version left
     without its input would look like a base version of the page.
 
@@ -105,19 +109,25 @@ class StepVersions:
     doomed: frozenset[PageVersionId]
 
     @classmethod
-    def of(cls, versions: Sequence[PageVersion], stage: Stage, step_id: StepId) -> Self:
-        """Find the versions of a step among the versions of a page.
+    def of(cls, versions: Sequence[PageVersion], stage: Stage, step: Step) -> Self:
+        """Find the versions of a step of its present type among the versions of a page.
 
         :param versions: Every version of the page, of every stage.
         :type versions: Sequence[PageVersion]
         :param stage: The stage of the step.
         :type stage: Stage
-        :param step_id: The step.
-        :type step_id: StepId
+        :param step: The step, as the recipes hold it.
+        :type step: Step
         :returns: The versions of the step and the ones that go with them.
         :rtype: Self
         """
-        made = frozenset(version.id for version in versions if version.stage is stage and version.step_id == step_id)
+        made = frozenset(
+            version.id
+            for version in versions
+            if version.stage is stage
+            and version.step_id == step.step_id
+            and version.processor.key == step.processor_key
+        )
 
         readers: defaultdict[PageVersionId, list[PageVersionId]] = defaultdict(list)
         for version in versions:
