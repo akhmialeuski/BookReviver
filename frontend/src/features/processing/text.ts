@@ -147,6 +147,11 @@ export function lineTextOf(line: ReadLine): string {
   return line.words.map((word) => word.text).join(WORD_SEPARATOR);
 }
 
+/** Write a text as the server reads a text a person gave a line: its words one space apart, none for blank text. */
+export function spacedOf(text: string): string {
+  return text.split(/\s+/).filter(Boolean).join(WORD_SEPARATOR);
+}
+
 /**
  * Tell whether a line waits for a person: it is not checked, and the step doubts one of its words or a model suggests
  * another text for it, as `ReadLine.waits` of the backend decides.

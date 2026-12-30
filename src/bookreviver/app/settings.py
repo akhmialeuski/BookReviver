@@ -54,7 +54,8 @@ class AuthSettings(BaseModel):
     """Accounts, sessions and social sign-in.
 
     :ivar secret: Key signing verification and reset tokens and the CSRF cookie, and encrypting the keys of the cloud
-                  providers the accounts save, which a new secret leaves unreadable; required.
+                  providers the accounts save, which a new secret leaves unreadable; required and never blank, since a
+                  blank one would encrypt the keys with a key the public source gives.
     :ivar session_lifetime_seconds: How long a sign-in lasts, 30 days by default.
     :ivar session_cleanup_interval_seconds: How often the sessions that outlived their lifetime are deleted, daily by
                                             default.
@@ -67,7 +68,8 @@ class AuthSettings(BaseModel):
     """
 
     secret: SecretStr = Field(
-        description='Signs verification and reset tokens and the CSRF cookie, and encrypts the saved provider keys'
+        min_length=1,
+        description='Signs verification and reset tokens and the CSRF cookie, and encrypts the saved provider keys',
     )
     session_lifetime_seconds: PositiveInt = 30 * 24 * 60 * 60
     session_cleanup_interval_seconds: PositiveInt = 24 * 60 * 60

@@ -151,4 +151,24 @@ describe('ProofCanvas', () => {
 
     expect(box()).toBe('20,100 180,100 180,120 20,120');
   });
+
+  it('lights the first line that waits once the line selected is gone from a new reading', async () => {
+    render('reread');
+    await vi.waitFor(() => expect(box()).not.toBeUndefined());
+    act(() =>
+      clicks.at(-1)?.({ quick: true, position: { x: 100, y: 110 } as OpenSeadragon.Point }),
+    );
+
+    act(() => root.unmount());
+    client.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ lines: FILE.lines.slice(0, 2) }))),
+    );
+
+    root = createRoot(container);
+    render('reread');
+
+    await vi.waitFor(() => expect(box()).toBe('20,60 180,60 180,80 20,80'));
+  });
 });

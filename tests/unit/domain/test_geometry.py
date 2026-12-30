@@ -466,3 +466,14 @@ class TestRectSharedArea:
         """
         square = Rect(left=0, top=0, width=10, height=10)
         assert (square.shared_area(other), other.shared_area(square), square.area) == (shared, shared, 100.0)
+
+
+class TestRectEnclosing:
+    """Tests for Rect.enclosing."""
+
+    def test_the_enclosing_rectangle_holds_every_rectangle(self) -> None:
+        """Verify the frame of two rectangles that do not meet runs from the first edge to the last."""
+        first = Rect(left=10, top=20, width=5, height=5)
+        second = Rect(left=30, top=5, width=10, height=8)
+
+        assert Rect.enclosing([first, second]) == Rect(left=10, top=5, width=30, height=20)

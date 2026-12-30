@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import type { PageContext } from '@/features/editors/types';
 import type { LineCorrectionShape, TextCorrectionsShape } from '@/features/processing/shapes';
-import { lineTextOf, type PageText, type ReadLine, waitsOf } from '@/features/processing/text';
+import {
+  lineTextOf,
+  type PageText,
+  type ReadLine,
+  spacedOf,
+  waitsOf,
+} from '@/features/processing/text';
 
 /**
  * The arithmetic of the editor of Proofreading: which correction of a person holds for which line of the text the step
@@ -54,9 +60,8 @@ export interface ProofCounts {
 
 /**
  * Lay the corrections of a person over the text the step reads, as the server does: a correction holds for a free line
- * read as the text it corrected, the nearest one to the place it names. The corrections of one text read take its lines
- * in the order of their places, each leaving enough lines after it for the ones after it, so a line more or less before
- * them never swaps two of them.
+ * read as the text it corrected, the nearest one to the place it names, and a correction no line reads so any more holds
+ * for a free line that already reads as the text it gave, since a new reading agrees with the person there.
  *
  * @param text The text the step reads.
  * @param shape The corrections of the person.
@@ -65,28 +70,8 @@ export interface ProofCounts {
 export function proofTextOf(text: PageText, shape: TextCorrectionsShape): ProofText {
   const reads = text.lines.map(lineTextOf);
   const given = new Map<number, LineCorrectionShape>();
-  const stale: LineCorrectionShape[] = [];
-
-  const byRead = new Map<string, LineCorrectionShape[]>();
-  for (const correction of shape.corrections) {
-    byRead.set(correction.read, [...(byRead.get(correction.read) ?? []), correction]);
-  }
-
-  for (const [read, group] of byRead) {
-    const ordered = [...group].sort((a, b) => a.line - b.line);
-    let places = reads.flatMap((each, index) => (each === read ? [index] : []));
-    const held = ordered.slice(0, places.length);
-    stale.push(...ordered.slice(places.length));
-
-    held.forEach((correction, position) => {
-      const free = places.slice(0, places.length - (held.length - 1 - position));
-      const taken = free.reduce((best, index) =>
-        Math.abs(index - correction.line) < Math.abs(best - correction.line) ? index : best,
-      );
-      given.set(taken, correction);
-      places = places.slice(places.indexOf(taken) + 1);
-    });
-  }
+  const lost = placed(reads, shape.corrections, given, (correction) => correction.read);
+  const stale = placed(reads, lost, given, (correction) => spacedOf(correction.text));
 
   const lines = text.lines.map((line, index): ProofLine => {
     const correction = given.get(index) ?? null;
@@ -100,6 +85,48 @@ export function proofTextOf(text: PageText, shape: TextCorrectionsShape): ProofT
   });
 
   return { lines, stale };
+}
+
+/**
+ * Place corrections on the free lines read as the text the key gives of each. The corrections of one text take its
+ * lines in the order of their places, each leaving enough lines after it for the ones after it, so a line more or less
+ * before them never swaps two of them.
+ *
+ * @param reads The text of each line of the page as read.
+ * @param corrections The corrections to place.
+ * @param given The corrections already placed by the place of their line, which the ones placed here join.
+ * @param keyOf Gives the text a line must read as to take a correction.
+ * @returns The corrections no free line reads as.
+ */
+function placed(
+  reads: readonly string[],
+  corrections: readonly LineCorrectionShape[],
+  given: Map<number, LineCorrectionShape>,
+  keyOf: (correction: LineCorrectionShape) => string,
+): LineCorrectionShape[] {
+  const lost: LineCorrectionShape[] = [];
+  const byKey = new Map<string, LineCorrectionShape[]>();
+  for (const correction of corrections) {
+    byKey.set(keyOf(correction), [...(byKey.get(keyOf(correction)) ?? []), correction]);
+  }
+
+  for (const [key, group] of byKey) {
+    const ordered = [...group].sort((a, b) => a.line - b.line);
+    let places = reads.flatMap((each, index) => (each === key && !given.has(index) ? [index] : []));
+    const held = ordered.slice(0, places.length);
+    lost.push(...ordered.slice(places.length));
+
+    held.forEach((correction, position) => {
+      const free = places.slice(0, places.length - (held.length - 1 - position));
+      const taken = free.reduce((best, index) =>
+        Math.abs(index - correction.line) < Math.abs(best - correction.line) ? index : best,
+      );
+      given.set(taken, correction);
+      places = places.slice(places.indexOf(taken) + 1);
+    });
+  }
+
+  return lost;
 }
 
 /** Count the lines that wait for a person and those a person has checked. */
@@ -128,7 +155,8 @@ function heldOf(proof: ProofText, except: ProofLine | null): LineCorrectionShape
  *
  * @param proof The lines with the corrections before.
  * @param line The line.
- * @param text The text the person gave it: the read text to confirm it, or an empty text to remove the line.
+ * @param text The text the person gave it: the read text to confirm it, or an empty text to remove the line. It is
+ *   stored as the server reads it, so a text of spaces is the empty text that removes the line.
  * @returns The corrections after, the stale ones kept so the person still sees them.
  */
 export function withCorrection(
@@ -140,7 +168,7 @@ export function withCorrection(
     corrections: [
       ...heldOf(proof, line),
       ...proof.stale,
-      { line: line.index, read: line.read, text },
+      { line: line.index, read: line.read, text: spacedOf(text) },
     ],
   };
 }
@@ -179,6 +207,18 @@ export function nextWaiting(
   return null;
 }
 
+/**
+ * Give the line on show: the one selected while the page still has it, or else the first line that waits, since a line
+ * selected before the page was read again with fewer lines is gone.
+ *
+ * @param lines The lines of the page.
+ * @param selected The place of the line selected, or null when none is.
+ * @returns The place of the line on show, or null when none is selected and no line waits.
+ */
+export function shownLineOf(lines: readonly ProofLine[], selected: number | null): number | null {
+  return selected !== null && selected < lines.length ? selected : nextWaiting(lines, null, 1);
+}
+
 /** One word of a suggestion, and whether the suggestion changed it from the line as read. */
 export interface SuggestedWord {
   text: string;
@@ -215,6 +255,7 @@ export function suggestedWords(read: string, suggestion: string): SuggestedWord[
   const kept = new Set<number>();
   let i = 0;
   let j = 0;
+
   while (i < before.length && j < after.length) {
     if (before[i] === after[j]) {
       kept.add(j);

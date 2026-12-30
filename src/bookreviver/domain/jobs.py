@@ -331,8 +331,9 @@ class Job:
     :ivar work: What the job was asked to do, as the value of its kind: the stage and the pages of a run, the stage of
                 a measure of the book, the steps of a preview, the files of an import, or None when the job was put with
                 none, which its worker refuses.
-    :ivar owner: The account that asked for the job, whose keys of the cloud providers its steps send, or None for a
-                 job no account asked for, such as the split that follows an import.
+    :ivar owner: The account whose keys of the cloud providers the steps of the job send: the one that asked for a run
+                 of a stage or for a preview, kept by the run of the leaves that follows. None for every other job,
+                 whoever asked for it, since its steps send no key.
     :ivar created_at: When the job was queued.
     :ivar started_at: When its book began to run the job, or None while it is queued.
     :ivar finished_at: When the job reached a final state, or None before.

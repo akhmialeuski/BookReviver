@@ -64,6 +64,7 @@ class TestAcceptedRead:
             pytest.param('X1V', 27, SURE, True, id='i-read-as-one'),
             pytest.param('xxx', 40, SURE, True, id='three-wide-glyphs'),
             pytest.param('62', 20, SURE, True, id='arabic'),
+            pytest.param('xlii', 40, SURE, True, id='small-roman-whose-l-may-be-an-i'),
             pytest.param('1a', 20, SURE, False, id='a-letter-outside-roman-numbers'),
             pytest.param('X1V', 27, MIN_CONFIDENCE - 1, False, id='unsure'),
             pytest.param('xi', 60, SURE, False, id='glyphs-too-wide'),

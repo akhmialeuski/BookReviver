@@ -29,11 +29,28 @@ class TestCroppedBlock:
 
         assert cut.size == (400, 15)
 
-    def test_a_block_of_layout_is_cut_round_its_frame_with_the_white_of_its_lines(self) -> None:
-        """Verify the frame of Layout sets the part cut out and the lines inside it set the white round it."""
+    def test_a_block_of_layout_is_cut_round_its_frame_alone(self) -> None:
+        """Verify the frame of Layout, which has white round its lines already, is cut with no white added."""
         boxes = [Rect(left=100, top=100, width=200, height=20)]
         frame = Rect(left=80, top=60, width=260, height=150)
 
         cut = Image.open(io.BytesIO(cropped_block(Image.new('L', PAGE_SIZE), boxes, frame)))
 
-        assert cut.size == (280, 170)
+        assert cut.size == (260, 150)
+
+    def test_a_line_of_another_block_inside_the_frame_is_painted_over_and_the_lines_of_the_block_kept(self) -> None:
+        """Verify a nested line is painted white, a line only reaching into the frame stays, and the own line is whole.
+
+        The nested line overlaps the own line by five pixels, as the frames of neighbouring lines do on a skewed page.
+        """
+        own = Rect(left=100, top=100, width=200, height=20)
+        nested = Rect(left=100, top=115, width=200, height=20)
+        reaching = Rect(left=300, top=60, width=100, height=20)
+        frame = Rect(left=80, top=60, width=260, height=150)
+
+        cut = Image.open(io.BytesIO(cropped_block(Image.new('L', PAGE_SIZE), [own], frame, [nested, reaching])))
+
+        shown = [
+            cut.getpixel((x - round(frame.left), y - round(frame.top))) for x, y in ((150, 117), (150, 130), (320, 70))
+        ]
+        assert shown == [0, 255, 0]

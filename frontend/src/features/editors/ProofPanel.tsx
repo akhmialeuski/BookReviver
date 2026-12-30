@@ -7,6 +7,7 @@ import {
   proofCountsOf,
   proofTextOf,
   selectionKeyOf,
+  shownLineOf,
   suggestedWords,
   useSelectedLine,
   withCorrection,
@@ -197,9 +198,7 @@ export function ProofPanel({
   const read = text.data;
   const proof = proofTextOf(read, shape);
   const counts = proofCountsOf(proof.lines);
-  // A line selected before the page was read again with fewer lines gives way to the first line that waits
-  const selected =
-    stored !== null && stored < proof.lines.length ? stored : nextWaiting(proof.lines, null, 1);
+  const selected = shownLineOf(proof.lines, stored);
   const line = selected === null ? undefined : proof.lines[selected];
 
   const select = (index: number): void => {
@@ -257,11 +256,18 @@ export function ProofPanel({
         </div>
       </div>
       {proof.stale.length === 0 ? null : (
-        <div className="flex items-center justify-between gap-2 text-sm" data-testid="proof-stale">
-          <span>{labels.stale(proof.stale.length)}</span>
-          <Button variant="outline" size="sm" onClick={() => onCommit(withoutStale(proof))}>
-            {labels.dropStale}
-          </Button>
+        <div className="grid gap-1 text-sm" data-testid="proof-stale">
+          <div className="flex items-center justify-between gap-2">
+            <span>{labels.stale(proof.stale.length)}</span>
+            <Button variant="outline" size="sm" onClick={() => onCommit(withoutStale(proof))}>
+              {labels.dropStale}
+            </Button>
+          </div>
+          <ul className="grid gap-1 font-serif" data-testid="proof-lost">
+            {proof.stale.map(({ line: place, read: was, text: given }) => (
+              <li key={`${place}|${was}`}>{labels.lost(place + 1, was, given)}</li>
+            ))}
+          </ul>
         </div>
       )}
       {line === undefined ? (

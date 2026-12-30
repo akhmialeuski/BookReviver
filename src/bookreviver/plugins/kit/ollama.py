@@ -21,7 +21,6 @@ from bookreviver.plugins.kit.models import UNKNOWN_MODEL, configured
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from ollama import ChatResponse
     from pydantic.json_schema import JsonSchemaValue
 
     from bookreviver.domain.labels import LabeledStrEnum
@@ -103,7 +102,7 @@ class OllamaModels(Processor, ABC):
         model: LabeledStrEnum,
         messages: Sequence[Mapping[str, Any]],
         answer_schema: JsonSchemaValue | None,
-    ) -> ChatResponse:
+    ) -> tuple[str, int]:
         """Send one chat to a model of the server and wait for its answer, which is the same for the same chat.
 
         :param model: The model, by the tag Ollama pulled it by.
@@ -112,12 +111,12 @@ class OllamaModels(Processor, ABC):
         :type messages: Sequence[Mapping[str, Any]]
         :param answer_schema: The JSON Schema the answer is held to, or None for plain text.
         :type answer_schema: JsonSchemaValue | None
-        :returns: The answer, with the tokens the model read and wrote.
-        :rtype: ChatResponse
+        :returns: The text of the answer, empty when the model gave none, and the tokens the model read and wrote.
+        :rtype: tuple[str, int]
         :raises ConflictError: If the server does not answer, has not got the model or cannot answer with it.
         """
         try:
-            return self._client(ANSWER_SECONDS).chat(
+            response = self._client(ANSWER_SECONDS).chat(
                 model=model.value, messages=messages, format=answer_schema, options=GREEDY
             )
         except ResponseError as error:
@@ -126,6 +125,8 @@ class OllamaModels(Processor, ABC):
             raise ConflictError(ASK_FAILED.format(model=model.label, error=error.error)) from error
         except UNREACHABLE as error:
             raise ConflictError(NO_SERVER.format(url=self._url(), error=error)) from error
+
+        return response.message.content or '', (response.prompt_eval_count or 0) + (response.eval_count or 0)
 
     def _url(self) -> str:
         """Give the address of the Ollama server the settings name.
