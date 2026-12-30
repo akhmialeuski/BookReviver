@@ -571,10 +571,12 @@ class TestValuesForPartsOfTheBook:
         assert_expectations()
 
     @patch(COUNT_BEFORE_PATCH, autospec=True, side_effect=SqlAlchemyPageRepository.count_before)
-    async def test_taking_a_value_back_from_pages_counts_no_place_while_a_part_has_a_value(
+    async def test_a_value_of_several_pages_counts_no_place_while_a_part_has_a_value(
         self, counting: MagicMock, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify taking back a value of two pages counts no place, though the even pages have a value of the step.
+        """Verify giving two pages a value and taking it back counts no place, though the even pages have a value.
+
+        The places come from one read of the order of the book.
 
         :param counting: The count of the pages before a page, which still counts.
         :type counting: MagicMock
@@ -588,12 +590,13 @@ class TestValuesForPartsOfTheBook:
         book = fx_open_book(actor, book_id)
         field = strength_field(step_id, on(ValueScope.PAGES, *pages))
 
-        await settings.change(book, field, OWN)
         await settings.change(book, strength_field(step_id, on(ValueScope.EVEN)), STRONGER)
         counting.reset_mock()
 
+        given = await settings.change(book, field, OWN)
         taken = await settings.reset(book, field)
 
+        expect(len(given.changes) == len(pages))
         expect(len(taken.changes) == len(pages))
         expect(counting.call_count == 0)
         assert_expectations()
