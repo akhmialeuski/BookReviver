@@ -208,7 +208,17 @@ test('the content box and the border of a page are found on opening, edited with
     await snap(page, 'margins-border-in-view');
     const before = await numbersOf(layer, 'data-outer');
     const side = await pairOf(layer, 'data-side-left');
-    await dragFrom(page, layer, side, { x: -DRAG_PX, y: 0 });
+    // While the side is held, the page drawn round the box follows the dragged border and does not end short of it,
+    // since only this page has been run and its page is the box and its margins
+    await dragFrom(page, layer, side, { x: -DRAG_PX, y: 0 }, async () => {
+      await expect
+        .poll(async () => (await numbersOf(layer, 'data-outer'))[0] ?? 0)
+        .toBeLessThan(before[0] ?? 0);
+
+      const [sheetLeft = 0] = await numbersOf(layer, 'data-sheet');
+      const [outerLeft = 0] = await numbersOf(layer, 'data-outer');
+      expect(sheetLeft).toBeLessThanOrEqual(outerLeft + 1);
+    });
     await expect.poll(() => settingSaves.length, { timeout: RUN_TIMEOUT_MS }).toBe(1);
     expect(LEFT_MARGIN_SETTINGS.some((name) => settingSaves[0]?.endsWith(`/${name}`))).toBe(true);
     await settled();
