@@ -4,8 +4,9 @@ A region of the document is a rectangle on the image of the page, named by its k
 regions in the order of the blocks. Text regions carry the type PAGE gives running text, headings, captions, footnotes,
 running heads and page numbers. Pictures, ornaments, rules, tables and formulas each have a region element of their own.
 Every region also names the kind of its block in its custom attribute. A kind that PAGE has no type of its own for is
-written without one, since Kraken and eScriptorium read the custom attribute only of a region without a type, so a
-reader that knows their convention loses no kind.
+written without one, since Kraken and eScriptorium read the custom attribute only of a region without a type, so Kraken
+loses no kind. eScriptorium imports text regions alone, so pictures, ornaments, rules, tables and formulas do not reach
+it. The root names where the schema lies, by which eScriptorium checks a document it imports.
 """
 
 from io import BytesIO
@@ -22,6 +23,9 @@ if TYPE_CHECKING:
     from bookreviver.domain.page_layout import PageLayout
 
 PAGE_NAMESPACE: str = 'http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15'
+XSI_NAMESPACE: str = 'http://www.w3.org/2001/XMLSchema-instance'
+# Where a reader finds the schema of the document, by which eScriptorium checks an import
+SCHEMA_LOCATION: str = f'{PAGE_NAMESPACE} {PAGE_NAMESPACE}/pagecontent.xsd'
 CREATOR: str = 'BookReviver'
 # A region is named by an XML identifier, which cannot begin with a digit
 REGION_ID: str = 'r{number}'
@@ -84,7 +88,10 @@ class PageXmlWriter(LayoutWriter):
         :returns: The document, encoded in UTF-8 with its declaration.
         :rtype: bytes
         """
-        root = ET.Element('PcGts', xmlns=PAGE_NAMESPACE)
+        root = ET.Element(
+            'PcGts',
+            {'xmlns': PAGE_NAMESPACE, 'xmlns:xsi': XSI_NAMESPACE, 'xsi:schemaLocation': SCHEMA_LOCATION},
+        )
         self._metadata(root, layout.created)
         page = ET.SubElement(
             root,
