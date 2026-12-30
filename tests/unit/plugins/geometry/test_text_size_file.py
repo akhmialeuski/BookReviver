@@ -72,16 +72,23 @@ class TestStepsOfFile:
             (NORMALIZE_KEY, {}, True),
         ]
 
-    def test_a_text_size_step_that_was_off_is_turned_on_to_measure_by_the_lines(self) -> None:
-        """Verify a step that was off loses the settings it measured by before and takes over what Margins did."""
+    @pytest.mark.parametrize('margins_on', [pytest.param(True, id='margins-on'), pytest.param(False, id='margins-off')])
+    def test_a_text_size_step_that_was_off_measures_by_the_lines_and_runs_where_margins_ran(
+        self, *, margins_on: bool
+    ) -> None:
+        """Verify a step that was off loses the settings it measured by before, and is turned on only beside Margins on.
+
+        :param margins_on: Whether the Margins step of the file runs.
+        :type margins_on: bool
+        """
         steps = [
             Step(processor_key=TEXT_SIZE_KEY, params={SOURCE_DPI: 150, LETTER: 'н'}, enabled=False),
-            Step(processor_key=NORMALIZE_KEY, params=OLD_TYPE),
+            Step(processor_key=NORMALIZE_KEY, params=OLD_TYPE, enabled=margins_on),
         ]
 
         assert _read(steps) == [
-            (TEXT_SIZE_KEY, {LETTER: 'н', **OLD_TYPE, TypeParam.METHOD: TypeMethod.LINES}, True),
-            (NORMALIZE_KEY, {}, True),
+            (TEXT_SIZE_KEY, {LETTER: 'н', **OLD_TYPE, TypeParam.METHOD: TypeMethod.LINES}, margins_on),
+            (NORMALIZE_KEY, {}, margins_on),
         ]
 
     @pytest.mark.parametrize(
