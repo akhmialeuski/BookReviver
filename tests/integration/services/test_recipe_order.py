@@ -5,13 +5,13 @@ from typing import TYPE_CHECKING
 import pytest
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.errors import InvalidParametersError
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.processors import OrderRuleKind
 from bookreviver.domain.recipes import OrderMode, ProfileDraft, RecipeDraft, Step
 from bookreviver.domain.stages import Stage
 from bookreviver.services.recipe_order import RecipeOrder
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import (
     FIRST_KEY,
     OPENING_KEY,
@@ -41,7 +41,7 @@ def fx_order() -> RecipeOrder:
     :returns: The finder of steps that are out of their place.
     :rtype: RecipeOrder
     """
-    return RecipeOrder(FakeCatalogue([OpeningProcessor(), FirstProcessor(), SecondProcessor(), ThirdProcessor()]))
+    return RecipeOrder(ProcessorCatalog([OpeningProcessor(), FirstProcessor(), SecondProcessor(), ThirdProcessor()]))
 
 
 def steps_of(*keys: str, enabled: bool = True) -> list[Step]:
