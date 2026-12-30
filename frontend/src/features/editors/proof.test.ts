@@ -67,12 +67,22 @@ describe('proofTextOf', () => {
   });
 
   it('keeps a correction no line is read as any more apart as stale', () => {
-    const correction = { line: 0, read: 'Во городе', text: 'Въ городѣ' };
+    const correction = { line: 0, read: 'Во городе', text: 'Во градѣ' };
 
     const { lines, stale } = proofTextOf(TEXT, { corrections: [correction] });
 
     expect(stale).toEqual([correction]);
     expect(lines.every((entry) => entry.correction === null)).toBe(true);
+  });
+
+  it('gives a correction to a free line a new reading reads as the text it gave', () => {
+    const correction = { line: 2, read: 'купець', text: 'купецъ' };
+
+    const { lines, stale } = proofTextOf(TEXT, { corrections: [correction] });
+
+    expect(stale).toEqual([]);
+    expect(lines[2]?.correction).toBe(correction);
+    expect(lines[2]?.state).toBe(ProofState.Checked);
   });
 });
 
@@ -95,6 +105,18 @@ describe('withCorrection', () => {
 
     expect(second === undefined ? null : withCorrection(proof, second, 'жилъ-былъ')).toEqual({
       corrections: [{ line: 1, read: 'жилъ былъ', text: 'жилъ-былъ' }],
+    });
+  });
+
+  it.each([
+    { name: 'a text of spaces', given: '  ', stored: '' },
+    { name: 'words spaced apart', given: ' жилъ   былъ ', stored: 'жилъ былъ' },
+  ])('stores $name as the server reads it', ({ given, stored }) => {
+    const proof = proofTextOf(TEXT, NONE);
+    const second = proof.lines[1];
+
+    expect(second === undefined ? null : withCorrection(proof, second, given)).toEqual({
+      corrections: [{ line: 1, read: 'жилъ былъ', text: stored }],
     });
   });
 
@@ -146,7 +168,7 @@ describe('withCorrection', () => {
 describe('withoutCorrection and withoutStale', () => {
   it('takes back the correction of a line, and the corrections that hold for no line', () => {
     const held = { line: 1, read: 'жилъ былъ', text: 'жилъ' };
-    const lost = { line: 0, read: 'Во городе', text: 'Въ городѣ' };
+    const lost = { line: 0, read: 'Во городе', text: 'Во градѣ' };
     const proof = proofTextOf(TEXT, { corrections: [held, lost] });
     const second = proof.lines[1];
 

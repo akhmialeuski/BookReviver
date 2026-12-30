@@ -11,7 +11,6 @@ image shows it the letters. The prompt asks for the page as printed and nothing 
 the reading and not the book.
 """
 
-import json
 from abc import ABC, abstractmethod
 from difflib import SequenceMatcher
 from itertools import groupby
@@ -22,19 +21,17 @@ from attrs import evolve, frozen
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from bookreviver.core.plugins import ModelChooser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.proofreading import ProofScope
 from bookreviver.domain.text import PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
-from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
-from bookreviver.plugins.kit.blocks import TEXT_FILE, cropped_block
+from bookreviver.plugins.kit.base import ModelChooserProcessor, Params, labelled
+from bookreviver.plugins.kit.blocks import cropped_block, read_text, write_text
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
 from bookreviver.plugins.proofreading.spelling import SpellingGuard
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
-    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.text import ReadLine
     from bookreviver.ports.processing import StepInput
 
@@ -104,7 +101,7 @@ class SuggestionParams(Params):
     )
 
 
-class LineSuggester(ModelProcessor, ModelChooser, ABC):
+class LineSuggester(ModelChooserProcessor, ABC):
     """A step of Proofreading that asks a model what each chosen line of the page should read.
 
     :cvar params_model: The parameters of the step, ``SuggestionParams`` or a subclass of it.
@@ -128,18 +125,6 @@ class LineSuggester(ModelProcessor, ModelChooser, ABC):
         """
 
     @override
-    def model_of(self, params: MetadataMap) -> str:
-        """Name the model a step asks.
-
-        :param params: Parameters of the step, as a recipe stores them.
-        :type params: MetadataMap
-        :returns: The value of the parameter the spec names as the one that chooses the model.
-        :rtype: str
-        :raises InvalidParametersError: If the parameters are not valid for the processor.
-        """
-        return str(self.validate_params(params)[self.spec.model_parameter])
-
-    @override
     def run(self, step_input: StepInput) -> StepResult:
         """Ask the model about the chosen lines and put its suggestions on them, passing the image on unchanged.
 
@@ -155,15 +140,14 @@ class LineSuggester(ModelProcessor, ModelChooser, ABC):
             raise ConflictError(NO_TEXT.format(key=self.spec.key))
 
         params = self.params_model.model_validate(step_input.params)
-        text = PageText.from_data(json.loads(step_input.text.read_text(encoding='utf-8')))
+        text = read_text(step_input.text)
         with Image.open(step_input.image) as image:
             samples = np.asarray(image)
             page = image.convert()
         suggested = _Suggesting(self, page, text, params, step_input.scale)
         suggested.ask()
 
-        target = step_input.workdir / TEXT_FILE
-        target.write_text(json.dumps(suggested.text.to_data(), ensure_ascii=False), encoding='utf-8')
+        target = write_text(suggested.text, step_input.workdir)
 
         mode = color_mode_of(samples, step_input.input_data)
         data = image_data(samples, step_input.input_data, mode)

@@ -163,6 +163,21 @@ class TestPageTextCorrected:
 
         assert ([line.text for line in corrected.text.lines], corrected.stale) == (['Въ мірѣ ѳита'], 1)
 
+    def test_a_correction_a_new_reading_agrees_with_holds_for_its_line(self) -> None:
+        """Verify a line now read as the text a person gave takes their correction, checked and waiting no more."""
+        corrections = TextCorrections(corrections=(LineCorrection(line=1, read='Въ мірѣ ѳнта', text='Въ  мірѣ ѳита'),))
+
+        corrected = PAGE.corrected(corrections)
+
+        [heading, line] = corrected.text.lines
+        assert (heading, line.text, line.checked, corrected.stale, corrected.text.waiting) == (
+            PAGE.lines[0],
+            'Въ мірѣ ѳита',
+            True,
+            0,
+            0,
+        )
+
     def test_two_corrections_of_one_place_each_take_a_line_read_as_their_text(self) -> None:
         """Verify a correction is found by its text, so two that name one place after a new reading both hold."""
         corrections = TextCorrections(

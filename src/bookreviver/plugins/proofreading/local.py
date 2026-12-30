@@ -78,12 +78,12 @@ class LocalSuggestion(LineSuggester, OllamaModels):
         """
         choice = LocalSuggestionParams.model_validate(params.model_dump()).model
         message = {'role': USER_ROLE, 'content': PROOF_PROMPT + PROMPT_SEPARATOR + numbered, 'images': [block]}
-        response = self.ask_local(choice, [message], ProofAnswer.model_json_schema())
+        content, tokens = self.ask_local(choice, [message], ProofAnswer.model_json_schema())
         try:
-            answer = ProofAnswer.model_validate_json(response.message.content or '')
+            answer = ProofAnswer.model_validate_json(content)
         except ValidationError as error:
             raise ConflictError(OUT_OF_SHAPE.format(model=choice.label, error=error)) from error
-        tokens = (response.prompt_eval_count or 0) + (response.eval_count or 0)
+
         return Proposal(lines={line.number: line.text for line in answer.lines}, tokens=tokens)
 
     @override
