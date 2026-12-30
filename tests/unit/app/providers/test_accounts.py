@@ -6,12 +6,14 @@ from unittest.mock import create_autospec
 import pytest
 from anyio import CapacityLimiter
 from fastapi_users.password import PasswordHelper
+from fastapi_users.schemas import BaseUserCreate
 
 from bookreviver.adapters.persistence.sqlalchemy.accounts import AccessTokenDatabase, AccountDatabase, AccountTable
 from bookreviver.app.providers.accounts import AccountMail, PasswordHasher, UserManager
 from bookreviver.app.settings import AuthSettings, Settings
 from bookreviver.ports.runtime import Mailer
 from tests.harness.fixtures.settings import TEST_SECRET
+from tests.harness.http.accounts import PASSWORD
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
@@ -64,3 +66,16 @@ class TestMailOfTheLinks:
         await getattr(_manager(mailer), hook)(AccountTable(email=EMAIL), TOKEN)
 
         mailer.send.assert_awaited_once_with(mail.to(EMAIL, public_url=SETTINGS.public_url, token=TOKEN))
+
+
+class TestMailOfATakenAddress:
+    """Tests for the message a registration of a taken address sends."""
+
+    async def test_the_owner_is_told_that_the_account_exists(self) -> None:
+        """Verify registering a taken address sends its owner the one message that says so, with no token."""
+        mailer = create_autospec(Mailer, spec_set=True, instance=True)
+
+        # The mock of the database answers every address with an account, so the address is taken
+        await _manager(mailer).create(BaseUserCreate(email=EMAIL, password=PASSWORD))
+
+        mailer.send.assert_awaited_once_with(AccountMail.ALREADY_REGISTERED.to(EMAIL, public_url=SETTINGS.public_url))
