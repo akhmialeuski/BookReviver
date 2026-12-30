@@ -67,6 +67,7 @@ class StepRun:
                    its image and its data as they are.
     :ivar keys: The keys of the cloud providers of the account that asked for the job, which a step that asks a cloud
                 model sends, kept out of the representation.
+    :ivar measured: ``data`` of a ready version the step made of the same input with other fields of the book, or None.
     """
 
     processor_key: str
@@ -81,6 +82,7 @@ class StepRun:
     references: Sequence[StorageKey] = ()
     skipped: bool = False
     keys: ProviderKeys = field(factory=ProviderKeys, repr=False)
+    measured: MetadataMap | None = None
 
 
 class StepRunner:
@@ -148,6 +150,7 @@ class StepRunner:
                 references=references,
                 text=text,
                 keys=run.keys,
+                measured=run.measured,
                 workdir=Path(workdir),
             )
 
