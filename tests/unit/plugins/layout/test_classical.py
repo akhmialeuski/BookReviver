@@ -34,6 +34,8 @@ PLATE: Rect = Rect(left=100, top=100, width=400, height=300)
 # A smudge between the letters of a line of the body, a little taller than the line, which the analysis takes for a
 # picture inside the column
 STRIP: Rect = Rect(left=100, top=300, width=300, height=20)
+# Where a few lines of a paragraph below the column stand, which the analysis takes for a table
+TABLE_TOP: float = 400.0
 # A long footnote under a column that ends above it, the footnote beginning a little above the middle of the page
 LONG_NOTE_LINES: int = 12
 LONG_NOTE_TOP: float = PAGE_HEIGHT / 2 - 2 * NOTE_PITCH
@@ -355,6 +357,15 @@ class TestDrawnBlocks:
         :type kept: bool
         """
         assert kinds([body(), drawn(kind, rect)]) == [BlockKind.TEXT, *([kind] if kept else [])]
+
+    def test_a_strip_inside_lines_the_analysis_took_for_a_table_is_left_out(self) -> None:
+        """Leave out a strip over lines of a paragraph the analysis named a table, as one inside running text."""
+        column = text(lines(BODY_TOP, PARAGRAPH_LINES, BODY_PITCH, LINE_HEIGHT))
+        found = text(lines(TABLE_TOP, NOTE_LINES, BODY_PITCH, LINE_HEIGHT))
+        table = evolve(found, kind=BlockKind.TABLE, body=False)
+        strip = evolve(STRIP, top=TABLE_TOP)
+
+        assert kinds([column, table, drawn(BlockKind.PICTURE, strip)]) == [BlockKind.TEXT, BlockKind.TABLE]
 
     def test_a_picture_around_the_column_is_left_out(self) -> None:
         """Leave out the picture the analysis makes of a frame printed around the column, which holds the text."""
