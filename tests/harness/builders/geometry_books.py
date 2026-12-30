@@ -13,10 +13,9 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import Stage
-from bookreviver.domain.step_values import ValueField, ValueTarget
 from tests.harness.builders.processing import open_book
 from tests.harness.builders.spreads import book_of, run_stage, stage_of, use_recipe
-from tests.harness.fakes.processors import STRENGTH_PARAMETER, FakeProcessor
+from tests.harness.fakes.processors import FakeProcessor
 from tests.harness.images.samples import PAPER, png_bytes, text_page
 
 if TYPE_CHECKING:
@@ -26,7 +25,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId, StepId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page, PageKind
-    from bookreviver.domain.step_values import ValueScope
     from bookreviver.domain.versions import PageVersion
     from tests.harness.builders.processing import ProcessingKit
 
@@ -130,34 +128,6 @@ async def ran_book(kit: ProcessingKit, *, count: int = 4) -> tuple[Actor, BookId
         await kit.seed_base_version(book_id, page)
     await run_stage(kit, actor, book_id, GEOMETRY_RUN)
     return actor, book_id, pages, (await step_of(kit, book_id)).step_id
-
-
-def strength_field(step_id: StepId, target: ValueTarget) -> ValueField:
-    """Name the strength of the step together with the pages a value of it is for.
-
-    :param step_id: The step of the geometry recipe.
-    :type step_id: StepId
-    :param target: The pages.
-    :type target: ValueTarget
-    :returns: The field.
-    :rtype: ValueField
-    """
-    return ValueField(stage=Stage.GEOMETRY, step_id=step_id, name=STRENGTH_PARAMETER, target=target)
-
-
-def on(scope: ValueScope, *pages: Page, label: str = '') -> ValueTarget:
-    """Name the pages a value is for.
-
-    :param scope: The kind of part of the pages.
-    :type scope: ValueScope
-    :param pages: The pages, for the scope of pages.
-    :type pages: Page
-    :param label: Label of the group, for the scope of a group.
-    :type label: str
-    :returns: The target.
-    :rtype: ValueTarget
-    """
-    return ValueTarget(scope=scope, page_ids=tuple(page.id for page in pages), group_label=label)
 
 
 def sheet(index: int) -> Image.Image:

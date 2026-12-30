@@ -22,14 +22,13 @@ from bookreviver.domain.versions import VersionState
 from bookreviver.plugins.geometry.normalize_book import NormalizeBook
 from bookreviver.services.stage_freshness import StageFreshness
 from tests.harness.adapters.statements import STATEMENT_EVENT, StatementCounter
+from tests.harness.builders.domain import on, strength_field
 from tests.harness.builders.geometry_books import (
-    on,
     ran_book,
     ran_geometry,
     ran_two_steps,
     seed_sheet_book,
     step_of,
-    strength_field,
 )
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.processing import open_book
