@@ -1,5 +1,6 @@
 """Fixtures of the service tests: the local stores over a temporary directory, on top of the shared database."""
 
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 import pytest
@@ -7,28 +8,16 @@ import pytest
 from bookreviver.core.book import Book
 from bookreviver.domain.accounts import Actor
 from bookreviver.domain.jobs import JobEnd, JobKind, JobState
-from bookreviver.plugins.background.paper import Paper
-from bookreviver.plugins.cleanup.binarize import Binarize
-from bookreviver.plugins.cleanup.despeckle import Despeckle
-from bookreviver.plugins.cleanup.eraser import Eraser
-from bookreviver.plugins.cleanup.thickness import Thickness
-from bookreviver.plugins.geometry.crop import Crop
-from bookreviver.plugins.geometry.deskew import Deskew
-from bookreviver.plugins.geometry.dewarp import Dewarp
-from bookreviver.plugins.geometry.normalize import Normalize
-from bookreviver.plugins.geometry.perspective import Perspective
-from bookreviver.plugins.geometry.text_size import TextSize
-from bookreviver.plugins.layout.blocks import Layout
-from bookreviver.plugins.split.split_auto import SplitAuto
 from bookreviver.plugins.split.split_none import SplitNone
-from bookreviver.plugins.split.split_spread import SplitSpread
 from bookreviver.services.pagination import PaginationService
+from tests.harness.adapters.imaging import WriterSpies
 from tests.harness.adapters.manual_board import ManualJobBoard
 from tests.harness.adapters.page_stage_writes import PageStageWrites
 from tests.harness.adapters.page_writes import PageWrites
+from tests.harness.builders.cv_kits import make_cv_kit
 from tests.harness.builders.domain import new_account_id
 from tests.harness.builders.page_services import make_page_service
-from tests.harness.builders.processing import CV_DEFAULTS, ProcessingKit
+from tests.harness.builders.processing import ProcessingKit
 from tests.harness.fakes.processors import (
     CleanupProcessor,
     FakeProcessor,
@@ -39,7 +28,7 @@ from tests.harness.fakes.processors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
     from bookreviver.domain.ids import BookDirectoryName, BookId
@@ -47,6 +36,7 @@ if TYPE_CHECKING:
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.pages import PageService
     from tests.harness.adapters.recording_events import RecordingEventBus
+    from tests.harness.adapters.tracers import SpanFile
     from tests.harness.builders.domain import BookOpener
 
 
@@ -72,6 +62,17 @@ def fx_page_writes(monkeypatch: pytest.MonkeyPatch) -> PageWrites:
     :rtype: PageWrites
     """
     return PageWrites(monkeypatch)
+
+
+@pytest.fixture
+def fx_writers() -> Iterator[WriterSpies]:
+    """Build the libvips writers a test makes fail or act, whose patches end with the test.
+
+    :returns: The builder of the writers.
+    :rtype: Iterator[WriterSpies]
+    """
+    with ExitStack() as patches:
+        yield WriterSpies(patches)
 
 
 @pytest.fixture
@@ -145,42 +146,33 @@ def fx_pagination() -> Callable[[], PaginationService]:
 
 
 @pytest.fixture
-def fx_cv_kit(
-    fx_database: SqlDatabase,
-    fx_open_book: BookOpener,
-) -> ProcessingKit:
+def fx_cv_kit(fx_database: SqlDatabase, fx_open_book: BookOpener) -> ProcessingKit:
     """Build the processing kit with the real OpenCV plugins.
 
     :param fx_database: Database of the test.
     :type fx_database: SqlDatabase
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
-    :returns: The kit whose catalogue has ``split.none``, ``split.spread``, ``split.auto``, the six geometry
-              processors, Layout, four cleanup processors and the Background paper step.
+    :returns: The kit of ``make_cv_kit``, whose runs are not timed.
     :rtype: ProcessingKit
     """
-    return ProcessingKit(
-        fx_database,
-        fx_open_book,
-        processors=[
-            SplitNone(),
-            SplitSpread(),
-            SplitAuto(),
-            Perspective(),
-            Deskew(),
-            Dewarp(),
-            Crop(),
-            TextSize(),
-            Normalize(),
-            Layout(),
-            Binarize(),
-            Despeckle(),
-            Thickness(),
-            Eraser(),
-            Paper(),
-        ],
-        defaults=CV_DEFAULTS,
-    )
+    return make_cv_kit(fx_database, fx_open_book)
+
+
+@pytest.fixture
+def fx_traced_cv_kit(fx_database: SqlDatabase, fx_open_book: BookOpener, fx_span_file: SpanFile) -> ProcessingKit:
+    """Build the processing kit with the real OpenCV plugins, whose runs the OpenTelemetry tracer of the test times.
+
+    :param fx_database: Database of the test.
+    :type fx_database: SqlDatabase
+    :param fx_open_book: Opens the books of the test with their databases.
+    :type fx_open_book: BookOpener
+    :param fx_span_file: The tracer of the test with the file of its spans.
+    :type fx_span_file: SpanFile
+    :returns: The kit of ``make_cv_kit``, whose runs write their spans into the file of the test.
+    :rtype: ProcessingKit
+    """
+    return make_cv_kit(fx_database, fx_open_book, tracer=fx_span_file.tracer)
 
 
 @pytest.fixture
@@ -194,7 +186,7 @@ def fx_ordered_kit(
     :type fx_database: SqlDatabase
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
-    :returns: The kit whose catalogue holds the fakes of the tests and the processors that ask for a place.
+    :returns: The kit whose catalogue holds the test processors and the processors that ask for a place.
     :rtype: ProcessingKit
     """
     processors = [
@@ -219,7 +211,7 @@ def fx_measuring_kit(
     :type fx_database: SqlDatabase
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
-    :returns: The kit whose catalogue holds the fakes of the tests and ``geometry.measuring``.
+    :returns: The kit whose catalogue holds the test processors and ``geometry.measuring``.
     :rtype: ProcessingKit
     """
     return ProcessingKit(
