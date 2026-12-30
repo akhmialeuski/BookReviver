@@ -80,10 +80,7 @@ def _duplicate(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
     if candidate == fixed:
         return True
 
-    intersection = candidate.shared_area(fixed)
-    union = candidate.area + fixed.area - intersection
-
-    return intersection > overlap * union
+    return candidate.union_share(fixed) > overlap
 
 
 def _covered(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
