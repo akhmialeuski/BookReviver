@@ -9,10 +9,9 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.recipes import RecipeDraft, Step
-from bookreviver.domain.spans import SpanAttribute, SpanName, StepOutcome
 from bookreviver.domain.stages import Stage
 from bookreviver.plugins.geometry.normalize import NORMALIZE_KEY
-from bookreviver.plugins.geometry.text_size import TEXT_SIZE_KEY
+from bookreviver.plugins.geometry.text_size import TEXT_SIZE_KEY, PageType
 from bookreviver.plugins.kit.tess import recognized_symbols
 from bookreviver.ports.processing import ProcessorSettings
 from tests.harness.builders.geometry_books import SPLIT_NONE
@@ -56,16 +55,13 @@ class TestStepsThatReadTheBook:
         draft = RecipeDraft(steps=[Step(processor_key=TEXT_SIZE_KEY), Step(processor_key=NORMALIZE_KEY)])
         await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft)
 
-        with patch(RECOGNIZE, side_effect=recognized_symbols) as recognize:
+        with (
+            patch(RECOGNIZE, side_effect=recognized_symbols) as recognize,
+            patch.object(PageType, 'scaled', autospec=True, side_effect=PageType.scaled) as scaled,
+        ):
             await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
 
-        ran = [
-            span
-            for span in kit.tracer.named(SpanName.STEP)
-            if span.attributes[SpanAttribute.STEP_TYPE] == TEXT_SIZE_KEY
-            and span.attributes[SpanAttribute.STEP_OUTCOME] == StepOutcome.RAN
-        ]
-
-        expect(len(ran) == PASSES * PAGES)
+        # Every pass of Text size chooses the factor of the page once
+        expect(scaled.call_count == PASSES * PAGES)
         expect(recognize.call_count == PAGES)
         assert_expectations()

@@ -126,7 +126,7 @@ async def fx_extra_providers(
     fx_actor: Actor,
     fx_databases: BookDatabasesFactory,
 ) -> Sequence[Provider]:
-    """Store the book before the application starts, and give the application the fakes and the fake catalogue.
+    """Store the book before the application starts, and give the application the fakes and the test processors.
 
     The changes that store the book are not recorded as published, so the events the test sees are the application's.
 

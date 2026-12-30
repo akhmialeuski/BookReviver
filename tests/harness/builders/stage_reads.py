@@ -2,10 +2,10 @@
 
 from typing import TYPE_CHECKING
 
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.services.stage_summaries import StageSummaries
 from tests.harness.builders.processing import open_book
-from tests.harness.fakes.processing import FakeCatalogue
 
 if TYPE_CHECKING:
     from bookreviver.domain.ids import BookId, StepId
@@ -82,4 +82,4 @@ def unprocessed_stages() -> StageSummaries:
     :returns: The stage summaries.
     :rtype: StageSummaries
     """
-    return StageSummaries(processors=FakeCatalogue([]))
+    return StageSummaries(processors=ProcessorCatalog([]))
