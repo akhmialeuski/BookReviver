@@ -26,6 +26,7 @@ class StepExtras(TypedDict):
     :ivar keys: The keys of the cloud providers of the account that asked for the step.
     :ivar scale: Ratio of the image to the full image, 1 for a full run.
     :ivar side: Side of the book the page lies on, for a step that reads it.
+    :ivar measured: Data of a version the step made of the same input with other fields of the book.
     """
 
     edit: NotRequired[EditGeometry]
@@ -33,6 +34,7 @@ class StepExtras(TypedDict):
     keys: NotRequired[ProviderKeys]
     scale: NotRequired[float]
     side: NotRequired[PageSide]
+    measured: NotRequired[MetadataMap]
 
 
 def run_on(
@@ -48,8 +50,8 @@ def run_on(
     :type workdir: Path
     :param params: Parameters of the step, the defaults where none are given.
     :type params: MetadataMap | None
-    :param extras: The edit, the facts of the input, the keys of the providers, the scale of the image and the side of
-                   the page, each when the test gives it.
+    :param extras: The edit, the facts of the input, the keys of the providers, the scale of the image, the side of the
+                   page and an earlier measure of the page, each when the test gives it.
     :type extras: Unpack[StepExtras]
     :returns: The output.
     :rtype: StepOutput
@@ -65,6 +67,7 @@ def run_on(
         input_data=extras.get('facts', {}),
         keys=extras.get('keys', ProviderKeys()),
         side=extras.get('side'),
+        measured=extras.get('measured'),
         workdir=workdir,
     )
 
