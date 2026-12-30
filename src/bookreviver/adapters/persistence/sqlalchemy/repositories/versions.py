@@ -1,7 +1,7 @@
 """The repository of the versions of the pages."""
 
 from itertools import batched
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from advanced_alchemy.filters import LimitOffset
 from sqlalchemy import and_, delete, or_, select
@@ -19,6 +19,7 @@ from bookreviver.domain.ids import PageVersionId
 from bookreviver.domain.pages import PageOrigin
 from bookreviver.domain.slices import Slice
 from bookreviver.domain.stages import Stage
+from bookreviver.domain.step_settings import BlankParam
 from bookreviver.domain.version_chains import collectable_versions
 from bookreviver.domain.versions import PageSize, PageVersion, ResultMark, VersionScale, VersionState
 from bookreviver.ports.persistence import PageVersionRepository
@@ -37,7 +38,12 @@ if TYPE_CHECKING:
 class SqlAlchemyPageVersionRepository(
     SqlAlchemyRepository[PageVersion, PageVersionId, PageVersionRow], PageVersionRepository
 ):
-    """Versions of the pages of the book, listed per page in the order they were created."""
+    """Versions of the pages of the book, listed per page in the order they were created.
+
+    :cvar WAITING: The states of a version whose files a job has still to write.
+    """
+
+    WAITING: ClassVar[tuple[VersionState, ...]] = (VersionState.PENDING, VersionState.FAILED)
 
     def __init__(self, session: Session) -> None:
         """Create the repository over the ``page_versions`` table.
@@ -73,7 +79,7 @@ class SqlAlchemyPageVersionRepository(
             .join(PageRow, PageVersionRow.page_id == PageRow.id)
             .where(
                 PageVersionRow.processor_key.in_(processor_keys),
-                PageVersionRow.state.in_([VersionState.PENDING, VersionState.FAILED]),
+                PageVersionRow.state.in_(self.WAITING),
             )
             .order_by(PageVersionRow.created_at, PageVersionRow.id)
         )
@@ -186,11 +192,13 @@ class SqlAlchemyPageVersionRepository(
 
     @override
     def collectable(self, previews_older_than: datetime) -> Sequence[PageVersion]:
-        """Return the versions that are neither base versions nor in the chain of a current version.
+        """Return the versions that are neither base versions nor in the chain of a current version or a waiting leaf.
 
-        The chains are followed here, from the heads of the stage records through the input of each version, over the
-        two columns of the book's versions, read in one query. A recursive query, ``WITH RECURSIVE``, would follow
-        them in the database; whether it is faster is a question for a measurement on a large book.
+        A leaf that waits for its job reads the paper of the versions its parameters name, which no chain of inputs
+        names, so they stay with their chains until the leaf is drawn. The chains are followed here, from the heads of
+        the stage records and those versions through the input of each version, over the two columns of the book's
+        versions, read in one query. A recursive query, ``WITH RECURSIVE``, would follow them in the database; whether
+        it is faster is a question for a measurement on a large book.
 
         :param previews_older_than: Previews created before this moment may go.
         :type previews_older_than: datetime
@@ -210,18 +218,25 @@ class SqlAlchemyPageVersionRepository(
                 PageRow, PageVersionRow.page_id == PageRow.id
             )
         ).all()
+
         heads = session.scalars(
             select(PageStageRow.head_version_id)
             .join(PageRow, PageStageRow.page_id == PageRow.id)
             .where(PageStageRow.head_version_id.is_not(None))
         ).all()
+        # A leaf that waits for its job reads these versions when it is drawn
+        waiting: Sequence[dict[str, Any]] = session.scalars(
+            select(PageVersionRow.params).where(PageVersionRow.state.in_(self.WAITING))
+        ).all()
+        paper = [version_id for params in waiting for version_id in params.get(BlankParam.PAPER_FROM, [])]
+
         goes = collectable_versions(
             {
                 PageVersionId(version_id): None if input_id is None else PageVersionId(input_id)
                 for version_id, input_id, _ in rows
             },
             eligible=[PageVersionId(version_id) for version_id, _, can_go in rows if can_go],
-            heads=[PageVersionId(head) for head in heads if head is not None],
+            heads=[PageVersionId(head) for head in (*heads, *paper) if head is not None],
         )
         found = self._rows.get_many_in(PageVersionRow.id, goes, order=[PageVersionRow.created_at, PageVersionRow.id])
         return [self._mapper.to_entity(row) for row in found]
