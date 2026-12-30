@@ -35,6 +35,8 @@ const PAPER_READS_LAYOUT =
   'Paper and illumination leaves the pictures Layout found as they are, and without Layout evens them like paper. It also keeps the print of the blocks in cleared margins.';
 // The recipes of every kind of page hold both steps, so each issue names all the kinds
 const EVERY_KIND = Object.values(MESSAGES.processing.recipe.kinds);
+// The image stages in the bar of a new book
+const DEFAULT_ORDER = ['stage-geometry', 'stage-layout', 'stage-background', 'stage-cleanup'];
 // The image stages in the bar once Cleanup stands between Layout and Background
 const SAVED_ORDER = ['stage-geometry', 'stage-layout', 'stage-cleanup', 'stage-background'];
 const PAGES = 2;
@@ -53,12 +55,8 @@ test('a reader puts Cleanup between Layout and Background', async ({ page }) => 
   await test.step('a new book keeps the default order', async () => {
     await openLibrary(page);
     await createBook(page, 'A book in its own order');
-    expect(await imageStages()).toEqual([
-      'stage-geometry',
-      'stage-layout',
-      'stage-background',
-      'stage-cleanup',
-    ]);
+    // The bar draws the stages once the new book has loaded them, so it is read until it has
+    await expect.poll(imageStages).toEqual(DEFAULT_ORDER);
   });
 
   await test.step('Cleanup before Layout is refused with the reason of the mixed output', async () => {
@@ -90,7 +88,7 @@ test('a reader puts Cleanup between Layout and Background', async ({ page }) => 
   await test.step('the bar and the keys of the stages follow the order after a reload', async () => {
     await page.reload();
     await expect(bar.getByTestId('stage-cleanup')).toContainText('6');
-    expect(await imageStages()).toEqual(SAVED_ORDER);
+    await expect.poll(imageStages).toEqual(SAVED_ORDER);
     await page.keyboard.press('Alt+6');
     await expect(page).toHaveURL(/\/stages\/cleanup(\/|$)/);
     await expect(page.getByTestId('stage-title')).toHaveText('Cleanup');
