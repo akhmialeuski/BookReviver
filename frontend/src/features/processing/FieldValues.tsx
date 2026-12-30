@@ -62,22 +62,23 @@ if (THEME_FIELD_TEMPLATE === undefined) {
 const DefaultFieldTemplate = THEME_FIELD_TEMPLATE;
 
 /**
- * The name of the chosen method, which the form keeps hidden, with what the method says of itself under the choice.
+ * The fields of the chosen method, under what the method says of itself, which stands right under the choice.
  *
  * A method that needs something installed, such as a model, says there what to choose without it, since the choice
- * itself shows only the names of the methods.
+ * itself shows only the names of the methods. The note goes with the fields of the method and not with its name,
+ * because the form hides the whole row of a hidden field.
  */
 function MethodNote(props: FieldTemplateProps & { note: string }): React.JSX.Element {
   const Hint = getTemplate('DescriptionFieldTemplate', props.registry);
   return (
     <>
-      <DefaultFieldTemplate {...props} />
       <Hint
         id={`${props.id}__note`}
         description={props.note}
         schema={props.schema}
         registry={props.registry}
       />
+      <DefaultFieldTemplate {...props} />
     </>
   );
 }
@@ -90,9 +91,9 @@ export function ValuesFieldTemplate(props: FieldTemplateProps): React.JSX.Elemen
   const { values, schema } = props.registry.formContext as FormContext;
   const path = props.fieldPathId.path;
   const name = path.length === 1 && typeof path[0] === 'string' ? path[0] : undefined;
-  const note = props.schema.description;
+  const note: unknown = getUiOptions(props.uiSchema)[METHOD_NOTE];
 
-  if (getUiOptions(props.uiSchema)[METHOD_NOTE] === true && typeof note === 'string') {
+  if (typeof note === 'string') {
     return <MethodNote {...props} note={note} />;
   }
 
