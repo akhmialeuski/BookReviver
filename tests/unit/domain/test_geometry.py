@@ -477,3 +477,29 @@ class TestRectEnclosing:
         second = Rect(left=30, top=5, width=10, height=8)
 
         assert Rect.enclosing([first, second]) == Rect(left=10, top=5, width=30, height=20)
+
+
+class TestRectRelations:
+    """Tests for Rect.holds and Rect.union_share."""
+
+    def test_a_rectangle_holds_one_inside_it_with_edges_on_its_edges(self) -> None:
+        """Hold a rectangle that touches the edges from inside, and not one that crosses an edge."""
+        outer = Rect(left=10, top=20, width=100, height=50)
+
+        expect(outer.holds(Rect(left=10, top=20, width=100, height=50)))
+        expect(outer.holds(Rect(left=30, top=30, width=80, height=40)))
+
+        expect(not outer.holds(Rect(left=30, top=30, width=81, height=40)))
+        expect(not outer.holds(Rect(left=9, top=30, width=20, height=20)))
+        expect(not outer.holds(Rect(left=30, top=19, width=20, height=20)))
+        expect(not outer.holds(Rect(left=30, top=30, width=20, height=41)))
+        assert_expectations()
+
+    def test_the_union_share_is_the_intersection_over_the_union(self) -> None:
+        """Give one for equal rectangles, zero for apart ones and the ratio of the areas in between."""
+        rect = Rect(left=0, top=0, width=10, height=10)
+
+        expect(rect.union_share(rect) == 1)
+        expect(rect.union_share(Rect(left=20, top=0, width=10, height=10)) == 0)
+        expect(rect.union_share(Rect(left=5, top=0, width=10, height=10)) == pytest.approx(50 / 150))
+        assert_expectations()
