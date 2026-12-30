@@ -90,7 +90,7 @@ export function RecipeSaveBar({
           className="text-sm text-destructive"
           data-testid="recipe-step-missing"
         >
-          {labels.steps.order.missing(step.reason)}
+          {labels.steps.order.missingInDraft(step.reason)}
         </p>
       ))}
       {save.error === null ? null : <ErrorAlert message={describeError(save.error)} />}
