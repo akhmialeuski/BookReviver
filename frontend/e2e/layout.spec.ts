@@ -123,6 +123,7 @@ test('a reader finds the blocks of a real scan without a neural model and pins o
     .locator('button[aria-haspopup="listbox"]')
     .first();
   await expect(method).toHaveText('Docling Heron');
+  await expect(page.getByText('Without it, choose the classical method.')).toBeVisible();
 
   await method.click();
   await page.getByRole('option', { name: 'Classical', exact: true }).click();
