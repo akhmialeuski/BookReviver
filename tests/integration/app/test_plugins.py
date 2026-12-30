@@ -1,6 +1,7 @@
 """Tests for the catalogue of processors found through entry points."""
 
 import logging
+import re
 from importlib.metadata import EntryPoint
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -185,3 +186,9 @@ class TestEntryPointCatalog:
             EntryPointCatalog(
                 pools=set(WorkerPool), registered=[entry_point('geometry.other', f'{FAKE_MODULE}:FakeProcessor')]
             )
+
+    def test_two_processors_registered_under_one_key_are_rejected(self) -> None:
+        """Reject a key two packages register, since a recipe could not tell their processors apart."""
+        registered = [entry_point('geometry.fake', f'{FAKE_MODULE}:FakeProcessor')] * 2
+        with pytest.raises(ValueError, match=re.escape('Two processors have the key geometry.fake')):
+            EntryPointCatalog(pools=set(WorkerPool), registered=registered)

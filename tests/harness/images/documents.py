@@ -54,6 +54,7 @@ DJVU_SCRIPT_NAME: str = 'script.txt'
 # US Letter in points
 LETTER_SIZE_PT: tuple[float, float] = (612.0, 792.0)
 GRADIENT_MODE: str = 'L'
+JPEG_FORMAT: str = 'JPEG'
 GRADIENT_ROTATION_DEGREES: int = 90
 FIRST_OUTLINE_LEVEL: int = 1
 TEXT_ORIGIN_PT: tuple[float, float] = (72.0, 72.0)
@@ -581,4 +582,16 @@ def gray_jpeg(size_px: tuple[int, int], *, tone: int = 200) -> bytes:
     :returns: The bytes of the JPEG.
     :rtype: bytes
     """
-    return encode_image(Image.new('L', size_px, color=tone), image_format='JPEG')
+    return encode_image(Image.new('L', size_px, color=tone), image_format=JPEG_FORMAT)
+
+
+def image_format(path: Path) -> str | None:
+    """Read the format of an image file, such as ``JPEG``, as Pillow names it.
+
+    :param path: The file to read.
+    :type path: Path
+    :returns: The format, or None when Pillow does not say.
+    :rtype: str | None
+    """
+    with Image.open(path) as image:
+        return image.format
