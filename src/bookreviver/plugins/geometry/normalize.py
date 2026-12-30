@@ -54,10 +54,10 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
-from bookreviver.domain.versions import VersionData, physical_dpi
+from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.block_fit import ORDINARY_REACH
 from bookreviver.plugins.geometry.crop import frame_of_input
-from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
+from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook, page_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import (
     MANUAL_CONFIDENCE,
@@ -424,8 +424,10 @@ class Placing:
         self._block = image[top:bottom, left:right]
 
         facts = step_input.input_data
-        chosen = facts.get(VersionData.TYPE_SCALE)
-        # Text size chooses the factor of the type, and without it the box keeps its size and its resolution
+        # Text size chooses the factor of the type and records the resolution it is for, which a Margins step leaves
+        # out of its result once it applied the factor, so a second Margins step does not apply it again. Without
+        # them the box keeps its size and its resolution
+        chosen = facts.get(VersionData.TYPE_SCALE) if VersionData.TYPE_DPI in facts else None
         self._type_scale = float(chosen) if isinstance(chosen, int | float) and chosen > 0 else 1.0
         self._body_type = facts.get(VersionData.BODY_TYPE) is True
         self.factor = self._type_scale
@@ -441,8 +443,7 @@ class Placing:
         block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
         # The margins are laid out at this resolution, and fitting the block below shrinks only the block, so the page
         # keeps it as its own: a resolution taken after the fit would turn the margins into more millimetres than given.
-        resolution = VersionData.TYPE_DPI if VersionData.TYPE_SCALE in facts else VersionData.DPI
-        self._output_dpi = physical_dpi(facts.get(resolution)) or 0.0
+        self._output_dpi = page_dpi(facts) or 0.0
         self._plan = PagePlan(params, step_input.side, block, self._output_dpi or None)
         self.target, self._box = self._placement(block)
 
@@ -614,6 +615,9 @@ class Placing:
             data[VersionData.DPI] = self._output_dpi
         else:
             data.pop(VersionData.DPI, None)
+
+        # The factor of the type is applied, so a later Margins step of the recipe must not take it again
+        data.pop(VersionData.TYPE_DPI, None)
 
         return data
 

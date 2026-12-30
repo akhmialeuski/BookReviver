@@ -21,6 +21,7 @@ from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
 from bookreviver.domain.text_scale import TypeMethod, TypeParam
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.geometry.deskew import Deskew
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure, BookSize
 from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.plugins.kit.cv_image import line_pitch
@@ -42,6 +43,10 @@ if TYPE_CHECKING:
 KEY_PATTERN: str = r'geometry\.normalize'
 BLOCK_NAME: str = 'block.png'
 SCALES: tuple[float, ...] = (0.8, 1.0, 1.2)
+# A block printed larger than the target, which Text size scales down
+SCALED_TYPE: float = 1.2
+# The page the first Margins step placed, kept apart from the file the second one writes
+PLACED_NAME: str = 'placed.png'
 # The resolution of the input of the tests, which makes ten pixels of a millimetre, so a margin in millimetres is that
 # many tens of pixels
 TEST_DPI: float = 254.0
@@ -788,6 +793,52 @@ class TestNormalize:
         """
         with pytest.raises(ConflictError, match=KEY_PATTERN):
             fx_normalize.run(StepInput(image=None, params=fx_normalize.validate_params({}), workdir=tmp_path))
+
+
+class TestNormalizeInAChainOfSteps:
+    """Tests for the factor of the type Margins takes from the steps before it in a recipe."""
+
+    def test_a_step_between_text_size_and_margins_keeps_the_factor_of_the_type(
+        self, fx_normalize: Processor, tmp_path: Path
+    ) -> None:
+        """Verify Margins scales the page by the factor Text size chose when Deskew stands between them.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        block = text_block(SCALED_TYPE)
+        image = save(block, tmp_path / BLOCK_NAME)
+        facts = {**SCAN, **crop_facts(block)}
+        margins, measured = typed(image, tmp_path, {**PAGE, LINE_HEIGHT: TARGET_LINE_PX}, facts=facts)
+
+        deskewed = run_on(Deskew(), image, tmp_path, facts=measured)
+        assert deskewed.image is not None
+        output = run_on(fx_normalize, deskewed.image, tmp_path, params=margins, facts=deskewed.data)
+
+        expect(output.data[VersionData.BLOCK_SCALE] == pytest.approx(measured[VersionData.TYPE_SCALE]))
+        expect(output.data[VersionData.DPI] == measured[VersionData.TYPE_DPI])
+        assert_expectations()
+
+    def test_a_second_margins_step_does_not_scale_the_page_again(self, fx_normalize: Processor, tmp_path: Path) -> None:
+        """Verify a second Margins step of a recipe places the placed page at its size and keeps its resolution.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        first = normalized(fx_normalize, text_block(SCALED_TYPE), tmp_path, params={LINE_HEIGHT: TARGET_LINE_PX})
+        assert first.image is not None
+        margins = {name: value for name, value in PAGE.items() if name not in TYPE_NAMES}
+
+        placed = first.image.rename(tmp_path / PLACED_NAME)
+        second = run_on(fx_normalize, placed, tmp_path, params=margins, facts=first.data)
+
+        expect(second.data[VersionData.TYPE_SCALE] == pytest.approx(1.0))
+        expect(second.data[VersionData.DPI] == first.data[VersionData.DPI])
+        assert_expectations()
 
 
 class TestNormalizeMillimetres:

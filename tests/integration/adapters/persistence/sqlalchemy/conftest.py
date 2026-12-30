@@ -24,7 +24,6 @@ from tests.harness.adapters.database import (
     waiting,
 )
 from tests.harness.adapters.imports import DEFAULT_PARALLEL_SCANS, ImportRig
-from tests.harness.adapters.tracers import AskingTracer
 from tests.harness.builders.domain import make_record
 from tests.harness.builders.seeding import commit_account, store_book
 from tests.harness.concurrency.wait_limits import IMPATIENT_SECONDS
@@ -39,7 +38,9 @@ if TYPE_CHECKING:
     from bookreviver.domain.jobs import Job
     from bookreviver.ports.persistence import CatalogueDatabase
     from bookreviver.ports.runtime import JobControl
+    from bookreviver.ports.tracing import Tracer
     from tests.harness.adapters.recording_events import RecordingEventBus
+    from tests.harness.adapters.tracers import SpanFile
     from tests.harness.builders.domain import BookOpener
 
 # Long enough that a block which wrongly waits for a lock that is never given fails the test, and does not hang it
@@ -128,18 +129,20 @@ def fx_import_rig(
 
 
 @pytest.fixture
-def fx_tracer() -> AskingTracer:
-    """Build the tracer of the test, which every database of the test is given.
+def fx_tracer(fx_span_file: SpanFile) -> Tracer:
+    """Give the tracer of the test, which every database of the test is given.
 
-    :returns: A tracer with no span recorded.
-    :rtype: AskingTracer
+    :param fx_span_file: The OpenTelemetry tracer of the test with the file of its spans.
+    :type fx_span_file: SpanFile
+    :returns: The tracer, with no span recorded.
+    :rtype: Tracer
     """
-    return AskingTracer()
+    return fx_span_file.tracer
 
 
 @pytest.fixture
 async def fx_traced_database(
-    fx_settings: Settings, fx_schema_template: Path, fx_tracer: AskingTracer
+    fx_settings: Settings, fx_schema_template: Path, fx_tracer: Tracer
 ) -> AsyncIterator[SqlDatabase]:
     """Open a catalogue over a fresh file, whose blocks are timed by the tracer of the test.
 
@@ -148,7 +151,7 @@ async def fx_traced_database(
     :param fx_schema_template: File with every table of the catalogue at the head revision.
     :type fx_schema_template: Path
     :param fx_tracer: Tracer of the test.
-    :type fx_tracer: AskingTracer
+    :type fx_tracer: Tracer
     :returns: Iterator yielding the catalogue and disposing of its engine afterwards.
     :rtype: AsyncIterator[SqlDatabase]
     """
@@ -162,7 +165,7 @@ async def fx_traced_database(
 
 @pytest.fixture
 async def fx_open_books(
-    fx_book_template: Path, fx_storage_root: Path, fx_tracer: AskingTracer
+    fx_book_template: Path, fx_storage_root: Path, fx_tracer: Tracer
 ) -> AsyncIterator[Callable[[float], BookRegistry]]:
     """Give a function that opens a registry of the books of the test, with the busy timeout it is told.
 
@@ -174,7 +177,7 @@ async def fx_open_books(
     :param fx_storage_root: Storage root of the test, which holds the files of its books.
     :type fx_storage_root: Path
     :param fx_tracer: Tracer of the test.
-    :type fx_tracer: AskingTracer
+    :type fx_tracer: Tracer
     :returns: Iterator yielding the opening function and closing every registry it opened afterwards.
     :rtype: AsyncIterator[Callable[[float], BookRegistry]]
     """
@@ -320,7 +323,7 @@ async def fx_book(
     fx_traced_database: SqlDatabase,
     fx_traced_catalogue: Callable[..., CatalogueDatabase],
     fx_traced_databases: Callable[..., LocatedBookDatabases],
-    fx_tracer: AskingTracer,
+    fx_span_file: SpanFile,
 ) -> BookId:
     """Commit an account and a book of it, which a ``Book.change`` block needs to find.
 
@@ -332,8 +335,8 @@ async def fx_book(
     :type fx_traced_catalogue: Callable[..., CatalogueDatabase]
     :param fx_traced_databases: Function opening the databases of the traced books.
     :type fx_traced_databases: Callable[..., LocatedBookDatabases]
-    :param fx_tracer: Tracer of the test.
-    :type fx_tracer: AskingTracer
+    :param fx_span_file: Tracer of the test with the file of its spans.
+    :type fx_span_file: SpanFile
     :returns: The book.
     :rtype: BookId
     """
@@ -343,7 +346,7 @@ async def fx_book(
         owner=await commit_account(fx_traced_database),
         databases=fx_traced_databases(),
     )
-    fx_tracer.finished.clear()
+    fx_span_file.forget()
     return book_id
 
 

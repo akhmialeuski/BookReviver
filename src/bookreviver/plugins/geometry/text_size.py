@@ -29,6 +29,7 @@ from bookreviver.domain.text_scale import (
     NO_MEASUREMENT,
     PERCENT,
     TypeMethod,
+    TypeSample,
     TypeTarget,
 )
 from bookreviver.domain.versions import VersionData, physical_dpi
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from tesserocr import PyTessBaseAPI
 
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import ProfileFileVersion, Step
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.plugins.kit.heron import Block
@@ -79,6 +81,17 @@ GLYPH_COUNT: str = 'count'
 GLYPH_HEIGHT: str = 'height'
 # The bound of a target height in pixels, wide enough for the type of a large page scanned at a high resolution
 MAX_LINE_HEIGHT_PX: float = 1_000.0
+# What the measure of a page records beside the letter height and the line height, none of which depends on the targets
+# of the book, so a run by other targets takes them from the version of the first run
+MEASURED_DATA: tuple[VersionData, ...] = (
+    VersionData.REFERENCE_GLYPHS,
+    VersionData.REFERENCE_HEIGHT,
+    VersionData.MATCH_TYPE,
+    VersionData.REFERENCE_COUNT,
+    VersionData.REFERENCE_LINES,
+    VersionData.BODY_HEIGHT_PX,
+    VersionData.NOTE_MIN_SCALE,
+)
 type LineBox = tuple[int, int, int, int]
 
 
@@ -465,7 +478,7 @@ class PageType:
             key: {GLYPH_COUNT: len(values), GLYPH_HEIGHT: median(values)} for key, values in groups.characters.items()
         }
         lines = len(groups.lines)
-        sufficient = groups.count >= params.minimum_count and lines >= params.minimum_lines
+        sufficient = self._enough(groups.count, lines)
         letters = groups.height(balance_lines=params.balance_lines) if sufficient else NO_MEASUREMENT
 
         data[VersionData.REFERENCE_HEIGHT] = letters
@@ -473,6 +486,39 @@ class PageType:
         data[VersionData.REFERENCE_COUNT] = groups.count
         data[VersionData.REFERENCE_LINES] = lines
         return sufficient, letters
+
+    def recorded(self, measured: MetadataMap) -> TypeMeasure:
+        """Take what the step measured of the page from a version it made of the same input with other targets.
+
+        The measure reads no target of the type, so a run that the book gives other targets only chooses the factor
+        again, and neither Tesseract nor Docling Heron reads the page a second time.
+
+        :param measured: The data of the version the step made of the same input with other targets of the book.
+        :type measured: MetadataMap
+        :returns: The letter height and the distance between the lines that version measured.
+        :rtype: TypeMeasure
+        """
+        self.data.update({key.value: measured[key] for key in MEASURED_DATA if key in measured})
+        letters, pitch = measured.get(VersionData.GLYPH_HEIGHT), measured.get(VersionData.LINE_HEIGHT_PX)
+        count, lines = measured.get(VersionData.REFERENCE_COUNT), measured.get(VersionData.REFERENCE_LINES)
+        enough = isinstance(count, int) and isinstance(lines, int) and self._enough(count, lines)
+        return TypeMeasure(
+            letters=float(letters) if isinstance(letters, int | float) else 0.0,
+            pitch=float(pitch) if isinstance(pitch, int | float) else None,
+            sufficient=enough or not self._reads_letters,
+        )
+
+    def _enough(self, count: int, lines: int) -> bool:
+        """Tell whether Tesseract read enough reference letters on enough lines to measure the type.
+
+        :param count: How many reference letters were read.
+        :type count: int
+        :param lines: On how many lines they were read.
+        :type lines: int
+        :returns: Whether both reach the least the parameters ask for.
+        :rtype: bool
+        """
+        return count >= self._params.minimum_count and lines >= self._params.minimum_lines
 
     def scaled(self, measure: TypeMeasure) -> ReviewReason | None:
         """Choose the factor of the page and record it with what it was chosen from.
@@ -486,20 +532,28 @@ class PageType:
         dpi = physical_dpi(data.get(VersionData.DPI)) or 0.0
         corrected = bool(dpi) and data.get(VersionData.DPI_CORRECTED) is True
         match = bool(data.get(VersionData.MATCH_TYPE))
-        # Matching glyphs supersedes scanner tags, but an explicit calibration still defines millimetres for this scan
-        source = 0.0 if match and not corrected else dpi
 
-        target = TypeTarget(
-            dpi=params.book_dpi, letters=params.letter_height, pitch=params.line_height, limit=params.max_scale_change
+        sample = TypeSample(
+            letters=measure.letters,
+            line_height=measure.pitch or 0.0,
+            dpi=dpi or None,
+            keep_type=params.keep_type,
+            match=match,
+            corrected=corrected,
         )
-        factor, review = target.factor(
-            source=source, letters=measure.letters, pitch=measure.pitch or 0, keep=params.keep_type, match=match
+        fit = sample.fitted(
+            TypeTarget(
+                dpi=params.book_dpi,
+                letters=params.letter_height,
+                pitch=params.line_height,
+                limit=params.max_scale_change,
+            )
         )
 
         data |= {
-            VersionData.TYPE_SCALE: factor,
-            VersionData.TYPE_DPI: params.book_dpi or source * factor,
-            VersionData.BODY_TYPE: review is None and not params.keep_type and bool(measure.letters or measure.pitch),
+            VersionData.TYPE_SCALE: fit.factor,
+            VersionData.TYPE_DPI: fit.dpi,
+            VersionData.BODY_TYPE: fit.body,
             VersionData.GLYPH_HEIGHT: measure.letters,
             VersionData.SCAN_DPI: dpi,
             VersionData.DPI_CORRECTED: corrected,
@@ -513,7 +567,7 @@ class PageType:
         else:
             data[VersionData.LINE_HEIGHT_PX] = measure.pitch
 
-        return review or (None if measure.sufficient else ReviewReason.LOW_CONFIDENCE)
+        return fit.review or (None if measure.sufficient else ReviewReason.LOW_CONFIDENCE)
 
 
 class TextSize(ModelProcessor, ModelUser):
@@ -571,10 +625,12 @@ class TextSize(ModelProcessor, ModelUser):
         params = TypeParams.model_validate(step_input.params)
         page_type = PageType(self, step_input, params)
 
-        samples = read_samples(step_input.image)
         with Image.open(step_input.image) as page:
             mode = color_mode_of(np.asarray(page), page_type.data)
-            measure = page_type.measure(page, samples)
+            if step_input.measured is None:
+                measure = page_type.measure(page, read_samples(step_input.image))
+            else:
+                measure = page_type.recorded(step_input.measured)
 
         review = page_type.scaled(measure)
         data = page_type.data
