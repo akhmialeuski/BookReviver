@@ -1,8 +1,7 @@
 """Tests for the jobs that run a stage and preview a step: the cache of versions, the current version and staleness."""
 
-from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
-from unittest.mock import ANY, call
+from unittest.mock import ANY, call, patch
 from uuid import uuid4
 
 import pytest
@@ -44,7 +43,6 @@ from tests.harness.builders.processing import (
 from tests.harness.builders.spreads import head_of, run_stage, stage_of
 from tests.harness.builders.stage_heads import seed_head
 from tests.harness.concurrency.held_steps import steps_held
-from tests.harness.concurrency.meanwhile import change_while_writing
 from tests.harness.fakes.processors import (
     FAILING_PARAMETER,
     RAN_KEY,
@@ -59,10 +57,11 @@ if TYPE_CHECKING:
 
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.ids import BookId
+    from bookreviver.domain.ids import BookId, PageId
     from bookreviver.domain.jobs import Job
     from bookreviver.domain.pages import Page
     from bookreviver.ports.persistence import BookRepositories
+    from tests.harness.adapters.imaging import WriterSpies
     from tests.harness.builders.domain import BookOpener
 
 pytestmark = pytest.mark.anyio
@@ -794,6 +793,9 @@ class TestPreviewStep:
     ) -> None:
         """Verify a preview makes a preview-scale version with its preview file only, and records no stage.
 
+        The tiler of the kit is watched, since a thumbnail is a JPEG too and the image of the kit is smaller than
+        either, so only the call tells a preview from a thumbnail.
+
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         :param fx_open_book: Opens the books of the test with their databases.
@@ -804,7 +806,9 @@ class TestPreviewStep:
             page_id=page.id, stage=Stage.GEOMETRY, steps=(Step(processor_key=FAKE_KEY),), step_index=0
         )
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview)
-        await fx_kit.work_queue()
+        tiler = fx_kit.tiler
+        with patch.object(tiler, 'preview', autospec=True, side_effect=tiler.preview) as shrinking:
+            await fx_kit.work_queue()
 
         versions = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_versions.list_for_stage(page.id, Stage.GEOMETRY, VersionScale.PREVIEW, EVERYTHING),
@@ -817,6 +821,7 @@ class TestPreviewStep:
         record = await found_stage(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)
 
         expect((version.state, fx_kit.fake.previews, fx_kit.fake.runs) == (VersionState.READY, 1, 0))
+        expect(shrinking.await_args_list == [call(ANY, ANY)])
         expect(preview_format == JPEG_FORMAT)
         expect(record is None)
         assert_expectations()
@@ -1096,7 +1101,7 @@ class TestRunApplyStep:
     async def test_a_run_whose_basis_changed_meanwhile_is_skipped_and_makes_nothing_current(
         self,
         fx_kit: ProcessingKit,
-        monkeypatch: pytest.MonkeyPatch,
+        fx_writers: WriterSpies,
         change: Callable[[ProcessingKit, SeededPage], Awaitable[None]],
         fx_open_book: BookOpener,
     ) -> None:
@@ -1108,8 +1113,8 @@ class TestRunApplyStep:
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
-        :param monkeypatch: Fixture that restores the writer of renditions.
-        :type monkeypatch: pytest.MonkeyPatch
+        :param fx_writers: Lets a change land while the kit's writer writes the files of the first version.
+        :type fx_writers: WriterSpies
         :param change: The change another request makes while the job runs.
         :type change: Callable[[ProcessingKit, SeededPage], Awaitable[None]]
         :param fx_open_book: Opens the books of the test with their databases.
@@ -1119,8 +1124,18 @@ class TestRunApplyStep:
         job = await fx_kit.service().start_run(
             fx_open_book(seeded.actor, seeded.book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
         )
-        change_while_writing(fx_kit, monkeypatch, partial(change, fx_kit, seeded))
+
+        async def change_the_basis(_: PageId) -> None:
+            """Make the change of the case while the version of the page is written.
+
+            :param _: Page whose version is written, which is the seeded page.
+            :type _: PageId
+            """
+            await change(fx_kit, seeded)
+
+        fx_writers.acting_on_first(change_the_basis, writer=fx_kit.writer)
         await fx_kit.work_queue()
+
         stored = stored_job(fx_kit, job.id)
         record = await found_stage(seeded.book_id, seeded.page, Stage.GEOMETRY, databases=fx_open_book.databases)
         expect((stored.state, stored.progress.total, stored.error) == (JobState.SUCCEEDED, 1, ''))
@@ -1128,14 +1143,14 @@ class TestRunApplyStep:
         assert_expectations()
 
     async def test_the_files_of_a_page_deleted_while_its_steps_ran_are_discarded(
-        self, fx_kit: ProcessingKit, monkeypatch: pytest.MonkeyPatch, fx_open_book: BookOpener
+        self, fx_kit: ProcessingKit, fx_writers: WriterSpies, fx_open_book: BookOpener
     ) -> None:
         """Verify the run leaves no file under the directory of the page that went away while it computed.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
-        :param monkeypatch: Fixture that restores the writer of renditions.
-        :type monkeypatch: pytest.MonkeyPatch
+        :param fx_writers: Lets a change land while the kit's writer writes the files of the first version.
+        :type fx_writers: WriterSpies
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
@@ -1143,25 +1158,38 @@ class TestRunApplyStep:
         await fx_kit.service().start_run(
             fx_open_book(seeded.actor, seeded.book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
         )
-        change_while_writing(fx_kit, monkeypatch, partial(delete_the_page, fx_kit, seeded))
+
+        async def delete_it(_: PageId) -> None:
+            """Delete the page while its version is written.
+
+            :param _: Page whose version is written, which is the seeded page.
+            :type _: PageId
+            """
+            await delete_the_page(fx_kit, seeded)
+
+        fx_writers.acting_on_first(delete_it, writer=fx_kit.writer)
         await fx_kit.work_queue()
         left = await fx_kit.files.assets(seeded.book_id).size_of(BookKeys.page(seeded.page.id))
         assert left == 0
 
     async def test_a_mark_and_a_comment_put_on_the_version_while_it_ran_are_kept(
-        self, fx_kit: ProcessingKit, monkeypatch: pytest.MonkeyPatch
+        self, fx_kit: ProcessingKit, fx_writers: WriterSpies
     ) -> None:
         """Verify the change that stores the result of a step does not write the mark of the version it read before.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
-        :param monkeypatch: Fixture that restores the writer of renditions.
-        :type monkeypatch: pytest.MonkeyPatch
+        :param fx_writers: Lets a change land while the kit's writer writes the files of the first version.
+        :type fx_writers: WriterSpies
         """
         actor, book_id, page = await prepared_page(fx_kit)
 
-        async def mark_the_running_version() -> None:
-            """Mark and comment the version of the stage that is being made, through a catalogue database of its own."""
+        async def mark_the_running_version(_: PageId) -> None:
+            """Mark and comment the version of the stage that is being made, through a catalogue database of its own.
+
+            :param _: Page whose version is written, which is the page of the run.
+            :type _: PageId
+            """
             listed = await stage_versions(book_id, page, Stage.GEOMETRY, databases=fx_kit.databases)
             [running] = [version for version in listed.items if version.state is VersionState.RUNNING]
             await fx_kit.databases.open(book_id).change(
@@ -1170,7 +1198,7 @@ class TestRunApplyStep:
                 ),
             )
 
-        change_while_writing(fx_kit, monkeypatch, mark_the_running_version)
+        fx_writers.acting_on_first(mark_the_running_version, writer=fx_kit.writer)
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
         head = await head_of(fx_kit, book_id, page, Stage.GEOMETRY)
         expect((head.state, head.mark, head.comment) == (VersionState.READY, ResultMark.BAD, COMMENT_BY_HAND))
