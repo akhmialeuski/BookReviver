@@ -73,6 +73,9 @@ FOOTNOTE_SHARE: float = 0.9
 # The size, in lines of the body, below which a picture or a rule is a fragment of ink on both sides
 FRAGMENT_LINES: float = 3.0
 
+# The fewest pitches above the middle of the page that measure the body, since a heading alone there has fewer
+BODY_PITCHES: int = 5
+
 
 class ClassicalParams(BlocksParams):
     """The blocks found by the page layout analysis of Tesseract.
@@ -131,6 +134,24 @@ def _overlap(rect: Rect, other: Rect) -> bool:
     :rtype: bool
     """
     return min(rect.left + rect.width, other.left + other.width) > max(rect.left, other.left)
+
+
+def _within(outer: Rect, inner: Rect) -> bool:
+    """Tell a block that lies wholly inside another.
+
+    :param outer: The block around.
+    :type outer: Rect
+    :param inner: The block inside.
+    :type inner: Rect
+    :returns: Whether every edge of the inner block lies within the outer one.
+    :rtype: bool
+    """
+    return (
+        outer.left <= inner.left
+        and outer.top <= inner.top
+        and inner.left + inner.width <= outer.left + outer.width
+        and inner.top + inner.height <= outer.top + outer.height
+    )
 
 
 def _rect(box: tuple[int, int, int, int] | None) -> Rect | None:
@@ -256,18 +277,28 @@ class FoundLayout:
         """Split the footnotes off and leave the fragments out, measured on the running text of the page.
 
         Without two lines of running text in one block there is nothing to measure a footnote or a fragment by, so
-        every block the analysis found is kept as it is.
+        every block the analysis found is kept as it is. The pitch of the body is measured on the lines above the
+        middle of the page, where no footnote stands, so a footnote longer than the body does not set it, and on all
+        the lines when too few stand there, as on the first page of a chapter whose upper half holds a heading alone.
 
         :returns: The blocks in the order the analysis found them.
         :rtype: list[Block]
         """
-        pitches = [pitch for item in self.found if item.body for pitch in item.pitches()]
+        body = [item for item in self.found if item.body]
+        pitches = [pitch for item in body for pitch in item.pitches()]
 
         if not pitches:
             return [item.block() for item in self.found]
 
-        heights = [line.rect.height for item in self.found if item.body for line in item.lines]
-        return MeasuredLayout(self, Body(median(heights), median(pitches))).blocks()
+        upper = [
+            pitch
+            for item in body
+            for pitch, line in zip(item.pitches(), item.lines[1:], strict=True)
+            if line.baseline < self.height / 2
+        ]
+        heights = [line.rect.height for item in body for line in item.lines]
+        pitch = median(upper if len(upper) >= BODY_PITCHES else pitches)
+        return MeasuredLayout(self, Body(median(heights), pitch)).blocks()
 
 
 @frozen
@@ -293,6 +324,12 @@ class MeasuredLayout:
             Note(item.rect, item.lines[start:]) for item, start in zip(kept, starts, strict=True) if item.lines[start:]
         ]
 
+        # The analysis may end the column with the first line of a footnote and set the other lines apart
+        starts = [
+            len(item.lines) - 1 if start == len(item.lines) and self._ends_in_note(item, notes) else start
+            for item, start in zip(kept, starts, strict=True)
+        ]
+
         # The analysis may set a line of a footnote apart, which has no pitch of its own to be measured by
         return [
             evolve(block, kind=BlockKind.FOOTNOTE) if self._beside(item, block, notes) else block
@@ -307,11 +344,15 @@ class MeasuredLayout:
         :type item: FoundBlock
         :returns: Whether the block is drawn and smaller than the fragment size on both sides, or a picture thinner
                   than one line of the body, or than the fragment size inside a block of running text, since a picture
-                  the text runs around is taller than that.
+                  the text runs around is taller than that, or a picture around a block of running text, whose box is
+                  a printed frame around that text.
         :rtype: bool
         """
         if item.kind not in DRAWN_KINDS:
             return False
+
+        if item.kind is not BlockKind.RULE and self._around_text(item.rect):
+            return True
 
         short, long = sorted((item.rect.width, item.rect.height))
         line = self.body.height
@@ -330,12 +371,20 @@ class MeasuredLayout:
         :rtype: bool
         """
         return any(
-            other.body
-            and len(other.lines) > FOOTNOTE_LINES
-            and other.rect.left <= rect.left
-            and other.rect.top <= rect.top
-            and rect.left + rect.width <= other.rect.left + other.rect.width
-            and rect.top + rect.height <= other.rect.top + other.rect.height
+            other.body and len(other.lines) > FOOTNOTE_LINES and _within(other.rect, rect)
+            for other in self.layout.found
+        )
+
+    def _around_text(self, rect: Rect) -> bool:
+        """Tell a picture whose box holds a block of running text, as the box of a frame printed around it does.
+
+        :param rect: The picture.
+        :type rect: Rect
+        :returns: Whether it holds the whole of a block of running text longer than a footnote.
+        :rtype: bool
+        """
+        return any(
+            other.body and len(other.lines) > FOOTNOTE_LINES and _within(rect, other.rect)
             for other in self.layout.found
         )
 
@@ -399,6 +448,23 @@ class MeasuredLayout:
                 return 0 if start == 1 and pitches[0] <= self.body.pitch else start
 
         return len(lines)
+
+    def _ends_in_note(self, item: FoundBlock, notes: list[Note]) -> bool:
+        """Tell a block of the body whose last line is the first line of the footnote below it.
+
+        :param item: The block the analysis found.
+        :type item: FoundBlock
+        :param notes: The footnotes of the page with their lines.
+        :type notes: list[Note]
+        :returns: Whether the block is running text longer than a footnote and its last baseline stands above the
+                  first baseline of a footnote in its column as close as the lines of a footnote stand to each other.
+        :rtype: bool
+        """
+        if item.kind is not BlockKind.TEXT or not item.body or len(item.lines) <= FOOTNOTE_LINES:
+            return False
+
+        close, last = self._close, item.lines[-1].baseline
+        return any(_overlap(item.rect, note.rect) and 0 < note.lines[0].baseline - last < close for note in notes)
 
     def _beside(self, item: FoundBlock, block: Block, notes: list[Note]) -> bool:
         """Tell the lines of a footnote the analysis set apart as a text block of their own.
