@@ -10,7 +10,7 @@ import pytest
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.geometry import Rect
+from bookreviver.domain.geometry import Point, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import PageText, ReadLine, ReadWord, WordDoubt
 from bookreviver.domain.typesetting import PageSetting
@@ -22,6 +22,7 @@ from bookreviver.plugins.typesetting.spelling import Spelling
 from bookreviver.ports.processing import StepInput
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from bookreviver.ports.processing import StepOutput
@@ -39,13 +40,21 @@ TEXT: tuple[str, ...] = (
     'городъ.',
 )
 PICTURE: Rect = Rect(left=150, top=400, width=300, height=200)
+# A heading alone in its block, whose old i the modern spelling writes with a letter about twice as wide
+HEADING: tuple[str, str] = ('Исторія', 'Россіи')
+HEADING_BOX: Rect = Rect(left=200, top=30, width=200, height=40)
+MODERN_HEADING: tuple[str, str] = ('История', 'России')
+# The zone Layout recorded round the picture, which reaches up over the light part the ink of the page leaves out
+PICTURE_ZONE: Rect = Rect(left=150, top=300, width=300, height=300)
 
 
-def _page(directory: Path) -> tuple[Path, Path]:
+def _page(directory: Path, extra: Sequence[ReadLine] = ()) -> tuple[Path, Path]:
     """Write a page with a picture under three lines, and the text read on it.
 
     :param directory: Directory the files are written into.
     :type directory: Path
+    :param extra: Lines read on the page besides the three, which the image leaves blank.
+    :type extra: Sequence[ReadLine]
     :returns: The image and the text.
     :rtype: tuple[Path, Path]
     """
@@ -65,33 +74,48 @@ def _page(directory: Path) -> tuple[Path, Path]:
     cv2.imwrite(str(image_path), image)
 
     text_path = directory / 'text.json'
-    text_path.write_text(json.dumps(PageText(lines=lines).to_data()), encoding='utf-8')
+    text_path.write_text(json.dumps(PageText(lines=[*extra, *lines]).to_data()), encoding='utf-8')
 
     return image_path, text_path
 
 
-def _run(directory: Path, *, scale: float = 1.0, **params: object) -> StepOutput:
+def _run(
+    directory: Path,
+    *,
+    scale: float = 1.0,
+    extra: Sequence[ReadLine] = (),
+    zones: Regions | None = None,
+    **params: object,
+) -> StepOutput:
     """Set the page of ``_page`` with the step.
 
     :param directory: Directory of the test.
     :type directory: Path
     :param scale: Ratio of the image read to the full image.
     :type scale: float
+    :param extra: Lines read on the page besides the three.
+    :type extra: Sequence[ReadLine]
+    :param zones: The picture zones Layout recorded on the page in its full pixels, or None.
+    :type zones: Regions | None
     :param params: Parameters of the step that differ from the defaults.
     :type params: object
     :returns: The output of the step.
     :rtype: StepOutput
     """
-    image, text = _page(directory)
+    image, text = _page(directory, extra)
     workdir = directory / 'work'
     workdir.mkdir()
+
+    facts: dict[str, object] = {VersionData.DPI: DPI}
+    if zones is not None:
+        facts[VersionData.PICTURE_REGIONS] = zones.to_data()
 
     step = TypesetPage()
     step_input = StepInput(
         image=image,
         scale=scale,
         params=step.validate_params(params),
-        input_data={VersionData.DPI: DPI},
+        input_data=facts,
         text=text,
         workdir=workdir,
     )
@@ -191,6 +215,42 @@ class TestTypesetPage:
         expect(setting.lines[2].text == 'город.')
         expect('лето от сотворения' in text)
         assert_expectations()
+
+    def test_a_heading_wider_in_the_modern_spelling_stays_on_one_line(self, tmp_path: Path) -> None:
+        """Set a heading that fills its frame as printed smaller in the modern spelling, its words on one baseline.
+
+        :param tmp_path: Directory of the test.
+        :type tmp_path: Path
+        """
+        words = [ReadWord(text=word, confidence=1.0, doubt=WordDoubt.SURE) for word in HEADING]
+        heading = ReadLine(block=1, box=HEADING_BOX, words=words)
+
+        output = _run(tmp_path, spelling=Spelling.MODERN, extra=[heading])
+
+        assert output.document is not None
+        with pymupdf.open(output.document) as document:
+            baselines = {word[4]: word[3] for word in document[0].get_text('words') if word[4] in MODERN_HEADING}
+        assert set(baselines) == set(MODERN_HEADING)
+        assert baselines[MODERN_HEADING[0]] == pytest.approx(baselines[MODERN_HEADING[1]])
+
+    def test_a_picture_is_kept_as_far_as_the_zone_layout_recorded_round_it(self, tmp_path: Path) -> None:
+        """Keep the whole zone of a picture that Layout recorded, the part the ink of the page leaves out too.
+
+        :param tmp_path: Directory of the test.
+        :type tmp_path: Path
+        """
+        left, top = PICTURE_ZONE.left, PICTURE_ZONE.top
+        right, bottom = left + PICTURE_ZONE.width, top + PICTURE_ZONE.height
+        corners = ((left, top), (right, top), (right, bottom), (left, bottom))
+        zones = Regions(zones=(Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x, y=y) for x, y in corners)),))
+
+        output = _run(tmp_path, zones=zones)
+
+        assert output.setting is not None
+        setting = PageSetting.from_data(json.loads(output.setting.read_text(encoding='utf-8')))
+        [picture] = setting.pictures
+        assert (picture.left, picture.top) == (left, top)
+        assert picture.top + picture.height >= bottom
 
     def test_a_page_without_text_is_refused(self, tmp_path: Path) -> None:
         """Refuse a page that keeps no text, which the Recognition stage has not read.

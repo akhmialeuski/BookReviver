@@ -1,9 +1,11 @@
 """Tests for the EPUB a book is bound in: what its package names and what its pictures hold."""
 
+import errno
 import io
 import json
 import zipfile
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -11,7 +13,7 @@ from defusedxml.ElementTree import fromstring
 from PIL import Image
 
 from bookreviver.adapters.imaging import EpubBinder
-from bookreviver.domain.books import BookDetails
+from bookreviver.domain.books import BookDetails, Contributor, ContributorRole
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.typesetting import LineAlign, PageSetting, SetLine
 from bookreviver.plugins.typesetting.faces import FONTS_DIR
@@ -23,6 +25,16 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 DETAILS: BookDetails = BookDetails(title='Pages of the book', languages=('rus',))
+# A description the user may type, with a vertical tab in the title and in the name of the author, which XML refuses
+TABBED_DETAILS: BookDetails = BookDetails(
+    title='Pages\vof the book',
+    contributors=(Contributor(name='Ivan\vPetrov', role=ContributorRole.AUTHOR),),
+    languages=('rus',),
+)
+NAVIGATION_PATHS: frozenset[str] = frozenset({'EPUB/nav.xhtml', 'EPUB/toc.ncx'})
+PAGE_DOCUMENT: str = 'page-0001.xhtml'
+DC: str = 'http://purl.org/dc/elements/1.1/'
+NO_SPACE: str = 'No space left on device'
 IDENTIFIER: str = 'urn:uuid:3f1c2b8e-5d1a-4c3e-9a7b-2e4d6f8a0b1c'
 BOOK_NAME: str = 'book.epub'
 PACKAGE_PATH: str = 'EPUB/content.opf'
@@ -71,16 +83,18 @@ def _page(directory: Path) -> BoundPage:
     return BoundPage(image=image, setting=path)
 
 
-async def _bound(directory: Path) -> Path:
+async def _bound(directory: Path, details: BookDetails = DETAILS) -> Path:
     """Bind a book of the one page.
 
     :param directory: Directory to write in.
     :type directory: Path
+    :param details: The description of the book.
+    :type details: BookDetails
     :returns: The EPUB.
     :rtype: Path
     """
     target = directory / BOOK_NAME
-    await EpubBinder(fonts=FONTS_DIR).bind([_page(directory)], DETAILS, IDENTIFIER, target)
+    await EpubBinder(fonts=FONTS_DIR).bind([_page(directory)], details, IDENTIFIER, target)
     return target
 
 
@@ -114,3 +128,51 @@ class TestEpubBinder:
         left, top, right, bottom = LINE.pixel_bounds(*SIZE_PX)
         assert int(samples[top:bottom, left:right].min()) == PAPER
         assert int(samples[0].max()) == INK
+
+    async def test_a_page_that_cannot_be_written_fails_the_binding(self, tmp_path: Path) -> None:
+        """Verify a full disk at a page raises, so the binding deletes the file instead of keeping a book without it.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        write = zipfile.ZipFile.writestr
+
+        def full_at_the_page(
+            archive: zipfile.ZipFile,
+            name: str | zipfile.ZipInfo,
+            data: str | bytes,
+            compress_type: int | None = None,
+            compresslevel: int | None = None,
+        ) -> None:
+            arcname = name.filename if isinstance(name, zipfile.ZipInfo) else name
+            if arcname.endswith(PAGE_DOCUMENT):
+                raise OSError(errno.ENOSPC, NO_SPACE)
+            write(archive, name, data, compress_type, compresslevel)
+
+        with (
+            patch.object(zipfile.ZipFile, 'writestr', autospec=True, side_effect=full_at_the_page),
+            pytest.raises(OSError, match=NO_SPACE),
+        ):
+            await _bound(tmp_path)
+
+    async def test_a_description_with_characters_xml_refuses_is_bound_whole(self, tmp_path: Path) -> None:
+        """Verify the title and the author keep their words with a space for a vertical tab, and the book its navigation.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        target = await _bound(tmp_path, TABBED_DETAILS)
+
+        with zipfile.ZipFile(target) as book:
+            names = set(book.namelist())
+            package = fromstring(book.read(PACKAGE_PATH))
+
+        assert names >= NAVIGATION_PATHS
+
+        title = package.find(f'.//{{{DC}}}title')
+        assert title is not None
+        assert title.text == 'Pages of the book'
+
+        creator = package.find(f'.//{{{DC}}}creator')
+        assert creator is not None
+        assert creator.text == 'Ivan Petrov'
