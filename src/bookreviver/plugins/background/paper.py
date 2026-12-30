@@ -303,7 +303,11 @@ class Paper(ModelProcessor):
         parameters=PaperParams.model_json_schema(),
         editor=EditorKind.REGIONS,
         after_stages=(
-            StageRule(stage=Stage.LAYOUT, reason='Paper and illumination keeps the ink of the blocks Layout found.'),
+            StageRule(
+                stage=Stage.LAYOUT,
+                reason='Paper and illumination leaves the pictures Layout found as they are, and without Layout evens '
+                'them like paper. It also keeps the print of the blocks in cleared margins.',
+            ),
         ),
     )
 

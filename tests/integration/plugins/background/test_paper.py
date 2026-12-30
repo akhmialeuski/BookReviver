@@ -74,6 +74,9 @@ HEADER: LayoutRegion = LayoutRegion(kind=BlockKind.PAGE_HEADER, rect=Rect(left=5
 FOOTER: LayoutRegion = LayoutRegion(kind=BlockKind.PAGE_FOOTER, rect=Rect(left=166, top=462, width=60, height=42))
 MARKS: tuple[Rect, ...] = (Rect(left=54, top=34, width=150, height=6), Rect(left=176, top=472, width=30, height=6))
 DUST: Rect = Rect(left=10, top=30, width=6, height=6)
+# A line engraving in the top margin of the page, outside the frame of its text, drawn as rules a few pixels apart
+ENGRAVING: Rect = Rect(left=120, top=16, width=120, height=56)
+ENGRAVING_PITCH: int = 4
 GUTTER_FILLS: tuple[str, ...] = (MARGIN_PAPER, 'black', 'white')
 PREVIEW_SCALE: float = 0.5
 KEEP_MARGIN_TEXT: str = 'keep_margin_text'
@@ -578,3 +581,37 @@ class TestPaperAfterCleanup:
             np.testing.assert_array_equal(
                 np.asarray(page.convert('L'))[PICTURE], np.asarray(made.convert('L'))[PICTURE]
             )
+
+    def test_a_picture_in_the_margin_of_a_black_and_white_page_is_not_cleared(self, tmp_path: Path) -> None:
+        """Verify the zone of a picture Layout found reaches Paper through a black and white Cleanup, which keeps it.
+
+        Paper clears the margins and protects the pictures by their zones, so a page that lost them would be cleared
+        of an engraving outside the frame of the text.
+
+        :param tmp_path: Files of the three processors.
+        :type tmp_path: Path
+        """
+        source = tmp_path / 'engraving.png'
+        scan = Image.new('RGB', MARGIN_PAGE_SIZE, MARGIN_PAPER)
+        left, top, right, bottom = ENGRAVING.pixel_bounds(*scan.size)
+        for row in range(top, bottom, ENGRAVING_PITCH):
+            scan.paste('black', (left, row, right, row + 1))
+        scan.save(source)
+
+        facts = {VersionData.CONTENT_FRAME.value: TEXT_FRAME.to_data()}
+        edit = Regions(blocks=(LayoutRegion(kind=BlockKind.PICTURE, rect=ENGRAVING),))
+        layout = run_on(Layout(), source, tmp_path, facts=facts, edit=edit)
+        assert layout.image is not None
+
+        cleanup = run_on(Binarize(), layout.image, tmp_path, {MODE: OutputMode.BW.value}, facts=layout.data)
+        assert cleanup.image is not None
+
+        paper = run_on(Paper(), cleanup.image, tmp_path, {CLEAR_MARGINS: True}, facts=cleanup.data)
+        assert paper.image is not None
+
+        with Image.open(cleanup.image) as made, Image.open(paper.image) as page:
+            engraving = np.asarray(made.convert('L'))[top:bottom, left:right]
+            kept = np.asarray(page.convert('L'))[top:bottom, left:right]
+            expect(bool((engraving == BLACK).any()))
+            expect(np.array_equal(kept, engraving))
+        assert_expectations()
