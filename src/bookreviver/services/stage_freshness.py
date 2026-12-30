@@ -466,11 +466,11 @@ class BookChains:
     def _gave(self, key: ChainKey) -> MetadataMap:
         """Work out what the book gave a step of a record when the version on the way to its current one was made.
 
-        A run asks the book for the fields the parameters of a step that reads the book leave to it, which the value 0
-        does. The values are not worked out again: they are the ones the version says the book gave, so a field the
-        recipe gave when the version was made and leaves to the book now has no value, and the version the inputs give
-        is not the current one. A version made before it kept what the book gave says nothing, and every field left to
-        the book now is taken from its parameters.
+        A run asks the book for the fields the parameters of a step that reads the book leave to it, which the value 0,
+        an empty text or an empty list does. The values are not worked out again: they are the ones the version says the
+        book gave, so a field the recipe gave when the version was made and leaves to the book now has no value, and the
+        version the inputs give is not the current one. A version made before it kept what the book gave says nothing,
+        and every field left to the book now is taken from its parameters.
 
         :param key: The record and the step.
         :type key: ChainKey

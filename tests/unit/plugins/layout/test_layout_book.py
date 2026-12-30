@@ -109,11 +109,25 @@ class TestBookNumbers:
 
         assert places == [_place(PageSide.LEFT, LEFT_FOOT), _place(PageSide.RIGHT, RIGHT_FOOT)]
 
-    def test_a_roman_number_matches_its_label_whatever_its_case(self) -> None:
-        """Take a Roman number Tesseract read in capitals as the lower case label the section writes."""
-        versions = [_read((RIGHT_FOOT, 'XI')) for _ in range(2 * MIN_READINGS)]
+    @pytest.mark.parametrize(
+        ('read', 'label'),
+        [
+            pytest.param('XI', 'xi', id='capitals'),
+            pytest.param('X1V', 'xiv', id='i-read-as-one'),
+            pytest.param('Ill', 'iii', id='i-read-as-l'),
+        ],
+    )
+    def test_a_roman_number_matches_its_label_whatever_its_case(self, read: str, label: str) -> None:
+        """Take a Roman number Tesseract read in capitals, or with its i as an l or a 1, as the label of the section.
 
-        places = _found(_numbers(versions, ['xi'] * len(versions)), versions)
+        :param read: The number as Tesseract read it.
+        :type read: str
+        :param label: The number the section gives the page.
+        :type label: str
+        """
+        versions = [_read((RIGHT_FOOT, read)) for _ in range(2 * MIN_READINGS)]
+
+        places = _found(_numbers(versions, [label] * len(versions)), versions)
 
         assert places == [_place(PageSide.LEFT, RIGHT_FOOT), _place(PageSide.RIGHT, RIGHT_FOOT)]
 
