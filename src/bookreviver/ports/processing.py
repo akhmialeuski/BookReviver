@@ -56,6 +56,9 @@ class StepInput:
                       neighbours a blank leaf takes the colour of its paper from, or none.
     :ivar text: File holding the text an earlier step read on the page, as ``PageText.to_data`` writes it, when the
                 input version keeps one, or None.
+    :ivar measured: ``data`` of a ready version the step made of the same input with other fields of the book, which a
+                    step that reads the book may take what it measured of the page from instead of measuring it again,
+                    or None when no such version exists.
     :ivar workdir: Empty directory the step writes its output files into.
     """
 
@@ -68,6 +71,7 @@ class StepInput:
     side: PageSide | None = None
     references: Sequence[Path] = ()
     text: Path | None = None
+    measured: MetadataMap | None = None
     workdir: Path
 
 

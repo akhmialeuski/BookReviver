@@ -64,6 +64,7 @@ class StepRun:
     :ivar references: Keys of the ``full`` images of other pages the step looks at without processing them, or none.
     :ivar skipped: Whether the page is a leaf the program drew, so the processor is not run and the page passes with
                    its image and its data as they are.
+    :ivar measured: ``data`` of a ready version the step made of the same input with other fields of the book, or None.
     """
 
     processor_key: str
@@ -77,6 +78,7 @@ class StepRun:
     side: PageSide | None = None
     references: Sequence[StorageKey] = ()
     skipped: bool = False
+    measured: MetadataMap | None = None
 
 
 class StepRunner:
@@ -132,6 +134,7 @@ class StepRunner:
             text = None if run.text is None else await stack.enter_async_context(book.assets.readable(run.text))
 
             workdir = stack.enter_context(tempfile.TemporaryDirectory())
+
             step_input = StepInput(
                 image=image,
                 scale=run.ratio,
@@ -142,6 +145,7 @@ class StepRunner:
                 side=run.side,
                 references=references,
                 text=text,
+                measured=run.measured,
                 workdir=Path(workdir),
             )
 

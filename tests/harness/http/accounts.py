@@ -1,8 +1,9 @@
-"""Fakes and steps of the accounts feature: a recording mailer and password helper with their providers, and a visitor."""
+"""Steps of the accounts feature: the mail of the log mailer, a recording password helper and its provider, a visitor."""
 
 import enum
+import logging
 import threading
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Literal, override
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
@@ -10,13 +11,14 @@ from attrs import frozen
 from dishka import Provider, Scope, provide
 from fastapi_users.password import PasswordHelper, PasswordHelperProtocol
 
+from bookreviver.adapters.mail import log as mail_log
 from bookreviver.app.providers.accounts import AccountMail
-from bookreviver.ports.runtime import Mailer
+from bookreviver.domain.accounts import MailMessage
 
 if TYPE_CHECKING:
     import httpx
+    import pytest
 
-    from bookreviver.domain.accounts import MailMessage
 
 TOKEN_PARAMETER: str = 'token'
 EMAIL_FIELD: str = 'email'
@@ -34,6 +36,9 @@ USERS_PATH: str = '/api/v1/users'
 ME_PATH: str = f'{USERS_PATH}/me'
 CSRF_COOKIE: str = 'csrftoken'
 CSRF_HEADER: str = 'x-csrftoken'
+# The stages of a test whose records caplog keeps, the setup of the fixtures and the body of the test
+SETUP_STAGE: Literal['setup'] = 'setup'
+CALL_STAGE: Literal['call'] = 'call'
 
 
 @frozen
@@ -46,24 +51,41 @@ class SignedInUser:
     id: UUID
 
 
-class RecordingMailer(Mailer):
-    """Keeps every message instead of sending it.
+class MailLog:
+    """The messages the log mailer of the application wrote to the log of one test.
 
-    :ivar sent: Messages in the order they were sent.
+    The application writes its mail to the log when no SMTP host is set, as the settings of the tests leave it, so a
+    test reads the messages from the records ``caplog`` captured of the logger of the log mailer. ``caplog`` keeps the
+    records of the setup of the test apart from those of its body, so the log reads both, and the mail a fixture sent
+    is still there when the body starts.
     """
 
-    def __init__(self) -> None:
-        """Start with no messages sent."""
-        self.sent: list[MailMessage] = []
+    def __init__(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Capture the messages of the log mailer from now on.
 
-    @override
-    async def send(self, message: MailMessage) -> None:
-        """Record the message.
-
-        :param message: Message that would have been sent.
-        :type message: MailMessage
+        :param caplog: The log capture of the test, set to keep the info records of the mailer.
+        :type caplog: pytest.LogCaptureFixture
         """
-        self.sent.append(message)
+        caplog.set_level(logging.INFO, logger=mail_log.logger.name)
+        self._caplog = caplog
+        self._cleared = 0
+
+    @property
+    def sent(self) -> list[MailMessage]:
+        """The messages in the order they were written, rebuilt from the recipient, subject and body of each record."""
+        messages: list[MailMessage] = []
+        for record in self._records()[self._cleared :]:
+            match record.name, record.args:
+                case mail_log.logger.name, (to, subject, body):
+                    messages.append(MailMessage(to=str(to), subject=str(subject), body=str(body)))
+                case mail_log.logger.name, args:
+                    err_msg = f'The log mailer wrote a record of other arguments: {args!r}.'
+                    raise AssertionError(err_msg)
+        return messages
+
+    def clear(self) -> None:
+        """Forget the records so far, so a test reads only the mail of the request it is about."""
+        self._cleared = len(self._records())
 
     def token(self, subject: str) -> str:
         """Return the token in the link of the last message with this subject.
@@ -77,27 +99,13 @@ class RecordingMailer(Mailer):
         link = next(word for word in message.body.split() if word.startswith('http'))
         return parse_qs(urlsplit(link).query)[TOKEN_PARAMETER][0]
 
+    def _records(self) -> list[logging.LogRecord]:
+        """Return the records of the setup of the test, then those of its body, in the order they were written.
 
-class RecordingMailerProvider(Provider):
-    """Replaces the application's mailer with a given recording one."""
-
-    def __init__(self, mailer: RecordingMailer) -> None:
-        """Provide ``mailer`` in place of the application's own.
-
-        :param mailer: Recording mailer of the test.
-        :type mailer: RecordingMailer
+        :returns: Every record ``caplog`` captured of the test so far.
+        :rtype: list[logging.LogRecord]
         """
-        super().__init__()
-        self._mailer = mailer
-
-    @provide(scope=Scope.APP, override=True)
-    def mailer(self) -> Mailer:
-        """Return the recording mailer.
-
-        :returns: The mailer given to the constructor.
-        :rtype: Mailer
-        """
-        return self._mailer
+        return [*self._caplog.get_records(SETUP_STAGE), *self._caplog.get_records(CALL_STAGE)]
 
 
 class HashStep(enum.StrEnum):
@@ -205,19 +213,19 @@ class Visitor:
     """Drives the account routes over HTTP the way the web interface does, reading tokens from the mail.
 
     :ivar client: Client that sends the requests and keeps the session cookie.
-    :ivar mailer: Recording mailer the confirmation tokens are read from.
+    :ivar mail: Mail of the application, which the confirmation tokens are read from.
     """
 
-    def __init__(self, client: httpx.AsyncClient, mailer: RecordingMailer) -> None:
-        """Drive the routes through ``client``, reading mail from ``mailer``.
+    def __init__(self, client: httpx.AsyncClient, mail: MailLog) -> None:
+        """Drive the routes through ``client``, reading mail from ``mail``.
 
         :param client: Client talking to the application, signed out and sending the CSRF header.
         :type client: httpx.AsyncClient
-        :param mailer: Recording mailer of the application under test.
-        :type mailer: RecordingMailer
+        :param mail: Mail the application under test wrote to the log.
+        :type mail: MailLog
         """
         self.client = client
-        self.mailer = mailer
+        self.mail = mail
 
     async def register(self, email: str, password: str = PASSWORD) -> httpx.Response:
         """Register an account.
@@ -237,9 +245,7 @@ class Visitor:
         :returns: Response of the verification route.
         :rtype: httpx.Response
         """
-        return await self.client.post(
-            VERIFY_PATH, json={TOKEN_PARAMETER: self.mailer.token(AccountMail.VERIFY.subject)}
-        )
+        return await self.client.post(VERIFY_PATH, json={TOKEN_PARAMETER: self.mail.token(AccountMail.VERIFY.subject)})
 
     async def login(self, email: str, password: str = PASSWORD) -> httpx.Response:
         """Sign in with the login form.

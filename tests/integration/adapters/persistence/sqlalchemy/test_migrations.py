@@ -1639,7 +1639,7 @@ OWN_FRAME: Rect = Rect(left=20, top=30, width=980, height=1500)
 
 
 async def _margins_book(
-    database: SqlDatabase, *, pictures_margins_on: bool = True
+    database: SqlDatabase, *, pictures_margins_on: bool = True, text_size_first: bool = False
 ) -> tuple[PageId, RecipeId, RecipeId]:
     """Store a book whose Margins step holds the type, in a text recipe without Text size and a picture recipe with it.
 
@@ -1654,6 +1654,9 @@ async def _margins_book(
     :type database: SqlDatabase
     :param pictures_margins_on: Whether Margins runs in the picture recipe and its profile.
     :type pictures_margins_on: bool
+    :param text_size_first: Whether the Text size step of the picture recipe stands first, before Deskew, rather than
+                            after Margins.
+    :type text_size_first: bool
     :returns: The page, the text recipe and the picture recipe.
     :rtype: tuple[PageId, RecipeId, RecipeId]
     """
@@ -1674,10 +1677,14 @@ async def _margins_book(
         (deskew,) = repos.recipes.list_for_stage(Stage.GEOMETRY)
         typed = evolve(deskew, steps=(*deskew.steps, margins))
         repos.recipes.update(typed)
+
         pictures_margins = evolve(margins, enabled=pictures_margins_on)
-        pictures = evolve(
-            make_recipe(kind=RecipeKind.COLOR_PICTURE), steps=(*deskew.steps, pictures_margins, text_size)
+        steps = (
+            (text_size, *deskew.steps, pictures_margins)
+            if text_size_first
+            else (*deskew.steps, pictures_margins, text_size)
         )
+        pictures = evolve(make_recipe(kind=RecipeKind.COLOR_PICTURE), steps=steps)
         repos.recipes.add(pictures)
 
         repos.page_stages.add(make_page_stage(page_id=page, recipe_id=typed.id))
@@ -1864,6 +1871,20 @@ class TestTextSizeRevision:
 
     A layer that gives its fields away keeps its row, empty, as the application keeps the empty layers a change leaves.
     """
+
+    async def test_a_text_size_step_before_deskew_is_put_right_before_margins(self, fx_empty_book: SqlDatabase) -> None:
+        """Verify a Text size step that was off before Deskew measures the image Margins reads, as the earlier release did.
+
+        :param fx_empty_book: Database of a book with no table.
+        :type fx_empty_book: SqlDatabase
+        """
+        page, _, pictures_id = await _margins_book(fx_empty_book, text_size_first=True)
+        await _migrate(fx_empty_book, fx_empty_book.migrations.upgrade, HEAD)
+        kept = _kept_steps(fx_empty_book, page)
+
+        expect([step.step_id for step in kept.recipes[pictures_id]] == [DESKEW_STEP_ID, TEXT_SIZE_STEP, MARGINS_STEP])
+        expect(kept.recipes[pictures_id][1].enabled)
+        assert_expectations()
 
     async def test_every_layer_of_margins_gives_its_type_to_the_text_size_step_before_it(
         self, fx_empty_book: SqlDatabase
