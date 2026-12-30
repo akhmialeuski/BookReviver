@@ -103,8 +103,43 @@ def fx_actor_route(fx_app: FastAPI) -> None:
     fx_app.include_router(actor_router)
 
 
+@pytest.fixture
+async def fx_registered_visitor(fx_visitor: Visitor) -> Visitor:
+    """Return the visitor after another address was registered while the fixtures of the test were set up.
+
+    :param fx_visitor: Signed-out visitor of the application.
+    :type fx_visitor: Visitor
+    :returns: The same visitor, whose registration mailed a link before the body of the test starts.
+    :rtype: Visitor
+    """
+    (await fx_visitor.register(OTHER_EMAIL)).raise_for_status()
+    return fx_visitor
+
+
 class TestRegister:
     """Tests for POST /auth/register."""
+
+    async def test_the_mail_of_a_fixture_is_read_in_the_test_until_it_is_cleared(
+        self, fx_registered_visitor: Visitor, fx_mail: MailLog
+    ) -> None:
+        """Verify the mail sent while the fixtures were set up reads in the body, before its own mail, until a clear.
+
+        :param fx_registered_visitor: Visitor whose fixture registered another address.
+        :type fx_registered_visitor: Visitor
+        :param fx_mail: Mail the application wrote to the log.
+        :type fx_mail: MailLog
+        """
+        expect([message.to for message in fx_mail.sent] == [OTHER_EMAIL])
+
+        await fx_registered_visitor.register(EMAIL)
+        expect([message.to for message in fx_mail.sent] == [OTHER_EMAIL, EMAIL])
+
+        fx_mail.clear()
+        expect(not fx_mail.sent)
+
+        await fx_registered_visitor.register(EMAIL)
+        expect([message.to for message in fx_mail.sent] == [EMAIL])
+        assert_expectations()
 
     async def test_new_account_gets_verification_mail(self, fx_visitor: Visitor, fx_mail: MailLog) -> None:
         """Verify a registration creates an unverified account and mails a link to confirm the address.
