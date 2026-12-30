@@ -85,6 +85,21 @@ PAGE_OF_TABLE: Final[Mapping[str, str]] = {
 BOOK_TABLES: Final[frozenset[str]] = frozenset(
     {'recipes', 'steps', 'recipe_steps', 'recipe_step_params', 'step_values', 'group_values'}
 )
+# The tables whose rows no stage reads, which a test holds with the two above to every table of the schema of a book.
+# The columns of the record of the book that a stage reads are found apart, in _flushed
+UNREAD_TABLES: Final[frozenset[str]] = frozenset(
+    {
+        BOOK_RECORDS,
+        'sources',
+        'scans',
+        'pagination_sections',
+        'page_groups',
+        'step_changes',
+        'page_history',
+        'recipe_profiles',
+        'book_places',
+    }
+)
 # The columns of a page no stage reads. The order key is read apart, as the place the page moved from or to
 UNREAD_OF_PAGE: Final[frozenset[str]] = frozenset(
     column.key
@@ -221,11 +236,16 @@ class WrittenParts:
         :type rows: Iterable[Mapping[str, Any]]
         :param moved: Whether the rows of pages were added or removed, so their order keys are places that changed.
         :type moved: bool
+        :raises KeyError: If the table is in none of ``PAGE_OF_TABLE``, ``BOOK_TABLES`` and ``UNREAD_TABLES``.
         """
+        if table in UNREAD_TABLES:
+            return
+
         if table in BOOK_TABLES:
             self.book = True
-        if (column := PAGE_OF_TABLE.get(table)) is None:
             return
+
+        column = PAGE_OF_TABLE[table]
         for row in rows:
             if (page_id := row.get(column)) is None:
                 # A write that does not name its pages may have reached any of them
