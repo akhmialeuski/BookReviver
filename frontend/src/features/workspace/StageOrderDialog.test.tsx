@@ -46,7 +46,8 @@ const PAPER_ISSUE: StageOrderIssueSchema = {
   kind: 'usual',
   other_stage: 'layout',
   kinds: ['text', 'blank'],
-  reason: 'Paper and illumination keeps the ink of the blocks Layout found.',
+  reason:
+    'Paper and illumination leaves the pictures Layout found as they are, and without Layout evens them like paper. It also keeps the print of the blocks in cleared margins.',
 };
 
 const PAPER_FIRST: StageOrderSchema = {
@@ -175,7 +176,7 @@ describe('StageOrderDialog', () => {
     ]);
     const issue = byId('stage-order-issue');
     expect(issue?.textContent).toBe(
-      'Paper and illumination in Background comes before Layout in the recipes for Text, Blank page. Paper and illumination keeps the ink of the blocks Layout found.',
+      'Paper and illumination in Background comes before Layout in the recipes for Text, Blank page. Paper and illumination leaves the pictures Layout found as they are, and without Layout evens them like paper. It also keeps the print of the blocks in cleared margins.',
     );
     expect(byId('stage-order-save')?.hasAttribute('disabled')).toBe(true);
   });
@@ -197,6 +198,31 @@ describe('StageOrderDialog', () => {
     expect(byId('stage-order-issues-required')?.textContent).toContain(
       'cleanup.binarize in Cleanup comes before Layout in the recipes for Blank page.',
     );
+  });
+
+  it('lists two rules of one step about the same stage as two lines, each with a key of its own', () => {
+    const rule = (reason: string): StageOrderIssueSchema => ({
+      stage: 'cleanup',
+      processor_key: 'cleanup.binarize',
+      kind: 'required',
+      other_stage: 'layout',
+      kinds: ['text'],
+      reason,
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render({
+      ...PAPER_FIRST,
+      issues: [
+        rule('Mixed output keeps the pictures Layout found.'),
+        rule('A larger output resolution moves what Layout drew.'),
+      ],
+    });
+
+    const lines = byId('stage-order-issues-required')?.querySelectorAll('li') ?? [];
+    const keyed = errors.mock.calls.some((call) => String(call[0]).includes('same key'));
+    errors.mockRestore();
+    expect(lines).toHaveLength(2);
+    expect(keyed).toBe(false);
   });
 
   it('keeps the moved order and shows the reason of a refusal until the order is moved again', async () => {
