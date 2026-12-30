@@ -7,7 +7,9 @@ book and the medians of the letter height and of the line height at that resolut
 the parameters that are 0 without writing them anywhere, and the ``measure-book`` job writes them into the step of every
 recipe, where the user sees them in the form. A run of some pages of a book whose other pages were brought to a type
 already keeps that type, so a page run alone matches the rest. ``geometry.normalize`` reads the factor the step chose
-from its input and sizes the sheet of the book after it.
+from its input and sizes the sheet of the book after it. A measure of the book gives it the factor each page gets from
+the targets the measure writes, by the rule a run follows (``TypeSample.fitted``), so the type and the sheet the
+measure writes belong together.
 """
 
 from collections import Counter
@@ -17,7 +19,15 @@ from attrs import frozen
 
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
-from bookreviver.domain.text_scale import BookType, TypeParam, TypeSample, TypeSetting
+from bookreviver.domain.processors import BookMeasures
+from bookreviver.domain.text_scale import (
+    DEFAULT_MAX_SCALE_CHANGE,
+    BookType,
+    TypeParam,
+    TypeSample,
+    TypeSetting,
+    TypeTarget,
+)
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
 from bookreviver.plugins.geometry.normalize import NORMALIZE_KEY
 from bookreviver.plugins.geometry.normalize_book import is_earlier_placement, placed_scale
@@ -33,8 +43,6 @@ if TYPE_CHECKING:
 
 # The fields of the Text size step that are 0 until the book gives them a value
 BOOK_FIELDS: tuple[TypeParam, ...] = (TypeParam.LINE_HEIGHT, TypeParam.BOOK_DPI, TypeParam.LETTER_HEIGHT)
-# The heights of the type, which a measure of the book always works out again
-MEASURED_HEIGHTS: tuple[TypeParam, ...] = (TypeParam.LETTER_HEIGHT, TypeParam.LINE_HEIGHT)
 
 
 def wants_the_book(params: MetadataMap) -> bool:
@@ -216,8 +224,17 @@ class TextSizeBook(BookStep):
         return [self._unset(book.settings(params, held), params) if wants_the_book(params) else {} for params in steps]
 
     @override
-    def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
+    def measured(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        given: Mapping[PageId, MetadataMap],
+    ) -> BookMeasures:
         """Measure the type of the pages of the book for the Text size step of each recipe of the stage.
+
+        Each page is given the factor, the resolution and the kind of type a run brings it to by the targets the
+        measure writes, by the rule the step follows, so Margins sizes the sheet of the book by the same type.
 
         :param content: The book as the transaction of the caller sees it.
         :type content: BookContent
@@ -225,23 +242,27 @@ class TextSizeBook(BookStep):
         :type stage: Stage
         :param steps: Parameters of the Text size step in each recipe of the stage that has one.
         :type steps: Sequence[MetadataMap]
-        :returns: The resolution, the letter height and the line height of the book for each of the steps, none for any
-                  step when the step has measured no page of the book.
-        :rtype: Sequence[MetadataMap]
+        :param given: What the measures of the steps before it give each page, which no step before Text size changes.
+        :type given: Mapping[PageId, MetadataMap]
+        :returns: The resolution, the letter height and the line height of the book for each of the steps, and the type
+                  each measured page is brought to by them, none when the step has measured no page of the book.
+        :rtype: BookMeasures
         """
-        samples = [sample for version in self._versions(content, stage, ()) if (sample := sample_of(version))]
-        if not samples:
+        measured = [
+            (version, sample) for version in self._versions(content, stage, ()) if (sample := sample_of(version))
+        ]
+        if not measured:
             # The step may be off, or stand only in recipes of kinds of page the book lacks, while Margins still
             # measures the sheet
-            return [{} for _ in steps]
-
-        shared = self.common_inputs(steps)
-        book = BookType(samples)
+            return BookMeasures(steps=[{} for _ in steps])
 
         # The recipe cannot tell a height an earlier measure wrote from one set by hand, so the measure works both out
-        # again, while a run keeps a height set by hand
-        kept = [{name: value for name, value in params.items() if name not in MEASURED_HEIGHTS} for params in steps]
-        return [book.settings({**params, **shared}) for params in kept]
+        # again, while a run keeps a height set by hand. The resolution is shared, so every recipe gets the one type
+        book = BookType([sample for _, sample in measured])
+        written = book.settings(self.common_inputs(steps))
+
+        pages = {version.page_id: self._brought(version, sample, written) for version, sample in measured}
+        return BookMeasures(steps=[dict(written) for _ in steps], pages=pages)
 
     @override
     def page_size(self, params: MetadataMap) -> tuple[int, int] | None:
@@ -253,6 +274,28 @@ class TextSizeBook(BookStep):
         :rtype: tuple[int, int] | None
         """
         return None
+
+    @staticmethod
+    def _brought(version: PageVersion, sample: TypeSample, written: Mapping[str, float]) -> MetadataMap:
+        """Bring a measured page to the targets a measure writes, as a run of the step by them records it.
+
+        :param version: The version that measured the page, whose parameters hold its limit of the change of type.
+        :type version: PageVersion
+        :param sample: What the version measured of the type of the page.
+        :type sample: TypeSample
+        :param written: The targets the measure writes, by the name of the parameter of each.
+        :type written: Mapping[str, float]
+        :returns: The factor of the page, the resolution it is brought to, and whether it is a page of text.
+        :rtype: MetadataMap
+        """
+        target = TypeTarget(
+            dpi=written.get(TypeParam.BOOK_DPI, 0.0),
+            letters=written.get(TypeParam.LETTER_HEIGHT, 0.0),
+            pitch=written.get(TypeParam.LINE_HEIGHT, 0.0),
+            limit=float(version.params.get(TypeParam.MAX_SCALE_CHANGE, DEFAULT_MAX_SCALE_CHANGE)),
+        )
+        fit = sample.fitted(target)
+        return {VersionData.TYPE_SCALE: fit.factor, VersionData.TYPE_DPI: fit.dpi, VersionData.BODY_TYPE: fit.body}
 
     @staticmethod
     def _unset(settings: MetadataMap, params: MetadataMap) -> MetadataMap:
