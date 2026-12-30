@@ -14,7 +14,7 @@ from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.adapters.imaging.common import FactKey
-from bookreviver.adapters.persistence.sqlalchemy.repositories import SqlAlchemyScanRepository
+from bookreviver.adapters.persistence.sqlalchemy.repositories import SqlAlchemyPageRepository, SqlAlchemyScanRepository
 from bookreviver.core.book import Book
 from bookreviver.domain.books import BookResource, Contributor, ContributorRole
 from bookreviver.domain.errors import (
@@ -28,8 +28,8 @@ from bookreviver.domain.events import BookChanged, DomainEvent, JobChanged
 from bookreviver.domain.images import ColorMode, ImagePolicy, Rendition
 from bookreviver.domain.jobs import ImportRequest, JobEnd, JobKind, JobState, StageRun
 from bookreviver.domain.keys import BookKeys
-from bookreviver.domain.page_label_rules import LabelStyle
-from bookreviver.domain.pages import PageOrigin, RecipeKind
+from bookreviver.domain.page_label_rules import ROMAN_MAX, LabelStyle
+from bookreviver.domain.pages import PageKind, PageOrigin, RecipeKind
 from bookreviver.domain.pagination import NumberDisplay
 from bookreviver.domain.sources import DjvuDocumentKind, FileType, RejectionReason, SourceKind, SourceStatus
 from bookreviver.domain.stages import Stage
@@ -58,7 +58,7 @@ from tests.harness.adapters.imports import (
     stored_sections,
 )
 from tests.harness.adapters.storage import book_directory, is_stored, upload
-from tests.harness.builders.domain import SPLIT_NONE, make_job, make_record, make_source, open_for
+from tests.harness.builders.domain import SPLIT_NONE, make_job, make_record, make_section, make_source, open_for
 from tests.harness.builders.seeding import commit_record
 from tests.harness.concurrency.book_hold import hold_book_in_thread
 from tests.harness.fakes.jobs import JobFakes
@@ -1221,6 +1221,72 @@ class TestRunImport:
             await _stored_labels(fx_book, databases=fx_rig.databases)
             == [*ROMAN_THEN_ARABIC_LABELS, *ROMAN_THEN_ARABIC_LABELS]
         )
+        assert_expectations()
+
+    async def test_images_after_a_labelled_pdf_read_no_list_of_the_pages_of_the_book(
+        self, fx_rig: ImportRig, fx_owner: Actor, fx_book: BookId, fx_samples: Path
+    ) -> None:
+        """Verify an import into a book with sections and no series by kind lists no pages, so no source reads the book.
+
+        :param fx_rig: Adapters of the import.
+        :type fx_rig: ImportRig
+        :param fx_owner: Account owning the book.
+        :type fx_owner: Actor
+        :param fx_book: Book of ``fx_owner``.
+        :type fx_book: BookId
+        :param fx_samples: Directory the sample files are built in.
+        :type fx_samples: Path
+        """
+        pdf_upload(fx_samples, LABELLED_PDF_NAME, pages=len(ROMAN_THEN_ARABIC_LABELS))
+        labelled = add_page_labels(fx_samples / LABELLED_PDF_NAME, rules=ROMAN_THEN_ARABIC_RULES)
+        await _run_import(fx_rig, fx_owner, fx_book, [upload(LABELLED_PDF_NAME, content=labelled.read_bytes())])
+        images = [
+            image_upload(fx_samples, COVER_NAME),
+            image_upload(fx_samples, PLATE_NAME, width_px=PAGE_WIDTH_PX + 1),
+        ]
+
+        listing = patch.object(
+            SqlAlchemyPageRepository, 'list_all', autospec=True, side_effect=SqlAlchemyPageRepository.list_all
+        )
+        with listing as listed:
+            job = await _run_import(fx_rig, fx_owner, fx_book, images)
+
+        expect(job.state is JobState.SUCCEEDED)
+        expect(listed.call_count == 0)
+        expect(await _stored_labels(fx_book, databases=fx_rig.databases) == [*ROMAN_THEN_ARABIC_LABELS, '', ''])
+        assert_expectations()
+
+    async def test_an_image_a_roman_series_of_text_pages_would_number_past_its_last_numeral_is_refused(
+        self, fx_rig: ImportRig, fx_owner: Actor, fx_book: BookId, fx_samples: Path
+    ) -> None:
+        """Verify a series by kind that takes the new pages is still checked, and refuses a number Roman cannot write.
+
+        :param fx_rig: Adapters of the import.
+        :type fx_rig: ImportRig
+        :param fx_owner: Account owning the book.
+        :type fx_owner: Actor
+        :param fx_book: Book of ``fx_owner``.
+        :type fx_book: BookId
+        :param fx_samples: Directory the sample files are built in.
+        :type fx_samples: Path
+        """
+        pdf_upload(fx_samples, LABELLED_PDF_NAME, pages=len(ROMAN_THEN_ARABIC_LABELS))
+        labelled = add_page_labels(fx_samples / LABELLED_PDF_NAME, rules=ROMAN_THEN_ARABIC_RULES)
+        await _run_import(fx_rig, fx_owner, fx_book, [upload(LABELLED_PDF_NAME, content=labelled.read_bytes())])
+        pages = await _book_pages(fx_book, databases=fx_rig.databases)
+        # A series of the text pages whose last page so far takes the last Roman numeral, so the next one has none
+        series = evolve(
+            make_section(page=pages[0], style=LabelStyle.ROMAN_UPPER, kinds=frozenset({PageKind.TEXT}), minutes=1),
+            start=ROMAN_MAX - len(pages) + 1,
+        )
+        await fx_rig.databases.open(fx_book).change(
+            lambda repos, _book_record: repos.pagination_sections.add_many([series])
+        )
+
+        job = await _run_import(fx_rig, fx_owner, fx_book, [image_upload(fx_samples, COVER_NAME)])
+
+        expect(job.state is JobState.FAILED)
+        expect(await _book_pages(fx_book, databases=fx_rig.databases) == pages)
         assert_expectations()
 
     async def test_writes_the_renditions_of_every_scan_and_the_base_version_of_every_page(

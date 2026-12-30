@@ -480,16 +480,21 @@ class StoredSource:
             rules=self._analysis.label_rules,
             pages=pages,
             moment=self._moment,
-            book_has_sections=bool(repos.pagination_sections.list_all()),
+            book_has_sections=repos.pagination_sections.has_any(),
         )
         pages = source_labels.pages
+
         repos.sources.add(self.source)
         repos.scans.add_many(self.scans)
         repos.pages.add_many(pages)
         if source_labels.sections:
             repos.pagination_sections.add_many(source_labels.sections)
-        # The new pages may take numbers past what a section of the book can write
-        self._run.labels.settle(repos)
+
+        # The sections of the source number its pages and were checked when they were made, so only a series by kind
+        # the book had before can take the new pages, and number them past what it can write
+        if repos.pagination_sections.series_kinds() & {page.kind for page in pages}:
+            self._run.labels.settle(repos)
+
         self._describe_book(repos, book_record)
         return pages
 
