@@ -154,6 +154,41 @@ class TypeSample:
         """A manual correction or a scanner tag that has not been rejected, which sets the physical scale."""
         return self.dpi if self.corrected or not self.match else None
 
+    def fitted(self, target: TypeTarget) -> TypeFit:
+        """Bring the page to the type of the book, by the one rule a run of the step and a measure of the book follow.
+
+        :param target: The type of the book, with the limit of the step that measured the page.
+        :type target: TypeTarget
+        :returns: The factor of the page, the resolution it brings the page to, and whether the page is a page of text.
+        :rtype: TypeFit
+        """
+        source = self.calibrated_dpi or 0.0
+        factor, review = target.factor(
+            source=source, letters=self.letters, pitch=self.line_height, keep=self.keep_type, match=self.match
+        )
+        return TypeFit(
+            factor=factor,
+            dpi=target.dpi or source * factor,
+            body=review is None and not self.keep_type and bool(self.letters or self.line_height),
+            review=review,
+        )
+
+
+@frozen(kw_only=True)
+class TypeFit:
+    """The factor one page is brought to the type of the book by, and what it makes of the page.
+
+    :ivar factor: The factor Margins scales the page by.
+    :ivar dpi: The resolution of the page after the factor, or zero when neither the book nor the scan has one.
+    :ivar body: Whether the type of the page is the body type of the book, which makes the page a page of text.
+    :ivar review: Why the page needs a look, or None.
+    """
+
+    factor: float
+    dpi: float
+    body: bool
+    review: ReviewReason | None = None
+
 
 @frozen(kw_only=True)
 class TypeSetting:
