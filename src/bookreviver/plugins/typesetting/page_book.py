@@ -12,6 +12,7 @@ from attrs import frozen
 
 from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.processors import BookMeasures
 from bookreviver.domain.versions import VersionData, VersionState
 
 if TYPE_CHECKING:
@@ -113,7 +114,13 @@ class TypesetBook(BookStep):
         return [{TYPE_SIZE: size} if size is not None and self.leaves_to_book(params) else {} for params in steps]
 
     @override
-    def measured(self, content: BookContent, stage: Stage, steps: Sequence[MetadataMap]) -> Sequence[MetadataMap]:
+    def measured(
+        self,
+        content: BookContent,
+        stage: Stage,
+        steps: Sequence[MetadataMap],
+        given: Mapping[PageId, MetadataMap],
+    ) -> BookMeasures:
         """Measure the body type of the book for the step of each recipe of the stage.
 
         :param content: The book as the transaction of the caller sees it.
@@ -122,14 +129,17 @@ class TypesetBook(BookStep):
         :type stage: Stage
         :param steps: Parameters of the step in each recipe of the stage that has one.
         :type steps: Sequence[MetadataMap]
-        :returns: The body type for each of the steps.
-        :rtype: Sequence[MetadataMap]
+        :param given: What the measures of the steps before it give each page, which the type the pages were set in
+                      does not depend on.
+        :type given: Mapping[PageId, MetadataMap]
+        :returns: The body type for each of the steps, and nothing for the pages, since no later step reads it.
+        :rtype: BookMeasures
         :raises ConflictError: If no page of the book has measured its type yet.
         """
         size = self._median(self._versions(content, stage, ()))
         if size is None:
             raise ConflictError(NOTHING_TO_MEASURE)
-        return [{TYPE_SIZE: size} for _ in steps]
+        return BookMeasures(steps=[{TYPE_SIZE: size} for _ in steps])
 
     @override
     def page_size(self, params: MetadataMap) -> tuple[int, int] | None:

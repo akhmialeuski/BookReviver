@@ -173,12 +173,12 @@ class TestTypesetBook:
         empty_id, _, _ = await seed_sets(fx_kit, (0.0,))
 
         measured: Sequence[MetadataMap] = await asked(
-            fx_kit, book_id, lambda book: BOOK.measured(book, Stage.TYPESETTING, [LEFT_TO_THE_BOOK, GIVEN])
+            fx_kit, book_id, lambda book: BOOK.measured(book, Stage.TYPESETTING, [LEFT_TO_THE_BOOK, GIVEN], {}).steps
         )
 
         assert list(measured) == [{TYPE_SIZE: 10.0}, {TYPE_SIZE: 10.0}]
         with pytest.raises(ConflictError):
-            await asked(fx_kit, empty_id, lambda book: BOOK.measured(book, Stage.TYPESETTING, [LEFT_TO_THE_BOOK]))
+            await asked(fx_kit, empty_id, lambda book: BOOK.measured(book, Stage.TYPESETTING, [LEFT_TO_THE_BOOK], {}))
 
     def test_the_paper_keeps_its_size(self) -> None:
         """Bring no page to a size, since a set page keeps the size of its paper."""
