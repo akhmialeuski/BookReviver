@@ -157,6 +157,45 @@ class Rect:
             min(max(math.ceil(self.top + self.height), 0), height),
         )
 
+    def holds(self, other: Rect) -> bool:
+        """Tell whether another rectangle lies wholly inside this one.
+
+        :param other: The rectangle that may lie inside.
+        :type other: Rect
+        :returns: Whether every edge of the other rectangle lies within this one, an edge on an edge counting as inside.
+        :rtype: bool
+        """
+        return (
+            self.left <= other.left
+            and self.top <= other.top
+            and other.left + other.width <= self.left + self.width
+            and other.top + other.height <= self.top + self.height
+        )
+
+    def shared_area(self, other: Rect) -> float:
+        """Measure the area this rectangle has in common with another, both half open.
+
+        :param other: The other rectangle.
+        :type other: Rect
+        :returns: The area in square pixels, zero when they do not meet.
+        :rtype: float
+        """
+        right = min(self.left + self.width, other.left + other.width)
+        bottom = min(self.top + self.height, other.top + other.height)
+
+        return max(0, right - max(self.left, other.left)) * max(0, bottom - max(self.top, other.top))
+
+    def union_share(self, other: Rect) -> float:
+        """Give the area two rectangles have in common over the area of their union.
+
+        :param other: The other rectangle.
+        :type other: Rect
+        :returns: The intersection over the union, from zero for rectangles that do not meet to one for equal ones.
+        :rtype: float
+        """
+        common = self.shared_area(other)
+        return common / (self.width * self.height + other.width * other.height - common)
+
     def scaled(self, factor: float) -> Self:
         """Return the rectangle in the pixels of an image resized by a factor.
 
