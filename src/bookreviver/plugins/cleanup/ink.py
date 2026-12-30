@@ -14,6 +14,7 @@ import numpy as np
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Regions
+from bookreviver.domain.step_settings import OutputMode
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.cleanup.output_raster import RASTER_DATA, PictureGrid
 from bookreviver.plugins.kit.base import ModelProcessor
@@ -81,8 +82,11 @@ class InkProcessor(ModelProcessor, ABC):
         """
         ink = np.all(image == BLACK, axis=2) if image.ndim == COLOR_PLANES else image == BLACK
 
+        # A black and white page carries the zones of Layout for the stages after Cleanup, while its pictures are ink
+        # like the text, so the steps of the ink treat it as a page without zones
         stored = step_input.input_data.get(VersionData.PICTURE_REGIONS)
-        if not isinstance(stored, Mapping):
+        black_and_white = step_input.input_data.get(VersionData.MODE) == OutputMode.BW.value
+        if black_and_white or not isinstance(stored, Mapping):
             return ink, None
 
         regions = Regions.from_data(stored).scaled(step_input.scale)

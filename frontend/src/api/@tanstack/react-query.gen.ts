@@ -933,7 +933,7 @@ export const listStagesApiV1BooksBookIdStagesGetQueryKey = (options: Options<Lis
 /**
  * List Stages
  *
- * List the stages of a book in the order of the pipeline, each summed over the pages of the book.
+ * List the stages of a book in the order the book puts them in, each summed over the pages of the book.
  *
  * A stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand
  * are zero.
@@ -956,7 +956,7 @@ export const listStagesApiV1BooksBookIdStagesGetInfiniteQueryKey = (options: Opt
 /**
  * List Stages
  *
- * List the stages of a book in the order of the pipeline, each summed over the pages of the book.
+ * List the stages of a book in the order the book puts them in, each summed over the pages of the book.
  *
  * A stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand
  * are zero.
@@ -1431,7 +1431,9 @@ export const listPageStagesApiV1BooksBookIdPagesPageIdStagesGetQueryKey = (optio
 /**
  * List Page Stages
  *
- * List the stages a page has been through, with the current version and the state of each, in pipeline order.
+ * List the stages a page has been through, with the current version and the state of each.
+ *
+ * The stages come in the order the book puts its stages in.
  */
 export const listPageStagesApiV1BooksBookIdPagesPageIdStagesGetOptions = (options: Options<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetData>) => queryOptions<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetResponse, ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetError, ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetResponse, ReturnType<typeof listPageStagesApiV1BooksBookIdPagesPageIdStagesGetQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1451,7 +1453,9 @@ export const listPageStagesApiV1BooksBookIdPagesPageIdStagesGetInfiniteQueryKey 
 /**
  * List Page Stages
  *
- * List the stages a page has been through, with the current version and the state of each, in pipeline order.
+ * List the stages a page has been through, with the current version and the state of each.
+ *
+ * The stages come in the order the book puts its stages in.
  */
 export const listPageStagesApiV1BooksBookIdPagesPageIdStagesGetInfiniteOptions = (options: Options<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetData>) => {
     const opts = infiniteQueryOptions<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetResponse, ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetError, InfiniteData<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetResponse>, QueryKey<Options<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetData>>, number | Pick<QueryKey<Options<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetData>>[0], 'body' | 'headers' | 'path' | 'query'>>(

@@ -30,8 +30,9 @@ const MIXED_NEEDS_LAYOUT =
 // The usual rule of the binarization, which reads the paper Background evened
 const BINARIZE_READS_BACKGROUND =
   'Binarization thresholds the paper Background evened, so its shadows do not turn into ink.';
-// The usual rule of the paper step, which keeps the ink of the blocks Layout found
-const PAPER_READS_LAYOUT = 'Paper and illumination keeps the ink of the blocks Layout found.';
+// The usual rule of the paper step, which keeps the pictures Layout found and the print of its blocks
+const PAPER_READS_LAYOUT =
+  'Paper and illumination leaves the pictures Layout found as they are, and without Layout evens them like paper. It also keeps the print of the blocks in cleared margins.';
 // The recipes of every kind of page hold both steps, so each issue names all the kinds
 const EVERY_KIND = Object.values(MESSAGES.processing.recipe.kinds);
 // The image stages in the bar once Cleanup stands between Layout and Background

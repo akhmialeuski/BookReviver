@@ -445,7 +445,7 @@ export const putPaginationSectionApiV1BooksBookIdPaginationSectionsSectionIdPut 
 /**
  * List Stages
  *
- * List the stages of a book in the order of the pipeline, each summed over the pages of the book.
+ * List the stages of a book in the order the book puts them in, each summed over the pages of the book.
  *
  * A stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand
  * are zero.
@@ -691,7 +691,9 @@ export const putValueApiV1BooksBookIdStepsStepIdValuesNamePut = <ThrowOnError ex
 /**
  * List Page Stages
  *
- * List the stages a page has been through, with the current version and the state of each, in pipeline order.
+ * List the stages a page has been through, with the current version and the state of each.
+ *
+ * The stages come in the order the book puts its stages in.
  */
 export const listPageStagesApiV1BooksBookIdPagesPageIdStagesGet = <ThrowOnError extends boolean = false>(options: Options<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetData, ThrowOnError>): RequestResult<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetResponses, ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetErrors, ThrowOnError> => (options.client ?? client).get<ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetResponses, ListPageStagesApiV1BooksBookIdPagesPageIdStagesGetErrors, ThrowOnError>({ url: '/api/v1/books/{book_id}/pages/{page_id}/stages', ...options });
 
