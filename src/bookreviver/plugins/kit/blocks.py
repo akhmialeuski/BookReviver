@@ -6,11 +6,15 @@ same picture of a line.
 """
 
 import io
+import json
 from statistics import median
 from typing import TYPE_CHECKING
 
+from bookreviver.domain.text import PageText
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
     from PIL import Image
 
@@ -45,3 +49,29 @@ def cropped_block(page: Image.Image, boxes: Sequence[Rect]) -> bytes:
     buffer = io.BytesIO()
     page.crop((left, top, right, bottom)).save(buffer, format=BLOCK_FORMAT)
     return buffer.getvalue()
+
+
+def read_text(path: Path) -> PageText:
+    """Read the text of a page from the file a step wrote it into.
+
+    :param path: The file of the text.
+    :type path: Path
+    :returns: The text of the page.
+    :rtype: PageText
+    """
+    return PageText.from_data(json.loads(path.read_text(encoding='utf-8')))
+
+
+def write_text(text: PageText, workdir: Path) -> Path:
+    """Write the text of a page into the file of a working directory that the next stage reads.
+
+    :param text: The text of the page.
+    :type text: PageText
+    :param workdir: The working directory of the step.
+    :type workdir: Path
+    :returns: The file written.
+    :rtype: Path
+    """
+    target = workdir / TEXT_FILE
+    target.write_text(json.dumps(text.to_data(), ensure_ascii=False), encoding='utf-8')
+    return target

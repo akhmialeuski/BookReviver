@@ -4,7 +4,8 @@ A language model learnt mostly modern Russian, and given a line of the old spell
 modern one: ``дѣло`` into ``дело``, ``міръ`` into ``мир``, ``добраго`` into ``доброго``, ``ея`` into ``её``. Such a
 change is no correction of the reading, since the page prints the old form. The guard writes the word read and the
 word suggested in the modern spelling, as the kit does for Typesetting. When both become the same word and the
-suggestion stands nearer to it than the word read, the model only modernised the word, and the word read stays.
+suggestion stands nearer to it than the word read, the model only modernised the word, and the word read stays. Both
+are compared with ye in the place of yo, since the library writes ``ея`` as ``её`` and modern print mostly as ``ее``.
 
 A suggestion that adds a mark of the old spelling is kept, since the reading often misses one, such as a ``ѣ`` read as
 ``е``, and a person checks every suggestion before it becomes the text. The letter ``і`` is a mark too, so a Belarusian
@@ -31,6 +32,9 @@ PLURAL_ENDINGS: tuple[str, ...] = (
     '\N{CYRILLIC SMALL LETTER YERU}\N{CYRILLIC SMALL LETTER YA}',
 )
 PLURAL_LETTER: str = '\N{CYRILLIC SMALL LETTER IE}'
+# The letter yo, which the library writes where modern print mostly leaves the dots off, and the letter without them
+DOTTED_LETTER: str = '\N{CYRILLIC SMALL LETTER IO}'
+DOTLESS_LETTER: str = '\N{CYRILLIC SMALL LETTER IE}'
 
 
 @frozen(kw_only=True)
@@ -85,7 +89,7 @@ class SpellingGuard:
         if modern != other and not plural:
             return False
 
-        return _likeness(new, other) > _likeness(old, other)
+        return _likeness(_dotless(new), other) > _likeness(_dotless(old), other)
 
     def guarded(self, read: str, suggested: str) -> GuardedLine:
         """Put back each word of a line that a suggestion only modernised.
@@ -124,14 +128,25 @@ class SpellingGuard:
         return GuardedLine(text=WORD_SEPARATOR.join(kept), modernised=modernised)
 
     def _modern(self, letters: str) -> str:
-        """Write the letters of a word in the modern spelling, in lower case.
+        """Write the letters of a word in the modern spelling, in lower case and with the dots of yo left off.
 
         :param letters: The letters of the word, in lower case.
         :type letters: str
         :returns: The word in the modern spelling.
         :rtype: str
         """
-        return self.speller.word(letters).lower()
+        return _dotless(self.speller.word(letters).lower())
+
+
+def _dotless(word: str) -> str:
+    """Write a word with ye in the place of yo, as modern print mostly does.
+
+    :param word: The letters of the word, in lower case.
+    :type word: str
+    :returns: The word without the dots of yo.
+    :rtype: str
+    """
+    return word.replace(DOTTED_LETTER, DOTLESS_LETTER)
 
 
 def _put_back(read: str, suggested: str) -> str:
