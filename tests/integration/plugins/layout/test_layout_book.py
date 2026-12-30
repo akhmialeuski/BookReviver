@@ -150,9 +150,11 @@ class TestLayoutBook:
         assert given == {}
         off = {**LEFT_TO_THE_BOOK, LayoutParam.BOOK_PAGE_NUMBERS: False}
         assert await asked(fx_kit, book_id, lambda book: BOOK.from_book(book, Stage.LAYOUT, off, {})) == {}
-        assert await asked(fx_kit, book_id, lambda book: BOOK.measured(book, Stage.LAYOUT, [off])[0]) == {}
+        assert await asked(fx_kit, book_id, lambda book: BOOK.measured(book, Stage.LAYOUT, [off], {}).steps[0]) == {}
         with pytest.raises(ConflictError):
-            await asked(fx_kit, book_id, lambda book: BOOK.measured(book, Stage.LAYOUT, [LEFT_TO_THE_BOOK])[0])
+            await asked(
+                fx_kit, book_id, lambda book: BOOK.measured(book, Stage.LAYOUT, [LEFT_TO_THE_BOOK], {}).steps[0]
+            )
 
     async def test_the_places_the_book_gave_the_pages_are_kept(self, fx_kit: ProcessingKit) -> None:
         """Give the places the book gave the current versions, so a run over a few pages keeps the places of the book.
@@ -194,10 +196,10 @@ class TestLayoutBook:
         off = {**LEFT_TO_THE_BOOK, LayoutParam.BOOK_PAGE_NUMBERS: False}
 
         measured = await fx_kit.databases.open(book_id).read(
-            lambda repos: BOOK.measured(BookContent(repos), Stage.LAYOUT, [LEFT_TO_THE_BOOK, off])
+            lambda repos: BOOK.measured(BookContent(repos), Stage.LAYOUT, [LEFT_TO_THE_BOOK, off], {})
         )
 
-        assert list(measured) == [{LayoutParam.PAGE_NUMBER_PLACES: FOUND}, {}]
+        assert list(measured.steps) == [{LayoutParam.PAGE_NUMBER_PLACES: FOUND}, {}]
 
     async def test_a_run_over_every_page_finds_the_places_again(self, fx_kit: ProcessingKit) -> None:
         """Find the places from what the pages read when the run goes over every page, and keep them on a run of one.
