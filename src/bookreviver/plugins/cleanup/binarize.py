@@ -100,7 +100,7 @@ class Binarize(ModelProcessor, ModelUser):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='31',
+        version='32',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -191,9 +191,11 @@ class Binarize(ModelProcessor, ModelUser):
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
-        elif params.mode in {OutputMode.GRAY, OutputMode.COLOR} and VersionData.PICTURE_REGIONS in facts:
-            # A page in tones keeps its size and its pictures, so a stage after Cleanup reads the zones of Layout
-            data[VersionData.PICTURE_REGIONS] = facts[VersionData.PICTURE_REGIONS]
+        elif params.mode is not OutputMode.MIXED and isinstance(stored := facts.get(VersionData.PICTURE_REGIONS), dict):
+            # The page keeps the pictures of Layout, so a stage after Cleanup reads their zones on the page made here
+            placed = Regions.from_data(stored).scaled(step_input.scale)
+            carried = Regions(zones=tuple(tones.raster.forward(zone) for zone in placed.zones))
+            data[VersionData.PICTURE_REGIONS] = carried.scaled(1 / step_input.scale).to_data()
         if tones.evidence.picture_grid is not None:
             data[VersionData.PICTURE_GRID] = asdict(tones.evidence.picture_grid)
 

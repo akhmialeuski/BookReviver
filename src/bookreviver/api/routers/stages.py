@@ -69,7 +69,7 @@ async def list_stages(
     params: Annotated[Params, Depends()],
     stages: FromDishka[StageSummaries],
 ) -> Page[StageSummarySchema]:
-    """List the stages of a book in the order of the pipeline, each summed over the pages of the book.
+    """List the stages of a book in the order the book puts them in, each summed over the pages of the book.
 
     A stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand
     are zero.
