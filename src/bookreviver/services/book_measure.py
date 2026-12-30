@@ -9,9 +9,10 @@ nothing written. What is measured and how is the plugin's own: ``BookMeasure`` f
 for the steps of the stage together, since a plugin may give the recipes of a stage one value they share, and writes
 the answers.
 
-Each plugin measures the versions the pages have now. A step that reads what an earlier step of the recipe made, such
-as Margins reading the factor of the type Text size chose, therefore measures the pages as they were placed, so after
-the targets of the earlier step change the pages are run again before the book is measured.
+The plugins are asked in the order the recipes run their steps, and each is given what the measures of the ones before
+it change on each page, as a run would hand it on. Margins is given the factor Text size brings each page to by the
+type the measure writes, so one measure writes a type and a sheet that belong together, even when the targets of the
+type changed since the pages were run.
 
 Changing the parameters of a recipe leaves the pages it processed stale by the rules every change of a recipe follows,
 and runs nothing.
@@ -24,6 +25,7 @@ from attrs import evolve, frozen
 from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.recipes import OrderMode, RecipeDraft
+from bookreviver.services.book_steps import BookSteps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
     from bookreviver.core.book import Book
     from bookreviver.core.plugins import BookStep
     from bookreviver.domain.books import BookRecord
+    from bookreviver.domain.ids import PageId, RecipeId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.recipes import Recipe, Step
     from bookreviver.domain.stages import Stage
@@ -122,26 +125,35 @@ class BookMeasure:
 
     @staticmethod
     def _measured(content: BookContent, holders: Sequence[_Holder]) -> list[MetadataMap]:
-        """Ask each plugin what a measure writes into its steps, the steps of one stage together.
+        """Ask each plugin what a measure writes into its steps, the steps of one stage together, in settling order.
 
         :param content: The book as the transaction of the caller sees it.
         :type content: BookContent
-        :param holders: The steps a measure writes into.
+        :param holders: The steps a measure writes into, of one stage, in the order of the steps of each recipe.
         :type holders: Sequence[_Holder]
         :returns: The fields to write over the parameters of each step, in the order of the holders.
         :rtype: list[MetadataMap]
-        :raises ConflictError: If a step has no result on any page yet.
+        :raises ConflictError: If a step has no result on any page yet, or two recipes put two of the steps in opposite
+                               orders.
         """
-        fields: dict[int, MetadataMap] = {}
-        groups: dict[tuple[str, str], list[int]] = {}
+        groups: dict[str, list[int]] = {}
+        sequences: dict[RecipeId, list[str]] = {}
         for index, holder in enumerate(holders):
-            groups.setdefault((holder.recipe.stage, holder.step.processor_key), []).append(index)
-        for indexes in groups.values():
+            groups.setdefault(holder.step.processor_key, []).append(index)
+            sequences.setdefault(holder.recipe.id, []).append(holder.step.processor_key)
+
+        fields: dict[int, MetadataMap] = {}
+        given: dict[PageId, MetadataMap] = {}
+        for key in BookSteps.settling_order(sequences.values()):
+            indexes = groups[key]
             first = holders[indexes[0]]
-            answers = first.book_step.measured(
-                content, first.recipe.stage, [holders[index].step.params for index in indexes]
+            answer = first.book_step.measured(
+                content, first.recipe.stage, [holders[index].step.params for index in indexes], dict(given)
             )
-            fields.update(zip(indexes, answers, strict=True))
+            fields.update(zip(indexes, answer.steps, strict=True))
+            for page_id, data in answer.pages.items():
+                given[page_id] = {**given.get(page_id, {}), **data}
+
         return [fields[index] for index in range(len(holders))]
 
     async def _holders(self, book: Book, stage: Stage) -> list[_Holder]:
