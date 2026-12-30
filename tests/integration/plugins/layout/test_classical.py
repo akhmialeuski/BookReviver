@@ -125,40 +125,6 @@ def framed_page() -> Image.Image:
     return page
 
 
-def holds(outer: Rect, inner: Rect) -> bool:
-    """Tell whether one block lies wholly inside another.
-
-    :param outer: The block around.
-    :type outer: Rect
-    :param inner: The block inside.
-    :type inner: Rect
-    :returns: Whether every edge of the inner block lies within the outer one.
-    :rtype: bool
-    """
-    return (
-        outer.left <= inner.left
-        and outer.top <= inner.top
-        and inner.left + inner.width <= outer.left + outer.width
-        and inner.top + inner.height <= outer.top + outer.height
-    )
-
-
-def shared(rect: Rect, other: Rect) -> float:
-    """Give the share of their union two blocks have in common.
-
-    :param rect: One block.
-    :type rect: Rect
-    :param other: The other block.
-    :type other: Rect
-    :returns: The area of their intersection over the area of their union.
-    :rtype: float
-    """
-    width = min(rect.left + rect.width, other.left + other.width) - max(rect.left, other.left)
-    height = min(rect.top + rect.height, other.top + other.height) - max(rect.top, other.top)
-    common = max(width, 0) * max(height, 0)
-    return common / (rect.width * rect.height + other.width * other.height - common)
-
-
 def blocks_of(output_data: dict[str, object]) -> list[Block]:
     """Read the blocks a run recorded, in reading order.
 
@@ -284,7 +250,7 @@ class TestClassicalLayout:
 
         text = [block.rect for block in found if block.kind in LINES_OF_TEXT]
         pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
-        assert [picture for picture in pictures if any(holds(paragraph, picture) for paragraph in text)] == []
+        assert [picture for picture in pictures if any(paragraph.holds(picture) for paragraph in text)] == []
 
     def test_a_frame_printed_around_the_page_is_no_picture(self, tmp_path: Path, scale: float) -> None:
         """Leave out the picture the analysis makes of a frame around a page of several blocks, and keep its text.
@@ -300,10 +266,20 @@ class TestClassicalLayout:
         text = [block.rect for block in found if block.kind is BlockKind.TEXT]
         pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
 
-        expect([picture for picture in pictures if any(holds(picture, paragraph) for paragraph in text)] == [])
+        expect([picture for picture in pictures if any(picture.holds(paragraph) for paragraph in text)] == [])
         expect(len(text) > 1)
         expect(BlockKind.FOOTNOTE in kinds)
         assert_expectations()
+
+    def test_a_blank_page_has_no_blocks(self, tmp_path: Path, scale: float) -> None:
+        """Find no block on a blank leaf, for which the analysis gives no layout at all.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        assert on_scale(Image.new('L', PAGE_SIZE, PAPER), scale, tmp_path) == []
 
     def test_a_printed_rule_is_recorded_once(self, tmp_path: Path, scale: float) -> None:
         """Keep one block of a tilted rule the analysis reports several times, as Docling Heron keeps one detection.
@@ -318,4 +294,4 @@ class TestClassicalLayout:
 
         found = on_scale(page, scale, tmp_path)
 
-        assert [(a.rect, b.rect) for a, b in combinations(found, 2) if shared(a.rect, b.rect) > OVERLAP] == []
+        assert [(a.rect, b.rect) for a, b in combinations(found, 2) if a.rect.union_share(b.rect) > OVERLAP] == []
