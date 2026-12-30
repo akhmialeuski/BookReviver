@@ -138,26 +138,29 @@ class ProcessingJobs:
         self._starter.queue_collection(book)
         if done and job.stage is Stage.PAGE_SPLIT:
             self._pages.detect_new_pages(book)
+        # A run that found every page fresh still draws the leaves an earlier run left waiting
         run = job.asked(StageRun)
-        if done and job.stage is Leaves.SHEET_STAGE and not run.follows_sheet:
+        if job.stage is Leaves.SHEET_STAGE and not run.follows_sheet:
             await self._redraw_leaves(book, run)
         return JobEnd(state=JobState.SUCCEEDED)
 
     async def _redraw_leaves(self, book: Book, run: StageRun) -> None:
         """Draw the leaves of the book again on the sheet the run placed its pages on, and run the stage over them.
 
-        A leaf passes every step, so the result of the stage keeps the leaf it read until the stage passes the new one.
-        Both jobs follow from the running one, and a job put next up goes right after the running job, ahead of the
-        one put next up before it, so the run of the leaves is put first and the drawing of the leaves goes ahead of
-        it. The run of the leaves goes as far as the run did and follows the sheet, so it draws no leaf again: a leaf
-        whose drawing fails waits for the next run of the stage instead of queueing runs without end.
+        Only a step the run went through counts, so a run that stops before the step of the sheet draws no leaf and
+        leaves the stage of the leaves as it was. A leaf passes every step, so the result of the stage keeps the leaf it
+        read until the stage passes the new one. Both jobs follow from the running one, and a job put next up goes right
+        after the running job, ahead of the one put next up before it, so the run of the leaves is put first and the
+        drawing of the leaves goes ahead of it. The run of the leaves goes as far as the run did and follows the sheet,
+        so it draws no leaf again: a leaf whose drawing fails waits for the next run of the stage instead of queueing
+        runs without end.
 
         :param book: The open book.
         :type book: Book
         :param run: What the run that ended went over.
         :type run: StageRun
         """
-        redraw = await self._pages.follow_sheet(book)
+        redraw = await self._pages.follow_sheet(book, run.through_step_id)
         if not redraw.pages:
             return
 

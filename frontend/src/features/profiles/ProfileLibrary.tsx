@@ -227,7 +227,12 @@ export function ProfileLibrary({ book }: { book: LibraryBook }): React.JSX.Eleme
           variant="outline"
           size="sm"
           title={labels.fromBookHint}
-          disabled={book.processing.recipe === undefined}
+          // A draft the recipe could not be saved with cannot be kept as a profile either, as in the menu of profiles
+          disabled={
+            book.processing.recipe === undefined ||
+            !book.processing.savable ||
+            book.processing.steps.length === 0
+          }
           data-testid="profile-from-book"
           onClick={() => setSaveOpen(true)}
         >
