@@ -96,7 +96,9 @@ test('the library applies, copies, exports and imports the profiles of a book', 
     const download = page.waitForEvent('download');
     await cardsOf(page, PROFILE_NAME).getByTestId('profile-export').click();
     const file = await download;
+
     expect(file.suggestedFilename()).toBe(FILE_NAME);
+
     exported = (await file.path()) ?? '';
     const content = JSON.parse(await readFile(exported, 'utf8')) as {
       version: number;
@@ -104,6 +106,7 @@ test('the library applies, copies, exports and imports the profiles of a book', 
       name: string;
       steps: Record<string, unknown>[];
     };
+
     expect([content.version, content.stage, content.name]).toEqual([3, 'geometry', PROFILE_NAME]);
     expect(content.steps).toHaveLength(BUILT_IN_STEPS);
     expect(content.steps.every((step) => !('step_id' in step))).toBe(true);

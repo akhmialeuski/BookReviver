@@ -64,11 +64,11 @@ def steps_of_file(text_size_key: str, steps: Sequence[Step], version: ProfileFil
         text = steps[keys.index(text_size_key)]
         params = {**text.params, **moved}
 
-        # A step that was off measured the page another way, and is turned on to take over what Margins did
+        # A step that was off measured the page another way, and takes over what Margins did, running where Margins ran
         if not text.enabled:
             params = {**_without(params, DORMANT_FIELDS), TypeParam.METHOD: TypeMethod.LINES}
 
-        measure = evolve(text, params=params, enabled=True)
+        measure = evolve(text, params=params, enabled=text.enabled or margins.enabled)
     else:
         measure = Step(
             processor_key=text_size_key,
