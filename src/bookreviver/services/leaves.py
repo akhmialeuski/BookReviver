@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from bookreviver.domain.books import BookRecord
-    from bookreviver.domain.ids import PageId
+    from bookreviver.domain.ids import PageId, StepId
     from bookreviver.domain.images import Rendition
     from bookreviver.domain.pages import NewPage, Page
     from bookreviver.domain.recipes import Step
@@ -97,24 +97,27 @@ class Leaves:
         :raises ConflictError: If no page of the book has a recorded size yet.
         """
         median = self._median_size()
-        if (sheet := self.sheet()) is None:
+        if (sheet := self.sheet(through_step_id=None)) is None:
             return median
         return evolve(median, width_px=sheet[0], height_px=sheet[1])
 
-    def sheet(self) -> tuple[int, int] | None:
+    def sheet(self, through_step_id: StepId | None) -> tuple[int, int] | None:
         """Find the sheet a step of the recipe of blank pages of ``SHEET_STAGE`` brings every page of the book to.
 
         A leaf passes every step unchanged, so it is drawn of that sheet instead. The sheet is the one the parameters of
         the step set, and while they leave it to the book, the one most pages of the book were placed on by a step of
         the same processor, as the current version of each page records it.
 
-        :returns: The width and the height in pixels, or None while the recipe has no such step or no page was placed
-                  on a sheet the book chose.
+        :param through_step_id: The last step a run went through, whose later steps place no page, or None for every
+                                step that is on.
+        :type through_step_id: StepId | None
+        :returns: The width and the height in pixels, or None while the steps looked at hold no such step or no page
+                  was placed on a sheet the book chose.
         :rtype: tuple[int, int] | None
         """
         recipes = self.work.repos.recipes.list_for_stage(self.SHEET_STAGE)
         recipe = next((recipe for recipe in recipes if recipe.kind is RecipeKind.BLANK), None)
-        for step in () if recipe is None else recipe.enabled_steps:
+        for _, step in () if recipe is None else recipe.indexed_steps_through(through_step_id):
             if (sheet := self._sheet_of(step)) is not None:
                 return sheet
         return None
@@ -135,7 +138,7 @@ class Leaves:
         pages = BookContent(self.work.repos).pages
         return pages.common_sheet(pages.made_by(self.SHEET_STAGE, step.processor_key), book_step.page_size)
 
-    def follow_sheet(self, book_record: BookRecord) -> LeafRedraw:
+    def follow_sheet(self, book_record: BookRecord, through_step_id: StepId | None) -> LeafRedraw:
         """Give every leaf of the book whose size is not the sheet of the book the leaf of the sheet.
 
         A leaf passes every step, so a run that places the pages on another sheet leaves it at the size it was drawn
@@ -143,15 +146,18 @@ class Leaves:
         replaces, so only its size changes. A leaf still waiting for its job counts in place of the current one when its
         page still chooses it, and is deleted when it is of another size: the caller is the run that holds the queue of
         the book, so no job is writing it. A waiting leaf of the sheet is one to draw too, since the job that would
-        have drawn it was cancelled, failed or lost. Nothing changes while the book has no sheet.
+        have drawn it was cancelled, failed or lost. Nothing changes while the book has no sheet, or while the run went
+        through no step of the sheet.
 
         :param book_record: The record of the book owning the leaves.
         :type book_record: BookRecord
+        :param through_step_id: The last step the run went through, or None for every step of the stage.
+        :type through_step_id: StepId | None
         :returns: The pages whose leaf changed or waits to be drawn, the waiting leaves deleted and whether a leaf waits
                   for the job.
         :rtype: LeafRedraw
         """
-        if (sheet := self.sheet()) is None:
+        if (sheet := self.sheet(through_step_id)) is None:
             return LeafRedraw()
 
         repos, blank_leaf = self.work.repos, self.work.keeping.base_versions.blank_leaf
