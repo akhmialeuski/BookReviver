@@ -12,8 +12,9 @@ ready becomes the current version of its stage in the record of the page, so the
 read like any other. The job holds no transaction while it writes files, only a short ``Book.change`` for each
 version, which reads the page again before it stores anything.
 
-``PageJobs`` queues the jobs of the pages of one book. A book has one ``prepare-pages`` job and one ``detect-content``
-job at a time, so two jobs never write the files of one version, or the content of one page, together.
+``PageJobs`` queues the jobs of the pages of one book. The queue of a book runs one job at a time, so two jobs never
+write the files of one version, or the content of one page, together. A job of a kind that is active already is not
+queued again, except the ``prepare-pages`` job a run puts right behind itself (``prepare_next``).
 """
 
 import logging
