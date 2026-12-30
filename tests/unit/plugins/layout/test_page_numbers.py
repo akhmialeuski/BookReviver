@@ -1,4 +1,4 @@
-"""Tests for the parts of the page numbers of a page that need no Tesseract: places and the cut of a number."""
+"""Tests for the parts of the page numbers of a page that need no Tesseract: places, reads and the cut of a number."""
 
 import pytest
 
@@ -6,11 +6,14 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.sides import PageSide
 from bookreviver.plugins.kit.heron import Block
-from bookreviver.plugins.layout.page_numbers import NumberPlace, trimmed
+from bookreviver.plugins.layout.page_numbers import MIN_CONFIDENCE, NumberPlace, NumberRead, trimmed
 
 # A page of 600 by 900 pixels and an ornament band across its foot
 WIDTH, HEIGHT = 600, 900
 BAND: Block = Block(BlockKind.ORNAMENT, Rect(left=50, top=780, width=500, height=50), 0.9)
+# The glyphs of a number of a preface 12 pixels high, and of «xxx», whose x is wider than it is high
+GLYPH_HEIGHT: int = 12
+SURE: float = 87.0
 
 
 def test_a_place_is_the_same_rectangle_on_a_page_of_its_size() -> None:
@@ -96,3 +99,41 @@ def test_a_number_is_cut_out_of_a_block_that_keeps_everything_round_it(number: R
 def test_a_block_that_is_only_the_number_is_dropped() -> None:
     """Leave nothing of a block the number covers whole."""
     assert trimmed(BAND, Rect(left=40, top=770, width=520, height=70)) == []
+
+
+@pytest.mark.parametrize(
+    ('text', 'width', 'confidence', 'kept'),
+    [
+        pytest.param('X1V', 27, SURE, True, id='i-read-as-one'),
+        pytest.param('xxx', 40, SURE, True, id='three-wide-glyphs'),
+        pytest.param('62', 20, SURE, True, id='arabic'),
+        pytest.param('1a', 20, SURE, False, id='a-letter-outside-roman-numbers'),
+        pytest.param('X1V', 27, MIN_CONFIDENCE - 1, False, id='unsure'),
+        pytest.param('xi', 60, SURE, False, id='glyphs-too-wide'),
+    ],
+)
+def test_a_read_is_kept_only_when_it_is_a_number_that_fits_its_glyphs(
+    text: str, width: int, confidence: float, *, kept: bool
+) -> None:
+    """Keep a sure read of digits or of Roman letters, the digit 1 among them, whose glyphs are not too wide for it.
+
+    :param text: What Tesseract read.
+    :type text: str
+    :param width: Width of the frame of the glyphs.
+    :type width: int
+    :param confidence: The confidence of Tesseract.
+    :type confidence: float
+    :param kept: Whether the read is a number.
+    :type kept: bool
+    """
+    frame = Rect(left=300, top=790, width=width, height=GLYPH_HEIGHT)
+
+    assert (NumberRead.accepted(text, confidence, frame) is not None) is kept
+
+
+def test_the_form_of_a_place_names_it_and_its_sides_in_words() -> None:
+    """Verify the settings of a place read as a place with a left or a right page, not as names from the code."""
+    schema = NumberPlace.model_json_schema()
+
+    assert schema['title'] == 'Place'
+    assert [choice['title'] for choice in schema['properties']['side']['oneOf']] == ['Left page', 'Right page']

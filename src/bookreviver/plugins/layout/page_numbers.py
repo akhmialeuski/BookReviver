@@ -12,19 +12,20 @@ is not told apart.
 
 import re
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar, Final, Self, cast
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Self, cast
 
 import cv2
 import numpy as np
 from attrs import frozen
-from pydantic import Field
+from PIL import ImageOps
+from pydantic import ConfigDict, Field
 from tesserocr import PSM
 
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.step_settings import OcrLanguage
-from bookreviver.plugins.kit.base import Params
+from bookreviver.plugins.kit.base import Params, labelled
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.kit.tess import tesseract
@@ -43,14 +44,19 @@ DEFAULT_BOOK_PAGE_NUMBERS: Final[bool] = True
 # Digits and Roman numerals are read alike in every language, and English knows the letters of the Roman ones
 NUMBER_LANGUAGE: OcrLanguage = OcrLanguage.ENG
 NUMBER_SYMBOLS: str = '0123456789IVXLCivxlc'
-NUMBER_TEXT: re.Pattern[str] = re.compile(r'\d{1,4}|[ivxlc]{1,8}', re.IGNORECASE)
+# Tesseract takes the i and the l of a Roman number for the digit 1, so a Roman number may hold one
+NUMBER_TEXT: re.Pattern[str] = re.compile(r'\d{1,4}|[1ivxlc]{1,8}', re.IGNORECASE)
+# Tesseract takes the i and the l of a Roman number for each other and for the digit 1, so the three are one glyph
+# when a read is compared with the number a page prints
+ALIKE: Final[dict[int, str]] = str.maketrans({'1': 'i', 'l': 'i'})
 WHITELIST_VARIABLE: str = 'tessedit_char_whitelist'
 # A number is read as one line of text
 ONE_LINE = cast('PSM', PSM.SINGLE_LINE)
 # The least mean confidence of Tesseract, from 0 to 100, at which a read is a number and not a word squeezed into digits
 MIN_CONFIDENCE: float = 60.0
-# A glyph of a number is at most this many times as wide as it is high, and a gap of this share of the height is left
-MAX_GLYPH_RATIO: float = 1.0
+# A glyph of a number, the x of a Roman one included, is at most this many times as wide as it is high, and a margin of
+# blank paper of this share of the height is left round the glyphs when they are read
+MAX_GLYPH_RATIO: float = 1.1
 READ_MARGIN: float = 0.25
 # Where a page number may stand: within this share of the height of the page from its top or its bottom, no higher
 # than this share of the height of the page and no wider than this share of its width
@@ -85,6 +91,26 @@ class NumberRead:
     text: str
     rect: Rect
 
+    @classmethod
+    def accepted(cls, text: str, confidence: float, rect: Rect) -> Self | None:
+        """Keep what Tesseract read in the frame of some glyphs only when it is a number that fits them.
+
+        :param text: What Tesseract read.
+        :type text: str
+        :param confidence: The mean confidence of Tesseract in it, from 0 to 100.
+        :type confidence: float
+        :param rect: The frame of the glyphs, whose shape tells whether the number read fits them.
+        :type rect: Rect
+        :returns: The read, or None when Tesseract is not sure of it, it is not a number or the glyphs are too wide
+                  for it.
+        :rtype: Self | None
+        """
+        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text):
+            return None
+        if rect.width > rect.height * (MAX_GLYPH_RATIO * len(text) + READ_MARGIN):
+            return None
+        return cls(text, rect)
+
 
 class NumberPlace(Params):
     """Where the pages of one side of a book print their number, as shares of the width and the height of a page.
@@ -96,7 +122,9 @@ class NumberPlace(Params):
     :ivar height: Height, as a share of the height.
     """
 
-    side: PageSide = Field(title='Side')
+    model_config = ConfigDict(title='Place')
+
+    side: Annotated[PageSide, labelled(PageSide)] = Field(title='Side')
     left: float = Field(ge=0, le=1, title='Left')
     top: float = Field(ge=0, le=1, title='Top')
     width: float = Field(gt=0, le=1, title='Width')
@@ -137,6 +165,19 @@ class NumberPlace(Params):
         return Rect(
             left=self.left * width, top=self.top * height, width=self.width * width, height=self.height * height
         )
+
+
+def same_number(read: str, label: str) -> bool:
+    """Tell whether a number read is the number a page prints, whatever its case and with i, l and 1 taken as one.
+
+    :param read: The number as Tesseract read it.
+    :type read: str
+    :param label: The number the page prints.
+    :type label: str
+    :returns: Whether the two are the same number.
+    :rtype: bool
+    """
+    return read.casefold().translate(ALIKE) == label.casefold().translate(ALIKE)
 
 
 def _covers(pinned: Rect, place: Rect) -> bool:
@@ -360,22 +401,11 @@ class PageNumbers:
         :returns: The number, or None.
         :rtype: NumberRead | None
         """
-        margin = number.height * READ_MARGIN
-        bounds = Rect(
-            left=number.left - margin,
-            top=number.top - margin,
-            width=number.width + 2 * margin,
-            height=number.height + 2 * margin,
-        ).pixel_bounds(*self._page.size)
-
-        self._engine.SetImage(self._page.crop(bounds))
-        text, confidence = self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf()
-
-        if confidence < MIN_CONFIDENCE or not NUMBER_TEXT.fullmatch(text):
-            return None
-        if number.width > number.height * (MAX_GLYPH_RATIO * len(text) + READ_MARGIN):
-            return None
-        return NumberRead(text, number)
+        # Only the glyphs are cropped and the margin is of blank paper, so a dash or a frame close to them is not read
+        glyphs = self._page.crop(number.pixel_bounds(*self._page.size))
+        paper = int(np.asarray(glyphs, dtype=np.uint8).max())
+        self._engine.SetImage(ImageOps.expand(glyphs, border=round(number.height * READ_MARGIN), fill=paper))
+        return NumberRead.accepted(self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf(), number)
 
     def _candidate(self, block: Block) -> bool:
         """Tell whether a block is small enough and close enough to the head or the foot of the page to be its number.
@@ -398,6 +428,9 @@ class PageNumbers:
     def _in_place(self, blocks: list[Block], place: Rect) -> list[Block]:
         """Name the number in one place, renaming the block that holds it alone or cutting it out of a larger one.
 
+        The glyphs of the number are cut out of every other block they meet, since a detector may find a number apart
+        and also inside the ornament it stands against.
+
         :param blocks: The blocks of the page.
         :type blocks: list[Block]
         :param place: The place, in the pixels of the run.
@@ -407,19 +440,17 @@ class PageNumbers:
         """
         inside = [block for block in blocks if block.rect.intersects(place)]
         alone = next((b for b in inside if self._candidate(b) and self.read(b.rect) is not None), None)
-        if alone is not None:
-            return [Block(BlockKind.PAGE_NUMBER, b.rect, BOOK_SCORE) if b is alone else b for b in blocks]
-
-        found = self.read(place)
+        found = self.read(place if alone is None else alone.rect)
         if found is None:
             return blocks
 
         number = found.rect
-        kept = [b for b in blocks if not b.rect.intersects(number)]
+        others = [b for b in blocks if b is not alone]
+        kept = [b for b in others if not b.rect.intersects(number)]
         kept.extend(
-            part for b in blocks if b.rect.intersects(number) for part in trimmed(b, number) if self._printed(part.rect)
+            part for b in others if b.rect.intersects(number) for part in trimmed(b, number) if self._printed(part.rect)
         )
-        return [*kept, Block(BlockKind.PAGE_NUMBER, number, BOOK_SCORE)]
+        return [*kept, Block(BlockKind.PAGE_NUMBER, number if alone is None else alone.rect, BOOK_SCORE)]
 
     def _printed(self, rect: Rect) -> bool:
         """Tell whether a part of a block holds ink, so a part of blank paper round a number is not kept as a block.

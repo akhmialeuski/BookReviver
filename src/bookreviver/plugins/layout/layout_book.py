@@ -24,7 +24,7 @@ from bookreviver.domain.sides import PageSide
 from bookreviver.domain.step_measures import MIN_READINGS
 from bookreviver.domain.step_settings import LayoutParam
 from bookreviver.domain.versions import VersionData, VersionState
-from bookreviver.plugins.layout.page_numbers import DEFAULT_BOOK_PAGE_NUMBERS, NumberPlace, PageNumbers
+from bookreviver.plugins.layout.page_numbers import DEFAULT_BOOK_PAGE_NUMBERS, NumberPlace, PageNumbers, same_number
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -78,7 +78,7 @@ def _printed(version: PageVersion, label: str, side: PageSide) -> Iterable[Numbe
         return
 
     for read in version.data.get(VersionData.NUMBER_READS) or ():
-        if str(read[PageNumbers.READ_KEY]).casefold() == label.casefold():
+        if same_number(str(read[PageNumbers.READ_KEY]), label):
             yield NumberPlace.of(side, Rect.from_data(read[PageNumbers.RECT_KEY]), (width, height))
 
 
