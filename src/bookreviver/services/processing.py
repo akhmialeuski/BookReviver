@@ -22,6 +22,8 @@ without its picture. A preview goes only once it is old.
 
 from typing import TYPE_CHECKING
 
+from attrs import evolve
+
 from bookreviver.core.content import BookContent
 from bookreviver.core.pages import BookPage
 from bookreviver.domain.errors import ConflictError, DomainError, InvalidParametersError, NotFoundError
@@ -480,8 +482,8 @@ class ProcessingService:
     ) -> Slice[PageVersion]:
         """List the versions of a page, the earliest first, of one stage, step, scale and mark or of all.
 
-        The versions of a step are the ones that name it, which its last run made or found made, whatever place it has
-        in its recipe now.
+        The versions of a step are the ones that name it and the processor of its present type, which its last run made
+        or found made, whatever place it has in its recipe now.
 
         :param book: The open book.
         :type book: Book
@@ -510,12 +512,19 @@ class ProcessingService:
             """
             repos.pages.get(page_id)
             step_id, stage = version_filter.step_id, version_filter.stage
-            if step_id is not None:
-                if stage is None:
-                    raise InvalidParametersError(STEP_NEEDS_STAGE)
-                if not any(recipe.holds(step_id) for recipe in repos.recipes.list_for_stage(stage)):
-                    raise NotFoundError(step_id)
-            return repos.page_versions.list_matching(page_id, version_filter, request)
+            if step_id is None:
+                return repos.page_versions.list_matching(page_id, version_filter, request)
+
+            if stage is None:
+                raise InvalidParametersError(STEP_NEEDS_STAGE)
+
+            held = (step for recipe in repos.recipes.list_for_stage(stage) for step in recipe.steps)
+            step = next((step for step in held if step.step_id == step_id), None)
+            if step is None:
+                raise NotFoundError(step_id)
+
+            of_type = evolve(version_filter, processor_key=step.processor_key)
+            return repos.page_versions.list_matching(page_id, of_type, request)
 
         return await book.read(work)
 

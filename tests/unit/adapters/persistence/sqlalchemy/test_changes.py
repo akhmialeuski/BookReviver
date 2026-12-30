@@ -7,12 +7,13 @@ from bookreviver.adapters.persistence.sqlalchemy.changes import (
     NO_PART_TABLES,
     PAGE_OF_TABLE,
     PART_OF_TABLE,
+    UNREAD_TABLES,
 )
 from bookreviver.adapters.persistence.sqlalchemy.tables import BookTable
 
 
 class TestPartOfTable:
-    """Tests for PART_OF_TABLE, NO_PART_TABLES, PAGE_OF_TABLE and BOOK_TABLES."""
+    """Tests for PART_OF_TABLE, NO_PART_TABLES, PAGE_OF_TABLE, BOOK_TABLES and UNREAD_TABLES."""
 
     def test_every_table_of_a_book_holds_a_part_or_is_named_as_one_that_holds_none(self) -> None:
         """Verify a new table of a book cannot be left out of the parts a change names without a test failing."""
@@ -21,9 +22,10 @@ class TestPartOfTable:
         expect(not set(PART_OF_TABLE) & NO_PART_TABLES)
         assert_expectations()
 
-    def test_the_tables_the_stages_read_are_tables_of_a_book(self) -> None:
-        """Verify the tables named for the pages and for the whole book that the stages read are tables of a book."""
-        tables = set(BookTable.metadata.tables)
-        expect(tables >= set(PAGE_OF_TABLE))
-        expect(tables >= BOOK_TABLES)
+    def test_every_table_of_a_book_is_read_by_the_stages_or_is_named_as_one_none_reads(self) -> None:
+        """Verify a new table of a book cannot be left out of what the stages read without a test failing."""
+        read = set(PAGE_OF_TABLE) | BOOK_TABLES
+        expect(read | UNREAD_TABLES == set(BookTable.metadata.tables))
+        expect(not read & UNREAD_TABLES)
+        expect(not set(PAGE_OF_TABLE) & BOOK_TABLES)
         assert_expectations()

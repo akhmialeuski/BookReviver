@@ -157,11 +157,13 @@ class SqlAlchemyPageVersionRepository(
     def list_matching(
         self, page_id: PageId, version_filter: VersionFilter, request: SliceRequest
     ) -> Slice[PageVersion]:
-        """Return a window of the versions of one page matching a stage, a step, a scale and a mark, the earliest first.
+        """Return a window of the versions of one page matching a stage, a step, a scale, a mark and a processor.
+
+        The earliest come first.
 
         :param page_id: Page owning the versions.
         :type page_id: PageId
-        :param version_filter: The stage, the step, the scale and the mark listed, each of them or all.
+        :param version_filter: The stage, the step, the scale, the mark and the processor listed, each of them or all.
         :type version_filter: VersionFilter
         :param request: Offset and limit of the window.
         :type request: SliceRequest
@@ -177,6 +179,8 @@ class SqlAlchemyPageVersionRepository(
             filters.append(PageVersionRow.scale == version_filter.scale)
         if version_filter.mark is not None:
             filters.append(PageVersionRow.mark == version_filter.mark)
+        if version_filter.processor_key is not None:
+            filters.append(PageVersionRow.processor_key == version_filter.processor_key)
 
         rows, total = self._rows.get_many_and_count(
             LimitOffset(limit=request.limit, offset=request.offset),

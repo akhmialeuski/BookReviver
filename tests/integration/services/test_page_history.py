@@ -1171,6 +1171,43 @@ class TestClear:
 class TestClearAfterTheRecipeChanged:
     """Tests for PageHistoryService.clear of a step whose recipe changed since the page was run."""
 
+    @pytest.mark.parametrize(
+        ('count', 'off', 'cleared'),
+        [
+            pytest.param(2, 1, 1, id='the-last-step-switched-off-and-cleared'),
+            pytest.param(3, 0, 1, id='the-step-before-the-cleared-one-switched-off'),
+        ],
+    )
+    async def test_a_cleared_page_stays_out_of_date_once_the_step_switched_off_is_on_again(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener, count: int, off: int, cleared: int
+    ) -> None:
+        """Verify a page left short of its run by a clear is not taken as run once the recipe gives that run again.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        :param count: How many steps the recipe has.
+        :type count: int
+        :param off: Index of the step switched off before the clear and on again after it.
+        :type off: int
+        :param cleared: Index of the step cleared.
+        :type cleared: int
+        """
+        actor, book_id, page, step_ids, _ = await ran_steps(fx_kit, count=count)
+        recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        steps = list(recipe.steps)
+        steps[off] = evolve(steps[off], enabled=False)
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=steps))
+        await fx_kit.page_history().clear(
+            fx_open_book(actor, book_id), PageStepKey(page.id, Stage.GEOMETRY, step_ids[cleared])
+        )
+
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=list(recipe.steps)))
+
+        record = await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_kit.databases)
+        assert record.state is StageState.STALE
+
     async def test_a_step_cleared_after_the_step_before_it_was_switched_off_takes_only_its_own_result(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:

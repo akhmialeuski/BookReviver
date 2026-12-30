@@ -88,6 +88,8 @@ CROP_MARGIN: str = 'margin'
 TYPE_FIELD: str = 'processor_key'
 # The widest window of versions or states a test reads
 EVERYTHING: SliceRequest = SliceRequest(limit=10)
+# The processor a step of the recipe runs once its type is replaced
+RETYPED_KEY: str = 'geometry.measuring'
 # The attribute the records of the pages are sorted by, and the key of a processor that blanks pages
 PAGE_ID: str = 'page_id'
 BLANK_PROCESSOR: str = 'pages.blank'
@@ -2603,6 +2605,50 @@ class TestPageVersionProcessing:
         )
 
         assert ([version.id for version in of_step.items], (list(past.items), past.total)) == ([named.id], ([], 1))
+
+    async def test_list_matching_filters_the_versions_of_a_step_by_its_processor(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify a processor narrows the versions of a step to those of its present type.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_id, page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
+        base = make_page_version(page_id=page_id)
+        named = evolve(_version(base), step_id=DESKEW_STEP_ID, created_at=EPOCH + timedelta(minutes=1))
+        retyped = evolve(
+            _version(base),
+            step_id=DESKEW_STEP_ID,
+            processor=evolve(named.processor, key=RETYPED_KEY),
+            created_at=EPOCH + timedelta(minutes=2),
+        )
+
+        def store(repos: BookRepositories, _book_record: BookRecord) -> None:
+            """Store the recipe that keeps the step, and the versions of its two types.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param _book_record: Record of the book, which the work does not need.
+            :type _book_record: BookRecord
+            """
+            repos.recipes.add(make_recipe())
+            repos.page_versions.add_many([base, named, retyped])
+
+        await fx_databases().open(book_id).change(store)
+
+        version_filter = VersionFilter(stage=Stage.GEOMETRY, step_id=DESKEW_STEP_ID, processor_key=RETYPED_KEY)
+        listed = (
+            await fx_databases()
+            .open(book_id)
+            .read(lambda repos: repos.page_versions.list_matching(page_id, version_filter, EVERYTHING))
+        )
+
+        assert ([version.id for version in listed.items], listed.total) == ([retyped.id], 1)
 
     async def test_collectable_is_non_base_and_outside_the_current_chains(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory

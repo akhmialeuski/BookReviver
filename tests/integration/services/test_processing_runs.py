@@ -22,10 +22,11 @@ from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
-from bookreviver.domain.versions import ResultMark, VersionData, VersionFilter, VersionScale, VersionState
+from bookreviver.domain.versions import ResultMark, ResultNote, VersionData, VersionFilter, VersionScale, VersionState
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.persistence import BookDatabase
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
+from bookreviver.services.result_marks import ResultMarksService
 from tests.harness.adapters.counting import CountingBookDatabase
 from tests.harness.adapters.imaging import watched_writes
 from tests.harness.builders.domain import make_job, make_page, open_for
@@ -613,6 +614,37 @@ class TestRunOfTheWholeBook:
         expect(found is not None and found.step_id == added.step_id)
         expect(fx_kit.fake.runs == runs)
         assert_expectations()
+
+    async def test_run_of_the_whole_book_keeps_the_version_the_user_chose(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a version chosen after the recipe changed stays current through a run of every page.
+
+        The version is marked good, so the collection after the run under the changed recipe keeps it to choose.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, _, made = await ran_steps(fx_kit)
+        good = ResultNote(mark=ResultMark.GOOD, comment='')
+        await ResultMarksService().set(fx_open_book(actor, book_id), page.id, made[1].id, good)
+
+        recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        first, second = recipe.steps
+        await fx_kit.edit_recipe(
+            actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[evolve(first, enabled=False), second])
+        )
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        await fx_kit.service().choose_version(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY, made[1].id)
+        await fx_kit.work_queue()
+
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        record = await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_kit.databases)
+        assert record.head_version_id == made[1].id
 
 
 class TestRunThroughStep:
