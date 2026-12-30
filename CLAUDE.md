@@ -21,10 +21,11 @@ uv run pytest -m unit                    # the unit tests alone, which run in me
 uv run pytest tests/contract             # port contracts, run against every adapter of the port
 uv run pytest --testmon                  # a quick check: only the tests that ran Python code changed since the last
                                          # such run, the first records them all. It misses modules that only declare,
-                                         # such as the tables and constants, code a session fixture ran for an earlier
-                                         # test, data files, templates, settings and code run only in the step
-                                         # processes, and -m, -k or a test id turn it off, so every test still runs
-                                         # before a PR, as CI and the crap gate run them
+                                         # such as the tables and constants, a new file nothing imports, such as an
+                                         # Alembic revision or a plugin, code a session or module fixture ran for an
+                                         # earlier test, data files, templates, settings and code run only in the
+                                         # step processes, and -m, -k or a test id turn it off, so every test still
+                                         # runs before a PR, as CI and the crap gate run them
 uv run lint-imports                      # the layer contracts on their own
 uv run bookreviver-openapi               # write docs/openapi.json again after a route or a schema changes
 uv run bookreviver-models                # download the models of every processor into data/models, which the
