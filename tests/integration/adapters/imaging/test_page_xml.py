@@ -12,7 +12,7 @@ import pytest
 import xmlschema
 from defusedxml.ElementTree import fromstring
 
-from bookreviver.adapters.imaging.page_xml import PAGE_NAMESPACE, PageXmlWriter
+from bookreviver.adapters.imaging.page_xml import PAGE_NAMESPACE, SCHEMA_LOCATION, XSI_NAMESPACE, PageXmlWriter
 from bookreviver.domain.geometry import LayoutRegion, Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.page_layout import PageLayout
@@ -73,6 +73,8 @@ class TestPageXmlWriter:
         fx_schema.validate(document.decode())
 
         root = fromstring(document)
+        assert root.get(f'{{{XSI_NAMESPACE}}}schemaLocation') == SCHEMA_LOCATION
+
         page = root.find('pc:Page', NAMESPACES)
         assert page is not None
         assert (page.get('imageFilename'), page.get('imageWidth')) == (IMAGE_NAME, str(WIDTH))

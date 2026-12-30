@@ -11,6 +11,7 @@ from delayed_assert import assert_expectations, expect
 from fastapi import status
 from fastapi_pagination import Page
 
+from bookreviver.api.freshness import CACHE_CONTROL_HEADER, ETAG_HEADER, REVALIDATE
 from bookreviver.api.schemas.books import BookCreate, BookDetailsSchema, BookSchema, BookUpdate
 from bookreviver.api.schemas.types import CONTRIBUTORS_MAX_LENGTH, HEIGHT_CM_MAX, TITLE_MAX_LENGTH
 from bookreviver.domain.books import BookDetails, Contributor, ContributorRole, IdentifierScheme, Orthography
@@ -886,7 +887,7 @@ class TestArchive:
         fx_actor: Actor,
         fx_databases: BookDatabasesFactory,
     ) -> None:
-        """Verify the export is a ZIP file named after the title, and its import is a new book with the same files.
+        """Verify the export is a ZIP file named after the title and tagged, and its import is a new book with its files.
 
         :param fx_client: Client of the running application.
         :type fx_client: httpx.AsyncClient
@@ -906,15 +907,17 @@ class TestArchive:
         await fx_files.store(book_id, page)
 
         exported = await fx_client.get(f'{_book_path(book_id)}{ARCHIVE_SUFFIX}')
+        expect(exported.status_code == status.HTTP_200_OK)
+        expect(exported.headers[CONTENT_TYPE_HEADER] == ZIP_MEDIA_TYPE)
+        expect(quote(ARCHIVED_TITLE, safe='') in exported.headers[DISPOSITION_HEADER])
+        expect(ETAG_HEADER in exported.headers and exported.headers.get(CACHE_CONTROL_HEADER) == REVALIDATE)
+
         imported = await fx_client.post(
             f'{BOOKS_PATH}{ARCHIVE_SUFFIX}', files={ARCHIVE_FIELD: (ARCHIVE_NAME, exported.content, ZIP_MEDIA_TYPE)}
         )
 
         copy = BookSchema.model_validate_json((await fx_client.get(imported.headers[LOCATION_HEADER])).content)
         expect(imported.json() == str(copy.id))
-        expect(exported.status_code == status.HTTP_200_OK)
-        expect(exported.headers[CONTENT_TYPE_HEADER] == ZIP_MEDIA_TYPE)
-        expect(quote(ARCHIVED_TITLE, safe='') in exported.headers[DISPOSITION_HEADER])
         expect(imported.status_code == status.HTTP_201_CREATED)
         expect(imported.headers[LOCATION_HEADER] == f'{TEST_BASE_URL}{_book_path(copy.id)}')
         expect(copy.id != book_id and copy.details.title == ARCHIVED_TITLE)
