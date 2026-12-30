@@ -167,7 +167,7 @@ def fx_kept() -> RecipeOrder:
     :returns: The finder of steps that are out of their place or missing.
     :rtype: RecipeOrder
     """
-    return RecipeOrder(FakeCatalogue([FirstProcessor(), KeptProcessor()]))
+    return RecipeOrder(ProcessorCatalog([FirstProcessor(), KeptProcessor()]))
 
 
 class TestMissing:

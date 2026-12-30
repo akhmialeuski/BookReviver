@@ -101,7 +101,7 @@ class KeptFakesProvider(OrderedFakesProvider):
         :returns: The catalogue of the tests.
         :rtype: ProcessorCatalog
         """
-        return FakeCatalogue([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), KeptProcessor()])
+        return ProcessorCatalog([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), KeptProcessor()])
 
 
 @pytest.fixture
