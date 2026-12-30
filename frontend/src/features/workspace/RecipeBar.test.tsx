@@ -7,6 +7,7 @@ import { processing, recipe, step } from '@/features/processing/fixtures';
 import { setStepParams, toggleStep } from '@/features/processing/recipe';
 import { profilePage } from '@/features/profiles/fixtures';
 import { RecipeBar } from '@/features/workspace/RecipeBar';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * The bar of the profile and the recipe, which the top of the panel and the window of the gear both draw: one row with the
@@ -272,7 +273,10 @@ describe('RecipeBar', () => {
       );
 
       expect(byId('recipe-save')?.disabled).toBe(true);
-      expect(byId('recipe-step-missing')?.textContent).toContain(reason);
+      // No step can be added while the draft has changes, so the bar names only what works on a changed draft
+      expect(byId('recipe-step-missing')?.textContent).toBe(
+        MESSAGES.processing.steps.order.missingInDraft(reason),
+      );
     });
 
     it('does not let a value outside its limits be saved', () => {

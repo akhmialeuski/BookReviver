@@ -180,7 +180,10 @@ class RecipeProfiles:
     ) -> RecipeProfile:
         """Save the profile a file holds, which gets new identifiers for its steps.
 
-        The steps of a file of an earlier format are first read as the current format states them.
+        The steps of a file of an earlier format are first read as the current format states them. A file may come from
+        before its stage asked for a step every recipe keeps, so a profile that goes without such a step is saved in
+        the free order, which is how a stored recipe without one is opened. A step on a place where it cannot work
+        stays refused in the usual order.
 
         :param book: The open book.
         :type book: Book
@@ -193,14 +196,14 @@ class RecipeProfiles:
         :returns: The profile as stored.
         :rtype: RecipeProfile
         :raises InvalidParametersError: If the file needs a processor that is not installed, a step does not fit its
-                                        processor, or in the usual order a step stands off a required place or a step
-                                        every recipe of the stage keeps is missing.
+                                        processor, or in the usual order a step stands off a required place.
         """
         if missing := self._recipes.installed(draft.steps)[1]:
             raise InvalidParametersError(MISSING_IN_FILE.format(keys=KEY_SEPARATOR.join(missing)))
 
-        current = evolve(draft, steps=self._recipes.steps_of_file(draft.steps, version))
-        return await self.save(book, stage, current)
+        steps = self._recipes.steps_of_file(draft.steps, version)
+        order = OrderMode.FREE if self._recipes.missing(stage, steps) else draft.order
+        return await self.save(book, stage, evolve(draft, steps=steps, order=order))
 
     async def save(self, book: Book, stage: Stage, draft: ProfileDraft) -> RecipeProfile:
         """Save the steps of a recipe as a new profile of a book.
