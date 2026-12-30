@@ -210,16 +210,18 @@ describe('methods of a processor', () => {
     expect(hasSettings({ type: 'object' })).toBe(false);
   });
 
-  it('draws the fields of each method by its own widgets, with no heading and the hidden method first', () => {
+  it('draws the fields of each method by its own widgets, with no heading and with what the method says', () => {
     const ui = uiSchemaOf(schema);
 
     expect(ui.oneOf).toHaveLength(3);
     expect(ui.oneOf?.[0]).toEqual({
       max_angle: { 'ui:widget': BOUNDED_NUMBER_WIDGET },
       min_confidence: { 'ui:widget': BOUNDED_NUMBER_WIDGET },
-      method: { 'ui:widget': 'hidden', 'ui:options': { [METHOD_NOTE]: true } },
-      'ui:order': ['method', '*'],
-      'ui:options': { label: false },
+      method: { 'ui:widget': 'hidden' },
+      'ui:options': {
+        label: false,
+        [METHOD_NOTE]: 'The angle that piles the ink of the lines into the fewest rows',
+      },
     });
     expect(ui.oneOf?.[1]?.min_line_share).toEqual({ 'ui:widget': BOUNDED_NUMBER_WIDGET });
   });
