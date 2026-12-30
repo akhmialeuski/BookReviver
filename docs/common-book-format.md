@@ -21,6 +21,13 @@ selecting body type for a text page. If no other body type remains, Geometry use
   Match the conflicting values or clear the extra value. Fully explicit formats can differ intentionally.
 - If a speck or a shadow extends the content frame, check Select content. Geometry fits the supplied frame.
 - **Measure the book** explicitly recomputes settings. Use an ordinary Geometry run to keep a dimension fixed.
+- Text size sets the type of the book: **Book DPI**, the letter and line height, and **Keep original type size**.
+  **Measure by** chooses between reference characters, read by Tesseract, and lines of text, taken from the ink.
+- After changing the type in Text size, run Geometry before **Measure the book**. The measure sizes the sheet from the
+  pages as they were last placed.
+- Text size measures the type in the frame of Select content. If a frame is wrong for the type, such as one that takes
+  in a table set smaller than the text, redraw it on Select content. A box redrawn on Margins only places the content
+  on the page.
 
 ## Detached notes and running heads
 
