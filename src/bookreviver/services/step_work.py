@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 
 from attrs import evolve, frozen
 
+from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import ConflictError, DomainError
 from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.keys import BookKeys
@@ -35,7 +36,7 @@ from bookreviver.services.step_params import StepRead
 from bookreviver.services.steps import StepRun
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from bookreviver.core.plugins import Processor
     from bookreviver.domain.ids import StepId
@@ -208,6 +209,10 @@ class StepWork:
                 span.set_attribute(SpanAttribute.STEP_OUTCOME, StepOutcome.CACHED)
                 return version
 
+            # Only a step that reads the book runs twice on a page, so only it looks for its first run
+            fields = self.processor.spec.book_fields
+            measured = await work.book.read(partial(self._measured, inputs=inputs, fields=fields)) if fields else None
+
             run = StepRun(
                 processor_key=self.step.processor_key,
                 params=inputs.params,
@@ -219,6 +224,7 @@ class StepWork:
                 ratio=self.source.ratio,
                 side=inputs.side,
                 skipped=self.skipped,
+                measured=None if measured is None else measured.data,
             )
             return await self._store(await self._attempt(version, run), span)
 
@@ -246,6 +252,23 @@ class StepWork:
         )
         edit = None if state is None else state.edit
         return inputs, edit, repos.page_versions.find(inputs.identify())
+
+    def _measured(self, repos: BookRepositories, inputs: VersionInputs, fields: Collection[str]) -> PageVersion | None:
+        """Find the version the step made of the same input when the book gave it other fields.
+
+        A step that reads the book runs once with the fields the book has not given yet, and again with them, so the
+        second run may take what the first measured of the page.
+
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        :param inputs: What the version about to be made depends on.
+        :type inputs: VersionInputs
+        :param fields: Names of the fields of the parameters the book gives the step.
+        :type fields: Collection[str]
+        :returns: The version, or None when the page has no such version.
+        :rtype: PageVersion | None
+        """
+        return BookContent(repos).pages.get(self.page_work.page.id).versions.made_but_for(inputs, fields)
 
     def _says(self, version: PageVersion) -> bool:
         """Tell whether a version says of the book what this step would write, so it is taken as it stands.
