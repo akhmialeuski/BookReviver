@@ -191,6 +191,11 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         mode = color_mode_of(samples, facts)
         data = image_data(samples, facts, mode)
         data.update(source_size_data(samples, step_input.scale))
+
+        # The image is the one Layout found the pictures of, so the stages after this one read them with the text
+        if VersionData.PICTURE_REGIONS in facts:
+            data[VersionData.PICTURE_REGIONS] = facts[VersionData.PICTURE_REGIONS]
+
         review = settle_review(data, self._counted(data, text, reading), facts)
         output = StepOutput(image=step_input.image, color_mode=mode, data=data, review=review, text=target)
         return StepResult(outputs=[output])
