@@ -22,7 +22,7 @@ from bookreviver.core.book import Book
 from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.ids import BookDirectoryName
 from bookreviver.domain.sides import Side
-from bookreviver.ports.persistence import BookRepositories
+from bookreviver.ports.persistence import BookRepositories, NoChangeOpenError
 from bookreviver.ports.runtime import BookEvents, BookJobs
 from bookreviver.ports.storage import AssetStore, SourceStore
 from tests.harness.builders.domain import make_record
@@ -155,14 +155,20 @@ class MockedBook:
         return [name for name in names if name.rpartition('.')[2].startswith(WRITE_VERBS)]
 
     def _read[T](self, work: Callable[[BookRepositories], T]) -> T:
-        """Run the work of a read on the repositories.
+        """Run the work of a read on the repositories, refusing a write as the database of a book does.
 
         :param work: Function over the repositories of the transaction.
         :type work: Callable[[BookRepositories], T]
         :returns: What the work returns.
         :rtype: T
+        :raises NoChangeOpenError: If the work writes.
         """
-        return work(self.repos)
+        written = len(self.writes())
+        result = work(self.repos)
+        if len(self.writes()) > written:
+            raise NoChangeOpenError
+
+        return result
 
     def _change[T](self, work: Callable[[BookRepositories, BookRecord], T]) -> T:
         """Run the work of a change on the repositories and the record of the book.
