@@ -92,9 +92,13 @@ describe('ProfileLibrary', () => {
     });
   }
 
-  async function render(options: { dirty?: boolean } = {}): Promise<void> {
+  async function render(options: { dirty?: boolean; savable?: boolean } = {}): Promise<void> {
     const book = {
-      processing: processing({ chooseRecipe, dirty: options.dirty ?? false }),
+      processing: processing({
+        chooseRecipe,
+        dirty: options.dirty ?? false,
+        savable: options.savable ?? true,
+      }),
     };
     await act(async () => {
       root.render(
@@ -719,6 +723,12 @@ describe('ProfileLibrary', () => {
 
       expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
       expect(byId('profile-save-submit')).not.toBeNull();
+    });
+
+    it('offers no dialog for a draft of the book that cannot be saved', async () => {
+      await render({ dirty: true, savable: false });
+
+      expect((byId('profile-from-book') as HTMLButtonElement | null)?.disabled).toBe(true);
     });
   });
 

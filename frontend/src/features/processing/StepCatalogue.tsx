@@ -1,7 +1,7 @@
 import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ProcessorSchema, StageRowSchema } from '@/api';
-import { refusalOfAdd, usualPlace } from '@/features/processing/order';
+import { missingSteps, refusalOfAdd, usualPlace } from '@/features/processing/order';
 import { useSaveRecipe } from '@/features/processing/queries';
 import { addStep, bodyOf, draftOf, pagesToGoStale } from '@/features/processing/recipe';
 import type { Processing } from '@/features/processing/useProcessing';
@@ -21,8 +21,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover';
  * Choosing a step adds it to the saved recipe at once, and it is shown in the bar and opened. A step has no identifier
  * until the server gives it one when the recipe is saved, and the bar lists only steps that have one, so a step that
  * waited in the draft could not be opened. The same processor may be chosen again: each instance keeps its own settings
- * and edits. The step stands where its processor usually does, and a place that the usual order refuses is told to the
- * reader and nothing is sent. The button waits while the draft of the panel holds changes, since saving the recipe
+ * and edits. The step stands where its processor usually does. In the usual order, a place it refuses and a recipe
+ * that still goes without a step it keeps are told to the reader and nothing is sent. The button waits while the draft of the panel holds changes, since saving the recipe
  * would save them too.
  */
 
@@ -52,19 +52,28 @@ export function StepCatalogue({
 
   const add = (processor: ProcessorSchema): void => {
     const index = usualPlace(saved, catalogue, processor);
-    const issue =
-      processing.orderMode === 'usual'
-        ? refusalOfAdd(saved, catalogue, processor, index)
-        : undefined;
-    if (issue !== undefined) {
-      setRefusal(issue.reason);
-      return;
+    const steps = addStep(saved, processor, index);
+
+    if (processing.orderMode === 'usual') {
+      const issue = refusalOfAdd(saved, catalogue, processor, index);
+      if (issue !== undefined) {
+        setRefusal(labels.refused(issue.reason));
+        return;
+      }
+
+      // The usual order refuses a recipe that goes without a step it keeps, which the new step does not bring
+      const [missing] = missingSteps(steps, catalogue);
+      if (missing !== undefined) {
+        setRefusal(labels.missing(missing.reason));
+        return;
+      }
     }
+
     setRefusal(null);
     save.mutate(
       {
         path: { book_id: bookId, stage, recipe_id: recipe.id },
-        body: { steps: bodyOf(addStep(saved, processor, index)), order: processing.orderMode },
+        body: { steps: bodyOf(steps), order: processing.orderMode },
       },
       {
         onSuccess: (updated) => {
@@ -143,7 +152,7 @@ export function StepCatalogue({
           ) : null}
           {refusal === null ? null : (
             <p className="text-destructive" role="alert" data-testid="catalogue-refused">
-              {labels.refused(refusal)}
+              {refusal}
             </p>
           )}
         </div>
