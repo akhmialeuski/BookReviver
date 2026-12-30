@@ -28,6 +28,11 @@ PAGE_ID: PageId = PageId(uuid4())
 # A resolution a scanner writes, and the zero a broken scanner writes in its place; a scan has neither negative nor zero
 SCANNER_DPI: int = 300
 ZERO_DPI: int = 0
+# A field of the parameters the book gives a step, one the step has of its own, and the input both read
+BOOK_FIELD: str = 'page_width'
+OWN_FIELD: str = 'margin_top'
+FIELDS: dict[str, int] = {BOOK_FIELD: 1, OWN_FIELD: 1}
+INPUT_ID: PageVersionId = PageVersionId('0123456789abcdef')
 
 
 class TestPageVersion:
@@ -140,6 +145,46 @@ class TestVersionInputsIdentify:
             json.dumps([str(PAGE_ID), 'split.none', '1', {}, None], sort_keys=True, separators=(',', ':')).encode()
         )
         assert VersionInputs(page_id=PAGE_ID, processor=SPLIT_NONE).identify() == digest.hexdigest()[:16]
+
+
+class TestVersionInputsMadeButFor:
+    """Tests for VersionInputs.made_but_for."""
+
+    @pytest.mark.parametrize(
+        ('changed', 'made'),
+        [
+            ({'params': {BOOK_FIELD: 2, OWN_FIELD: 1}}, True),
+            ({'params': {BOOK_FIELD: 1, OWN_FIELD: 2}}, False),
+            ({'page_id': PageId(uuid4())}, False),
+            ({'processor': ProcessorRef(key='split.none', version='2')}, False),
+            ({'input_id': PageVersionId('fedcba9876543210')}, False),
+            ({'edit_hash': '0123456789abcdef'}, False),
+            ({'scale': VersionScale.PREVIEW}, False),
+        ],
+        ids=['field-of-the-book', 'own-field', 'page', 'processor', 'input', 'edit', 'scale'],
+    )
+    def test_only_the_fields_named_may_differ(self, changed: dict[str, Any], *, made: bool) -> None:
+        """Verify a version is the work of the inputs when only a field the book gives differs, and not otherwise.
+
+        :param changed: Keyword arguments that replace one ingredient of the version.
+        :type changed: dict[str, Any]
+        :param made: Whether the version counts as the work of the inputs.
+        :type made: bool
+        """
+        inputs = VersionInputs(page_id=PAGE_ID, processor=SPLIT_NONE, params=FIELDS, input_id=INPUT_ID)
+        version = evolve(make_page_version(page_id=PAGE_ID), processor=SPLIT_NONE, params=FIELDS, input_id=INPUT_ID)
+        assert inputs.made_but_for(evolve(version, **changed), (BOOK_FIELD,)) is made
+
+    @pytest.mark.parametrize('changed', [{'side': PageSide.LEFT}, {'skipped': True}], ids=['side', 'skipped'])
+    def test_inputs_of_a_side_or_of_a_page_that_passes_match_no_version(self, changed: dict[str, Any]) -> None:
+        """Verify no version counts for a step that reads the side, which a version does not record, or a leaf.
+
+        :param changed: Keyword arguments that replace one ingredient of the inputs.
+        :type changed: dict[str, Any]
+        """
+        inputs = VersionInputs(page_id=PAGE_ID, processor=SPLIT_NONE, params=FIELDS, input_id=INPUT_ID, **changed)
+        version = evolve(make_page_version(page_id=PAGE_ID), processor=SPLIT_NONE, params=FIELDS, input_id=INPUT_ID)
+        assert not inputs.made_but_for(version, (BOOK_FIELD,))
 
 
 class TestPhysicalDpi:
