@@ -10,14 +10,16 @@ from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode, ProfileDraft, ProfileFileVersion, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import Stage
+from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.services.recipe_profiles import COPY_NAME
-from tests.harness.fakes.processors import FakeProcessor, SecondProcessor, ThirdProcessor
+from tests.harness.builders.processing import ProcessingKit
+from tests.harness.fakes.processors import FakeProcessor, KeptProcessor, SecondProcessor, ThirdProcessor
 
 if TYPE_CHECKING:
+    from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
     from bookreviver.core.book import Book
     from bookreviver.domain.recipes import RecipeProfile
     from tests.harness.builders.domain import BookOpener
-    from tests.harness.builders.processing import ProcessingKit
 
 pytestmark = pytest.mark.anyio
 
@@ -131,6 +133,26 @@ class TestImportProfile:
         expect(stored.id != source.id)
 
         assert_expectations()
+
+    async def test_a_file_without_a_step_its_stage_now_keeps_is_stored_in_the_free_order(
+        self, fx_database: SqlDatabase, fx_open_book: BookOpener
+    ) -> None:
+        """Store a file of the usual order that goes without a kept step in the free order, so it reaches the book.
+
+        :param fx_database: Database of the test.
+        :type fx_database: SqlDatabase
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        kit = ProcessingKit(fx_database, fx_open_book, processors=[SplitNone(), FakeProcessor(), KeptProcessor()])
+        actor, book_id = await kit.seed_book()
+        book = fx_open_book(actor, book_id)
+        draft = ProfileDraft(name=FILE_NAME, steps=[Step(processor_key=FAKE_KEY)], order=OrderMode.USUAL)
+
+        imported = await kit.profiles().import_profile(book, Stage.GEOMETRY, draft, ProfileFileVersion.V3)
+
+        stored = await book.read(lambda repos: repos.recipe_profiles.get(imported.id))
+        assert (stored.order, [step.processor_key for step in stored.steps]) == (OrderMode.FREE, [FAKE_KEY])
 
     async def test_a_file_that_needs_a_missing_processor_is_refused_and_names_every_one(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
