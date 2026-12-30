@@ -498,7 +498,12 @@ export class CompareStage extends CanvasStage {
         return;
       }
 
-      this.afterAside = item;
+      // `show` and `setMode` both read it when the mode and the pictures change together, and one of the two is enough
+      if (this.afterAside === null) {
+        this.afterAside = item;
+      } else {
+        this.drop(this.second, item);
+      }
     }
 
     if (token === this.generation && this.afterAside !== null) {

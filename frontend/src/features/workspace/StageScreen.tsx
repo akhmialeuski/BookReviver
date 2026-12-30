@@ -11,10 +11,10 @@ import { barStepsOf, defaultStepOf, hasStepBar } from '@/features/processing/bar
 import { ContentTypeMenu } from '@/features/processing/ContentTypeMenu';
 import {
   canvasPairOf,
+  comparable,
   comparePairOf,
   picturesOf,
   placementOf,
-  sameImage,
 } from '@/features/processing/compare';
 import { useAllScans } from '@/features/processing/queries';
 import { RecipePicker } from '@/features/processing/RecipePicker';
@@ -349,7 +349,7 @@ export function StageScreen({
     ? MESSAGES.processing.compare.spreadOnly
     : editorOpen && editor?.focused !== true
       ? MESSAGES.editors.compareOff
-      : pair.before === null || pair.after === null || sameImage(pair.before, pair.after)
+      : !comparable(pair)
         ? MESSAGES.processing.compare.none
         : null;
 
@@ -360,15 +360,20 @@ export function StageScreen({
   const editing =
     editor?.active && (!editor.focused || compareMode === CompareMode.Off) ? editor : null;
 
-  // The pages around the open one are drawn the way it is, or with the picture the open editor lies on, so the canvas
-  // reads their pictures before a turn to them
+  // Each page around the open one is drawn the way it will be once it is open, compared when its own pictures can be,
+  // or with the picture the open editor lies on, so the canvas reads its pictures before a turn to it
   const aroundPictures = navigation.around.flat().flatMap((item) => {
     const itemPair = comparePairOf(pictureOf(item), item.row);
+    const itemCompared =
+      compareChoice !== CompareMode.Off &&
+      !spread &&
+      (!editorOpen || editor?.focused === true) &&
+      comparable(itemPair);
 
     return picturesOf(
-      editing === null
-        ? canvasPairOf(itemPair, openStep !== null, compared)
-        : { before: null, after: editing.pictureFor(item, itemPair.before) },
+      editor?.active === true && !itemCompared
+        ? { before: null, after: editor.pictureFor(item, itemPair.before) }
+        : canvasPairOf(itemPair, openStep !== null, itemCompared),
     );
   });
 

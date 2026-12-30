@@ -448,6 +448,32 @@ describe('CompareStage', () => {
     expect(drawn.map((item) => item.url)).toEqual([LATER.url]);
   });
 
+  it('keeps one picture aside when the mode and the pictures change together, and only that of the open page after a turn', async () => {
+    const LATER = { kind: SourceKind.Image, url: '/later.png' } as const;
+    await stage.show(BEFORE, BEFORE, 'p1');
+
+    // The result comes with the side by side mode in one render, so both read the picture aside
+    fake.held.add(AFTER.url);
+    const shown = stage.show(BEFORE, AFTER, 'p1');
+    stage.setMode(CompareMode.Side);
+    await vi.waitFor(() => expect(fake.pending.length).toBeGreaterThanOrEqual(2));
+    while (fake.pending.length > 0) {
+      fake.pending.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await shown;
+
+    await stage.show(BEFORE, LATER, 'p2');
+    const aside = fake.viewers[1] as {
+      items: { url: string; opacity: number }[];
+      world: { removeItem: { mock: { calls: unknown[][] } } };
+    };
+    await vi.waitFor(() => expect(aside.items.map((item) => item.url)).toContain(LATER.url));
+    const removed = aside.world.removeItem.mock.calls.map(([item]) => item);
+    const drawn = aside.items.filter((item) => item.opacity === 1 && !removed.includes(item));
+    expect(drawn.map((item) => item.url)).toEqual([LATER.url]);
+  });
+
   it('draws one picture for both sides when they are the same, whatever key is held', async () => {
     await stage.show(BEFORE, BEFORE, 'p1');
     const items = (fake.viewers[0] as { items: { opacity: number }[] }).items;

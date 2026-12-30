@@ -242,18 +242,15 @@ class StageSummaries:
             :rtype: Slice[StepRow]
             :raises NotFoundError: If the page is not stored, or no recipe of the stage has one of the steps.
             """
-            page = repos.pages.get(page_id)
+            opened = BookContent(repos).pages.get(page_id)
+            page, record, head = opened.page, opened.stage(stage), opened.head(stage)
+
             # The window of the page alone keeps the number of pages of the book, so a step that compares a page with
             # the whole book takes its median over every page
             pages = repos.pages.list_window(SliceRequest(offset=repos.pages.count_before(page), limit=1))
 
-            records = {
-                record.page_id: record
-                for record in repos.page_stages.list_for_pages([page.id])
-                if record.stage is stage
-            }
-            head_ids = {record.head_version_id for record in records.values() if record.head_version_id is not None}
-            heads = {version.id: version for version in repos.page_versions.list_by_ids(head_ids)}
+            records = {} if record is None else {page.id: record}
+            heads = {} if head is None else {head.id: head}
 
             rows: list[StepRow] = []
             for step_id in step_ids[request.offset : request.offset + request.limit]:

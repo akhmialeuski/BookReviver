@@ -56,6 +56,11 @@ export function sameImage(a: ImageSource | null, b: ImageSource | null): boolean
   return a !== null && b !== null && a.kind === b.kind && a.url === b.url;
 }
 
+/** Tell whether a page has two different pictures, which a compare needs. */
+export function comparable({ before, after }: ComparePair): boolean {
+  return before !== null && after !== null && !sameImage(before, after);
+}
+
 /**
  * Give the two pictures of a compare for a page.
  *

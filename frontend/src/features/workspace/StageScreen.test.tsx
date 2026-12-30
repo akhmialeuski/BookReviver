@@ -109,6 +109,10 @@ interface AroundCase {
   title: string;
   stepOpen: boolean;
   editorOnScan: boolean;
+  /** The compare the reader chose, none unless given. */
+  compare?: CompareMode;
+  /** The page the step has not run on, which has no result, or none. */
+  resultless?: string;
   around: readonly ImageSource[];
 }
 
@@ -130,6 +134,14 @@ const AROUND_CASES: readonly AroundCase[] = [
     stepOpen: true,
     editorOnScan: true,
     around: [scanOf('p3'), scanOf('p1')],
+  },
+  {
+    title: 'the pair of each page that has a result while the open one has none to compare',
+    stepOpen: true,
+    editorOnScan: false,
+    compare: CompareMode.Swipe,
+    resultless: 'p2',
+    around: [beforeOf('p3'), afterOf('p3'), beforeOf('p1'), afterOf('p1')],
   },
 ];
 
@@ -270,7 +282,7 @@ describe('StageScreen', () => {
 
   it.each(AROUND_CASES)(
     'reads before a turn $title',
-    async ({ stepOpen, editorOnScan: editorOpen, around }) => {
+    async ({ stepOpen, editorOnScan: editorOpen, compare, resultless, around }) => {
       const open = BAR[0];
       if (open === undefined) {
         throw new Error('The recipe of the test has no step.');
@@ -288,12 +300,15 @@ describe('StageScreen', () => {
         data: {
           ...BOOK_LIST,
           items: BOOK_PAGES.map((id) =>
-            row(id, { picture: version(`before-${id}`), version: version(`after-${id}`) }),
+            row(id, {
+              picture: version(`before-${id}`),
+              version: id === resultless ? null : version(`after-${id}`),
+            }),
           ),
         },
       });
 
-      await render(stepOpen ? open.stepId : undefined, { page: 'p2' });
+      await render(stepOpen ? open.stepId : undefined, { compare, page: 'p2' });
 
       // The pages around are known once the pages and their rows are read
       await vi.waitFor(() => expect(lastProps()?.around).toEqual(around));

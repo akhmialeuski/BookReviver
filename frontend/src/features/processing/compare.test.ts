@@ -4,6 +4,7 @@ import {
   canvasPairOf,
   clampDivider,
   clipWidth,
+  comparable,
   comparePairOf,
   innerRect,
   picturesOf,
@@ -133,6 +134,18 @@ describe('sameImage', () => {
     expect(sameImage(a, b)).toBe(false);
     expect(sameImage(a, null)).toBe(false);
     expect(sameImage(null, null)).toBe(false);
+  });
+});
+
+describe('comparable', () => {
+  it('is true only for a pair of two different pictures', () => {
+    const a = sourceOfResult(version('a'));
+    const b = sourceOfResult(version('b'));
+
+    expect(comparable({ before: a, after: b })).toBe(true);
+    expect(comparable({ before: a, after: sourceOfResult(version('a')) })).toBe(false);
+    expect(comparable({ before: a, after: null })).toBe(false);
+    expect(comparable({ before: null, after: b })).toBe(false);
   });
 });
 
