@@ -50,6 +50,9 @@ class StepInput:
     :ivar side: Side of the book the page lies on, given only to a step whose spec says ``by_page_side``.
     :ivar references: ``full`` images of other pages that the step looks at without processing them, such as the
                       neighbours a blank leaf takes the colour of its paper from, or none.
+    :ivar measured: ``data`` of a ready version the step made of the same input with other fields of the book, which a
+                    step that reads the book may take what it measured of the page from instead of measuring it again,
+                    or None when no such version exists.
     :ivar workdir: Empty directory the step writes its output files into.
     """
 
@@ -61,6 +64,7 @@ class StepInput:
     input_data: MetadataMap = field(factory=dict)
     side: PageSide | None = None
     references: Sequence[Path] = ()
+    measured: MetadataMap | None = None
     workdir: Path
 
 
