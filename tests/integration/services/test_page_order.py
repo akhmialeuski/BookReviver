@@ -1,17 +1,18 @@
 """Tests for the use cases that put the pages of a book in order."""
 
-from typing import TYPE_CHECKING, NamedTuple, override
+from typing import TYPE_CHECKING, NamedTuple
+from unittest.mock import patch
 
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
+from bookreviver.adapters.ordering.fractional import FractionalOrderKeys
 from bookreviver.domain.books import BookResource
 from bookreviver.domain.errors import AnchorInsideMovedPagesError, ConflictError, NotFoundError
 from bookreviver.domain.pages import PageAnchor
 from bookreviver.domain.sides import Side
 from bookreviver.domain.slices import SliceRequest
-from bookreviver.ports.ordering import OrderKeys
 from tests.harness.builders.domain import (
     make_source,
     new_account_id,
@@ -20,7 +21,7 @@ from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.seeding import BookLayout, SourceLayout, ensure_account, seed_book
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
     from bookreviver.domain.accounts import Actor
@@ -70,49 +71,6 @@ class GroupCase(NamedTuple):
     anchor_index: int
     side: Side
     expected: list[int]
-
-
-class TakenKey(OrderKeys):
-    """Order keys that always answer one key, which a page of the book may hold already.
-
-    :ivar key: The key every call answers.
-    """
-
-    def __init__(self, key: str) -> None:
-        """Answer ``key`` to every call.
-
-        :param key: The key to answer.
-        :type key: str
-        """
-        self.key = key
-
-    @override
-    def between(self, *, lower: str | None, upper: str | None) -> str:
-        """Return the one key.
-
-        :param lower: Ignored.
-        :type lower: str | None
-        :param upper: Ignored.
-        :type upper: str | None
-        :returns: The key given at construction.
-        :rtype: str
-        """
-        return self.key
-
-    @override
-    def spread(self, *, lower: str | None, upper: str | None, count: int) -> Sequence[str]:
-        """Return the one key for every page.
-
-        :param lower: Ignored.
-        :type lower: str | None
-        :param upper: Ignored.
-        :type upper: str | None
-        :param count: Number of keys.
-        :type count: int
-        :returns: The key given at construction, ``count`` times.
-        :rtype: Sequence[str]
-        """
-        return [self.key] * count
 
 
 async def _book_order(service: PageService, actor: Actor, book_id: BookId, *, opener: BookOpener) -> list[PageId]:
@@ -274,13 +232,15 @@ class TestMove:
         :type fx_open_book: BookOpener
         """
         book = await seed_book(fx_catalogue(), LAYOUT, owner=fx_actor.account_id, databases=fx_open_book.databases)
-        service = make_page_service(
-            fx_runtime,
-            order_keys=TakenKey(book.pages[2].order_key),
-        )
+        taken = book.pages[2].order_key
+        order_keys = FractionalOrderKeys()
+        service = make_page_service(fx_runtime, order_keys=order_keys)
         fx_runtime[0].published.clear()
 
-        with pytest.raises(ConflictError):
+        with (
+            patch.object(order_keys, 'spread', autospec=True, return_value=[taken]),
+            pytest.raises(ConflictError),
+        ):
             await service.move(
                 fx_open_book(fx_actor, book.book_id),
                 book.pages[4].id,

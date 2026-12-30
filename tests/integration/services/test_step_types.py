@@ -71,7 +71,7 @@ def fx_types_kit(fx_database: SqlDatabase, fx_open_book: BookOpener) -> Processi
     :type fx_database: SqlDatabase
     :param fx_open_book: Opens the books of the test with their databases.
     :type fx_open_book: BookOpener
-    :returns: The kit whose catalogue holds the fakes of the tests, ``geometry.measuring``, ``geometry.second`` and
+    :returns: The kit whose catalogue holds the test processors, ``geometry.measuring``, ``geometry.second`` and
               ``geometry.third``.
     :rtype: ProcessingKit
     """
