@@ -24,6 +24,7 @@ from bookreviver.domain.recipes import Step, StepTypeChange
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stage_summaries import StepTally
 from bookreviver.domain.stages import PageStageKey, ReviewReason, Stage, StageState
+from bookreviver.domain.step_settings import BlankParam
 from bookreviver.domain.step_values import ValueScope
 from bookreviver.domain.versions import ProcessorRef, ResultMark, VersionFilter, VersionScale, VersionState
 from tests.harness.builders.domain import (
@@ -2654,6 +2655,56 @@ class TestPageVersionProcessing:
         await fx_databases().open(book_id).change(add_versions_and_reader)
         found = await fx_databases().open(book_id).read(lambda repos: repos.page_versions.collectable(PREVIEW_CUTOFF))
         assert {version.id for version in found} == {chain_start.id, chain_end.id}
+
+    async def test_collectable_keeps_the_versions_a_waiting_leaf_takes_its_paper_from(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify the versions a pending or failed leaf names for its paper stay with their inputs until it is drawn.
+
+        No chain of inputs reaches them, since a leaf is a base version, so only the parameters of the leaf keep them
+        for the job that draws it. The versions a drawn leaf named go like any other.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_id, page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
+        base = evolve(make_page_version(page_id=page_id), created_at=EPOCH)
+        input_of_paper = _version(base)
+        paper = evolve(_version(base), input_id=input_of_paper.id)
+        paper_of_failed = _version(base)
+        paper_of_drawn = _version(base)
+
+        def leaf(state: VersionState, *sources: PageVersion) -> PageVersion:
+            """Build a leaf of the page order that takes the paper of some versions.
+
+            :param state: State of the leaf.
+            :type state: VersionState
+            :param sources: The versions the leaf takes the paper of.
+            :type sources: PageVersion
+            :returns: The leaf, a base version.
+            :rtype: PageVersion
+            """
+            paper_from = [source.id for source in sources]
+            return evolve(
+                make_page_version(page_id=page_id),
+                stage=Stage.PAGE_ORDER,
+                state=state,
+                params={BlankParam.PAPER_FROM: paper_from},
+            )
+
+        leaves = [
+            leaf(VersionState.PENDING, paper),
+            leaf(VersionState.FAILED, paper_of_failed),
+            leaf(VersionState.READY, paper_of_drawn),
+        ]
+        versions = [base, input_of_paper, paper, paper_of_failed, paper_of_drawn, *leaves]
+        await fx_databases().open(book_id).change(lambda repos, _book_record: repos.page_versions.add_many(versions))
+        found = await fx_databases().open(book_id).read(lambda repos: repos.page_versions.collectable(PREVIEW_CUTOFF))
+        assert {version.id for version in found} == {paper_of_drawn.id}
 
     async def test_delete_many_removes_the_versions_and_ignores_missing_ones(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
