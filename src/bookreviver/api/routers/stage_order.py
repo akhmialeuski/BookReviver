@@ -7,14 +7,15 @@ puts a form feed before its reST fields, so the parameter lists stay in the code
 from typing import Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Body, Path
+from fastapi import APIRouter, Body, Depends, Path
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
+from bookreviver.api.freshness import fresh_book
 from bookreviver.api.schemas.stage_order import StageOrderForm, StageOrderSchema
 from bookreviver.domain.ids import BookId
 from bookreviver.services.stage_order import StageOrdering
 
-router = APIRouter(prefix='/books', tags=['stages'], route_class=DishkaRoute)
+router = APIRouter(prefix='/books', tags=['stages'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
 
 
 @router.get('/{book_id}/stage-order')
