@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -16,6 +17,7 @@ import { test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, numbersOf, pairOf } from './support/layer';
 import { runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The Geometry stage on scans of a sheet of paper laid on a dark binding: the steps of the default recipe find the sheet,
@@ -39,14 +41,14 @@ const FRAME_DRAG_PX = 30;
 const ANGLE_DEG = '1.5';
 
 // The titles of the steps in the bar
-const SHEET = 'Perspective';
-const ANGLE = 'Deskew';
-const FRAME = 'Select content';
+const SHEET = STEP_TITLES.perspective;
+const ANGLE = STEP_TITLES.deskew;
+const FRAME = STEP_TITLES.selectContent;
 
 /** Run the stage on all pages and wait until every page is up to date. */
 async function runAll(page: Page): Promise<void> {
   await runPages(page);
-  await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
+  await expect(page.getByTestId('run-summary')).toContainText(MESSAGES.processing.footer.allClear, {
     timeout: RUN_TIMEOUT_MS,
   });
 }
@@ -86,15 +88,17 @@ test('a reader corrects the sheet, the angle and the frame of a page, and the co
     await expect(page.getByTestId('bar-step')).toHaveCount(STEPS);
     await runAll(page);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(facts).toContainText('Confidence', { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).toContainText('Automatic');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.confidence, {
+      timeout: RUN_TIMEOUT_MS,
+    });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.automatic);
     await expect(steps).toHaveCount(STEPS);
   });
 
   await test.step('the step of the sheet shows its corners as the step found them, over the scan', async () => {
     await stepOf(SHEET).click();
     await expect(layer).toBeVisible();
-    await expect(layer).toHaveAttribute('aria-label', 'Corners of the sheet');
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.quad.name);
     await expect(stepOf(SHEET)).toHaveAttribute('data-open', 'true');
     sheet = await pairOf(layer, 'data-corner-top-left');
     // The sheet lies inside the scan, so a corner is not on the edge of the picture
@@ -110,7 +114,9 @@ test('a reader corrects the sheet, the angle and the frame of a page, and the co
     await expect(stepOf(SHEET)).toHaveAttribute('data-state', 'by-hand', {
       timeout: RUN_TIMEOUT_MS,
     });
-    await expect(facts).toContainText('By hand', { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.manual, {
+      timeout: RUN_TIMEOUT_MS,
+    });
     await settled();
     const [perspective = ''] = await stepIdsOf(page, 'geometry', 'geometry.perspective');
     expect(saves).toEqual([perspective]);
@@ -119,15 +125,17 @@ test('a reader corrects the sheet, the angle and the frame of a page, and the co
 
   await test.step('the angle is set on the picture the sheet step made, and the corners stay', async () => {
     await stepOf(ANGLE).click();
-    await expect(layer).toHaveAttribute('aria-label', 'Page rotation');
-    const field = page.getByRole('textbox', { name: 'Angle in degrees' });
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.rotation.name);
+    const field = page.getByRole('textbox', { name: MESSAGES.editors.rotation.angle });
     await field.fill(ANGLE_DEG);
     await field.press('Enter');
     await expect(layer).toHaveAttribute('data-degrees', ANGLE_DEG);
     await expect(stepOf(ANGLE)).toHaveAttribute('data-state', 'by-hand', {
       timeout: RUN_TIMEOUT_MS,
     });
-    await expect(facts).toContainText(`${ANGLE_DEG}°`, { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.degrees(Number(ANGLE_DEG)), {
+      timeout: RUN_TIMEOUT_MS,
+    });
     await settled();
     const [perspective = ''] = await stepIdsOf(page, 'geometry', 'geometry.perspective');
     const [deskew = ''] = await stepIdsOf(page, 'geometry', 'geometry.deskew');
@@ -136,7 +144,7 @@ test('a reader corrects the sheet, the angle and the frame of a page, and the co
 
   await test.step('the frame is shown on the page after the first two steps, with a handle on each corner and side', async () => {
     await stepOf(FRAME).click();
-    await expect(layer).toHaveAttribute('aria-label', 'Frame of the content');
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.rect.name);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     frame = await numbersOf(layer, 'data-rect');
     const [left = 0, top = 0, width = 0, height = 0] = frame;
@@ -187,7 +195,7 @@ test('a reader corrects the sheet, the angle and the frame of a page, and the co
     await expect(layer).toHaveAttribute('data-corner-top-left', `${sheet.x},${sheet.y}`);
     await stepOf(ANGLE).click();
     await expect(layer).toHaveAttribute('data-degrees', ANGLE_DEG);
-    await expect(facts).toContainText('By hand');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.manual);
   });
 
   await test.step('Auto takes the corrections away one step at a time and the steps find the result by themselves', async () => {
@@ -200,7 +208,9 @@ test('a reader corrects the sheet, the angle and the frame of a page, and the co
       await settled();
     }
     await expect(page.getByTestId('canvas-auto')).toHaveCount(0);
-    await expect(facts).toContainText('Automatic', { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.automatic, {
+      timeout: RUN_TIMEOUT_MS,
+    });
     // The sheet, the angle and two frames were saved, and the first frame was taken back by Ctrl+Z
     expect(saves).toHaveLength(4);
   });

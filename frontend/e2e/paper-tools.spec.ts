@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -86,12 +87,12 @@ test('Background keeps the picked tone and both brushes on reload', async ({ pag
       await settle();
     };
 
-    await paint('Pick paper colour', PICK_SAVE, PAPER_MARGIN);
+    await paint(MESSAGES.editors.paper.sample, PICK_SAVE, PAPER_MARGIN);
     await expect(sample).toBeVisible();
-    await paint('Protect ink', STROKE_SAVE, PRINT_START, PRINT_END);
-    await paint('Clean stain', STROKE_SAVE, OUTER_MARGIN);
+    await paint(MESSAGES.editors.paper.protect, STROKE_SAVE, PRINT_START, PRINT_END);
+    await paint(MESSAGES.editors.paper.clear, STROKE_SAVE, OUTER_MARGIN);
 
-    const undo = tools.getByRole('button', { name: 'Undo stroke (2)' });
+    const undo = tools.getByRole('button', { name: MESSAGES.editors.paper.undo(2) });
     await expect(undo).toBeVisible();
     await page.reload();
     await expect(sample).toBeVisible();
@@ -102,10 +103,10 @@ test('Background keeps the picked tone and both brushes on reload', async ({ pag
     await snap(page, 'paper-tools');
 
     await undo.click();
-    await expect(tools.getByRole('button', { name: 'Undo stroke (1)' })).toBeVisible();
+    await expect(tools.getByRole('button', { name: MESSAGES.editors.paper.undo(1) })).toBeVisible();
     await settle();
 
-    await tools.getByRole('button', { name: 'Use recipe colour' }).click();
+    await tools.getByRole('button', { name: MESSAGES.editors.paper.reset }).click();
     await expect(sample).toHaveCount(0);
     await settle();
   } finally {

@@ -1,16 +1,16 @@
 import { expect, type Page } from '@playwright/test';
-import { MESSAGES } from '../../src/shared/messages';
+import { MESSAGES } from '@/shared/messages';
 import { liftWithKeyboard } from './drag';
-import { windowStepOf } from './steps';
+import { STEP_TITLES, windowStepOf } from './steps';
 
 /** Order and accessible titles expected in a new book's default text recipe. */
 export const TEXT_GEOMETRY = [
-  { processor: 'geometry.perspective', title: 'Perspective' },
-  { processor: 'geometry.deskew', title: 'Deskew' },
-  { processor: 'geometry.dewarp', title: 'Dewarp' },
-  { processor: 'geometry.crop', title: 'Select content' },
-  { processor: 'geometry.text_size', title: 'Text size' },
-  { processor: 'geometry.normalize', title: 'Margins' },
+  { processor: 'geometry.perspective', title: STEP_TITLES.perspective },
+  { processor: 'geometry.deskew', title: STEP_TITLES.deskew },
+  { processor: 'geometry.dewarp', title: STEP_TITLES.dewarp },
+  { processor: 'geometry.crop', title: STEP_TITLES.selectContent },
+  { processor: 'geometry.text_size', title: STEP_TITLES.textSize },
+  { processor: 'geometry.normalize', title: STEP_TITLES.margins },
 ];
 
 const drag = MESSAGES.processing.steps.drag;
@@ -39,7 +39,7 @@ export async function liftAndMoveUp(
   };
 
   await windowStepOf(page, processor)
-    .getByRole('button', { name: /^Move the/ })
+    .getByRole('button', { name: MESSAGES.processing.steps.move(titleAt(0)), exact: true })
     .focus();
   const lifted = drag.over(titleAt(0));
   await liftWithKeyboard(page, page.getByRole('status').filter({ hasText: lifted }), lifted);

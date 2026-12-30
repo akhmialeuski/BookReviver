@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -15,7 +16,7 @@ import {
 import { test } from './support/fixtures';
 import { dragFrom, numbersOf, pairOf } from './support/layer';
 import { countEdits, pageIds, readSettings, runPages } from './support/page-work';
-import { toggleStepInWindow } from './support/steps';
+import { SETTING_TITLES, STEP_TITLES, toggleStepInWindow } from './support/steps';
 
 /**
  * The content box and the border of the page on the Margins step: both are found when the step is opened on a page that has
@@ -37,14 +38,16 @@ const DRAG_PX = 30;
 const FOUND_TOLERANCE_PX = 12;
 // What the margins of the step are in the form, in millimetres, which the scans of this scenario meet unchanged
 const MARGIN_FIELDS = [
-  ['Top margin, mm', '10'],
-  ['Bottom margin, mm', '15'],
-  ['Inner margin, mm', '15'],
-  ['Outer margin, mm', '10'],
+  [SETTING_TITLES.topMargin, '10'],
+  [SETTING_TITLES.bottomMargin, '15'],
+  [SETTING_TITLES.innerMargin, '15'],
+  [SETTING_TITLES.outerMargin, '10'],
 ] as const;
 const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 // The height the toolbar over the bottom of the canvas covers, counted from the bottom edge
 const TOOLBAR_PX = 64;
+// The title the plugin of the margins gives its setting of the template block, which the server sends
+const REPRESENTATIVE_TITLE = 'Use a representative text block';
 // How long the border of the page must stand still to be taken as read after a run
 const STILL_MS = 1_000;
 const LEFT_MARGIN_SETTINGS = ['margin_inner', 'margin_outer'];
@@ -86,7 +89,7 @@ async function sizesOf(page: Page, bookId: string): Promise<(Size | null)[]> {
 /** Run the stage on all pages and wait until every page is up to date. */
 async function runAll(page: Page): Promise<void> {
   await runPages(page);
-  await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
+  await expect(page.getByTestId('run-summary')).toContainText(MESSAGES.processing.footer.allClear, {
     timeout: RUN_TIMEOUT_MS,
   });
 }
@@ -145,11 +148,13 @@ test('the content box and the border of a page are found on opening, edited with
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
-    await expect(page.getByTestId('bar-step').filter({ hasText: 'Margins' })).toBeVisible();
+    await expect(
+      page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }),
+    ).toBeVisible();
   });
 
   await test.step('Margins opened on a page that was not run shows the content box and the border as found', async () => {
-    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(layer).toHaveAttribute('data-figure', 'found', { timeout: RUN_TIMEOUT_MS });
     await expect(canvas).toHaveAttribute('data-state', 'ready');
@@ -221,13 +226,18 @@ test('the content box and the border of a page are found on opening, edited with
   });
 
   await test.step('the alignment is chosen in the panel and kept for the page', async () => {
-    await page.getByTestId('align-vertical').getByLabel('Bottom').click();
+    await page
+      .getByTestId('align-vertical')
+      .getByLabel(MESSAGES.editors.margins.alignment.bottom)
+      .click();
     await expect.poll(() => settingSaves.length, { timeout: RUN_TIMEOUT_MS }).toBe(2);
     await settled();
     const [first = ''] = await pageIds(page);
     const own = await readSettings(page, first);
     expect(own.some((params) => params.align_vertical === ('bottom' as unknown))).toBe(true);
-    await expect(page.getByTestId('align-vertical').getByLabel('Bottom')).toBeChecked();
+    await expect(
+      page.getByTestId('align-vertical').getByLabel(MESSAGES.editors.margins.alignment.bottom),
+    ).toBeChecked();
   });
 
   await test.step('a run on all pages gives every page one size without measuring the book, and keeps the work on the page', async () => {
@@ -296,7 +306,7 @@ test('a representative frame survives reload and gives the book a lower sheet th
     await page.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
 
-    await page.getByTestId('bar-step').filter({ hasText: 'Margins' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.margins }).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(page.getByTestId('run-menu')).toBeEnabled();
 
@@ -304,10 +314,10 @@ test('a representative frame survives reload and gives the book a lower sheet th
     const [holding] = await sizesOf(page, book);
     expect(holding).not.toBeNull();
 
-    const choice = page.getByRole('checkbox', { name: 'Use a representative text block' });
+    const choice = page.getByRole('checkbox', { name: REPRESENTATIVE_TITLE });
     await expect(choice).not.toBeChecked();
     await choice.check();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: MESSAGES.processing.save.save, exact: true }).click();
     await expect(page.getByTestId('run-menu')).toBeEnabled();
 
     await runAll(page);

@@ -37,12 +37,12 @@ export function stepsLine(
   if (profile.steps.length === 0) {
     return labels.steps.none;
   }
-  return profile.steps
-    .map((step) => {
+  return labels.steps.line(
+    profile.steps.map((step) => {
       const title = titles.get(step.processor_key) ?? step.processor_key;
       return step.enabled ? title : labels.steps.titleOff(title);
-    })
-    .join(' · ');
+    }),
+  );
 }
 
 /** What an action of a card did: a sentence, or the answer of an apply. */

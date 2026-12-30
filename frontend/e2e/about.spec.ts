@@ -1,6 +1,7 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import { createBook, openBookId, openLibrary, uniqueTitle } from './support/account';
 import { workerServer } from './support/env';
 import { test } from './support/fixtures';
@@ -33,42 +34,54 @@ test('a reader describes a book and finds the description after a reload', async
     const bookId = new URL(page.url()).pathname.split('/')[2] ?? '';
     aboutUrl = `/books/${bookId}/about`;
     await page.goto(aboutUrl);
-    await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);
+    await expect(page.getByLabel(MESSAGES.about.fields.title, { exact: true })).toHaveValue(title);
   });
 
   await test.step('change the title and see it saved by itself, and kept after a reload', async () => {
-    await page.getByLabel('Title', { exact: true }).fill(renamed);
+    await page.getByLabel(MESSAGES.about.fields.title, { exact: true }).fill(renamed);
     await expectSaved(page);
     await page.reload();
-    await expect(page.getByLabel('Title', { exact: true })).toHaveValue(renamed);
+    await expect(page.getByLabel(MESSAGES.about.fields.title, { exact: true })).toHaveValue(
+      renamed,
+    );
   });
 
   await test.step('add a contributor and a language, and keep them after a reload', async () => {
-    await page.getByRole('button', { name: 'Add a contributor' }).click();
-    await page.getByLabel('Name as printed', { exact: true }).fill('Н. П. Соколовъ');
-    await page.getByLabel('Languages', { exact: true }).fill('rus');
+    await page.getByRole('button', { name: MESSAGES.about.contributors.add }).click();
+    await page.getByLabel(MESSAGES.about.contributors.name, { exact: true }).fill('Н. П. Соколовъ');
+    await page.getByLabel(MESSAGES.about.fields.languages, { exact: true }).fill('rus');
     await expectSaved(page);
     await page.reload();
-    await expect(page.getByLabel('Name as printed', { exact: true })).toHaveValue('Н. П. Соколовъ');
-    await expect(page.getByLabel('Role', { exact: true })).toHaveValue('aut');
-    await expect(page.getByLabel('Languages', { exact: true })).toHaveValue('rus');
+    await expect(page.getByLabel(MESSAGES.about.contributors.name, { exact: true })).toHaveValue(
+      'Н. П. Соколовъ',
+    );
+    await expect(page.getByLabel(MESSAGES.about.contributors.role, { exact: true })).toHaveValue(
+      'aut',
+    );
+    await expect(page.getByLabel(MESSAGES.about.fields.languages, { exact: true })).toHaveValue(
+      'rus',
+    );
   });
 
   await test.step('hold back a language code the server would refuse and say why', async () => {
-    await page.getByLabel('Languages', { exact: true }).fill('ru');
-    await expect(page.getByText('Use three-letter codes such as rus or bel.')).toBeVisible();
+    await page.getByLabel(MESSAGES.about.fields.languages, { exact: true }).fill('ru');
+    await expect(page.getByText(MESSAGES.about.problems['language-code'])).toBeVisible();
     await expect(page.getByTestId('autosave-status')).toHaveAttribute('data-state', 'invalid');
-    await page.getByLabel('Languages', { exact: true }).fill('rus bel');
+    await page.getByLabel(MESSAGES.about.fields.languages, { exact: true }).fill('rus bel');
     await expectSaved(page);
-    await expect(page.getByText('Use three-letter codes such as rus or bel.')).toHaveCount(0);
+    await expect(page.getByText(MESSAGES.about.problems['language-code'])).toHaveCount(0);
   });
 
   await test.step('choose the image policy and keep the choice after a reload', async () => {
-    await page.getByRole('radio', { name: /Lossless/ }).check();
+    await page
+      .getByRole('radio', { name: MESSAGES.about.imagePolicy.options.lossless.label })
+      .check();
     await expectSaved(page);
     await page.reload();
-    await expect(page.getByRole('radio', { name: /Lossless/ })).toBeChecked();
-    await expect(page.getByText('applies to the images written after it')).toBeVisible();
+    await expect(
+      page.getByRole('radio', { name: MESSAGES.about.imagePolicy.options.lossless.label }),
+    ).toBeChecked();
+    await expect(page.getByText(MESSAGES.about.imagePolicy.note)).toBeVisible();
   });
 
   await test.step('see the library card with the ten stages and the next one', async () => {
@@ -76,14 +89,14 @@ test('a reader describes a book and finds the description after a reload', async
     const card = page.getByTestId('book-card').filter({ hasText: renamed });
     await expect(card).toBeVisible();
     await expect(card.getByTestId('stage-segment')).toHaveCount(STAGE_COUNT);
-    await expect(card.getByTestId('next-stage')).toContainText('Import');
+    await expect(card.getByTestId('next-stage')).toContainText(MESSAGES.stages.names.import);
   });
 
   await test.step('delete the book from the tab after the confirmation', async () => {
     await page.goto(aboutUrl);
-    await page.getByRole('button', { name: 'Delete the book' }).click();
-    await expect(page.getByText('Delete this book?')).toBeVisible();
-    await page.getByRole('button', { name: 'Delete book', exact: true }).click();
+    await page.getByRole('button', { name: MESSAGES.about.delete }).click();
+    await expect(page.getByText(MESSAGES.books.delete.title)).toBeVisible();
+    await page.getByRole('button', { name: MESSAGES.books.delete.submit, exact: true }).click();
     await expect(page).toHaveURL(/\/books(\?.*)?$/);
     await expect(page.getByTestId('book-card').filter({ hasText: renamed })).toHaveCount(0);
   });
@@ -117,8 +130,8 @@ test('deleting a book removes it from the library and from the disk and leaves i
 
   await test.step('the book is deleted after the confirmation and leaves the library', async () => {
     await page.goto(`/books/${doomedId}/about`);
-    await page.getByRole('button', { name: 'Delete the book' }).click();
-    await page.getByRole('button', { name: 'Delete book', exact: true }).click();
+    await page.getByRole('button', { name: MESSAGES.about.delete }).click();
+    await page.getByRole('button', { name: MESSAGES.books.delete.submit, exact: true }).click();
     await expect(page).toHaveURL(/\/books(\?.*)?$/);
     await expect(page.getByTestId('book-card').filter({ hasText: doomed })).toHaveCount(0);
     await expect(page.getByTestId('book-card').filter({ hasText: kept })).toHaveCount(1);
@@ -132,6 +145,6 @@ test('deleting a book removes it from the library and from the disk and leaves i
   await test.step('the neighbouring book is still on the disk and opens', async () => {
     expect(await directoryExists(keptId)).toBe(true);
     await page.goto(`/books/${keptId}/about`);
-    await expect(page.getByLabel('Title', { exact: true })).toHaveValue(kept);
+    await expect(page.getByLabel(MESSAGES.about.fields.title, { exact: true })).toHaveValue(kept);
   });
 });

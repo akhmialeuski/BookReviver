@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -15,6 +16,7 @@ import {
 import { test } from './support/fixtures';
 import { dragFrom, numbersOf, pairOf } from './support/layer';
 import { runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The shape of a step on the page, in its three states.
@@ -48,8 +50,8 @@ test('the shape of a step is on the page in its three states, and they survive a
   const layer = page.getByTestId('editor-layer');
   // The open step names the state of its shape in the bar
   const state = page.locator('[data-testid="bar-step"][aria-current="step"]');
-  const angle = page.getByRole('textbox', { name: 'Angle in degrees' });
-  const slider = page.getByRole('slider', { name: 'Angle of the page' });
+  const angle = page.getByRole('textbox', { name: MESSAGES.editors.rotation.angle });
+  const slider = page.getByRole('slider', { name: MESSAGES.editors.rotation.slider });
   const stepOf = (title: string) => barSteps.filter({ hasText: title }).first();
 
   /** Open a step from the bar and wait for its picture, so that its shape can be on it. */
@@ -73,16 +75,16 @@ test('the shape of a step is on the page in its three states, and they survive a
     await waitForIdleJobs(page, openBookId(page));
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('page-strip').getByTestId('strip-page')).toHaveCount(PAGES);
     await expect(barSteps.first()).toBeVisible();
   });
 
   await test.step('Deskew opens with its axis on the page before it has run: grey and dashed, level, a handle at each end', async () => {
-    await open('Deskew', 'Page rotation');
+    await open(STEP_TITLES.deskew, MESSAGES.editors.rotation.name);
     await expect(layer).toHaveAttribute('data-figure', 'default');
     await expect(layer).toHaveAttribute('data-degrees', '0');
-    await expect(state).toContainText('Default shape');
+    await expect(state).toContainText(MESSAGES.workspace.steps.state.default);
     const right = await pairOf(layer, 'data-handle-rotation');
     const left = await pairOf(layer, 'data-handle-rotation-left');
     expect(right.x).toBeGreaterThan(left.x);
@@ -91,29 +93,29 @@ test('the shape of a step is on the page in its three states, and they survive a
   });
 
   await test.step('Perspective and Select content open with their default shape on the page before they have run', async () => {
-    await open('Perspective', 'Corners of the sheet');
+    await open(STEP_TITLES.perspective, MESSAGES.editors.quad.name);
     await expect(layer).toHaveAttribute('data-figure', 'default');
     await snap(page, 'perspective-default-shape');
 
-    await open('Select content', 'Frame of the content');
+    await open(STEP_TITLES.selectContent, MESSAGES.editors.rect.name);
     await expect(layer).toHaveAttribute('data-figure', 'default');
     const [, , width = 0, height = 0] = await numbersOf(layer, 'data-rect');
     expect(width).toBeGreaterThan(0);
     expect(height).toBeGreaterThan(0);
 
-    await open('Deskew', 'Page rotation');
+    await open(STEP_TITLES.deskew, MESSAGES.editors.rotation.name);
   });
 
   await test.step('a run of all pages through the open step gives the steps their found shape, green on the page and named in the bar', async () => {
     await runPages(page, { throughOpenStep: true });
     await expect(layer).toHaveAttribute('data-figure', 'found');
-    await expect(state).toContainText('Found by the step');
-    await expect(stepOf('Deskew')).toHaveAttribute('data-state', 'found');
+    await expect(state).toContainText(MESSAGES.workspace.steps.state.found);
+    await expect(stepOf(STEP_TITLES.deskew)).toHaveAttribute('data-state', 'found');
     await snap(page, 'deskew-found-shape');
 
-    await open('Perspective', 'Corners of the sheet');
+    await open(STEP_TITLES.perspective, MESSAGES.editors.quad.name);
     await expect(layer).toHaveAttribute('data-figure', 'found');
-    await open('Deskew', 'Page rotation');
+    await open(STEP_TITLES.deskew, MESSAGES.editors.rotation.name);
   });
 
   await test.step('the angle typed in the field is the shape set by hand, dark green, and the bar says so', async () => {
@@ -121,8 +123,8 @@ test('the shape of a step is on the page in its three states, and they survive a
     await angle.press('Enter');
     await expect(layer).toHaveAttribute('data-degrees', '1.5');
     await settled();
-    await expect(state).toContainText('Set by hand');
-    await expect(stepOf('Deskew')).toHaveAttribute('data-state', 'by-hand');
+    await expect(state).toContainText(MESSAGES.workspace.steps.state['by-hand']);
+    await expect(stepOf(STEP_TITLES.deskew)).toHaveAttribute('data-state', 'by-hand');
     await snap(page, 'deskew-set-by-hand');
   });
 
@@ -152,7 +154,7 @@ test('the shape of a step is on the page in its three states, and they survive a
   await test.step('Auto takes the shape set by hand away and gives back the one the step found', async () => {
     await page.getByTestId('canvas-auto').click();
     await expect(layer).toHaveAttribute('data-figure', 'found', { timeout: RUN_TIMEOUT_MS });
-    await expect(state).toContainText('Found by the step');
+    await expect(state).toContainText(MESSAGES.workspace.steps.state.found);
     await waitForIdleJobs(page, openBookId(page));
   });
 
@@ -161,14 +163,14 @@ test('the shape of a step is on the page in its three states, and they survive a
     await angle.press('Enter');
     await settled();
 
-    await open('Perspective', 'Corners of the sheet');
+    await open(STEP_TITLES.perspective, MESSAGES.editors.quad.name);
     await expect(layer).toHaveAttribute('data-figure', 'found');
-    await expect(stepOf('Deskew')).toHaveAttribute('data-state', 'by-hand');
+    await expect(stepOf(STEP_TITLES.deskew)).toHaveAttribute('data-state', 'by-hand');
 
-    await open('Deskew', 'Page rotation');
+    await open(STEP_TITLES.deskew, MESSAGES.editors.rotation.name);
     await expect(layer).toHaveAttribute('data-figure', 'by-hand');
     await expect(layer).toHaveAttribute('data-degrees', '2');
-    await expect(state).toContainText('Set by hand');
+    await expect(state).toContainText(MESSAGES.workspace.steps.state['by-hand']);
 
     await page.reload();
     await expect(layer).toHaveAttribute('data-figure', 'by-hand');
@@ -200,7 +202,7 @@ test('on a sheet of old paper the shape set by hand stays a dark green line besi
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
     await runPages(page);
-    await page.getByTestId('bar-step').filter({ hasText: 'Perspective' }).click();
+    await page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.perspective }).click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await expect(layer).toHaveAttribute('data-figure', 'found', { timeout: RUN_TIMEOUT_MS });
     await snap(page, 'paper-found');

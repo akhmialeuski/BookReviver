@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Locator } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -60,16 +61,22 @@ test('the compare of Margins draws the block of text inside the page at the plac
     await page.goto(`${bookPath}/stages/geometry`);
     await expect(page.getByTestId('strip-page')).toHaveCount(PAGES);
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
-    await expect(page.getByTestId('this-page-facts')).toContainText('Confidence', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
+    await expect(page.getByTestId('this-page-facts')).toContainText(
+      MESSAGES.processing.thisPage.confidence,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     // The sheet is taken for a colour picture, so the page was made by the recipe of the colour pictures
     const pictures = await page
       .getByTestId('recipe-select')
-      .locator('option', { hasText: /^Colour picture/ })
+      .locator('option', { hasText: MESSAGES.processing.recipe.kinds['color-picture'] })
       .getAttribute('value');
     await page.getByTestId('recipe-select').selectOption(pictures ?? '');
     const [stepId = ''] = await stepIdsOf(page, 'geometry', NORMALIZE, 'color-picture');

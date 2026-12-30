@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -136,7 +137,9 @@ test('a blank scan gets a leaf of the paper of the book in its place, and the sc
     }
     await tiles.nth(1).click();
     await expect(block).toBeVisible();
-    await expect(block.getByRole('radio', { name: 'Keep the scan' })).toBeChecked();
+    await expect(
+      block.getByRole('radio', { name: MESSAGES.order.panel.leaf.options.scan.label }),
+    ).toBeChecked();
     // A page of text has no such choice
     await tiles.nth(0).click();
     await expect(block).toHaveCount(0);
@@ -145,8 +148,10 @@ test('a blank scan gets a leaf of the paper of the book in its place, and the sc
   });
 
   await test.step('a white leaf replaces the scan of the selected page only', async () => {
-    await block.getByRole('radio', { name: 'White leaf' }).click();
-    await expect(block.getByRole('radio', { name: 'White leaf' })).toBeChecked();
+    await block.getByRole('radio', { name: MESSAGES.order.panel.leaf.options.white.label }).click();
+    await expect(
+      block.getByRole('radio', { name: MESSAGES.order.panel.leaf.options.white.label }),
+    ).toBeChecked();
     await waitForImages(page, [1], 'white', true);
     const [leaf] = (await listPages(page)).filter((entry) => entry.position === 1);
     await expect(tiles.nth(1).locator('img')).toHaveAttribute('src', leaf?.images?.thumbnail ?? '');
@@ -155,11 +160,11 @@ test('a blank scan gets a leaf of the paper of the book in its place, and the sc
   });
 
   await test.step('the button gives every blank page a leaf of the paper of the book', async () => {
-    await block.getByRole('radio', { name: 'Paper of the book' }).click();
-    await block.getByRole('button', { name: 'Apply to all 2 Blank pages' }).click();
+    await block.getByRole('radio', { name: MESSAGES.order.panel.leaf.options.paper.label }).click();
+    await block.getByRole('button', { name: MESSAGES.order.panel.leaf.applyAll(2) }).click();
     await waitForImages(page, BLANK_POSITIONS, 'paper', true);
     await waitForIdleJobs(page, openBookId(page));
-    await expect(tiles.nth(2)).toContainText('Blank');
+    await expect(tiles.nth(2)).toContainText(MESSAGES.pages.kinds.blank);
     // The grid itself draws the leaf of every blank page, which is its picture at the Order stage and not the result of
     // Geometry the manifest names, with no reload of the screen
     const listed = await listPages(page);
@@ -175,17 +180,23 @@ test('a blank scan gets a leaf of the paper of the book in its place, and the sc
 
   await test.step('the scan comes back with the choice of the scan', async () => {
     // The radio shows the fill of the manifest, which the request changes a moment after the click
-    await block.getByRole('radio', { name: 'Keep the scan' }).click();
+    await block.getByRole('radio', { name: MESSAGES.order.panel.leaf.options.scan.label }).click();
     await waitForImages(page, [1], 'scan', false);
-    await expect(block.getByRole('radio', { name: 'Keep the scan' })).toBeChecked();
+    await expect(
+      block.getByRole('radio', { name: MESSAGES.order.panel.leaf.options.scan.label }),
+    ).toBeChecked();
     await snap(page, 'blank-leaf-scan-back');
   });
 
   await test.step('a page that stops being blank gets its scan back and the panel says so', async () => {
     await tiles.nth(2).click();
-    await expect(block.getByRole('radio', { name: 'Paper of the book' })).toBeChecked();
-    await page.getByLabel('What these pages are').selectOption('text');
-    await expect(page.getByTestId('leaf-replaced')).toContainText('now shows the scan');
+    await expect(
+      block.getByRole('radio', { name: MESSAGES.order.panel.leaf.options.paper.label }),
+    ).toBeChecked();
+    await page.getByLabel(MESSAGES.order.panel.kind).selectOption('text');
+    await expect(page.getByTestId('leaf-replaced')).toContainText(
+      MESSAGES.order.panel.leaf.replaced(1),
+    );
     await expect(block).toHaveCount(0);
     await waitForImages(page, [2], 'scan', false);
   });

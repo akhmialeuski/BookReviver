@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -47,14 +48,19 @@ test('a result of a step is marked bad, which marks its page in the strip, and t
     // The import leaves jobs behind it, and a run asked for while they last is refused
     await waitForIdleJobs(page, bookId);
     await runPages(page);
-    await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
-      timeout: RUN_TIMEOUT_MS,
-    });
+    await expect(page.getByTestId('run-summary')).toContainText(
+      MESSAGES.processing.footer.allClear,
+      {
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
     await page.getByTestId('bar-step').first().click();
     await expect(page).toHaveURL(STEP_ADDRESS);
     await openTimeline(page);
     await expect(entry).toHaveCount(1);
-    await expect(entry.getByTestId('page-history-origin')).toHaveText('Made by the step');
+    await expect(entry.getByTestId('page-history-origin')).toHaveText(
+      MESSAGES.processing.history.origin.auto,
+    );
     // The history lists the results once, and neither the panel of the step nor the section of the page does
     await expect(page.getByTestId('page-history')).toHaveCount(1);
     await expect(page.getByTestId('panel-settings').locator(RESULT_ROWS)).toHaveCount(0);
@@ -63,14 +69,18 @@ test('a result of a step is marked bad, which marks its page in the strip, and t
 
   await test.step('no page is marked, and the strip filter offers the pages marked bad', async () => {
     await expect(strip.getByTestId('strip-marked-bad')).toHaveCount(0);
-    await expect(strip.getByTestId('strip-filter-bad')).toHaveText('Marked bad 0');
+    await expect(strip.getByTestId('strip-filter-bad')).toHaveText(
+      MESSAGES.workspace.strip.filters.bad(0),
+    );
   });
 
   await test.step('the result is marked bad, and its page is marked on the thumbnail and in the filter', async () => {
     await entry.getByTestId('result-mark-bad').click();
     await expect(entry.getByTestId('result-mark-bad')).toHaveAttribute('aria-pressed', 'true');
     await expect(strip.getByTestId('strip-marked-bad')).toHaveCount(1);
-    await expect(strip.getByTestId('strip-filter-bad')).toHaveText('Marked bad 1');
+    await expect(strip.getByTestId('strip-filter-bad')).toHaveText(
+      MESSAGES.workspace.strip.filters.bad(1),
+    );
     await snap(page, 'result-marked-bad-in-the-strip');
   });
 

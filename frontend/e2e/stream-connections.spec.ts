@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { type Browser, type BrowserContext, expect, type Request } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -73,9 +74,12 @@ async function openTabs(
 
       // SSE headers can arrive while the tab is still fetching its book.
       // Require all twenty forms to show the same book before timing a save.
-      await expect(tab.getByLabel('Title', { exact: true })).toHaveValue(title, {
-        timeout: STREAMS_TIMEOUT_MS,
-      });
+      await expect(tab.getByLabel(MESSAGES.about.fields.title, { exact: true })).toHaveValue(
+        title,
+        {
+          timeout: STREAMS_TIMEOUT_MS,
+        },
+      );
     }),
   );
 }
@@ -139,7 +143,9 @@ test('twenty open tabs of a book do not hinder saving the reading place and edit
         )
         .catch(() => null);
       await page.getByTestId('strip-page').nth(1).click();
-      await expect(page.getByTestId('canvas-caption')).toContainText(`2 of ${PAGES}`);
+      await expect(page.getByTestId('canvas-caption')).toContainText(
+        MESSAGES.viewer.caption('', 2, PAGES),
+      );
       const request = await asked;
       if (request === null) {
         throw new Error(
@@ -161,14 +167,14 @@ test('twenty open tabs of a book do not hinder saving the reading place and edit
     await test.step('a page is edited in the normal time', async () => {
       await openOrderStage(page);
       await page.getByTestId('order-tile').first().click();
-      await page.getByLabel('Notes').fill(NOTE);
+      await page.getByLabel(MESSAGES.order.panel.notes).fill(NOTE);
       const saved = page.waitForResponse(
         (response) =>
           response.request().method() === 'PATCH' &&
           (response.request().postData() ?? '').includes(NOTE),
         { timeout: SAVE_TIMEOUT_MS },
       );
-      await page.getByLabel('Notes').blur();
+      await page.getByLabel(MESSAGES.order.panel.notes).blur();
       expect((await saved).ok()).toBe(true);
     });
   } finally {

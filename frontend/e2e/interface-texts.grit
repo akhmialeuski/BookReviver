@@ -1,0 +1,51 @@
+// A scenario names a text of the interface by its message in MESSAGES and a text the server sends or the scenario
+// writes by a named constant, so that a changed caption changes no spec. This rule finds a text written in place where
+// a spec reads what the page shows: a literal, a template or a pattern with words of its own, alone, joined to another
+// value, or in an array or a branch. A pattern of a message the scenario cannot fill comes from e2e/support/texts.ts.
+language js
+
+or {
+  `$owner.$method($text)` where {
+    $method <: or {
+      `getByText`,
+      `getByLabel`,
+      `getByPlaceholder`,
+      `getByTitle`,
+      `getByAltText`,
+      `toHaveText`,
+      `toContainText`,
+      `toHaveTitle`,
+      `toHaveAccessibleName`,
+      `toHaveAccessibleDescription`,
+      `toHaveAccessibleErrorMessage`
+    }
+  },
+  `$owner.getByRole($role, $options)` where { $options <: contains `name: $text` },
+  `$owner.selectOption($options)` where { $options <: contains `label: $text` },
+  or {
+    `$owner.toHaveAttribute($attribute, $text)`,
+    `$owner.toHaveAttribute($attribute, $text, $more)`
+  } where {
+    $attribute <: or {
+      `'aria-label'`,
+      `'aria-description'`,
+      `'aria-valuetext'`,
+      `'title'`,
+      `'placeholder'`,
+      `'alt'`
+    }
+  },
+  `hasText: $text`,
+  `hasNotText: $text`
+} where {
+  $text <: contains any {
+    JsStringLiteralExpression(),
+    JsRegexLiteralExpression(),
+    JsTemplateChunkElement()
+  } until any {
+    JsCallExpression(),
+    JsComputedMemberExpression(),
+    `$left === $right`
+  },
+  register_diagnostic(span=$text, message="A spec takes the texts of the interface from MESSAGES, and test data from a named constant.")
+}

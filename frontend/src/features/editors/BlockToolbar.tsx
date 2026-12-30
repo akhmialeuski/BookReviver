@@ -75,8 +75,10 @@ export function BlockToolbar({
         </option>
         {blocks.map((block, index) => (
           <option key={String(index + 1)} value={index}>
-            {readingNumberOf(block, index, { order: detected, pinned })}.{' '}
-            {labels.blockNames[block.kind] ?? block.kind}
+            {labels.numbered(
+              readingNumberOf(block, index, { order: detected, pinned }),
+              labels.blockNames[block.kind] ?? block.kind,
+            )}
           </option>
         ))}
       </select>
@@ -93,7 +95,7 @@ export function BlockToolbar({
           <option value="">{labels.pinMore}</option>
           {detected.map((block, i) => (
             <option key={String(i + 1)} value={i} disabled={!isDetection(block, blocks)}>
-              {i + 1}. {labels.blockNames[block.kind] ?? block.kind}
+              {labels.numbered(i + 1, labels.blockNames[block.kind] ?? block.kind)}
             </option>
           ))}
         </select>

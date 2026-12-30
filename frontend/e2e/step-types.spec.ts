@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { MESSAGES } from '../src/shared/messages';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -94,7 +94,7 @@ test('replace the type of a step from the menu of its card and bring the earlier
     await uploadFolder(page, folder, PAGES);
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     pageId = await pageIdAt(page, 0);
     [stepId = ''] = await stepIdsOf(page, 'geometry', DESKEW);
     const response = await page.request.put(

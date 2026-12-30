@@ -1232,6 +1232,8 @@ export const MESSAGES = {
       steps: {
         label: 'Steps',
         titleOff: (title: string) => `${title} (off)`,
+        // The titles of the steps of a profile in their order, on one line
+        line: (titles: readonly string[]) => titles.join(' · '),
         none: 'No steps',
       },
       applyBook: (kind: string) => `Apply to the recipe for ${kind.toLowerCase()}`,
@@ -1337,6 +1339,8 @@ export const MESSAGES = {
       showSettings: (title: string) => `Show the settings of the ${title} step`,
       hideSettings: (title: string) => `Hide the settings of the ${title} step`,
       noSettings: 'This step has no settings.',
+      // The picker of a colour setting, beside the field of its hex code that bears the title of the setting
+      colourPicker: (field: string) => `${field} (RGB)`,
       switchedOff: 'Off: the step is kept, but a run and a preview skip it.',
       passed: (passed: number, total: number) => `${passed} of ${total} pages passed`,
       passedHint: 'Pages whose result of this stage was made through this step or a later one',
@@ -1437,6 +1441,9 @@ export const MESSAGES = {
     footer: {
       allClear: 'Every page is up to date.',
       outOfDate: (pages: number) => `${pages} ${pluralize(pages, 'page', 'pages')} out of date`,
+      // A cause of the pages out of date after their count, with its own count where there are several causes
+      cause: (reason: string, pages: number | null) =>
+        pages === null ? ` · ${reason}` : ` · ${reason} (${pages})`,
       failed: (pages: number) => `${pages} failed`,
       busy: (job: string) =>
         `${job} is still going. Activity at the top shows its progress and stops it.`,
@@ -1629,6 +1636,10 @@ export const MESSAGES = {
       },
       what: (layer: string, source: string) => `${layer} · ${source}`,
       change: (before: string, after: string) => `${before} → ${after}`,
+      // A setting in a change of the settings, by its title and its value
+      setting: (title: string, value: string) => `${title}: ${value}`,
+      // A setting or a fact of a result in the list of the results, by its name and its value
+      fact: (label: string, value: string) => `${label} ${value}`,
       nothing: 'nothing',
       hand: {
         frame: (left: number, top: number, width: number, height: number) =>
@@ -1811,6 +1822,8 @@ export const MESSAGES = {
     regions: {
       name: 'Picture zones',
       readingOrder: 'Reading order',
+      // A block in a list of the blocks, by its number in the reading order and the name of its kind
+      numbered: (number: number, name: string) => `${number}. ${name}`,
       pinBlock: 'Pin block',
       pinHelp: 'Keep this correction and detect the other blocks again on every run',
       pinMore: 'Pin another block',

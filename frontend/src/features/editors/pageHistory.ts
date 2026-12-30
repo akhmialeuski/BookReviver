@@ -1,6 +1,7 @@
 import type { PageHistoryEntrySchema, StepLayer } from '@/api';
 import { describeEdit } from '@/features/editors/registry';
 import { showValue } from '@/features/processing/pageSettings';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * Reading the history of a step on a page: which changes still stand, and the text that says what a change did to its
@@ -59,7 +60,7 @@ export function describeContent(
   }
   if (layer === 'settings') {
     return Object.entries(content)
-      .map(([name, value]) => `${titleOf(name)}: ${showValue(value)}`)
+      .map(([name, value]) => MESSAGES.processing.timeline.setting(titleOf(name), showValue(value)))
       .join(', ');
   }
   // The snapshot is what the server stored, so a kind that is not text is one no editor has, and is worded as unknown

@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   markPagesAsText,
@@ -16,6 +17,7 @@ import { test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
 import { dragFrom, pairOf } from './support/layer';
 import { pageIds, readEffective, runPages } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The Geometry stage on scans of a sheet whose lines are bent into the gutter: the dewarping step of the default recipe
@@ -32,7 +34,7 @@ const RUN_TIMEOUT_MS = 90_000;
 const PAGES = 2;
 const BEND_PX = 18;
 const NODE_DRAG_PX = 10;
-const CURVES = 'Dewarp';
+const CURVES = STEP_TITLES.dewarp;
 const CURVE_NODES = '5';
 const GRID_ROWS = '5';
 const SIMPLE_ROWS = '2';
@@ -48,7 +50,7 @@ test.use({ viewport: { width: 1280, height: 1000 } });
 /** Run the stage on all pages and wait until every page is up to date. */
 async function runAll(page: Page): Promise<void> {
   await runPages(page);
-  await expect(page.getByTestId('run-summary')).toContainText('Every page is up to date', {
+  await expect(page.getByTestId('run-summary')).toContainText(MESSAGES.processing.footer.allClear, {
     timeout: RUN_TIMEOUT_MS,
   });
 }
@@ -131,15 +133,17 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
 
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
     await expect(page.getByTestId('bar-step')).toHaveCount(TEXT_GEOMETRY.length);
-    await expect(page.getByTestId('bar-step').nth(2)).toContainText('Dewarp');
+    await expect(page.getByTestId('bar-step').nth(2)).toContainText(STEP_TITLES.dewarp);
     await snap(page, 'dewarp-bent-page');
   });
 
   await test.step('the stage flattens the page along the curves of its lines and stores the mesh of the version', async () => {
     await runAll(page);
     await expect(page.getByTestId('viewer-canvas')).toHaveAttribute('data-state', 'ready');
-    await expect(facts).toContainText('Bend of the lines', { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).toContainText('Lines followed');
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.bend, {
+      timeout: RUN_TIMEOUT_MS,
+    });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.lines);
 
     automaticFacts = await factsText();
     const version = await dewarpVersion(page);
@@ -155,7 +159,7 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     // from the later Text size warning on the complete Geometry chain.
     expect(version.data.review).toBeUndefined();
     await expect(page.getByTestId('this-page-review')).toContainText(
-      'The step was not sure of this result.',
+      MESSAGES.processing.thisPage.reviewTitle['low-confidence'],
     );
     await snap(page, 'dewarp-flattened-page');
   });
@@ -163,7 +167,7 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
   await test.step('the curves editor shows the top curve and the bottom curve of five nodes each, over the page the step read', async () => {
     await curvesStep.click();
     await expect(layer).toBeVisible();
-    await expect(layer).toHaveAttribute('aria-label', 'Curves of the lines');
+    await expect(layer).toHaveAttribute('aria-label', MESSAGES.editors.mesh.name);
     await expect(curvesStep).toHaveAttribute('data-open', 'true');
     await expect(layer).toHaveAttribute('data-rows', SIMPLE_ROWS);
     await expect(layer).toHaveAttribute('data-columns', CURVE_NODES);
@@ -179,10 +183,10 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await moreControl.click();
     await expect(moreControl).toHaveAttribute('aria-pressed', 'true');
     await expect(layer).toHaveAttribute('data-rows', GRID_ROWS);
-    await expect(moreControl).toContainText('Fewer controls');
+    await expect(moreControl).toContainText(MESSAGES.editors.mesh.fewerControls);
     await moreControl.click();
     await expect(layer).toHaveAttribute('data-rows', SIMPLE_ROWS);
-    await expect(moreControl).toContainText('More control');
+    await expect(moreControl).toContainText(MESSAGES.editors.mesh.moreControl);
   });
 
   await test.step('dragging a node saves the curves of the user and flattens the page again by them', async () => {
@@ -190,7 +194,9 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await dragFrom(page, layer, handle, { x: 0, y: NODE_DRAG_PX });
     await expect(layer).not.toHaveAttribute('data-node-1-2', `${node.x},${node.y}`);
     await expect(curvesStep).toHaveAttribute('data-state', 'by-hand', { timeout: RUN_TIMEOUT_MS });
-    await expect(facts).toContainText('By hand', { timeout: RUN_TIMEOUT_MS });
+    await expect(facts).toContainText(MESSAGES.processing.thisPage.manual, {
+      timeout: RUN_TIMEOUT_MS,
+    });
     await settled();
     const [dewarp = ''] = await stepIdsOf(page, 'geometry', 'geometry.dewarp');
     expect(saves).toEqual([dewarp]);
@@ -252,7 +258,9 @@ test('a reader flattens a page bent into the gutter, lays its two curves by hand
     await bend.getByTestId('value-add').click();
     await page.getByTestId('value-choice-even').click();
     await expect(
-      bend.getByTestId('value-chip-edit').filter({ hasText: 'Even pages' }),
+      bend
+        .getByTestId('value-chip-edit')
+        .filter({ hasText: MESSAGES.processing.steps.values.scopes.even }),
     ).toHaveAttribute('aria-expanded', 'true');
     await bend.locator('input[type="number"]').fill(`${LEAST_BEND_OF_THE_EVEN_PAGES}`);
     const options = { stepId: dewarp, field: LEAST_BEND };

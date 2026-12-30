@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import { createBook, openLibrary, snap, uploadFolder, writePagesFolder } from './support/account';
 import { test } from './support/fixtures';
 
@@ -89,7 +90,7 @@ test('a reader works in a narrow window and gets the wide layout back', async ({
     expect(canvasBox?.width ?? 0).toBeGreaterThan(NARROW.width - 2 * 16);
 
     await expect(bar.getByTestId('stage-geometry')).toHaveAttribute('aria-current', 'page');
-    await expect(bar.getByTestId('stage-geometry')).toContainText('Geometry');
+    await expect(bar.getByTestId('stage-geometry')).toContainText(MESSAGES.stages.names.geometry);
     await expect(bar.getByTestId('stage-cleanup')).toHaveCount(0);
     await snap(page, 'narrow-canvas');
   });
@@ -104,14 +105,14 @@ test('a reader works in a narrow window and gets the wide layout back', async ({
     await page.getByTestId('strip-page').nth(2).click();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(/page=/);
-    await expect(caption).toContainText('3 of 6');
+    await expect(caption).toContainText(MESSAGES.viewer.caption('', 3, PAGES));
   });
 
   await test.step('the panel opens as a sheet from the right and closes on Escape', async () => {
     await page.getByTestId('toggle-panel').click();
     const sheet = page.getByTestId('panel-sheet');
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(sheet.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await snapAtRest(page, 'narrow-panel-sheet');
 
     await page.keyboard.press('Escape');

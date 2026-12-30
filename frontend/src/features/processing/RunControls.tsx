@@ -195,7 +195,7 @@ export function RunControls({
                       if (cause === null && trouble.causes.size === 1) return null;
                       const reason =
                         cause === null ? labels.stale.unknown : labels.stale.causes[cause];
-                      return trouble.causes.size === 1 ? ` · ${reason}` : ` · ${reason} (${count})`;
+                      return labels.footer.cause(reason, trouble.causes.size === 1 ? null : count);
                     })}
                   </span>
                 </span>

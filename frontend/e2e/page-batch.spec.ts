@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 import {
   createBook,
   openBookId,
@@ -22,6 +23,7 @@ import {
   readSettings,
   saveRotation,
 } from './support/page-work';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * Work on many pages at once: a value of a setting for the even pages reaches the even page and not the page that has a
@@ -32,7 +34,7 @@ import {
 const PAGES = 3;
 const SCENARIO_TIMEOUT_MS = 240_000;
 const DESKEW = 'geometry.deskew';
-const DESKEW_TITLE = 'Deskew';
+const DESKEW_TITLE = STEP_TITLES.deskew;
 // The field the helpers of the work of the pages set and read
 const FIELD = 'max_angle';
 const SLANT_OF_THE_PAGE = 3;
@@ -69,20 +71,24 @@ test('a reader sets a value for the even pages and takes it back in one action, 
     await saveRotation(page, ids[SECOND] ?? '', stepId);
     const bookPath = new URL(page.url()).pathname.replace(/\/stages\/import$/, '');
     await page.goto(`${bookPath}/stages/geometry`);
-    await expect(page.getByTestId('stage-title')).toHaveText('Geometry');
+    await expect(page.getByTestId('stage-title')).toHaveText(MESSAGES.stages.names.geometry);
     await expect(page.getByTestId('page-strip').getByTestId('strip-page')).toHaveCount(PAGES);
     await page.getByTestId('bar-step').filter({ hasText: DESKEW_TITLE }).click();
     await expect(step).toBeVisible();
-    await expect(slant.getByTestId('value-chip')).toContainText(`${SLANT_OF_THE_PAGE}`);
+    await expect(slant.getByTestId('value-chip')).toContainText(String(SLANT_OF_THE_PAGE));
   });
 
   await test.step('a value for the even pages reaches the second page and leaves the pages that are odd', async () => {
     await slant.getByTestId('value-add').click();
-    await expect(page.getByTestId('value-choice-even')).toContainText(`${Math.floor(PAGES / 2)}`);
+    await expect(page.getByTestId('value-choice-even')).toContainText(
+      String(Math.floor(PAGES / 2)),
+    );
     await page.getByTestId('value-choice-even').click();
     // The value just added opens its field at once
     await expect(
-      slant.getByTestId('value-chip-edit').filter({ hasText: 'Even pages' }),
+      slant
+        .getByTestId('value-chip-edit')
+        .filter({ hasText: MESSAGES.processing.steps.values.scopes.even }),
     ).toHaveAttribute('aria-expanded', 'true');
     await slant.locator('input[type="number"]').fill(`${SLANT_OF_THE_EVEN_PAGES}`);
     await expect.poll(() => readEffective(page, ids[SECOND] ?? '')).toBe(SLANT_OF_THE_EVEN_PAGES);
@@ -95,7 +101,7 @@ test('a reader sets a value for the even pages and takes it back in one action, 
   await test.step('the cross takes the value back, and the history of the page names the pages it was for', async () => {
     await slant
       .getByTestId('value-chip')
-      .filter({ hasText: 'Even pages' })
+      .filter({ hasText: MESSAGES.processing.steps.values.scopes.even })
       .getByTestId('value-chip-remove')
       .click();
     await expect
@@ -121,7 +127,7 @@ test('a reader sets a value for the even pages and takes it back in one action, 
     await expect(dialog).toBeVisible();
     // The first page and the third have a value of their own, and the second an edit
     await expect(dialog.getByTestId('overwrite-pages')).toContainText(
-      `${PAGES} pages lose the settings and the hand edits`,
+      MESSAGES.processing.modes.warning.body(PAGES),
     );
     expect(await countEdits(page, ids[SECOND] ?? '')).toBe(1);
     await snap(page, 'page-batch-warning');

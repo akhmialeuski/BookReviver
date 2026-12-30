@@ -14,6 +14,7 @@ import {
   writeScaledSheetsFolder,
 } from './support/account';
 import { test } from './support/fixtures';
+import { STEP_TITLES } from './support/steps';
 
 /**
  * The strip of a step opened while a run changes the book. The run asks for the rows again more often than one slow
@@ -45,7 +46,7 @@ test('Deskew displays the first slow read and refreshes during a Geometry run', 
 
     await page.goto(`/books/${book}/stages/geometry`);
     const chip = page.getByTestId('activity-chip');
-    const deskew = page.getByTestId('bar-step').filter({ hasText: 'Deskew' });
+    const deskew = page.getByTestId('bar-step').filter({ hasText: STEP_TITLES.deskew });
     await expect(deskew).toBeVisible();
     await waitForIdleJobs(page, book);
 

@@ -1,9 +1,47 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * The steps of a stage with a step bar, as a scenario reaches them: the window of the gear, which holds the order, the
  * switches and the removal of the steps, the bar that opens a step, and the picture of the open step on the canvas.
  */
+
+/**
+ * The titles that the plugins of the default recipes give their steps in their specs. The server sends them as data
+ * of a recipe, so they are not texts of the interface and are named here once rather than taken from MESSAGES.
+ */
+export const STEP_TITLES = {
+  perspective: 'Perspective',
+  deskew: 'Deskew',
+  dewarp: 'Dewarp',
+  selectContent: 'Select content',
+  textSize: 'Text size',
+  margins: 'Margins',
+  binarization: 'Binarization',
+  despeckle: 'Despeckle',
+  thickness: 'Thickness',
+  fillZones: 'Fill zones',
+  pageRegions: 'Page regions',
+  paper: 'Paper and illumination',
+} as const;
+
+/** The titles of the steps of the default text recipe of Cleanup, in their order. */
+export const TEXT_CLEANUP_TITLES = [
+  STEP_TITLES.binarization,
+  STEP_TITLES.despeckle,
+  STEP_TITLES.thickness,
+  STEP_TITLES.fillZones,
+] as const;
+
+/** The titles that the plugins give the settings of their steps, which the server sends with the schema of a step. */
+export const SETTING_TITLES = {
+  topMargin: 'Top margin, mm',
+  bottomMargin: 'Bottom margin, mm',
+  innerMargin: 'Inner margin, mm',
+  outerMargin: 'Outer margin, mm',
+  smallestSheet: 'Smallest sheet',
+  smallestSpeck: 'Smallest speck',
+} as const;
 
 /** The window of the gear. */
 export function stepsWindow(page: Page): Locator {
@@ -20,7 +58,7 @@ export async function openStepsWindow(page: Page): Promise<Locator> {
 
 /** Shut the window of the gear with its button, and wait until nothing of it is left over the page. */
 export async function closeStepsWindow(page: Page): Promise<void> {
-  await stepsWindow(page).getByRole('button', { name: 'Close' }).click();
+  await stepsWindow(page).getByRole('button', { name: MESSAGES.common.close }).click();
   await expect(stepsWindow(page)).toHaveCount(0);
 }
 
