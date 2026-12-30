@@ -192,3 +192,23 @@ describe('answersPreview for the step that places the content box', () => {
     ).toBe(false);
   });
 });
+
+describe('answersPreview for the step that paints the paper of the book', () => {
+  const ask: PreviewRequest = {
+    pageId: 'page',
+    stepIndex: 0,
+    bookFields: ['book_colour'],
+    steps: [{ processor_key: 'background.paper', params: { surface: 'book', book_colour: '' } }],
+  };
+  const made = (params: Record<string, unknown>) =>
+    version('v1', {
+      scale: 'preview',
+      preview: '/preview/v1.png',
+      params,
+      processor: { key: 'background.paper', version: '1' },
+    });
+
+  it('takes the colour the book gave for a colour the ask left empty', () => {
+    expect(answersPreview(made({ surface: 'book', book_colour: '#f0e8d8' }), ask)).toBe(true);
+  });
+});

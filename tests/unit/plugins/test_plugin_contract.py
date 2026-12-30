@@ -20,21 +20,33 @@ PROPERTIES: str = 'properties'
 METHODS: str = 'oneOf'
 REFERENCE: str = '$ref'
 MODELS: str = '$defs'
+DEFAULT: str = 'default'
+
+
+def _forms(schema: MetadataMap) -> list[MetadataMap]:
+    """Give the settings the form of a step draws for each of its methods: those of the schema and those of the method.
+
+    :param schema: The JSON Schema of the parameters of the step.
+    :type schema: MetadataMap
+    :returns: The schema of every setting by its name, for each method of the step or for the step of no method.
+    :rtype: list[MetadataMap]
+    """
+    models = schema.get(MODELS, {})
+    methods = [models[method[REFERENCE].rsplit('/', 1)[-1]] for method in schema.get(METHODS, ())]
+    shared: MetadataMap = schema.get(PROPERTIES, {})
+    return [{**shared, **method.get(PROPERTIES, {})} for method in methods] or [shared]
 
 
 def _settings(schema: MetadataMap) -> set[str]:
-    """Give the settings the form of a step draws whatever its method: those of the schema and those of every method.
+    """Give the settings the form of a step draws whatever its method.
 
     :param schema: The JSON Schema of the parameters of the step.
     :type schema: MetadataMap
     :returns: The name of every setting the form draws for each method of the step, or for the step of no method.
     :rtype: set[str]
     """
-    models = schema.get(MODELS, {})
-    methods = [models[method[REFERENCE].rsplit('/', 1)[-1]] for method in schema.get(METHODS, ())]
-    shared: set[str] = set(schema.get(PROPERTIES, {}))
-    forms: list[set[str]] = [shared | set(method.get(PROPERTIES, {})) for method in methods] or [shared]
-    return shared.union(*forms).intersection(*forms)
+    forms = [set(form) for form in _forms(schema)]
+    return set[str]().union(*forms).intersection(*forms)
 
 
 class TestPluginContract:
@@ -71,6 +83,20 @@ class TestPluginContract:
             or (spec.model_parameter and spec.model_parameter not in _settings(spec.parameters))
         ]
         assert mismatched == []
+
+    def test_the_form_knows_the_default_of_every_field_of_the_book(self, fx_processors: EntryPointCatalog) -> None:
+        """Verify the schema of every method gives the default of each setting left to the book.
+
+        The form takes the settings of a new step from the schema, and offers to reset a step whose settings differ.
+        """
+        unknown = {
+            spec.key: sorted(
+                {name for form in _forms(spec.parameters) for name in spec.book_fields if DEFAULT not in form[name]}
+            )
+            for spec in fx_processors.specs()
+            if spec.book_fields
+        }
+        assert {key: names for key, names in unknown.items() if names} == {}
 
     def test_a_field_of_the_book_is_left_to_the_book_while_it_is_zero(self, fx_processors: EntryPointCatalog) -> None:
         """Verify the half that reads the book takes the defaults of the step as leaving its fields to the book."""
