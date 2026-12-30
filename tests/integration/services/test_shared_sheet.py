@@ -11,16 +11,19 @@ from bookreviver.domain.jobs import JobState, StageRun
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.pages import ContentType, PageKind, RecipeKind
 from bookreviver.domain.stages import Stage
+from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData
 from tests.harness.builders.domain import open_for
-from tests.harness.builders.geometry_books import SHEET_SIZE_PX, seed_kinds_book, sheet
+from tests.harness.builders.geometry_books import SHEET_SIZE_PX, TEXT_SIZE, seed_kinds_book, sheet
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.processing import stored_job
 from tests.harness.builders.spreads import head_of, run_stage
 from tests.harness.images.samples import PAPER
 
 if TYPE_CHECKING:
+    from bookreviver.domain.ids import BookId
     from bookreviver.domain.metadata import MetadataMap
+    from bookreviver.domain.versions import PageVersion
     from tests.harness.builders.processing import ProcessingKit
 
 pytestmark = pytest.mark.anyio
@@ -39,6 +42,8 @@ TOLERANCE_PX = 1
 PLATE_PITCH = 37.0
 PLATE_GLYPH = 17.0
 COMMON_SHEET = (1000, 1400)
+# The targets of the type Text size brings the text page to, which the plate must not change
+TYPE_TARGETS: tuple[TypeParam, ...] = (TypeParam.LINE_HEIGHT, TypeParam.LETTER_HEIGHT, TypeParam.BOOK_DPI)
 MIXED_ROLES = (PageKind.TEXT, PageKind.PLATE, PageKind.PLATE, PageKind.BLANK)
 MARGINS = (
     NormalizeParam.MARGIN_TOP,
@@ -46,6 +51,26 @@ MARGINS = (
     NormalizeParam.MARGIN_INNER,
     NormalizeParam.MARGIN_OUTER,
 )
+
+
+async def made_by(kit: ProcessingKit, book_id: BookId, version: PageVersion, key: str) -> PageVersion:
+    """Follow the current version of a page back to the version an earlier step of its recipe made.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param book_id: The book.
+    :type book_id: BookId
+    :param version: The current version of the stage.
+    :type version: PageVersion
+    :param key: Key of the processor of the earlier step.
+    :type key: str
+    :returns: The version the step made.
+    :rtype: PageVersion
+    """
+    while version.processor.key != key:
+        assert version.input_id is not None
+        version = await kit.stored_version(book_id, version.input_id)
+    return version
 
 
 def text_and_plate(image: int = FIRST) -> list[tuple[PageKind, Image.Image]]:
@@ -82,12 +107,9 @@ class TestSettleBook:
         kit = fx_cv_kit
         requested = NARROW_WIDTH if fixed is NormalizeParam.PAGE_WIDTH else SHORT_HEIGHT
         margins: MetadataMap = dict.fromkeys(MARGINS, MARGIN_MM)
-        params = {
-            RecipeKind.TEXT: margins,
-            RecipeKind.COLOR_PICTURE: margins,
-            owner: {**margins, fixed: requested, NormalizeParam.BOOK_DPI: dpi},
-        }
-        actor, book_id, pages = await seed_kinds_book(kit, pages=text_and_plate(), params=params)
+        params = {RecipeKind.TEXT: margins, RecipeKind.COLOR_PICTURE: margins, owner: {**margins, fixed: requested}}
+        types: dict[RecipeKind, MetadataMap] = {owner: {TypeParam.BOOK_DPI: dpi}}
+        actor, book_id, pages = await seed_kinds_book(kit, pages=text_and_plate(), params=params, types=types)
 
         frames = []
         sizes = []
@@ -119,14 +141,11 @@ class TestSettleBook:
         """
         kit = fx_cv_kit
         params: dict[RecipeKind, MetadataMap] = {
-            RecipeKind.COLOR_PICTURE: {
-                **dict.fromkeys(MARGINS, MARGIN_MM),
-                NormalizeParam.PAGE_WIDTH: NARROW_WIDTH,
-                NormalizeParam.BOOK_DPI: PRINT_DPI,
-            },
+            RecipeKind.COLOR_PICTURE: {**dict.fromkeys(MARGINS, MARGIN_MM), NormalizeParam.PAGE_WIDTH: NARROW_WIDTH},
             RecipeKind.TEXT: dict.fromkeys((NormalizeParam.MARGIN_INNER, NormalizeParam.MARGIN_OUTER), WIDE_MARGIN_MM),
         }
-        actor, book_id, _ = await seed_kinds_book(kit, pages=text_and_plate(), params=params)
+        types: dict[RecipeKind, MetadataMap] = {RecipeKind.COLOR_PICTURE: {TypeParam.BOOK_DPI: PRINT_DPI}}
+        actor, book_id, _ = await seed_kinds_book(kit, pages=text_and_plate(), params=params, types=types)
 
         job = await kit.service().start_run(open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY))
         await kit.work_queue()
@@ -150,39 +169,41 @@ class TestSettleBook:
         """
         kit = fx_cv_kit
         plate: MetadataMap = {
-            NormalizeParam.KEEP_TYPE: True,
-            NormalizeParam.LINE_HEIGHT: PLATE_PITCH,
-            NormalizeParam.LETTER_HEIGHT: PLATE_GLYPH,
+            TypeParam.KEEP_TYPE: True,
+            TypeParam.LINE_HEIGHT: PLATE_PITCH,
+            TypeParam.LETTER_HEIGHT: PLATE_GLYPH,
         }
+        sheet_of_plate: MetadataMap = {}
 
         if fixed_plate:
-            width, height = COMMON_SHEET
-            plate = {
-                **plate,
-                NormalizeParam.PAGE_WIDTH: width,
-                NormalizeParam.PAGE_HEIGHT: height,
-                NormalizeParam.BOOK_DPI: PRINT_DPI,
-            }
+            plate = {**plate, TypeParam.BOOK_DPI: PRINT_DPI}
+            sheet_of_plate = dict(
+                zip((NormalizeParam.PAGE_WIDTH, NormalizeParam.PAGE_HEIGHT), COMMON_SHEET, strict=True)
+            )
 
         actor, book_id, (text, picture) = await seed_kinds_book(
-            kit, pages=text_and_plate(LAST), params={RecipeKind.COLOR_PICTURE: plate}
+            kit,
+            pages=text_and_plate(LAST),
+            params={RecipeKind.COLOR_PICTURE: sheet_of_plate},
+            types={RecipeKind.COLOR_PICTURE: plate},
         )
 
-        fields = (NormalizeParam.LINE_HEIGHT, NormalizeParam.LETTER_HEIGHT, NormalizeParam.BOOK_DPI)
         targets = []
         for selection in (None, None, (text.id, picture.id), (text.id,), (picture.id,), None):
             await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY, page_ids=selection))
 
             version = await head_of(kit, book_id, text, Stage.GEOMETRY)
             other = await head_of(kit, book_id, picture, Stage.GEOMETRY)
-            assert other.params[NormalizeParam.LINE_HEIGHT] == PLATE_PITCH
+            text_type = await made_by(kit, book_id, version, TEXT_SIZE)
+            plate_type = await made_by(kit, book_id, other, TEXT_SIZE)
+            assert plate_type.params[TypeParam.LINE_HEIGHT] == PLATE_PITCH
 
             frame = Rect.from_data(version.data[VersionData.CONTENT_FRAME])
             opposite = Rect.from_data(other.data[VersionData.CONTENT_FRAME])
             assert (frame.width, frame.height) == (opposite.width, opposite.height)
             assert frame.left + frame.width + opposite.left == pytest.approx(version.data[VersionData.WIDTH_PX])
 
-            targets.append(tuple(version.params[field] for field in fields))
+            targets.append(tuple(text_type.params[field] for field in TYPE_TARGETS))
 
         assert len(set(targets)) == 1, targets
 
@@ -200,15 +221,15 @@ class TestSettleBook:
 
         width, height = COMMON_SHEET
         params: dict[RecipeKind, MetadataMap] = {
-            RecipeKind.COLOR_PICTURE: {
-                NormalizeParam.PAGE_WIDTH: width,
-                NormalizeParam.BOOK_DPI: PRINT_DPI,
-                NormalizeParam.KEEP_TYPE: True,
-            },
-            RecipeKind.BW_PICTURE: {NormalizeParam.PAGE_HEIGHT: height, NormalizeParam.KEEP_TYPE: True},
+            RecipeKind.COLOR_PICTURE: {NormalizeParam.PAGE_WIDTH: width},
+            RecipeKind.BW_PICTURE: {NormalizeParam.PAGE_HEIGHT: height},
+        }
+        types: dict[RecipeKind, MetadataMap] = {
+            RecipeKind.COLOR_PICTURE: {TypeParam.BOOK_DPI: PRINT_DPI, TypeParam.KEEP_TYPE: True},
+            RecipeKind.BW_PICTURE: {TypeParam.KEEP_TYPE: True},
         }
 
-        actor, book_id, pages = await seed_kinds_book(kit, pages=scans, params=params)
+        actor, book_id, pages = await seed_kinds_book(kit, pages=scans, params=params, types=types)
         text, _, mono, blank = pages
 
         await make_page_service((kit.events, kit.board)).update(

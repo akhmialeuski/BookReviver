@@ -1,7 +1,7 @@
 """The work of one job on one book, which the run of a stage and the preview of a step have in common.
 
 ``StageEngine`` is what runs the steps of every job, built once: the runner, the processors, the tracer and the bounds
-of a run, which also tells how many tasks the steps of a page make and which step leaves a field to the book
+of a run, which also tells how many tasks the steps of a page make and which steps leave a field to the book
 (``BookFields``). ``StageWork`` is the work of one job on one book: it belongs to the engine and holds the open book,
 its record and the control of the job, so the ``PageWork`` of a page and the ``StepChain`` of its steps reach the book
 and the ports through the work they belong to.
@@ -14,18 +14,22 @@ from typing import TYPE_CHECKING
 
 from attrs import frozen
 
+from bookreviver.core.content import BookContent
 from bookreviver.services.book_steps import BookSteps
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from bookreviver.core.book import Book
     from bookreviver.core.plugins import BookStep, ProcessorCatalog
     from bookreviver.domain.books import BookRecord
+    from bookreviver.domain.ids import PageId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Step
     from bookreviver.domain.stages import Stage
+    from bookreviver.domain.versions import PageVersion
+    from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
     from bookreviver.ports.tracing import Tracer
     from bookreviver.services.job_starter import ProcessingConfig
@@ -34,23 +38,44 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class BookFields:
-    """The step of a run that reads the book, whose parameters leave a field to the book.
+    """A step of a run whose plugin reads the book, with the parameters the book may fill in.
 
     :ivar position: Place of the step among the steps the run goes over.
+    :ivar step: The step.
     :ivar book_step: The half of the plugin of the step that reads the book.
     :ivar params: Parameters of the step with the defaults of the processor filled in.
     """
 
     position: int
+    step: Step
     book_step: BookStep
     params: MetadataMap
+
+    @property
+    def leaves(self) -> bool:
+        """Whether the parameters leave a field to the book, which the book is asked for before the step runs."""
+        return self.book_step.leaves_to_book(self.params)
+
+    def given(self, repos: BookRepositories, *, stage: Stage, fresh: Mapping[PageId, PageVersion]) -> MetadataMap:
+        """Ask the plugin what the book gives the step, in the transaction of the caller.
+
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        :param stage: Stage of the step.
+        :type stage: Stage
+        :param fresh: The versions of the step a run has just made, by page.
+        :type fresh: Mapping[PageId, PageVersion]
+        :returns: The fields the step leaves to the book, with their values.
+        :rtype: MetadataMap
+        """
+        return self.book_step.from_book(BookContent(repos), stage, self.params, fresh)
 
 
 class StageEngine:
     """What runs the steps of recipes on the pages of a job, the same for every job, so the container builds it once.
 
     It answers what the steps of a run ask of the processors: how many tasks they make on a page, and which of them
-    leaves a field to the book. The ``StageWork`` of a job belongs to it and reaches the runner, the processors and the
+    leave a field to the book. The ``StageWork`` of a job belongs to it and reaches the runner, the processors and the
     tracer through it.
 
     :ivar runner: Runner of processors and writer of their files.
@@ -87,34 +112,33 @@ class StageEngine:
         """Count the tasks of the steps a run or a preview goes over on one page.
 
         Every step is a task. A page with a step that leaves a field to the book is also taken as far as that step once
-        more, for the plugin to read what the step found on it, so those steps are tasks again.
+        more, for the plugin to read what the step found on it, so those steps are tasks again, once for each such step.
 
         :param steps: The steps the run goes over, which are on.
         :type steps: Sequence[Step]
         :returns: The number of tasks the page makes.
         :rtype: int
         """
-        fields = self.book_fields(steps)
-        return len(steps) + (0 if fields is None else fields.position + 1)
+        return len(steps) + sum(fields.position + 1 for fields in self.book_fields(steps) if fields.leaves)
 
-    def book_fields(self, steps: Sequence[Step]) -> BookFields | None:
-        """Find the first step among steps whose plugin reads the book, when its parameters leave a field to the book.
+    def book_fields(self, steps: Sequence[Step]) -> list[BookFields]:
+        """Find the steps among steps whose plugin reads the book, the first of each processor, in their order.
 
         :param steps: The steps a run or a preview goes over.
         :type steps: Sequence[Step]
-        :returns: The place of the step, the half of its plugin that reads the book and its parameters with the
-                  defaults filled in, or None when no step reads the book, or every field of it has a value.
-        :rtype: BookFields | None
+        :returns: The place of each step, the half of its plugin that reads the book and its parameters with the
+                  defaults filled in, none when no step reads the book.
+        :rtype: list[BookFields]
         """
-        position = self.book_steps.position(steps)
-        book_step = None if position is None else self.book_steps.of(steps[position])
-        if position is None or book_step is None:
-            return None
-        step = steps[position]
-        params = self.processors.get(step.processor_key).validate_params(step.params)
-        if not book_step.leaves_to_book(params):
-            return None
-        return BookFields(position=position, book_step=book_step, params=params)
+        return [
+            BookFields(
+                position=position,
+                step=step,
+                book_step=book_step,
+                params=self.processors.get(step.processor_key).validate_params(step.params),
+            )
+            for position, step, book_step in self.book_steps.first_of_each(enumerate(steps))
+        ]
 
 
 class StageWork:

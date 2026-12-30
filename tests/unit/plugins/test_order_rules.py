@@ -7,6 +7,8 @@ wrong key is found here.
 from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
+from delayed_assert import assert_expectations, expect
+
 from bookreviver.app.recipe_defaults import load_default_recipes
 from bookreviver.app.settings import ProcessingSettings
 from bookreviver.domain.pages import RecipeKind
@@ -123,15 +125,16 @@ class TestOrderRules:
             assert active[-1] == MARGINS_KEY
             assert active.count(MARGINS_KEY) == 1
 
-    def test_pages_of_text_measure_the_type_right_before_margins(self) -> None:
-        """Verify Margins of a page of text and of a blank page reads the type that Text size measured last.
+    def test_every_page_chooses_its_type_right_before_margins(self) -> None:
+        """Verify Margins of every kind of page applies the factor that Text size chose last.
 
-        A picture has no body type to measure, so its recipe has no Text size.
+        A picture keeps its type, so its Text size only brings it to the resolution of the book.
         """
         templates = load_default_recipes(ProcessingSettings().recipes_file).for_stage(Stage.GEOMETRY)
         measured = {
-            kind: template.processor_keys[-2:] == (TEXT_SIZE_KEY, MARGINS_KEY)
-            for kind, template in templates.items()
-            if TEXT_SIZE_KEY in template.processor_keys
+            kind: template.processor_keys[-2:] == (TEXT_SIZE_KEY, MARGINS_KEY) for kind, template in templates.items()
         }
-        assert measured == {RecipeKind.TEXT: True, RecipeKind.BLANK: True}
+        kept = {kind for kind, template in templates.items() if template.params.get(TEXT_SIZE_KEY, {}).get('keep_type')}
+        expect(measured == dict.fromkeys(RecipeKind, True))
+        expect(kept == {RecipeKind.COLOR_PICTURE, RecipeKind.BW_PICTURE})
+        assert_expectations()

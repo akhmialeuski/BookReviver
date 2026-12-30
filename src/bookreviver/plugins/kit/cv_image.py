@@ -54,10 +54,18 @@ MANUAL_CONFIDENCE: float = 1.0
 # no paper to part from its background or no ink to part from its paper
 MIN_TONE_CONTRAST: float = 40.0
 # What a step hands on to the steps after it besides the size and the colour of its image: the sides of the sheet cut by
-# the scan, and the reason an earlier step wants the page looked at, so that the last step of a recipe, whose version is
-# the one the stage stands on, carries the reasons of all of them. The frame of the content is not among them, since a
-# step that moves the pixels would make it stale: a step that keeps the frame of its input records it itself
-CARRIED_DATA: tuple[VersionData, ...] = (VersionData.CUT_EDGES, VersionData.REVIEW)
+# the scan, the reason an earlier step wants the page looked at, so that the last step of a recipe, whose version is
+# the one the stage stands on, carries the reasons of all of them, and the type Text size chose for the page, which
+# describes the type and not a place on the image, so a step that turns or flattens the page between Text size and
+# Margins leaves it true. The frame of the content is not among them, since a step that moves the pixels would make it
+# stale: a step that keeps the frame of its input records it itself
+CARRIED_DATA: tuple[VersionData, ...] = (
+    VersionData.CUT_EDGES,
+    VersionData.REVIEW,
+    VersionData.TYPE_SCALE,
+    VersionData.TYPE_DPI,
+    VersionData.BODY_TYPE,
+)
 # Sizes of the squares that close the holes the text leaves in the paper of a scan and open the specks of its
 # background, as shares of the longer side of the scan
 SHEET_CLOSE_SHARE: float = 0.03

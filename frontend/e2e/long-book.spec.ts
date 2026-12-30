@@ -34,9 +34,13 @@ const STOPPED_IMPORT_FILES = 300;
 // Enough pages that a run of Geometry over the book is still going when the page has been reloaded, and few enough that
 // the run ends well within the scenario on a busy machine
 const RELOADED_RUN_PAGES = 12;
-// The first pass measures each page through Margins. The second renders the common sheet.
-const MEASUREMENT_STEPS =
-  TEXT_GEOMETRY.findIndex((step) => step.processor === 'geometry.normalize') + 1;
+// The steps that read the book each take every page as far as themselves first, Text size and then Margins, and the
+// last pass makes the steps of the recipe once more with what the book gave them
+const BOOK_STEPS = ['geometry.text_size', 'geometry.normalize'];
+const MEASUREMENT_STEPS = BOOK_STEPS.reduce(
+  (tasks, processor) => tasks + TEXT_GEOMETRY.findIndex((step) => step.processor === processor) + 1,
+  0,
+);
 const RELOADED_RUN_TASKS = RELOADED_RUN_PAGES * (MEASUREMENT_STEPS + TEXT_GEOMETRY.length);
 
 test('the strip of a book of a thousand pages keeps only the pages in sight', async ({ page }) => {

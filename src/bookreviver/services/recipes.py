@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepKey
     from bookreviver.domain.pages import Page
+    from bookreviver.domain.recipes import ProfileFileVersion
     from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories, RecipeRepository
     from bookreviver.services.recipe_order import RecipeOrder
@@ -397,6 +398,21 @@ class RecipeBook:
         """
         return self._offers(step.processor_key) and self._processors.get(step.processor_key).spec.unattended
 
+    def steps_of_file(self, steps: Sequence[Step], version: ProfileFileVersion) -> list[Step]:
+        """Read the steps of a profile file as the current format states them, through every installed processor.
+
+        :param steps: The steps of the file, in their order.
+        :type steps: Sequence[Step]
+        :param version: Version of the format the file was written in.
+        :type version: ProfileFileVersion
+        :returns: The steps with the parameters each processor moved where the current format keeps them.
+        :rtype: list[Step]
+        """
+        for spec in self._processors.specs():
+            steps = self._processors.get(spec.key).steps_of_file(steps, version)
+
+        return list(steps)
+
     def installed(self, steps: Sequence[Step]) -> tuple[tuple[Step, ...], tuple[str, ...]]:
         """Split steps into those whose processor the catalogue offers and the keys of the processors it does not.
 
@@ -429,18 +445,16 @@ class RecipeBook:
         """
         return self._book_steps.stages()
 
-    def book_step_of(self, recipe: Recipe) -> tuple[int, BookStep] | None:
-        """Find the first step of a recipe whose plugin reads the book, which is the step a measure writes into.
+    def book_steps_of(self, recipe: Recipe) -> list[tuple[int, BookStep]]:
+        """Find the steps of a recipe whose plugin reads the book, which are the steps a measure writes into.
 
         :param recipe: A recipe of the book.
         :type recipe: Recipe
-        :returns: The place of the step among the steps of the recipe and the half of its plugin that reads the book,
-                  or None when no step of the recipe reads the book.
-        :rtype: tuple[int, BookStep] | None
+        :returns: The place of each step among the steps of the recipe and the half of its plugin that reads the book,
+                  the first of each processor, in their order, none when no step of the recipe reads the book.
+        :rtype: list[tuple[int, BookStep]]
         """
-        position = self._book_steps.position(recipe.steps)
-        book_step = None if position is None else self._book_steps.of(recipe.steps[position])
-        return None if position is None or book_step is None else (position, book_step)
+        return [(place, book_step) for place, _, book_step in self._book_steps.first_of_each(enumerate(recipe.steps))]
 
     def _buildable(self, stage: Stage) -> dict[RecipeKind, RecipeTemplate]:
         """List the built-in templates of a stage whose processors are all installed.

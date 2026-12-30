@@ -1,6 +1,7 @@
 """Tests for the text_size processor, which measures the reference letter and the resolution of a scan."""
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import Mock, patch
 
 import pytest
@@ -9,24 +10,29 @@ from delayed_assert import assert_expectations, expect
 from PIL import Image
 from tesserocr import PT, PyResultIterator
 
-from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import ContentBox, Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.margins import NormalizeParam
 from bookreviver.domain.stages import ReviewReason
-from bookreviver.domain.text_scale import PERCENT
+from bookreviver.domain.text_scale import PERCENT, TypeMethod, TypeParam
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.normalize import Normalize
 from bookreviver.plugins.geometry.normalize_book import BlockMeasure
-from bookreviver.plugins.geometry.text_size import GLYPH_COUNT, GLYPH_HEIGHT, TextSize
+from bookreviver.plugins.geometry.text_size import GLYPH_COUNT, GLYPH_HEIGHT, TEXT_SIZE_KEY, TextSize
+from bookreviver.plugins.geometry.text_size_book import sample_of
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.heron import Block
-from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE
+from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE, recognized_symbols
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings, StepInput
 from tests.harness.builders.domain import make_page, make_page_version
+from tests.harness.builders.geometry_books import sheet
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
 from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR, RUSSIAN_MISSING, RUSSIAN_MODEL
+
+if TYPE_CHECKING:
+    from bookreviver.domain.metadata import MetadataMap
 
 # A tag the scanner never wrote, which the step records in place of the one the page has
 CORRECTED_DPI = 400.0
@@ -52,6 +58,9 @@ REFERENCE: str = '\N{CYRILLIC SMALL LETTER O}'
 BODY_BOX: tuple[int, int, int, int] = (32, 40, 42, 54)
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 MOCKED_PARAMS: dict[str, object] = {LETTER: REFERENCE, MINIMUM_CONFIDENCE: FULL_CONFIDENCE, TRUST_LETTER: True}
+RECOGNIZE: str = 'bookreviver.plugins.geometry.text_size.recognized_symbols'
+# Targets of a book other than the ones the clean page has
+BOOK_TARGETS: dict[str, float] = {TypeParam.BOOK_DPI: 400.0, TypeParam.LETTER_HEIGHT: 14.0, TypeParam.LINE_HEIGHT: 30.0}
 # A paragraph of the body with a smaller region nested in its foot
 PARAGRAPH: Rect = Rect(left=20, top=20, width=320, height=500)
 SMALL_BOX: tuple[int, int, int, int] = (32, 450, 40, 460)
@@ -62,6 +71,25 @@ PREVIEW_SCALE: float = 0.5
 SELECTED: Rect = Rect(left=20, top=20, width=320, height=640)
 BELOW: Rect = Rect(left=20, top=560, width=300, height=80)
 DETECTIONS: list[Block] = [Block(BlockKind.TEXT, PARAGRAPH, None), Block(BlockKind.FOOTNOTE, BELOW, None)]
+# The resolution of a scan and of a book twice as fine, and a line height the type of the book is set at
+SCAN_DPI: float = 300.0
+FINE_DPI: float = 600.0
+BOOK_LINE_PX: float = 40.0
+# Tags of the scans of one page, none of which a matched letter trusts
+UNRELIABLE_TAGS: tuple[int, ...] = (0, 72, 600)
+CLEAN_FRAME: Rect = Rect(left=61, top=81, width=518, height=728)
+REFERENCE_PX: int = BODY_BOX[3] - BODY_BOX[1]
+# A sheet the tests place the clean page on, larger than its block at any of the factors they give
+PLACING_PAGE: dict[str, int] = {NormalizeParam.PAGE_WIDTH: 900, NormalizeParam.PAGE_HEIGHT: 1200}
+# The height of the stems of one line, which as many dust specks under it must not outvote
+STEM_PX: int = 20
+# A dark border a scanner leaves round a sheet, the distance between the lines of the sheet and the target of the book
+BORDER_PX: int = 80
+BORDER_TONE: int = 30
+SHEET_LINE_HEIGHT_PX: float = 28.0
+BOOK_LINE_HEIGHT_PX: float = 30.0
+PITCH_TOLERANCE_PX: float = 0.5
+SCALE_TOLERANCE: float = 0.01
 
 
 def _letter() -> Mock:
@@ -113,7 +141,7 @@ class TestTextSize:
                 processor,
                 path,
                 tmp_path,
-                {TRUST_LETTER: True},
+                {TRUST_LETTER: True, TypeParam.BOOK_DPI: 300, TypeParam.LETTER_HEIGHT: 9},
                 facts={VersionData.CONTENT_FRAME: frame.scaled(factor).to_data(), VersionData.DPI: dpi},
             )
 
@@ -123,12 +151,7 @@ class TestTextSize:
                 Normalize(),
                 path,
                 tmp_path,
-                {
-                    NormalizeParam.BOOK_DPI: 300,
-                    NormalizeParam.LETTER_HEIGHT: 9,
-                    NormalizeParam.PAGE_WIDTH: 900,
-                    NormalizeParam.PAGE_HEIGHT: 1200,
-                },
+                {NormalizeParam.PAGE_WIDTH: 900, NormalizeParam.PAGE_HEIGHT: 1200},
                 facts=measured.data,
             )
 
@@ -267,6 +290,81 @@ class TestTextSize:
         assert result.review is ReviewReason.LOW_CONFIDENCE
         assert result.data[VersionData.REFERENCE_COUNT] == 0
         assert not result.data[VersionData.MATCH_TYPE]
+
+    @pytest.mark.parametrize('recorded', [False, True])
+    def test_a_rejected_reference_brings_the_page_only_to_the_resolution(
+        self, tmp_path: Path, *, recorded: bool
+    ) -> None:
+        """Verify a page whose letters were rejected keeps the conversion of its resolution and records no line height.
+
+        A page of footnotes alone gives no reference letter, so its line height is not the one of the body either, and
+        Margins places it at the resolution of the book alone.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        :param recorded: Whether Select content recorded the line height of the frame.
+        :type recorded: bool
+        """
+        facts: dict[str, object] = {VersionData.DPI: SCAN_DPI, VersionData.CONTENT_FRAME: CLEAN_FRAME.to_data()}
+        if recorded:
+            facts[VersionData.LINE_HEIGHT_PX] = BOOK_LINE_PX / 2
+        params = {**MOCKED_PARAMS, TypeParam.BOOK_DPI: FINE_DPI, TypeParam.LINE_HEIGHT: BOOK_LINE_PX}
+
+        with patch(ENGINE), patch(ITERATE, return_value=[]):
+            measured = run_on(TextSize(), CLEAN_PAGE, tmp_path, params, facts=facts)
+        placed = run_on(Normalize(), CLEAN_PAGE, tmp_path, facts=measured.data)
+
+        expect(measured.review is ReviewReason.LOW_CONFIDENCE)
+        expect(measured.data[VersionData.TYPE_SCALE] == pytest.approx(FINE_DPI / SCAN_DPI))
+        expect(VersionData.LINE_HEIGHT_PX not in measured.data)
+        expect(placed.data[VersionData.BLOCK_SCALE] == pytest.approx(FINE_DPI / SCAN_DPI))
+        expect(VersionData.LINE_HEIGHT_PX not in placed.data)
+        assert_expectations()
+
+    def test_unreliable_tags_leave_the_page_without_a_resolution(self, tmp_path: Path) -> None:
+        """Verify a matched letter places the page alike whatever its scan was tagged, and gives it no resolution.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        """
+        frames = []
+        params = {**MOCKED_PARAMS, TypeParam.LETTER_HEIGHT: REFERENCE_PX}
+
+        for tag in UNRELIABLE_TAGS:
+            facts: MetadataMap = {VersionData.DPI: tag, VersionData.CONTENT_FRAME: CLEAN_FRAME.to_data()}
+            with patch(ENGINE), patch(ITERATE, return_value=[_letter()]):
+                measured = run_on(TextSize(), CLEAN_PAGE, tmp_path, params, facts=facts)
+            placed = run_on(Normalize(), CLEAN_PAGE, tmp_path, PLACING_PAGE, facts=measured.data)
+
+            frames.append(placed.data[VersionData.CONTENT_FRAME])
+            expect(measured.data[VersionData.SCAN_DPI] == tag)
+            expect(not placed.data.get(VersionData.DPI))
+
+        expect(frames.count(frames[0]) == len(UNRELIABLE_TAGS))
+        assert_expectations()
+
+    def test_many_tiny_specks_do_not_outvote_the_ink_of_one_line(self, tmp_path: Path) -> None:
+        """Verify the letter height the ink gives is the height of the stems of a line with a row of dust under it.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        """
+        page = Image.new('L', (STEM_PX * 15, STEM_PX * 2), PAPER_WHITE)
+        for left in range(0, page.width, STEM_PX):
+            page.paste(0, (left, 0, left + STEM_PX // 4, STEM_PX))
+        for x in range(0, page.width, 3):
+            page.putpixel((x, page.height - 1), 0)
+        path = tmp_path / 'line.png'
+        page.save(path)
+
+        measured = run_on(TextSize(), path, tmp_path, {TypeParam.METHOD: TypeMethod.LINES})
+
+        assert measured.data[VersionData.GLYPH_HEIGHT] == STEM_PX
+
+    def test_a_change_of_size_over_a_hundred_percent_is_refused(self) -> None:
+        """Verify the limit of the change of the type cannot exceed the whole of its size."""
+        with pytest.raises(InvalidParametersError, match=TEXT_SIZE_KEY):
+            TextSize().validate_params({TypeParam.MAX_SCALE_CHANGE: PERCENT + 1})
 
     def test_a_step_without_an_image_is_refused(self, tmp_path: Path) -> None:
         """Verify the step refuses an input that has no image before it looks for a model.
@@ -467,3 +565,88 @@ class TestTextSize:
 
         assert VersionData.BODY_HEIGHT_PX not in result.data
         assert VersionData.NOTE_MIN_SCALE not in result.data
+
+
+class TestTextSizeInput:
+    """Tests for what TextSize.run takes from the steps before it."""
+
+    def test_a_page_an_earlier_step_left_unchanged_still_votes_on_the_type(self, tmp_path: Path) -> None:
+        """Verify the step records its own measure over the flag of a step before it that passed the page unchanged.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        """
+        facts: MetadataMap = {VersionData.SKIPPED: True, VersionData.CONTENT_FRAME: CLEAN_FRAME.to_data()}
+
+        measured = run_on(TextSize(), CLEAN_PAGE, tmp_path, {TypeParam.METHOD: TypeMethod.LINES}, facts=facts)
+
+        version = evolve(make_page_version(page_id=make_page().id), data=measured.data)
+        expect(measured.data[VersionData.SKIPPED] is False)
+        expect(sample_of(version) is not None)
+        assert_expectations()
+
+    def test_without_select_content_the_lines_are_measured_in_the_frame_the_search_finds(self, tmp_path: Path) -> None:
+        """Verify a page inside a dark scanner border is measured in its block, as Margins places it, and not across it.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        """
+        page = sheet(1)
+        bordered = Image.new('L', (page.width + 2 * BORDER_PX, page.height + 2 * BORDER_PX), BORDER_TONE)
+        bordered.paste(page, (BORDER_PX, BORDER_PX))
+        path = tmp_path / 'bordered.png'
+        bordered.save(path)
+        params: MetadataMap = {
+            TypeParam.METHOD: TypeMethod.LINES,
+            TypeParam.LINE_HEIGHT: BOOK_LINE_HEIGHT_PX,
+            TypeParam.BOOK_DPI: SCAN_DPI,
+        }
+
+        measured = run_on(TextSize(), path, tmp_path, params, facts={VersionData.DPI: SCAN_DPI})
+
+        expect(measured.data[VersionData.LINE_HEIGHT_PX] == pytest.approx(SHEET_LINE_HEIGHT_PX, abs=PITCH_TOLERANCE_PX))
+        expect(
+            measured.data[VersionData.TYPE_SCALE]
+            == pytest.approx(BOOK_LINE_HEIGHT_PX / SHEET_LINE_HEIGHT_PX, abs=SCALE_TOLERANCE)
+        )
+        expect(measured.review is None)
+        assert_expectations()
+
+
+class TestTextSizeByAnEarlierMeasure:
+    """Tests for a run of Text size by other targets of the book, which takes the measure of an earlier run."""
+
+    @pytest.mark.parametrize(
+        'method',
+        [
+            pytest.param(
+                TypeMethod.LETTERS, marks=pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+            ),
+            TypeMethod.LINES,
+        ],
+    )
+    def test_a_run_by_other_targets_records_what_a_full_run_records_without_reading_the_page(
+        self, tmp_path: Path, method: TypeMethod
+    ) -> None:
+        """Verify the version made from an earlier measure equals the one a full run makes, and Tesseract reads nothing.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        :param method: How the step measures the type.
+        :type method: TypeMethod
+        """
+        processor = TextSize()
+        processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+        facts: MetadataMap = {VersionData.DPI: SCAN_DPI}
+        first = run_on(processor, CLEAN_PAGE, tmp_path, {TypeParam.METHOD: method}, facts=facts)
+        targets = {TypeParam.METHOD: method, **BOOK_TARGETS}
+        full = run_on(processor, CLEAN_PAGE, tmp_path, targets, facts=facts)
+
+        with patch(RECOGNIZE, side_effect=recognized_symbols) as recognize:
+            again = run_on(processor, CLEAN_PAGE, tmp_path, targets, facts=facts, measured=first.data)
+
+        expect(again.data == full.data)
+        expect(again.review == full.review)
+        expect(again.data[VersionData.TYPE_SCALE] != first.data[VersionData.TYPE_SCALE])
+        expect(recognize.call_count == 0)
+        assert_expectations()

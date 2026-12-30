@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import PageId, PageVersionId
     from bookreviver.domain.pages import Page
     from bookreviver.domain.stages import PageStage
-    from bookreviver.domain.versions import PageVersion
+    from bookreviver.domain.versions import PageVersion, VersionInputs
     from bookreviver.ports.persistence import BookRepositories
 
 
@@ -60,6 +60,25 @@ class PageVersions:
         if version.page_id != self.page_id:
             raise NotFoundError(version_id)
         return version
+
+    def made_but_for(self, inputs: VersionInputs, fields: Collection[str]) -> PageVersion | None:
+        """Find a ready version the step made of the same input with other values of some fields of the parameters.
+
+        :param inputs: What the version a step is about to make depends on.
+        :type inputs: VersionInputs
+        :param fields: Names of the fields of the parameters that may differ, such as the ones the book gives.
+        :type fields: Collection[str]
+        :returns: Such a version, or None when the page has none.
+        :rtype: PageVersion | None
+        """
+        return next(
+            (
+                version
+                for version in self.all()
+                if version.state is VersionState.READY and inputs.made_but_for(version, fields)
+            ),
+            None,
+        )
 
     def chain(self, head_id: PageVersionId) -> list[PageVersion]:
         """Follow a version back through the versions it was made from, to the base version of the page.

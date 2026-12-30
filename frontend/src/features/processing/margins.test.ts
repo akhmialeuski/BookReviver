@@ -17,7 +17,6 @@ const MEASURED = {
   margin_inner: 60,
   margin_outer: 70,
   page_width: 900,
-  line_height: 20,
 };
 
 function draft(processorKey: string, params: Record<string, unknown>): StepDraft[] {

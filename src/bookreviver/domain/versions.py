@@ -14,6 +14,7 @@ from bookreviver.domain.images import Renditions
 from bookreviver.domain.labels import LabeledStrEnum
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from datetime import datetime
 
     from bookreviver.domain.ids import PageId, StepId
@@ -93,6 +94,9 @@ class VersionData(LabeledStrEnum):
     MATCH_TYPE = 'match_type', 'Use the reference character even for an inconsistent scan resolution'
     GLYPH_HEIGHT = 'glyph_height', 'Median body glyph height in input pixels'
     BLOCK_SCALE = 'block_scale', 'Factor the step scaled the content box by when it placed it on the page'
+    TYPE_SCALE = 'type_scale', 'Factor Text size chose for the type of the page, which Margins applies'
+    TYPE_DPI = 'type_dpi', 'Resolution of the page once its type is scaled by the factor of Text size, zero if unknown'
+    BODY_TYPE = 'body_type', 'Whether Text size brought the type of the page to the body type of the book'
     MARGIN_BOX = 'margin_box', 'Content box grown by the margins of the page, in the pixels of the full image read'
     MARGIN_PARAMS = (
         'margin_params',
@@ -300,6 +304,42 @@ class VersionInputs:
 
         digest = hashlib.sha256(json.dumps(produced_by, sort_keys=True, separators=(',', ':')).encode())
         return PageVersionId(digest.hexdigest()[:VERSION_ID_LENGTH])
+
+    def made_but_for(self, version: PageVersion, fields: Collection[str]) -> bool:
+        """Tell whether a version is the work of these inputs with other values of some fields of the parameters.
+
+        A version records no side, so the inputs of a step that reads the side, and of a page that passes the step,
+        match none.
+
+        :param version: A version of the page.
+        :type version: PageVersion
+        :param fields: Names of the fields of the parameters that may differ.
+        :type fields: Collection[str]
+        :returns: Whether the version read the same input, edit and scale with the same processor and the same other
+                  parameters.
+        :rtype: bool
+        """
+        if self.side is not None or self.skipped:
+            return False
+
+        def rest(params: MetadataMap) -> dict[str, object]:
+            """Leave out the fields that may differ.
+
+            :param params: Parameters of a step.
+            :type params: MetadataMap
+            :returns: The other parameters.
+            :rtype: dict[str, object]
+            """
+            return {name: value for name, value in params.items() if name not in fields}
+
+        return (
+            version.page_id == self.page_id
+            and version.processor == self.processor
+            and version.input_id == self.input_id
+            and version.edit_hash == self.edit_hash
+            and version.scale is self.scale
+            and rest(version.params) == rest(self.params)
+        )
 
 
 @frozen(kw_only=True)

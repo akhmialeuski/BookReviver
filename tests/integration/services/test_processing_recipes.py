@@ -18,6 +18,7 @@ from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.domain.step_settings import BinarizationMethod, HorizontalAlign, OutputMode, PaperFill, VerticalAlign
+from bookreviver.domain.text_scale import TypeParam
 from bookreviver.ports.persistence import BookDatabase
 from tests.harness.adapters.database import keeps_nothing
 from tests.harness.builders.domain import make_page_stage, open_for
@@ -47,6 +48,7 @@ FAKE_KEY: str = FakeProcessor.spec.key
 DESKEW_KEY: str = 'geometry.deskew'
 DEWARP_KEY: str = 'geometry.dewarp'
 NORMALIZE_KEY: str = 'geometry.normalize'
+TEXT_SIZE_KEY: str = 'geometry.text_size'
 # Tasks that ask for the recipes of one stage at the same time
 TASKS: int = 2
 GEOMETRY_STEPS: tuple[str, ...] = (
@@ -215,8 +217,9 @@ class TestRecipes:
         recipes = await recipes_of(fx_cv_kit, actor, book_id, Stage.GEOMETRY)
         for kind, recipe in recipes.items():
             placement = next(step.params for step in recipe.steps if step.processor_key == NORMALIZE_KEY)
+            measure = next(step.params for step in recipe.steps if step.processor_key == TEXT_SIZE_KEY)
             assert placement['fill'] == PaperFill.PAPER
-            assert bool(placement.get('keep_type')) == (kind in {RecipeKind.COLOR_PICTURE, RecipeKind.BW_PICTURE})
+            assert bool(measure.get(TypeParam.KEEP_TYPE)) == (kind in {RecipeKind.COLOR_PICTURE, RecipeKind.BW_PICTURE})
             if kind is RecipeKind.TEXT:
                 assert placement['align_horizontal'] == HorizontalAlign.INNER
                 assert placement['align_vertical'] == VerticalAlign.SCAN
