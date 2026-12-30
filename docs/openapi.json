@@ -5051,7 +5051,7 @@
           "profiles"
         ],
         "summary": "Import Profile",
-        "description": "Save the profile a file holds as a profile of the book.\n\nThe file is checked as a saved profile is. Files of the earlier versions are read as well: the condition the steps\nof the first name is dropped, and each installed processor moves the parameters an earlier version kept elsewhere,\nsuch as the type of the page, which Text size takes from Margins. A file of another version of the format, a step\nwhose parameters do not fit, a step that stands where it cannot work and steps without a switched-on step every\nrecipe of the stage keeps, unless the file asks for the free order, answer 422, and so does a file that needs a\nprocessor that is not installed, which the answer names.",
+        "description": "Save the profile a file holds as a profile of the book.\n\nThe file is checked as a saved profile is. Files of the earlier versions are read as well: the condition the steps\nof the first name is dropped, and each installed processor moves the parameters an earlier version kept elsewhere,\nsuch as the type of the page, which Text size takes from Margins. A file may come from before its stage asked for a\nstep every recipe keeps, so a profile without a switched-on step of that kind is saved in the free order. A file of\nanother version of the format, a step whose parameters do not fit and a step that stands where it cannot work,\nunless the file asks for the free order, answer 422, and so does a file that needs a processor that is not\ninstalled, which the answer names.",
         "operationId": "import_profile_api_v1_books__book_id__recipe_profiles_import_post",
         "parameters": [
           {
