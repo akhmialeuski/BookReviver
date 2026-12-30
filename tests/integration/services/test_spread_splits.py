@@ -243,8 +243,8 @@ class TestSplit:
 
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         again = (await fx_cv_kit.recipe_of(actor, book_id, Stage.PAGE_SPLIT, RecipeKind.TEXT)).steps[0]
-        written = len(fx_cv_kit.writer.calls)
-        await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
+        with watched_writes(fx_cv_kit.writer) as writes:
+            await run_stage(fx_cv_kit, actor, book_id, StageRun(stage=Stage.PAGE_SPLIT, page_ids=(first.id,)))
 
         found = [
             await head_of(fx_cv_kit, book_id, page, Stage.PAGE_SPLIT)
@@ -255,7 +255,7 @@ class TestSplit:
         expect([version.step_id for version in made] == [ran.step_id, ran.step_id])
         expect([version.id for version in found] == [version.id for version in made])
         expect([version.step_id for version in found] == [again.step_id, again.step_id])
-        expect(len(fx_cv_kit.writer.calls) == written)
+        expect(writes.call_count == 0)
         assert_expectations()
 
     async def test_a_run_over_the_whole_book_leaves_the_right_halves_to_their_left_halves(
