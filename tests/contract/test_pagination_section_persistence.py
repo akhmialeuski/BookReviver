@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from attrs import evolve
+from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.errors import NotFoundError
 from bookreviver.domain.ids import PageId
@@ -251,3 +252,61 @@ class TestPaginationSectionRepository:
                 .open(book_id)
                 .change(lambda repos, _book_record: repos.pagination_sections.delete(section.id))
             )
+
+    async def test_a_book_has_sections_once_one_is_stored(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify a book answers that it has no section until one is stored, whatever another book holds.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        owner = await fx_new_owner()
+        seeded = await seed_book(fx_catalogue(), LAYOUT, owner=owner, databases=fx_databases())
+        other = await seed_book(fx_catalogue(), LAYOUT, owner=owner, databases=fx_databases())
+        await (
+            fx_databases()
+            .open(other.book_id)
+            .change(lambda repos, _book_record: repos.pagination_sections.add(make_section(page=other.pages[0])))
+        )
+        book = fx_databases().open(seeded.book_id)
+
+        before = await book.read(lambda repos: repos.pagination_sections.has_any())
+        await book.change(lambda repos, _book_record: repos.pagination_sections.add(make_section(page=seeded.pages[0])))
+        after = await book.read(lambda repos: repos.pagination_sections.has_any())
+
+        expect((before, after) == (False, True))
+        assert_expectations()
+
+    async def test_the_kinds_of_the_series_are_those_some_series_takes(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify the kinds a book's series take are gathered from every series, and a section of the flow adds none.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        seeded = await seed_book(fx_catalogue(), LAYOUT, owner=await fx_new_owner(), databases=fx_databases())
+        book = fx_databases().open(seeded.book_id)
+        flow = make_section(page=seeded.pages[0])
+        plates = make_section(page=seeded.pages[SECOND_PAGE], kinds=frozenset({PageKind.PLATE}), minutes=FIRST_MINUTE)
+        covers = make_section(
+            page=seeded.pages[2], kinds=frozenset({PageKind.COVER, PageKind.PLATE}), minutes=SECOND_MINUTE
+        )
+
+        await book.change(lambda repos, _book_record: repos.pagination_sections.add(flow))
+        of_the_flow = await book.read(lambda repos: repos.pagination_sections.series_kinds())
+        await book.change(lambda repos, _book_record: repos.pagination_sections.add_many([plates, covers]))
+        of_the_series = await book.read(lambda repos: repos.pagination_sections.series_kinds())
+
+        expect(of_the_flow == frozenset())
+        expect(of_the_series == {PageKind.PLATE, PageKind.COVER})
+        assert_expectations()
