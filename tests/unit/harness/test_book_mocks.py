@@ -7,6 +7,7 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.core.book import Book
 from bookreviver.domain.errors import NotFoundError
+from bookreviver.ports.persistence import NoChangeOpenError
 from tests.harness.builders.book_mocks import DIR_NAME, MockedBook
 from tests.harness.builders.domain import make_page, make_record
 
@@ -36,6 +37,11 @@ class TestTransactions:
         found = await mocked.book.read(lambda repos: list(repos.pages.list_all()))
 
         assert found == [page]
+
+    async def test_a_write_in_the_work_of_a_read_is_refused(self) -> None:
+        """Verify a read refuses a write of a repository, as the database of a book does."""
+        with pytest.raises(NoChangeOpenError):
+            await MockedBook().book.read(lambda repos: repos.pages.update_many([]))
 
     async def test_a_change_runs_its_work_on_the_repositories_and_the_record(self) -> None:
         """Verify the work of a change gets the repositories and the record the mock was built with."""
