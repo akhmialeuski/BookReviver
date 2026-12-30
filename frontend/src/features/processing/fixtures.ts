@@ -359,7 +359,7 @@ export const LAYOUT_PARAMETERS = {
         overlap: {
           default: 0.5,
           description:
-            'Drop a found block when a pinned block holds more than this share of it. Docling Heron also drops the weaker of two blocks that share more than this share of their union.',
+            'Drop a found block when a pinned block holds more than this share of it, and the weaker of two found blocks that share more than this share of their union.',
           maximum: 1,
           minimum: 0,
           title: 'Maximum shared area',
@@ -387,6 +387,7 @@ export const LAYOUT_PARAMETERS = {
           type: 'boolean',
         },
         page_number_places: {
+          default: [],
           description:
             'Where the pages print their number, as shares of the page. Leave empty to find them by the book.',
           items: {
@@ -399,14 +400,14 @@ export const LAYOUT_PARAMETERS = {
           const: 'classical',
           default: 'classical',
           description:
-            'Tesseract finds the columns, the pictures and the rules by the white space between them, without a neural model. It tells footnotes apart by the size of their type only.',
+            'Tesseract finds the columns, the pictures and the rules by the white space between them, without a neural model. It tells footnotes apart only by how close their lines are set.',
           title: 'Method',
           type: 'string',
         },
         footnote_share: {
           default: 0.9,
           description:
-            'Lines at the foot of a text block in the lower half of the page set closer together than this share of the lines of the body are a footnote.',
+            'Lines at the foot of a text block that ends in the lower half of the page, set closer together than this share of the lines of the body, are a footnote.',
           exclusiveMinimum: 0,
           maximum: 1,
           title: 'Footnote line pitch, share of the body',
@@ -415,7 +416,7 @@ export const LAYOUT_PARAMETERS = {
         fragment_lines: {
           default: 3.0,
           description:
-            'A picture or a rule smaller than this many lines of the body on both sides is left out as a fragment of ink.',
+            'A picture or a rule smaller than this many lines of the body on both sides is left out as a fragment of ink. A picture thinner than one line is always left out.',
           minimum: 0,
           title: 'Smallest picture, lines',
           type: 'number',
@@ -430,7 +431,7 @@ export const LAYOUT_PARAMETERS = {
         overlap: {
           default: 0.5,
           description:
-            'Drop a found block when a pinned block holds more than this share of it. Docling Heron also drops the weaker of two blocks that share more than this share of their union.',
+            'Drop a found block when a pinned block holds more than this share of it, and the weaker of two found blocks that share more than this share of their union.',
           maximum: 1,
           minimum: 0,
           title: 'Maximum shared area',
@@ -458,6 +459,7 @@ export const LAYOUT_PARAMETERS = {
           type: 'boolean',
         },
         page_number_places: {
+          default: [],
           description:
             'Where the pages print their number, as shares of the page. Leave empty to find them by the book.',
           items: {
@@ -490,8 +492,18 @@ export const LAYOUT_PARAMETERS = {
       additionalProperties: false,
       properties: {
         side: {
-          $ref: '#/$defs/PageSide',
+          oneOf: [
+            {
+              const: 'left',
+              title: 'Left page',
+            },
+            {
+              const: 'right',
+              title: 'Right page',
+            },
+          ],
           title: 'Side',
+          type: 'string',
         },
         left: {
           maximum: 1,
@@ -521,13 +533,6 @@ export const LAYOUT_PARAMETERS = {
       required: ['side', 'left', 'top', 'width', 'height'],
       title: 'Page number place',
       type: 'object',
-    },
-    PageSide: {
-      description:
-        'Which side of an open book a page lies on, which its place in the book decides.',
-      enum: ['left', 'right'],
-      title: 'PageSide',
-      type: 'string',
     },
   },
   description:
