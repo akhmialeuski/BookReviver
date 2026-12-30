@@ -28,6 +28,7 @@ from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import INK, LINE_PITCH_PX, PAPER, save, text_page
 from tests.harness.images.scans import SCANS_DIR
+from tests.harness.images.synthetic import cross_arms
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.ports.processing import StepOutput
     from tests.harness.images.runner import StepExtras
+    from tests.harness.images.synthetic import Box
 
 KEY_PATTERN: str = r'geometry\.normalize'
 BLOCK_NAME: str = 'block.png'
@@ -80,7 +82,7 @@ INK_LIMIT: int = 128
 SHEET_SIZE_PX: tuple[int, int] = (1_200, 1_600)
 BLOCK_AT_PX: tuple[int, int] = (300, 400)
 # A cross a reader drew in pencil in the left margin of that sheet, beside the middle of the block, as tall as two lines
-PENCIL_CROSS = Rect(left=220, top=600, width=40, height=48)
+PENCIL_CROSS: Box = (220, 600, 40, 48)
 PENCIL_WIDTH_PX: int = 2
 # How far the box a search finds may be from the ink of the block, which it keeps a few pixels of room round
 SEARCH_TOLERANCE_PX: float = 10.0
@@ -1291,11 +1293,9 @@ class TestNormalizeUncutInput:
         facts: MetadataMap = {**SCAN, VersionData.WIDTH_PX: sheet.width, VersionData.HEIGHT_PX: sheet.height}
         clean = run_on(fx_normalize, save(sheet, tmp_path / BLOCK_NAME), tmp_path, params=PAGE, facts=facts)
 
-        left, top = PENCIL_CROSS.left, PENCIL_CROSS.top
-        right, bottom = left + PENCIL_CROSS.width, top + PENCIL_CROSS.height
         pen = ImageDraw.Draw(sheet)
-        pen.line(((left, top), (right, bottom)), fill=INK, width=PENCIL_WIDTH_PX)
-        pen.line(((left, bottom), (right, top)), fill=INK, width=PENCIL_WIDTH_PX)
+        for arm in cross_arms(PENCIL_CROSS):
+            pen.line(arm, fill=INK, width=PENCIL_WIDTH_PX)
         marked = run_on(fx_normalize, save(sheet, tmp_path / BLOCK_NAME), tmp_path, params=PAGE, facts=facts)
 
         expect(clean.review is None)

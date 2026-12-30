@@ -114,8 +114,13 @@ or pencil cross beside the lines of text is no text. A word or a note printed in
 wider, numbers printed in a series down the margin share an edge, and a large initial is taller,
 so all of them stay. A pen stroke that starts on a line of text and runs out into the margin is
 dropped too, with the glyph it touches, unless it encloses other print as a printed frame does.
-The page is marked for review whenever a mark is dropped, because a note written by hand can look
-the same.
+This holds for a stroke drawn almost level as well, once it is as wide as a line of text. The page
+is marked for review whenever a mark is dropped, because a note written by hand can look the same.
+
+Known limits: a level stroke shorter than ten glyph heights stays in the frame, and so does a speck
+on the row of a heading that stands apart from the other lines, which is kept as a running head
+is. A lone printed capital about three glyph heights tall and light in its box can be taken for a
+small cross, and the review shows it.
 
 For a spot the closing joins to a word, in Geometry open **Select content** and choose **By the
 blocks of ink and Docling Heron**. Run it on a sample page, then on the book before measuring the

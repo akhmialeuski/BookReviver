@@ -25,7 +25,7 @@ from bookreviver.ports.processing import ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import INK, LINE_PITCH_PX, PAPER, WORD_HEIGHT_PX, save, text_page
 from tests.harness.images.scans import SCANS_DIR
-from tests.harness.images.synthetic import SHEET_SIZE_PX, draw_sheet
+from tests.harness.images.synthetic import SHEET_SIZE_PX, cross_arms, draw_sheet, word_boxes
 from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR
 
 if TYPE_CHECKING:
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from bookreviver.core.plugins import Processor
     from bookreviver.domain.metadata import MetadataMap
+    from tests.harness.images.synthetic import Box
 
 SCAN_ON_BINDING: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
@@ -80,8 +81,6 @@ SPECKS_LEFT_PX: int = 575
 SPECKS_WIDTH_PX: int = 6
 SPECK_HEIGHT_PX: int = 10
 SPECK_PITCH_PX: int = 16
-WORD_WIDTHS_PX: tuple[int, ...] = (30, 52, 41, 75, 36, 63)
-WORD_GAP_PX: int = 10
 FRAME_SLACK_PX: float = 5.0
 ALL_SIDES: frozenset[SheetEdge] = frozenset(SheetEdge)
 NO_SIDES: frozenset[SheetEdge] = frozenset[SheetEdge]()
@@ -97,7 +96,7 @@ FOOTNOTE = (160, 835, 550, 848)
 STROKE_POINTS: tuple[tuple[int, int], ...] = ((158, 407), (100, 420), (40, 470), (60, 520), (3, 560))
 STROKE_WIDTH_PX: int = 2
 # A cross a reader drew in the left margin beside the body, taller than a speck and as tall as two lines
-PENCIL_CROSS = Rect(left=50, top=300, width=40, height=48)
+PENCIL_CROSS: Box = (50, 300, 40, 48)
 PENCIL_WIDTH_PX: int = 1
 # A tick in the left margin broken where the pencil was light, and a line that leads from the gap of the tick down to
 # the first word of a line of the body, as a reader marks the line they comment on
@@ -185,16 +184,15 @@ def edge_page(*, text_right: int = TEXT_RIGHT_PX, borders: bool = True) -> NDArr
     """
     width, height = EDGE_PAGE_PX
     page = np.full((height, width), EDGE_PAPER, dtype=np.uint8)
-    for line in range(TEXT_LINES):
-        top, left, word = TEXT_TOP_PX + line * TEXT_PITCH_PX, TEXT_LEFT_PX, line
-        while left < text_right:
-            right = min(left + WORD_WIDTHS_PX[word % len(WORD_WIDTHS_PX)], text_right)
-            page[top : top + GLYPH_HEIGHT_PX, left:right] = EDGE_TEXT
-            left, word = right + WORD_GAP_PX, word + 1
+    words = word_boxes(left=TEXT_LEFT_PX, right=text_right, top=TEXT_TOP_PX, lines=TEXT_LINES, pitch=TEXT_PITCH_PX)
+    for left, right, top in words:
+        page[top : top + GLYPH_HEIGHT_PX, left:right] = EDGE_TEXT
+
     header = HEADER_TOP_PX
     page[header + 5 : header + 9, 220:260] = EDGE_TEXT
     page[header : header + GLYPH_HEIGHT_PX, 290:302] = EDGE_TEXT
     page[header + 5 : header + 9, 340:380] = EDGE_TEXT
+
     if borders:
         page[:, :STRIP_WIDTH_PX] = EDGE_BORDER
         page[:, width - BAND_WIDTH_PX :] = EDGE_BORDER
@@ -259,13 +257,10 @@ def body_page() -> tuple[Image.Image, ImageDraw.ImageDraw]:
     """
     page = Image.new('L', LAYOUT_SCAN, PAPER)
     pen = ImageDraw.Draw(page)
-    right = BODY_BOX.left + BODY_BOX.width
-    for line, top in enumerate(range(int(BODY_BOX.top), int(BODY_BOX.top + BODY_BOX.height), LINE_PITCH_PX)):
-        left, word = BODY_BOX.left, line
-        while left < right:
-            end = min(left + WORD_WIDTHS_PX[word % len(WORD_WIDTHS_PX)], right)
-            pen.rectangle((left, top, end, top + WORD_HEIGHT_PX), fill=INK)
-            left, word = end + WORD_GAP_PX, word + 1
+    left, top = int(BODY_BOX.left), int(BODY_BOX.top)
+    right, lines = left + int(BODY_BOX.width), len(range(top, top + int(BODY_BOX.height), LINE_PITCH_PX))
+    for start, end, word_top in word_boxes(left=left, right=right, top=top, lines=lines, pitch=LINE_PITCH_PX):
+        pen.rectangle((start, word_top, end, word_top + WORD_HEIGHT_PX), fill=INK)
     return page, pen
 
 
@@ -831,10 +826,8 @@ class TestCropMarksInTheMargins:
         page, pen = body_page()
         clean = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
 
-        left, top = PENCIL_CROSS.left, PENCIL_CROSS.top
-        right, bottom = left + PENCIL_CROSS.width, top + PENCIL_CROSS.height
-        pen.line(((left, top), (right, bottom)), fill=INK, width=PENCIL_WIDTH_PX)
-        pen.line(((left, bottom), (right, top)), fill=INK, width=PENCIL_WIDTH_PX)
+        for arm in cross_arms(PENCIL_CROSS):
+            pen.line(arm, fill=INK, width=PENCIL_WIDTH_PX)
 
         marked = run_on(fx_crop, save(image=page, path=tmp_path / PAGE_NAME), tmp_path)
 

@@ -9,13 +9,14 @@ from delayed_assert import assert_expectations, expect
 
 from bookreviver.domain.sides import SheetEdge
 from bookreviver.plugins.geometry.text_column import Smear, TextColumn
+from tests.harness.images.synthetic import WORD_WIDTHS_PX, cross_arms, word_boxes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from numpy.typing import NDArray
 
-type Box = tuple[int, int, int, int]
+    from tests.harness.images.synthetic import Box, Segment
 
 INK: int = 255
 PAGE_PX: tuple[int, int] = (600, 800)
@@ -27,8 +28,6 @@ BODY_RIGHT_PX: int = 520
 BODY_TOP_PX: int = 150
 LINE_PITCH_PX: int = 28
 LINES: int = 20
-WORD_WIDTHS_PX: tuple[int, ...] = (30, 52, 41, 75, 36, 63)
-WORD_GAP_PX: int = 10
 SPECK: Box = (50, 400, 14, 14)
 SPECK_BELOW: Box = (50, 760, 14, 14)
 PAGE_NUMBER: Box = (300, 100, 24, 12)
@@ -69,6 +68,18 @@ FAINT_SPECK: Box = (50, 600, 3, 3)
 # past the right of the column
 RUNNING_HEAD: tuple[Box, ...] = ((200, 122, 60, 12), (270, 122, 80, 12), (360, 122, 60, 12))
 HEAD_NUMBER: tuple[Box, ...] = ((540, 122, 6, 12), (548, 122, 6, 12))
+# A row of specks of dust above the running head, lower than half a glyph and close enough to join in the smear into a
+# block as wide as a line
+DUST_ROW: tuple[Box, ...] = tuple((left, 100, 4, 4) for left in range(150, 450, 12))
+# A running head set apart from the body by more than two lines, the number on its row, and a stamp of two words above
+# it, as wide as a line and as far from the head
+HEAD_APART: tuple[Box, ...] = ((200, 102, 60, 12), (270, 102, 80, 12), (360, 102, 60, 12))
+NUMBER_APART: tuple[Box, ...] = ((540, 102, 6, 12), (548, 102, 6, 12))
+STAMP: tuple[Box, ...] = ((200, 40, 60, 12), (270, 40, 80, 12))
+# A cross a reader drew about three glyphs tall, whose pencil line fills more of its small box than of a larger one
+SMALL_CROSS: Box = (40, 300, 36, 36)
+# A pen line drawn almost level from the first word of the first line out to the edge of the left margin
+LEVEL_STROKE: Segment = ((125, 156), (2, 176))
 # A title of seven letters set with wide spacing on the row of a line of the body, its outer letters past the column
 SPACED_LINE: int = 5
 SPACED_LETTERS: int = 7
@@ -94,12 +105,9 @@ def body() -> NDArray[np.uint8]:
     """
     width, height = PAGE_PX
     ink = np.zeros((height, width), dtype=np.uint8)
-    for line in range(LINES):
-        top, left, word = BODY_TOP_PX + line * LINE_PITCH_PX, BODY_LEFT_PX, line
-        while left < BODY_RIGHT_PX:
-            right = min(left + WORD_WIDTHS_PX[word % len(WORD_WIDTHS_PX)], BODY_RIGHT_PX)
-            ink[top : top + GLYPH_HEIGHT_PX, left:right] = INK
-            left, word = right + WORD_GAP_PX, word + 1
+    words = word_boxes(left=BODY_LEFT_PX, right=BODY_RIGHT_PX, top=BODY_TOP_PX, lines=LINES, pitch=LINE_PITCH_PX)
+    for left, right, top in words:
+        ink[top : top + GLYPH_HEIGHT_PX, left:right] = INK
     return ink
 
 
@@ -238,10 +246,8 @@ def cross(ink: NDArray[np.uint8], box: Box) -> None:
     :param box: Left, top, width and height of the cross.
     :type box: Box
     """
-    left, top, width, height = box
-    right, bottom = left + width - 1, top + height - 1
-    cv2.line(ink, (left, top), (right, bottom), INK, PENCIL_WIDTH_PX)
-    cv2.line(ink, (left, bottom), (right, top), INK, PENCIL_WIDTH_PX)
+    for start, end in cross_arms(box):
+        cv2.line(ink, start, end, INK, PENCIL_WIDTH_PX)
 
 
 def stroke_pixels(column: TextColumn, ink: NDArray[np.uint8]) -> int:
@@ -328,6 +334,22 @@ class TestTextColumnMarks:
 
         assert marked_boxes(ink) == set()
 
+    def test_a_page_number_on_the_row_of_the_running_head_is_no_mark_under_a_row_of_dust(self) -> None:
+        """Verify specks lower than half a glyph make no line above the head, so its number stays the first line's."""
+        ink = body()
+        for part in (*RUNNING_HEAD, *HEAD_NUMBER, *DUST_ROW):
+            fill(ink, part)
+
+        assert marked_boxes(ink) == set()
+
+    def test_a_page_number_on_the_row_of_a_running_head_set_apart_is_no_mark_under_a_stamp(self) -> None:
+        """Verify a single line set apart from the others keeps its row, though a stamp above it is the first line."""
+        ink = body()
+        for part in (*HEAD_APART, *NUMBER_APART, *STAMP):
+            fill(ink, part)
+
+        assert marked_boxes(ink) == set()
+
     def test_the_letters_of_a_title_set_wide_are_no_marks(self) -> None:
         """Verify the letters of a spaced title past the column are kept, each as small as a speck but on one row."""
         ink = body()
@@ -347,6 +369,18 @@ class TestTextColumnMarks:
         :type side: SheetEdge
         """
         ink, box = drawn_on_body(lambda mark: cross(mark, CROSS))
+        ink, box = mirrored(ink, box, side)
+
+        assert marked_boxes(ink) == {box}
+
+    @pytest.mark.parametrize('side', [SheetEdge.LEFT, SheetEdge.RIGHT])
+    def test_a_cross_about_one_line_tall_is_a_mark(self, side: SheetEdge) -> None:
+        """Verify a cross between a speck and a larger drawn mark in size is told, though its line fills more of its box.
+
+        :param side: The margin the cross lies in.
+        :type side: SheetEdge
+        """
+        ink, box = drawn_on_body(lambda mark: cross(mark, SMALL_CROSS))
         ink, box = mirrored(ink, box, side)
 
         assert marked_boxes(ink) == {box}
@@ -403,6 +437,25 @@ class TestTextColumnStrokes:
         gone = stroke_pixels(column_of(ink), ink)
         line = (int(STROKE_POINTS[0][1]) - BODY_TOP_PX) // LINE_PITCH_PX
         first_word = WORD_WIDTHS_PX[line % len(WORD_WIDTHS_PX)] * GLYPH_HEIGHT_PX
+
+        expect(gone > np.count_nonzero(ink) - clean)
+        expect(gone <= np.count_nonzero(ink) - clean + first_word)
+        assert_expectations()
+
+    @pytest.mark.parametrize('side', [SheetEdge.LEFT, SheetEdge.RIGHT])
+    def test_a_level_stroke_from_a_word_into_the_margin_is_taken_out(self, side: SheetEdge) -> None:
+        """Verify a pen line drawn almost level, as wide as a line and lower than a tall glyph, is a stroke as well.
+
+        :param side: The margin the stroke runs into.
+        :type side: SheetEdge
+        """
+        ink = body()
+        clean = np.count_nonzero(ink)
+        cv2.line(ink, *LEVEL_STROKE, INK, LIGHT_STROKE_PX)
+        ink = mirrored(ink, (0, 0, 0, 0), side)[0]
+
+        gone = stroke_pixels(column_of(ink), ink)
+        first_word = WORD_WIDTHS_PX[0] * GLYPH_HEIGHT_PX
 
         expect(gone > np.count_nonzero(ink) - clean)
         expect(gone <= np.count_nonzero(ink) - clean + first_word)

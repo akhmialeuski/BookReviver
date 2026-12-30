@@ -1,26 +1,31 @@
 """The column of the lines of text of a page, told from its ink alone, and the marks that lie beside it.
 
 The ink of a page is smeared with a small rectangle so the glyphs of a line join into one block (``Smear``). The lines
-of text are rows of glyphs, every piece of ink about as tall as a glyph, and their column is where they lie
-(``TextColumn``). Two kinds of ink are no content of the page.
+of text are rows of glyphs, every piece of ink about as tall as a glyph and no lower than half of one, so a row of
+specks of dust makes no line, and their column is where they lie (``TextColumn``). Two kinds of ink are no content of
+the page.
 
 A mark is a lone small block in a side margin beside the lines, between the first and the last of them: a speck of dirt,
 one or two pieces of ink no larger than a glyph or two, or a cross or a tick a reader drew, which spans a line or two
 and is drawn with a line so thin that its ink fills little of its box. The first and the last line are often the running
 head and the foot of the page, whose number stands on their row past the column, so nothing on those rows is a mark,
-even where the lines join in the smear into one block. A pencil line breaks where the pencil was light, so a drawn mark
-may come in more pieces than a speck, but they follow one another along the line drawn, while a short note printed in
-the margin sets its glyphs side by side on a row. Printed numbers in a margin, as the line numbers of a poem or the page
-numbers of a table of contents, come in a series one above the other with the other small print beside the lines, and a
-word or a note printed in the margin is wider, so both stay. The letters of a title set with wide spacing are each as
-small as a speck, but they stand side by side on one row, so they stay too. A large initial is taller than a speck and
-printed solid, so it stays as well.
+even where the lines join in the smear into one block. A single line set apart from every other line keeps its row as
+well, since it is a running head or a foot under a stamp or an inscription. A small cross about a line tall may fill a
+little more of its box than a larger one, since the pencil line keeps its width. A pencil line breaks where the pencil
+was light, so a drawn mark may come in more pieces than a speck, but they follow one another along the line drawn, while
+a short note printed in the margin sets its glyphs side by side on a row. Printed numbers in a margin, as the line
+numbers of a poem or the page numbers of a table of contents, come in a series one above the other with the other small
+print beside the lines, and a word or a note printed in the margin is wider, so both stay. The letters of a title set
+with wide spacing are each as small as a speck, but they stand side by side on one row, so they stay too. A large
+initial is taller than a speck and printed solid, so it stays as well.
 
 A stroke is a line a reader drew from the text out into a margin: a piece of ink taller than a glyph with an ascender
 and a descender, which starts on a line of text and reaches out of the column, with too little ink to be a picture and
 too little to fill a fifth of its own box as a printed letter does, and which encloses no other ink. A figure set above
 or below the lines touches no line of them. A frame printed round the text or a circle round a caption encloses the
-print it frames, so it is no stroke either, while a loop of a pen in an empty margin encloses nothing.
+print it frames, so it is no stroke either, while a loop of a pen in an empty margin encloses nothing. A line of a pen
+drawn almost level is no taller than a glyph, but as wide as a line of text with far less ink than print, so it is a
+stroke too.
 
 How tall a glyph is the page tells by the median height of its pieces of ink, so the rules follow the size of the print
 and hold at any resolution of the scan.
@@ -55,8 +60,19 @@ DRAWN_MARK_HEIGHTS: float = 5.0
 # cross or a tick empty, a tenth or so, while a glyph of print fills about half of its box and a short printed word
 # with the space between its glyphs a quarter or more
 DRAWN_MARK_MAX_FILL: float = 0.2
+# A smaller mark, about a line tall as a reader's cross often is, may fill a little more of its box, since a pencil line
+# keeps its width as the cross shrinks. The lightest capitals of a serif face fill a fifth to a quarter of their box, so
+# a lone capital of that height may be taken for such a mark, while a hanging initial is taller
+SMALL_MARK_HEIGHTS: float = 3.5
+SMALL_MARK_MAX_FILL: float = 0.26
 # How many glyph heights wide a joined block is to be a line of text, which a word or two of a margin is not
 LINE_MIN_HEIGHTS: float = 10.0
+# The least height of a piece of ink that makes part of a line, as a share of the height of a glyph. A row of specks
+# of dust that the smear joins is as wide as a line, but its pieces are lower than any glyph
+GLYPH_MIN_SHARE: float = 0.5
+# The most ink a piece as wide as a line of text may hold, as a share of the area of a band one glyph high along it.
+# A line of a pen drawn almost level is that wide, but thin, while a word of print fills about half of such a band
+LEVEL_STROKE_MAX_INK: float = 0.35
 # The most ink a stroke holds, as a share of the area of the page, with the glyph it touches. A stroke drawn across a
 # few lines holds a few tenths of a percent, while a picture, which a book sets inside the column anyway, holds more
 STROKE_MAX_INK_SHARE: float = 0.005
@@ -152,9 +168,17 @@ class TextColumn:
         self._pieces = InkBlocks.of(ink)
         self._glyph_height = glyph_height
 
-        self._tall = self._pieces.stats[:, cv2.CC_STAT_HEIGHT] > STROKE_HEIGHTS * glyph_height
+        stats = self._pieces.stats
+        wide, area = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_AREA]
+        # A pen line drawn almost level is no taller than a glyph, but as wide as a line of text and far lighter
+        self._level = (wide >= LINE_MIN_HEIGHTS * glyph_height) & (area < LEVEL_STROKE_MAX_INK * glyph_height * wide)
+        self._tall = (stats[:, cv2.CC_STAT_HEIGHT] > STROKE_HEIGHTS * glyph_height) | self._level
         self._tall[0] = False  # Label 0 is the background
-        lines = smear.blocks(self.without(self._tall)).stats[1:]
+
+        # The lines are made of glyphs alone, so neither a stroke nor a row of specks lengthens or adds one
+        grains = stats[:, cv2.CC_STAT_HEIGHT] < GLYPH_MIN_SHARE * glyph_height
+        grains[0] = False  # Label 0 is the background
+        lines = smear.blocks(self.without(self._tall | grains)).stats[1:]
         self._lines = lines[lines[:, cv2.CC_STAT_WIDTH] >= LINE_MIN_HEIGHTS * glyph_height]
 
         # The rows of the page a line of text takes
@@ -190,7 +214,7 @@ class TextColumn:
         box = self._pieces.stats[:, cv2.CC_STAT_WIDTH] * self._pieces.stats[:, cv2.CC_STAT_HEIGHT]
         # A line drawn by hand leaves most of its box empty, while a printed letter, such as an initial that hangs in
         # the margin, fills about half of it
-        light = (area < STROKE_MAX_INK_SHARE * self._ink.size) & (area < DRAWN_MARK_MAX_FILL * box)
+        light = (area < STROKE_MAX_INK_SHARE * self._ink.size) & ((area < DRAWN_MARK_MAX_FILL * box) | self._level)
 
         strokes = crosses & self._tall & light
         for label in np.flatnonzero(strokes):
@@ -228,7 +252,8 @@ class TextColumn:
 
         owners = self._owners(blocks)
         speck = self._within(stats, STROKE_HEIGHTS) & (np.bincount(owners, minlength=len(stats)) < MIN_TEXT_PIECES)
-        thin = self._within(stats, DRAWN_MARK_HEIGHTS) & (blocks.ink < DRAWN_MARK_MAX_FILL * width * height)
+        fill = np.where(self._within(stats, SMALL_MARK_HEIGHTS), SMALL_MARK_MAX_FILL, DRAWN_MARK_MAX_FILL)
+        thin = self._within(stats, DRAWN_MARK_HEIGHTS) & (blocks.ink < fill * width * height)
         thin[0] = False  # Label 0 is the background
         drawn = thin & ~self._rows_of_text(blocks, owners, candidates & thin)
 
@@ -264,7 +289,17 @@ class TextColumn:
 
         start, rise = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
         end, fall = start + stats[:, cv2.CC_STAT_WIDTH], rise + stats[:, cv2.CC_STAT_HEIGHT]
-        return ((end <= left) | (start >= right)) & (rise >= first) & (fall <= last)
+        beside = ((end <= left) | (start >= right)) & (rise >= first) & (fall <= last)
+
+        # A single line that stands apart from every other line is a running head or a foot under a stamp or an
+        # inscription that the page holds beyond it, so the number on its row is no mark either
+        single = bottoms - tops <= reach
+        for top, bottom in zip(tops[single], bottoms[single], strict=True):
+            near = (bottoms > top - reach) & (tops < bottom + reach) & ((tops >= bottom) | (bottoms <= top))
+            if not near.any():
+                beside &= (rise >= bottom) | (fall <= top)
+
+        return beside
 
     def _within(self, stats: Indices, heights: float) -> NDArray[np.bool_]:
         """Tell which blocks measure no more than some glyph heights either way.
