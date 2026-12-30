@@ -1,10 +1,11 @@
 """The vault that encrypts the keys of the cloud providers with Fernet before the catalogue stores them.
 
-advanced-alchemy's ``EncryptedString`` column takes its key when the table is declared, so the secret of the settings
-would have to reach a value of a module before the tables are imported. The vault is an object instead, which ``app``
-builds once from the secret of the application and gives the catalogue database, and the repository of the keys seals a
-key before it writes it and opens it after it reads it. The key of Fernet is the SHA-256 of the secret behind a context
-of its own, so the key that encrypts the provider keys is never the one that signs the tokens of the accounts.
+advanced-alchemy's ``EncryptedString`` column decrypts a value while its row is loaded, so one key that no longer opens
+would fail the read of every key of the account, and the callable it takes for a secret known only at the start would
+have to read a global of a module. The vault is an object instead, which ``app`` builds once from the secret of the
+application and gives the catalogue database, and the repository of the keys seals a key before it writes it and opens
+it after it reads it. The key of Fernet is the SHA-256 of the secret behind a context of its own, so the key that
+encrypts the provider keys is never the one that signs the tokens of the accounts.
 
 A token written with another secret does not open, and reads as no key: after a change of the secret every account
 enters its keys again, and nothing fails.

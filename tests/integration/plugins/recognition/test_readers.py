@@ -9,6 +9,7 @@ import json
 import re
 from http import HTTPStatus
 from typing import TYPE_CHECKING, cast, override
+from unittest.mock import Mock, patch
 
 import httpx
 import pytest
@@ -29,6 +30,7 @@ from bookreviver.domain.recognition import CloudModel, LocalModel, TextLanguage
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit import cloud
 from bookreviver.plugins.kit.cloud import PROVIDER_RETRIES
 from bookreviver.plugins.recognition.blocks import ARTWORK_SHARE
 from bookreviver.plugins.recognition.cloud import CloudReading
@@ -66,6 +68,8 @@ PRE_REFORM_WORDS: tuple[str, ...] = ('крупчатникъ', 'дѣлу')
 # What the answering models write for every block
 ANSWER: str = 'Поздно явился, голубчикъ'
 KEY: str = 'a key of a test'
+# Where the cloud models build their providers, which a test watches
+PROVIDER_TARGET: str = 'bookreviver.plugins.kit.cloud._provider'
 # How many times larger a copy of the reference page is drawn, which puts its x-height above what Tesseract reads well,
 # and the resolution of the reference scan
 LARGE_TYPE: int = 3
@@ -143,19 +147,28 @@ def answer(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
 
 
 class AnsweringCloud(CloudReading):
-    """The cloud reader with a model that answers in the process in the place of the provider."""
+    """The cloud reader with a model that answers in the process in the place of the provider.
+
+    :ivar keyed: The keys the step gave for every model it built.
+    """
+
+    def __init__(self) -> None:
+        """Start with no model built."""
+        super().__init__()
+        self.keyed: list[ProviderKeys] = []
 
     @override
     def _model(self, choice: CloudModel, keys: ProviderKeys) -> Model:
-        """Give the answering model whatever the parameters choose.
+        """Keep the keys and give the answering model whatever the parameters choose.
 
         :param choice: The model the parameters choose.
         :type choice: CloudModel
-        :param keys: The keys of the providers, which the answering model needs none of.
+        :param keys: The keys of the providers the step was given.
         :type keys: ProviderKeys
         :returns: The answering model.
         :rtype: Model
         """
+        self.keyed.append(keys)
         return FunctionModel(answer)
 
 
@@ -497,12 +510,15 @@ class TestCloudReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(configured(AnsweringCloud()), CLEAN_PAGE, tmp_path, keys=keys_of(ModelProvider.GOOGLE))
+        reader = configured(AnsweringCloud())
+
+        output = run_on(reader, CLEAN_PAGE, tmp_path, keys=keys_of(ModelProvider.GOOGLE))
 
         text = text_of(output.text)
         expect(text.text.split() == ANSWER.split() * len({line.block for line in text.lines}))
         expect({word.doubt for line in text.lines for word in line.words} != {WordDoubt.SURE})
         expect(output.data[VersionData.MODEL_TOKENS] > 0)
+        expect(bool(reader.keyed) and all(keys.key_of(ModelProvider.GOOGLE) == KEY for keys in reader.keyed))
         assert_expectations()
 
     def test_the_model_reads_each_block_of_layout_once(self, tmp_path: Path) -> None:
@@ -561,13 +577,22 @@ class TestCloudReading:
             reader.install_model(UNKNOWN_NAME, lambda _done, _total: None)
         assert_expectations()
 
-    def test_every_model_is_built_for_its_provider_with_its_key(self) -> None:
-        """Verify each choice of the parameters is a model of pydantic-ai of its provider, by its name there."""
+    @patch(PROVIDER_TARGET, wraps=cloud._provider)
+    def test_every_model_is_built_for_its_provider_with_its_key(self, provider: Mock) -> None:
+        """Verify each choice of the parameters is a model of its provider by its name there, built with its own key.
+
+        :param provider: The builder of the providers, which builds them as it always does.
+        :type provider: Mock
+        """
+        keys = ProviderKeys(by_provider={one: f'{KEY}-{one.value}' for one in ModelProvider})
         reader = configured(CloudReading())
 
-        built = {choice: reader._model(choice, keys_of(*ModelProvider)) for choice in CloudModel}
+        built = {choice: reader._model(choice, keys) for choice in CloudModel}
 
         expect(all(f'{model.system}:{model.model_name}' == choice.value for choice, model in built.items()))
+        expect(
+            [call.args[0] for call in provider.call_args_list] == [f'{KEY}-{one.provider.value}' for one in CloudModel]
+        )
         assert_expectations()
 
     def test_a_provider_that_refuses_the_request_fails_the_run_with_its_reason(self, tmp_path: Path) -> None:

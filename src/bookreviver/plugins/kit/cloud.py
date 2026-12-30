@@ -137,7 +137,7 @@ class CloudModels(Processor, ABC):
 
 
 def _provider(key: str, name: str) -> Provider[Any]:
-    """Build the provider pydantic-ai names, with the key of the settings.
+    """Build the provider pydantic-ai names, with the key the account saved for it.
 
     :param key: The key of the provider.
     :type key: str
