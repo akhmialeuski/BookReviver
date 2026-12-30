@@ -45,6 +45,11 @@ export function withAnyText(message: (value: string) => string): RegExp {
   return opened(message(ANY_TEXT), ANY_TEXT, '.+');
 }
 
+/** The pattern that matches only a whole text, for a check that compares all of what an element shows. */
+export function whole(pattern: RegExp): RegExp {
+  return new RegExp(`^${pattern.source}$`);
+}
+
 /** The pattern of a text that begins with the given one, such as a title that may carry a name after it. */
 export function startingWith(text: string): RegExp {
   return new RegExp(`^${escaped(text)}`);

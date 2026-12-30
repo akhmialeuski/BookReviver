@@ -16,7 +16,7 @@ import {
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
 import { STEP_TITLES, TEXT_CLEANUP_TITLES } from './support/steps';
-import { withAnyNumber } from './support/texts';
+import { whole, withAnyNumber } from './support/texts';
 
 /**
  * The step bar and the workspace of a step in Cleanup, which are the ones Geometry has: the bar stands above the canvas
@@ -128,10 +128,10 @@ test('the steps of Cleanup have a bar and a workspace each, Thickness is set and
     await expect(flagFilter).toBeVisible();
     await expect(flagFilter.locator('option')).toHaveText([
       flags.all,
-      withAnyNumber((pages) => flags.option('unsure', pages)),
-      withAnyNumber((pages) => flags.option('unusual', pages)),
+      whole(withAnyNumber((pages) => flags.option('unsure', pages))),
+      whole(withAnyNumber((pages) => flags.option('unusual', pages))),
       flags.option('by-hand', 0),
-      withAnyNumber((pages) => flags.option('skipped', pages)),
+      whole(withAnyNumber((pages) => flags.option('skipped', pages))),
     ]);
     await flagFilter.selectOption('by-hand');
     await expect(strip).toHaveCount(0);

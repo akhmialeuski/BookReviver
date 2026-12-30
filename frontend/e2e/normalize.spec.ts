@@ -15,7 +15,6 @@ import {
 import { test } from './support/fixtures';
 import { runPages } from './support/page-work';
 import { STEP_TITLES, toggleStepInWindow } from './support/steps';
-import { withAnyNumber } from './support/texts';
 
 /**
  * Making the pages of a book alike: the book is measured and the Geometry stage puts the content box of every page on a page of
@@ -140,7 +139,7 @@ test('the book is measured and its pages come out of one size with the lines at 
     expect(lineHeight).toBeGreaterThan(0);
     // The recipe changed, so the pages made by the old settings are out of date
     await expect(page.getByTestId('run-summary')).toContainText(
-      withAnyNumber(MESSAGES.processing.footer.outOfDate),
+      MESSAGES.processing.footer.outOfDate(PAGES),
     );
     await snap(page, 'normalize-measured-settings');
   });

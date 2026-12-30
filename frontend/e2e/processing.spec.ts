@@ -288,7 +288,7 @@ test('an imported folder of spreads and single pages is split by itself, and the
       MESSAGES.processing.thisPage.reviewTitle['unsure-gutter'],
     );
     await expect(page.getByTestId('this-page-facts')).toContainText(
-      MESSAGES.processing.thisPage.pages + MESSAGES.processing.split.twoPages,
+      MESSAGES.processing.thisPage.pages + MESSAGES.processing.thisPage.pagesValue(2),
     );
     await expect(page.getByTestId('this-page-facts')).toContainText(
       MESSAGES.processing.thisPage.slant,

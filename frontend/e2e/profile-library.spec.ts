@@ -12,7 +12,6 @@ import {
 import { ownAccountTest as test } from './support/fixtures';
 import { TEXT_GEOMETRY } from './support/geometry';
 import { isStepOn, STEP_TITLES, toggleStepInWindow } from './support/steps';
-import { textOf } from './support/texts';
 
 /**
  * The library of profiles in the side panel of a book: it lists the profiles of the book, applies one to the book,
@@ -126,7 +125,7 @@ test('the library applies, copies, exports and imports the profiles of a book', 
       buffer: Buffer.from('this is not a profile'),
     });
     await expect(page.getByTestId('profile-import-problem')).toContainText(
-      textOf(MESSAGES.profiles.library.fileProblems, 'not-json'),
+      MESSAGES.profiles.library.fileProblems['not-json'],
     );
     await expect(cardsOf(page, PROFILE_NAME)).toHaveCount(2);
   });
