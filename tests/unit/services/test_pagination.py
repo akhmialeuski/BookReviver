@@ -481,20 +481,31 @@ class TestNumberPages:
         deleted = [call.args[0] for call in mocked.mocks.pagination_sections.delete.call_args_list]
         assert sorted(deleted) == sorted([at_first.id, inside.id, at_last.id, skipped_series.id])
 
-    @pytest.mark.parametrize('error', [NotFoundError, ReversedRangeError], ids=['unknown-page', 'reversed'])
-    async def test_a_range_the_book_cannot_number_writes_nothing(self, error: type[Exception]) -> None:
-        """Verify a range that ends at a page the book lacks, or runs backwards, is refused before any write.
+    @pytest.mark.parametrize(
+        ('first', 'last', 'error'),
+        [(None, 1, NotFoundError), (4, None, NotFoundError), (4, 1, ReversedRangeError)],
+        ids=['unknown-first-page', 'unknown-last-page', 'reversed'],
+    )
+    async def test_a_range_the_book_cannot_number_writes_nothing(
+        self, first: int | None, last: int | None, error: type[Exception]
+    ) -> None:
+        """Verify a range that starts or ends at a page the book lacks, or runs backwards, is refused before any write.
 
+        :param first: Index of the first page of the range, or None for a page the book lacks.
+        :type first: int | None
+        :param last: Index of the last page of the range, or None for a page the book lacks.
+        :type last: int | None
         :param error: The error the range raises.
         :type error: type[Exception]
         """
         pages = _laid_out(manual_label=HAND_WRITTEN)
         mocked = _holding(pages)
-        last = make_page() if error is NotFoundError else pages[1]
+        first_page, last_page = (make_page() if index is None else pages[index] for index in (first, last))
 
         with pytest.raises(error):
             await PaginationService().number(
-                mocked.book, PageNumbering(first_page_id=pages[4].id, last_page_id=last.id, style=LabelStyle.ARABIC)
+                mocked.book,
+                PageNumbering(first_page_id=first_page.id, last_page_id=last_page.id, style=LabelStyle.ARABIC),
             )
 
         assert mocked.writes() == []
