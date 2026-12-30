@@ -220,10 +220,10 @@ class ProcessorSpec:
     :ivar required_in_recipe: Why every recipe of the stage keeps a step of this processor switched on, or empty for a
                               step a recipe may go without. A recipe without such a step is refused, unless it is saved
                               in the free order.
-    :ivar book_fields: Names of the parameters that the value 0 leaves to the book, which a step whose plugin reads
-                       the whole book declares, so the interface offers the measure of the book beside its settings
-                       and knows that such a parameter comes back from a run with the value the book gave. Empty for a
-                       step that needs one page only.
+    :ivar book_fields: Names of the parameters that the value 0, an empty text or an empty list leaves to the book,
+                       which a step whose plugin reads the whole book declares, so the interface offers the measure of
+                       the book beside its settings and knows that such a parameter comes back from a run with the value
+                       the book gave. Empty for a step that needs one page only.
     :ivar measure: What the step finds on each page that the strip compares with the rest of the book, so a page that
                    departs from it is listed, or None for a step that finds nothing to compare.
     :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
