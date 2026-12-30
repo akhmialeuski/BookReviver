@@ -11,17 +11,23 @@ takes back together.
 A Geometry recipe whose Margins step has no Text size step before it gets one, which measures the type by the ink of the
 block, as Margins did, and a Text size step that was off is turned on with that measure. Such a step leaves behind the
 settings of the scan it held without effect, which the measure would apply and which would change the placement of the
-book. A Text size step placed after Margins is put right before it. The downgrade moves the fields back to Margins and
-drops the measure from Text size. A Text size step that measured by the lines is turned off, which is how the earlier
-release measured the type by the ink, and the steps the upgrade added stay in their recipes, off. Both directions take
-the fields out of the parameters the recipes keep for the types a step had before, which the release on the other side
-refuses. Both directions log what they changed.
+book. A Text size step placed after Margins is put right before it. Text size measures in the frame of Select content,
+so a box a page redrew on Margins, which the earlier release measured the type in, becomes the frame of the Select
+content step that runs right before Text size, where the page has no frame of its own. The downgrade moves the fields
+back to Margins and drops the measure from Text size. A Text size step that measured by the lines is turned off, which
+is how the earlier release measured the type by the ink, and the steps the upgrade added stay in their recipes, off.
+Both directions take the fields out of the parameters the recipes keep for the types a step had before, which the
+release on the other side refuses. The downgrade takes back the frames the upgrade carried. Both directions log what
+they changed.
 
 Revision ID: 211af69e44cf
 Revises: 905792d03dba
 Create Date: 2026-12-24 21:49:27.714202
 """
 
+import hashlib
+import itertools
+import json
 import logging
 import warnings
 from collections import defaultdict
@@ -53,6 +59,13 @@ logger = logging.getLogger(__name__)
 GEOMETRY: Final = 'geometry'
 MARGINS: Final = 'geometry.normalize'
 TEXT_SIZE: Final = 'geometry.text_size'
+SELECT_CONTENT: Final = 'geometry.crop'
+# The editors of the box Margins places and of the frame of Select content, as an edit stores them, and the field of
+# the editor and the length of the hash of an edit, which the application computes the same way
+CONTENT_BOX_EDIT: Final = 'content-box'
+FRAME_EDIT: Final = 'rect'
+EDIT_KIND: Final = 'kind'
+EDIT_HASH_LENGTH: Final = 16
 # The parameters of the type that move from Margins to Text size
 TYPE_FIELDS: Final = ('book_dpi', 'letter_height', 'keep_type', 'line_height', 'max_scale_change')
 # What a Text size step that was off held without effect, and the measure by the lines would apply
@@ -141,6 +154,11 @@ PAGE_STATES: Final = sa.table(
     sa.column('step_id', _GUID),
     sa.column('type_key', sa.String()),
     sa.column('params', sa.JSON()),
+    sa.column('kind', sa.String()),
+    sa.column('geometry', sa.JSON()),
+    sa.column('mask_key', sa.String()),
+    sa.column('edit_hash', sa.String()),
+    sa.column('edit_saved_at', _MOMENT),
     sa.column('updated_at', _MOMENT),
 )
 STEP_VALUES: Final = sa.table(
@@ -226,7 +244,10 @@ def data_upgrades() -> None:
     for profile_id, steps in move.profiles():
         move.save_profile(profile_id, profile_up(steps))
 
-    logger.info('Gave the type of the page to Text size in %d recipes', len(pairs))
+    framed = FrameCarry(op.get_bind()).up(move.places())
+    logger.info(
+        'Gave the type of the page to Text size in %d recipes and %d boxes to Select content', len(pairs), framed
+    )
 
 
 def data_downgrades() -> None:
@@ -240,7 +261,8 @@ def data_downgrades() -> None:
     for profile_id, steps in move.profiles():
         move.save_profile(profile_id, profile_down(steps))
 
-    logger.info('Gave the type of the page back to Margins in %d recipes', len(pairs))
+    framed = FrameCarry(op.get_bind()).down()
+    logger.info('Gave the type of the page back to Margins in %d recipes and took %d frames back', len(pairs), framed)
 
 
 def split(params: dict[str, Any], names: Iterable[str]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -289,7 +311,9 @@ def profile_up(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
         params, _ = split(params, DORMANT_FIELDS)
         params[METHOD] = BY_THE_LINES
 
-    measure = {**result[text], PARAMS: params, ENABLED: True}
+    # The measure runs where either step ran, since Margins applied the factor the type gave
+    on = result[text].get(ENABLED, True) or steps[margins].get(ENABLED, True)
+    measure = {**result[text], PARAMS: params, ENABLED: on}
     others = [step for index, step in enumerate(result) if index != text]
     place = others.index(result[margins])
     return [*others[:place], measure, *others[place:]]
@@ -353,7 +377,7 @@ class TypeMove:
         :rtype: dict[tuple[UUID, UUID], UUID]
         """
         pairs: dict[tuple[UUID, UUID], UUID] = {}
-        for recipe_id, places in self._places().items():
+        for recipe_id, places in self.places().items():
             margins = next((place for place in places if place.type_key == MARGINS), None)
             if margins is None:
                 continue
@@ -372,6 +396,10 @@ class TypeMove:
                 extra = {} if text.enabled else {METHOD: BY_THE_LINES}
                 self._give(recipe_id, text_id, TEXT_SIZE, {**moved, **extra})
 
+                # A step that was off takes over the measure only where Margins ran and applied the factor
+                if not text.enabled and margins.enabled:
+                    self._switch(recipe_id, text_id, enabled=True)
+
             pairs[recipe_id, margins.step_id] = text_id
 
         return pairs
@@ -383,7 +411,7 @@ class TypeMove:
         :rtype: dict[tuple[UUID, UUID], UUID]
         """
         pairs: dict[tuple[UUID, UUID], UUID] = {}
-        for recipe_id, places in self._places().items():
+        for recipe_id, places in self.places().items():
             text = next((place for place in places if place.type_key == TEXT_SIZE), None)
             if text is None:
                 continue
@@ -450,7 +478,7 @@ class TypeMove:
         :rtype: set[UUID]
         """
         held: dict[UUID, bool] = {}
-        for places in self._places().values():
+        for places in self.places().values():
             for place in places:
                 if place.type_key == type_key:
                     held[place.step_id] = held.get(place.step_id, False) or place.enabled
@@ -517,7 +545,7 @@ class TypeMove:
         """
         self._connection.execute(sa.update(PROFILES).where(PROFILES.c.id == profile_id).values(steps=steps))
 
-    def _places(self) -> dict[UUID, list[Place]]:
+    def places(self) -> dict[UUID, list[Place]]:
         """Read the steps of every Geometry recipe in their order, with the type of each.
 
         :returns: The places of the steps of each recipe, by recipe.
@@ -625,7 +653,7 @@ class TypeMove:
         return taken
 
     def _give(self, recipe_id: UUID, step_id: UUID, type_key: str, fields: dict[str, Any]) -> None:
-        """Lay fields over the parameters a recipe gives a step, and turn the step on when it takes the measure.
+        """Lay fields over the parameters a recipe gives a step.
 
         :param recipe_id: The recipe.
         :type recipe_id: UUID
@@ -636,8 +664,6 @@ class TypeMove:
         :param fields: The fields.
         :type fields: dict[str, Any]
         """
-        if METHOD in fields:
-            self._switch(recipe_id, step_id, enabled=True)
         if not fields:
             return
         params = self._params_of(recipe_id, step_id, type_key)
@@ -811,6 +837,152 @@ class TypeMove:
         )
 
 
+class FrameCarry:
+    """Carries the boxes the pages redrew on Margins to the Select content step that now frames the measure of the type.
+
+    The earlier release measured the type inside the box Margins placed, so a box the user redrew also set the type of
+    the page. Text size now measures before Margins, in the frame of Select content, so a page whose recipe runs Select
+    content right before Text size gets the box as its frame, unless it has a frame of its own. Neither step changes the
+    image, so the coordinates agree. The downgrade takes back each frame that is still the box the upgrade carried.
+    """
+
+    def __init__(self, connection: sa.Connection) -> None:
+        """Work in the transaction of the migration.
+
+        :param connection: Connection of the migration.
+        :type connection: sa.Connection
+        """
+        self._connection = connection
+        self._now = datetime.now(UTC)
+
+    def up(self, places: dict[UUID, list[Place]]) -> int:
+        """Give the box of every page whose recipe runs Select content right before Text size to that step.
+
+        :param places: The steps of every Geometry recipe in their order, after the type moved.
+        :type places: dict[UUID, list[Place]]
+        :returns: How many frames the pages got.
+        :rtype: int
+        """
+        framing = self._framing(places)
+        query = sa.select(RECORDS.c.page_id, RECORDS.c.recipe_id).where(RECORDS.c.stage == GEOMETRY)
+        recipes: dict[UUID, UUID] = dict(self._connection.execute(query).all())
+        carried = 0
+
+        for box in self._edits(MARGINS, CONTENT_BOX_EDIT):
+            steps = framing.get(recipes.get(box.page_id))
+            if steps is None or steps[1] != box.step_id:
+                continue
+
+            key = self._key(box.page_id, steps[0])
+            found = self._connection.execute(sa.select(PAGE_STATES.c.kind).where(*key)).first()
+            if found is not None and found.kind is not None:
+                continue
+
+            frame = {
+                'kind': FRAME_EDIT,
+                'geometry': box.geometry,
+                'mask_key': None,
+                'edit_hash': frame_hash(box.geometry),
+                'edit_saved_at': box.edit_saved_at,
+                'updated_at': self._now,
+            }
+
+            if found is None:
+                owner = {'page_id': box.page_id, 'stage': GEOMETRY, 'step_id': steps[0], 'type_key': SELECT_CONTENT}
+                self._connection.execute(sa.insert(PAGE_STATES).values({**owner, 'params': {}, **frame}))
+            else:
+                self._connection.execute(sa.update(PAGE_STATES).where(*key).values(frame))
+
+            carried += 1
+
+        return carried
+
+    def down(self) -> int:
+        """Take back every frame of Select content that is still the box of Margins of its page as the upgrade gave it.
+
+        :returns: How many frames were taken back.
+        :rtype: int
+        """
+        boxes = {box.page_id: box.geometry for box in self._edits(MARGINS, CONTENT_BOX_EDIT)}
+        taken = 0
+
+        for frame in self._edits(SELECT_CONTENT, FRAME_EDIT):
+            if boxes.get(frame.page_id) != frame.geometry or frame.edit_hash != frame_hash(frame.geometry):
+                continue
+
+            none = {'kind': None, 'geometry': None, 'mask_key': None, 'edit_hash': None, 'edit_saved_at': None}
+            key = self._key(frame.page_id, frame.step_id)
+            self._connection.execute(sa.update(PAGE_STATES).where(*key).values({**none, 'updated_at': self._now}))
+            taken += 1
+
+        return taken
+
+    @staticmethod
+    def _framing(places: dict[UUID, list[Place]]) -> dict[UUID | None, tuple[UUID, UUID]]:
+        """Find the recipes that run Select content right before Text size, with that step and their Margins step.
+
+        :param places: The steps of every Geometry recipe in their order.
+        :type places: dict[UUID, list[Place]]
+        :returns: The Select content step and the Margins step, by recipe.
+        :rtype: dict[UUID | None, tuple[UUID, UUID]]
+        """
+        framing: dict[UUID | None, tuple[UUID, UUID]] = {}
+        for recipe_id, steps in places.items():
+            margins = next((place for place in steps if place.type_key == MARGINS), None)
+            for before, place in itertools.pairwise(steps):
+                if place.type_key == TEXT_SIZE and before.type_key == SELECT_CONTENT and before.enabled and margins:
+                    framing[recipe_id] = (before.step_id, margins.step_id)
+
+        return framing
+
+    def _edits(self, type_key: str, kind: str) -> list[sa.Row[Any]]:
+        """Read the edits of one editor that the pages keep for the Geometry steps of a type.
+
+        :param type_key: The type of the steps.
+        :type type_key: str
+        :param kind: The editor.
+        :type kind: str
+        :returns: The rows of the edits.
+        :rtype: list[sa.Row[Any]]
+        """
+        columns = PAGE_STATES.c
+        query = sa.select(PAGE_STATES).where(
+            columns.stage == GEOMETRY, columns.type_key == type_key, columns.kind == kind
+        )
+        return list(self._connection.execute(query).all())
+
+    @staticmethod
+    def _key(page_id: UUID, step_id: UUID) -> tuple[sa.ColumnElement[bool], ...]:
+        """Name the row a page keeps for a Select content step.
+
+        :param page_id: The page.
+        :type page_id: UUID
+        :param step_id: The step.
+        :type step_id: UUID
+        :returns: The conditions on the row.
+        :rtype: tuple[sa.ColumnElement[bool], ...]
+        """
+        columns = PAGE_STATES.c
+        return (
+            columns.page_id == page_id,
+            columns.stage == GEOMETRY,
+            columns.step_id == step_id,
+            columns.type_key == SELECT_CONTENT,
+        )
+
+
+def frame_hash(geometry: dict[str, Any]) -> str:
+    """Hash a frame as the application hashes an edit without a mask: its shape and editor in canonical JSON.
+
+    :param geometry: The rectangle of the frame.
+    :type geometry: dict[str, Any]
+    :returns: The hash cut to the length of the identifier of a version.
+    :rtype: str
+    """
+    text = json.dumps([{EDIT_KIND: FRAME_EDIT, **geometry}, None], sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(text.encode()).hexdigest()[:EDIT_HASH_LENGTH]
+
+
 class Takers:
     """The steps that take the fields of the type, for a page and for the step that gives them up."""
 
@@ -946,7 +1118,45 @@ class HistorySplit:
         for page_id, after in self._twins_by_page().items():
             self._renumber(page_id, after)
 
+        self._fill_layers()
         logger.info('Moved the type in %d changes of the history, adding %d', len(self._holders), len(self._twins))
+
+    def _fill_layers(self) -> None:
+        """Give every change of the step that takes the fields the whole layer it saw, as the layer is now one.
+
+        The step that takes the fields keeps its own fields and the moved fields of the type in one layer, while each of
+        its changes holds only the fields of its own kind. An undo takes a change back only while the whole layer
+        equals what the change left, so the changes are replayed in the order they were made, for each page, part of
+        the book or group, and each takes the fields of the other kind its layer held at that moment.
+        """
+        columns = CHANGES.c
+        reached = sa.and_(HISTORY.c.change_id == columns.id, columns.scope == PAGES_SCOPE)
+
+        query = (
+            sa.select(
+                columns.id,
+                columns.step_id,
+                columns.scope,
+                columns.group_id,
+                columns.before,
+                columns.after,
+                HISTORY.c.page_id,
+            )
+            .select_from(CHANGES.outerjoin(HISTORY, reached))
+            .where(columns.stage == GEOMETRY, columns.type_key == self._move.target, columns.layer == SETTINGS)
+            .order_by(columns.created_at, HISTORY.c.sequence)
+        )
+
+        layers: dict[tuple[Any, ...], dict[str, Any]] = defaultdict(dict)
+        for row in self._connection.execute(query).all():
+            before, after = dict(row.before or {}), dict(row.after or {})
+            typed = any(name in TYPE_FIELDS for name in (*before, *after))
+            owner = (row.step_id, row.scope, row.group_id, row.page_id)
+            other = {name: value for name, value in layers[owner].items() if (name in TYPE_FIELDS) != typed}
+
+            layers[owner] = {**other, **after}
+            values = {'before': {**other, **before} or None, 'after': layers[owner] or None}
+            self._connection.execute(sa.update(CHANGES).where(columns.id == row.id).values(values))
 
     def _targets(self, row: sa.Row[Any]) -> set[UUID]:
         """Give the steps that take the fields of the type of a change.

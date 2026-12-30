@@ -34,6 +34,7 @@ from bookreviver.core.plugins import BookStep
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.margins import DEFAULT_MARGINS_MM, MIN_PAGE_PX, MarginScale, MarginsSource, NormalizeParam
+from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import VersionData, VersionState, physical_dpi
 from bookreviver.plugins.geometry.block_fit import SheetConstraint, representative_frame, smallest_block
 
@@ -140,15 +141,59 @@ class BlockMeasure:
 
         rect = Rect.from_data(box)
         body = data.get(VersionData.BODY_HEIGHT_PX)
+
+        # Margins chose the factor of the type itself before Text size did, and a version an earlier release made
+        # records no factor of Text size, so it is read by what it holds
+        earlier = is_earlier_placement(version)
         return cls(
             width=rect.width,
             height=rect.height,
-            scale=type_scale(data),
-            text=data.get(VersionData.BODY_TYPE) is True,
+            scale=placed_scale(data) if earlier else type_scale(data),
+            text=brought_to_type(version) if earlier else data.get(VersionData.BODY_TYPE) is True,
             dpi=physical_dpi(data.get(VersionData.DPI)),
             body_height=body if isinstance(body, int | float) and 0 < body < rect.height else None,
             note_min_scale=float(data.get(VersionData.NOTE_MIN_SCALE, 0.0)),
         )
+
+
+def is_earlier_placement(version: PageVersion) -> bool:
+    """Tell whether a version of the normalize step was made by an earlier release, when Margins chose the type itself.
+
+    The step records the factor Text size chose on every version it makes, so a version without it is older.
+
+    :param version: The version the step made.
+    :type version: PageVersion
+    :returns: Whether the version records no factor of Text size.
+    :rtype: bool
+    """
+    return VersionData.TYPE_SCALE not in version.data
+
+
+def placed_scale(data: MetadataMap) -> float:
+    """Read the factor a version of an earlier release scaled its box by, which it chose for the type itself.
+
+    :param data: Data of a version of the normalize step that an earlier release made.
+    :type data: MetadataMap
+    :returns: The factor, or 1 when the box kept its size.
+    :rtype: float
+    """
+    factor = data.get(VersionData.BLOCK_SCALE)
+    return float(factor) if isinstance(factor, int | float) and factor > 0 else 1.0
+
+
+def brought_to_type(version: PageVersion) -> bool:
+    """Tell whether a version of an earlier release brought its page to the type of the book, as a page of text.
+
+    The step then measured the letter or the line of the page, did not keep its type and did not mark it for review.
+
+    :param version: A version of the normalize step that an earlier release made.
+    :type version: PageVersion
+    :returns: Whether the page is a page of text.
+    :rtype: bool
+    """
+    data = version.data
+    typed = bool(data.get(VersionData.GLYPH_HEIGHT) or data.get(VersionData.LINE_HEIGHT_PX))
+    return typed and not version.params.get(TypeParam.KEEP_TYPE) and VersionData.REVIEW not in data
 
 
 def type_scale(data: MetadataMap) -> float:

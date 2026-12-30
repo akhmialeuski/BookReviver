@@ -13,6 +13,7 @@ from attrs import evolve
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.adapters.persistence.sqlalchemy.book_database import SqlAlchemyBookDatabase
+from bookreviver.core.content import BookContent
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.ids import PageVersionId
 from bookreviver.domain.jobs import JobKind, JobState
@@ -23,6 +24,7 @@ from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import ProcessorRef, VersionData, VersionState
 from bookreviver.plugins.background.paper_book import NO_PAPER_SEEN
+from bookreviver.plugins.geometry.text_size_book import TextSizeBook
 from bookreviver.services.book_measure import MEASURE_OUTDATED, NO_MEASURING_STEP
 from tests.harness.builders.domain import make_page_stage, make_page_version, open_for
 from tests.harness.builders.processing import stored_job
@@ -81,6 +83,15 @@ SIZE_TOLERANCE_PX: float = 3.0
 # The resolution of a book of scans at 300 and 360 dpi, and its line height at that resolution
 BOOK_DPI: float = 330.0
 BOOK_LINE_PX: float = 33.0
+# The resolution of the scans of a book measured twice, and the one the user sets between the two measures
+SCAN_DPI: float = 300.0
+DOUBLED_DPI: float = 600.0
+# A book an earlier release placed: scans at 600 dpi brought to 300 by hand, whose lines are 100 pixels apart on the
+# scan and whose letter is 40 pixels high, so the type of the book is 50 and 20 pixels at its resolution
+EARLIER_LINE_PX: float = 100.0
+EARLIER_LETTER_PX: float = 40.0
+EARLIER_FACTOR: float = SCAN_DPI / DOUBLED_DPI
+EARLIER_BOX: tuple[float, float] = (1800, 3000)
 
 
 class Placed(NamedTuple):
@@ -92,6 +103,17 @@ class Placed(NamedTuple):
 
     type_data: dict[str, object]
     data: dict[str, object]
+
+
+class Earlier(NamedTuple):
+    """What Margins of an earlier release recorded of one page, and the targets of the type it ran with.
+
+    :ivar data: The data of the version of Margins.
+    :ivar params: The parameters of the version of Margins.
+    """
+
+    data: dict[str, object]
+    params: dict[str, object]
 
 
 class BookOfType(NamedTuple):
@@ -134,7 +156,7 @@ async def placed_page(
     book_id: BookId,
     recipe: Recipe,
     order_key: str,
-    data: Placed | dict[str, object],
+    data: Placed | Earlier | dict[str, object],
 ) -> Page:
     """Commit a page whose Geometry stage stands on a normalize version, made from a Text size version when given.
 
@@ -146,8 +168,9 @@ async def placed_page(
     :type recipe: Recipe
     :param order_key: Order key of the page.
     :type order_key: str
-    :param data: What both steps recorded, or the data of a normalize version alone.
-    :type data: Placed | dict[str, object]
+    :param data: What both steps recorded, what Margins of an earlier release recorded and ran with, or the data of a
+                 normalize version alone.
+    :type data: Placed | Earlier | dict[str, object]
     :returns: The page.
     :rtype: Page
     """
@@ -169,7 +192,8 @@ async def placed_page(
         measured,
         id=version_id(),
         processor=ProcessorRef(key=NORMALIZE_KEY, version='2'),
-        data=data.data if isinstance(data, Placed) else data,
+        params=data.params if isinstance(data, Earlier) else {},
+        data=data.data if isinstance(data, Placed | Earlier) else data,
         input_id=None if placed is None else measured.id,
     )
 
@@ -607,6 +631,36 @@ class TestMeasureBook:
         expect(record.state is StageState.FRESH)
         assert_expectations()
 
+    async def test_measuring_again_after_the_resolution_changed_works_the_heights_out_again(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a second measure works the line height out again for the new resolution, over what the first wrote.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        await placed_page(fx_cv_kit, book_id, recipe, FIRST_KEY, block_data(300, 600, 30, dpi=SCAN_DPI))
+        await measure(fx_cv_kit, actor, book_id)
+        first = await normalize_params(fx_cv_kit, actor, book_id, key=TEXT_SIZE_KEY)
+
+        # Every kind of page shares the resolution of the book, which the first measure wrote into each
+        for kind in RecipeKind:
+            doubled = StepAt(kind=kind, key=TEXT_SIZE_KEY)
+            await set_normalize_params(fx_cv_kit, actor, book_id, {TypeParam.BOOK_DPI: DOUBLED_DPI}, doubled)
+
+        job = await measure(fx_cv_kit, actor, book_id)
+        second = await normalize_params(fx_cv_kit, actor, book_id, key=TEXT_SIZE_KEY)
+
+        expect(job.state is JobState.SUCCEEDED)
+        expect((first[TypeParam.BOOK_DPI], first[TypeParam.LINE_HEIGHT]) == (SCAN_DPI, MEDIAN_LINE_HEIGHT_PX))
+        expect(
+            (second[TypeParam.BOOK_DPI], second[TypeParam.LINE_HEIGHT])
+            == (DOUBLED_DPI, pytest.approx(MEDIAN_LINE_HEIGHT_PX * DOUBLED_DPI / SCAN_DPI))
+        )
+        assert_expectations()
+
     async def test_a_page_margins_found_no_box_for_or_that_has_no_line_height_is_handled(
         self, fx_cv_kit: ProcessingKit
     ) -> None:
@@ -738,6 +792,112 @@ class TestMeasureBook:
         expect(job.state is JobState.FAILED)
         expect(await normalize_params(fx_cv_kit, actor, book_id) == before)
         assert_expectations()
+
+
+def earlier_data(width: float, height: float) -> dict[str, object]:
+    """Build what Margins of an earlier release recorded of a page of the book of 600 dpi it brought to 300 dpi.
+
+    Margins chose the factor of the type then, and recorded the line height after it scaled the box, the letter and the
+    resolution of the scan as it found them, and no factor of Text size.
+
+    :param width: Width of the content box in pixels of the scan.
+    :type width: float
+    :param height: Height of the content box in pixels of the scan.
+    :type height: float
+    :returns: The data of the version.
+    :rtype: dict[str, object]
+    """
+    return {
+        VersionData.CONTENT_BOX: Rect(left=10, top=20, width=width, height=height).to_data(),
+        VersionData.BLOCK_SCALE: EARLIER_FACTOR,
+        VersionData.LINE_HEIGHT_PX: EARLIER_LINE_PX * EARLIER_FACTOR,
+        VersionData.GLYPH_HEIGHT: EARLIER_LETTER_PX,
+        VersionData.SCAN_DPI: DOUBLED_DPI,
+        VersionData.DPI: SCAN_DPI,
+        VersionData.MATCH_TYPE: False,
+        VersionData.DPI_CORRECTED: False,
+        VersionData.CONFIDENCE: 1.0,
+        VersionData.SKIPPED: False,
+    }
+
+
+class TestUpgradedBook:
+    """Tests for a book whose pages Margins of an earlier release placed, measured or run before any page runs again."""
+
+    async def test_the_measure_finds_the_type_and_the_sheet_the_earlier_release_placed_the_pages_at(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify the measure brings the boxes to the factor Margins chose then, and reads the type Margins measured.
+
+        A book the current release placed at the same type gives the same sheet.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        sheets = []
+        written = []
+        for earlier in (True, False):
+            actor, book_id = await fx_cv_kit.seed_book()
+            recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+            for kind in RecipeKind:
+                at = StepAt(kind=kind, key=TEXT_SIZE_KEY)
+                await set_normalize_params(fx_cv_kit, actor, book_id, {TypeParam.BOOK_DPI: SCAN_DPI}, at)
+
+            for index in range(3):
+                book = BookOfType(EARLIER_LINE_PX * EARLIER_FACTOR, SCAN_DPI)
+                placed = block_data(*EARLIER_BOX, EARLIER_LINE_PX, DOUBLED_DPI, book)
+                await placed_page(
+                    fx_cv_kit,
+                    book_id,
+                    recipe,
+                    f'a{index}',
+                    Earlier(earlier_data(*EARLIER_BOX), {}) if earlier else placed,
+                )
+
+            job = await measure(fx_cv_kit, actor, book_id)
+            margins = await normalize_params(fx_cv_kit, actor, book_id)
+            sheets.append((job.state, margins[NormalizeParam.PAGE_WIDTH], margins[NormalizeParam.PAGE_HEIGHT]))
+            written.append(await normalize_params(fx_cv_kit, actor, book_id, key=TEXT_SIZE_KEY))
+
+        upgraded, current = sheets
+        expect(upgraded == current)
+        expect(upgraded[0] is JobState.SUCCEEDED)
+        expect(written[0][TypeParam.LINE_HEIGHT] == EARLIER_LINE_PX * EARLIER_FACTOR)
+        expect(written[0][TypeParam.LETTER_HEIGHT] == EARLIER_LETTER_PX * EARLIER_FACTOR)
+        assert_expectations()
+
+    async def test_a_page_run_alone_is_brought_to_the_type_the_earlier_release_brought_the_book_to(
+        self, fx_cv_kit: ProcessingKit
+    ) -> None:
+        """Verify a page scanned at 600 dpi run alone takes the resolution and the line height of the other pages.
+
+        :param fx_cv_kit: The processing kit with the real OpenCV plugins.
+        :type fx_cv_kit: ProcessingKit
+        """
+        actor, book_id = await fx_cv_kit.seed_book()
+        recipe = await fx_cv_kit.recipe_of(actor, book_id, Stage.GEOMETRY)
+        targets: dict[str, object] = {
+            TypeParam.BOOK_DPI.value: SCAN_DPI,
+            TypeParam.LINE_HEIGHT.value: EARLIER_LINE_PX * EARLIER_FACTOR,
+        }
+        for index in range(3):
+            await placed_page(fx_cv_kit, book_id, recipe, f'a{index}', Earlier(earlier_data(*EARLIER_BOX), targets))
+
+        page, _ = await fx_cv_kit.seed_scan_page(book_id, order_key='b0')
+        fresh = evolve(
+            make_page_version(page_id=page.id),
+            stage=Stage.GEOMETRY,
+            processor=ProcessorRef(key=TEXT_SIZE_KEY, version='9'),
+            state=VersionState.READY,
+            data={VersionData.LINE_HEIGHT_PX: EARLIER_LINE_PX, VersionData.SCAN_DPI: DOUBLED_DPI},
+        )
+        plugin = TextSizeBook(TEXT_SIZE_KEY)
+
+        [fields] = await fx_cv_kit.databases.open(book_id).read(
+            lambda repos: plugin.for_run(BookContent(repos), Stage.GEOMETRY, [{}], {page.id: fresh}, [page.id])
+        )
+
+        assert fields == targets
 
 
 class TestMarginsSource:
