@@ -249,7 +249,12 @@ export function invalidateAllRecipes(queryClient: QueryClient, bookId: string): 
   return refreshQueries(queryClient, { queryKey: [{ _id, baseUrl, path: { book_id: bookId } }] });
 }
 
-/** Refresh the edits of a page. The key names the page alone, so it matches its edits in every stage. */
+/**
+ * Read the edits of a page again. The key names the page alone, so it matches its edits in every stage.
+ *
+ * A save drops its draft once this ends, so it waits for a read made after the save. `refreshQueries` would leave a
+ * read in flight to end and return before it, and the screen would show the edit from before the save.
+ */
 export function invalidatePageEdits(
   queryClient: QueryClient,
   bookId: string,
@@ -258,7 +263,7 @@ export function invalidatePageEdits(
   const [{ _id, baseUrl }] = listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey({
     path: { book_id: bookId, page_id: pageId, stage: ANY_STAGE },
   });
-  return refreshQueries(queryClient, {
+  return queryClient.invalidateQueries({
     queryKey: [{ _id, baseUrl, path: { book_id: bookId, page_id: pageId } }],
   });
 }

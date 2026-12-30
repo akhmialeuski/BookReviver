@@ -5,23 +5,20 @@ because it may come with a mask the user painted. Saving or deleting an edit mar
 processes nothing. The shape is checked against the editor of the processor before the route runs.
 """
 
-from dataclasses import dataclass
 from typing import Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Depends, Form, Path, Request, status
+from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi_pagination import Page, Params
 
-from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
+from bookreviver.api.access import AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import Pager
-from bookreviver.api.routers.processing import PageStepPath
+from bookreviver.api.routers.processing import PageStagePath, PageStepPath
 from bookreviver.api.schemas.edits import CarryForm, CarryOverSchema, EditForm, PageEditSchema
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema
-from bookreviver.domain.ids import BookId, PageId
 from bookreviver.domain.page_steps import PageEdit
 from bookreviver.domain.slices import Slice
-from bookreviver.domain.stages import Stage
 from bookreviver.services.edits import EditService
 from bookreviver.services.page_carry import CarryOverService
 
@@ -31,24 +28,10 @@ router = APIRouter(prefix='/books', tags=['edits'], route_class=DishkaRoute, dep
 MULTIPART_FORM: str = 'multipart/form-data'
 
 
-@dataclass(frozen=True)
-class EditsPath:
-    """The identifiers in the address of the edits of one stage of one page.
-
-    :ivar book_id: Identifier of the book.
-    :ivar page_id: Identifier of the page.
-    :ivar stage: The stage.
-    """
-
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    stage: Annotated[Stage, Path(description='Stage of the steps that read the edits')]
-
-
 @router.get('/{book_id}/pages/{page_id}/stages/{stage}/edits')
 async def list_edits(
     access: AccessDep,
-    address: Annotated[EditsPath, Depends()],
+    address: Annotated[PageStagePath, Depends()],
     params: Annotated[Params, Depends()],
     request: Request,
     edits: FromDishka[EditService],
@@ -59,7 +42,7 @@ async def list_edits(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the page and the stage.
-    :type address: EditsPath
+    :type address: PageStagePath
     :param params: Page number and size from the query.
     :type params: Params
     :param request: The request, whose application knows the route that serves a mask.
