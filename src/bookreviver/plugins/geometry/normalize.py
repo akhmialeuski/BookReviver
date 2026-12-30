@@ -46,10 +46,10 @@ from bookreviver.domain.processors import OrderRule, ProcessorScope, ProcessorSp
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import HorizontalAlign, PaperFill, VerticalAlign
-from bookreviver.domain.versions import VersionData, physical_dpi
+from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.block_fit import ORDINARY_REACH
 from bookreviver.plugins.geometry.crop import frame_of_input
-from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook
+from bookreviver.plugins.geometry.normalize_book import BOOK_FIELDS, NormalizeBook, page_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, Params
 from bookreviver.plugins.kit.cv_image import (
     MANUAL_CONFIDENCE,
@@ -424,8 +424,7 @@ class Placing:
         block = ((right - left) / self._scale * self.factor, (bottom - top) / self._scale * self.factor)
         # The margins are laid out at this resolution, and fitting the block below shrinks only the block, so the page
         # keeps it as its own: a resolution taken after the fit would turn the margins into more millimetres than given.
-        resolution = VersionData.TYPE_DPI if VersionData.TYPE_DPI in facts else VersionData.DPI
-        self._output_dpi = physical_dpi(facts.get(resolution)) or 0.0
+        self._output_dpi = page_dpi(facts) or 0.0
         self._plan = PagePlan(params, step_input.side, block, self._output_dpi or None)
         self.target, self._box = self._placement(block)
 
