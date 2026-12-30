@@ -16,7 +16,7 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from ollama import Client as OllamaClient
 from ollama import ResponseError
-from PIL import Image
+from PIL import Image, ImageFilter
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
@@ -60,6 +60,9 @@ pytestmark = pytest.mark.skipif(not PRE_REFORM_MODEL.is_file(), reason=PRE_REFOR
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 # A page photographed on the binding, whose curved lines Tesseract reads with much less confidence
 SCAN_ON_BINDING: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
+# The radius of a Gaussian blur that puts the reference page a little out of focus, where `orusd` is unsure of 22 percent
+# of its words against 18 percent on the sharp scan
+OUT_OF_FOCUS_BLUR: float = 0.9
 # The size of the reference page, whose type is small enough that Tesseract reads it enlarged
 PAGE_WIDTH: int = 634
 PAGE_HEIGHT: int = 1000
@@ -466,6 +469,20 @@ class TestTesseractReading:
         output = run_on(configured(TesseractReading()), scan, tmp_path)
 
         assert output.review == review
+
+    def test_a_scan_out_of_focus_is_sent_to_review(self, tmp_path: Path) -> None:
+        """Verify the reference page a little out of focus is marked for a second look, though the sharp one is not.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        blurred = tmp_path / CLEAN_PAGE.name
+        with Image.open(CLEAN_PAGE) as page:
+            page.filter(ImageFilter.GaussianBlur(OUT_OF_FOCUS_BLUR)).save(blurred)
+
+        output = run_on(configured(TesseractReading()), blurred, tmp_path)
+
+        assert output.review is ReviewReason.LOW_CONFIDENCE
 
     def test_a_language_is_ready_once_all_its_files_are_there(self, tmp_path: Path) -> None:
         """Verify every language is a model of the step, ready once its files lie in the models directory, else missing.
