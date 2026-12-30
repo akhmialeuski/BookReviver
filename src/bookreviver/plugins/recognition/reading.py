@@ -8,7 +8,6 @@ order, as ``blocks`` explains. A step that reads with Tesseract keeps its words,
 keeps the frames of Tesseract and the words of the model.
 """
 
-import json
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Annotated, ClassVar, Self, override
 
@@ -18,15 +17,15 @@ from PIL import Image
 from pydantic import Field, model_validator
 from tesserocr import PyTessBaseAPI
 
-from bookreviver.core.plugins import ModelChooser, ModelUser
+from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.processors import ModelChoice, ModelState
 from bookreviver.domain.recognition import TextLanguage
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, ReadLine, ReadWord, WordDoubt
 from bookreviver.domain.versions import VersionData, physical_dpi
-from bookreviver.plugins.kit.base import ModelProcessor, Params, labelled
-from bookreviver.plugins.kit.blocks import TEXT_FILE
+from bookreviver.plugins.kit.base import ModelChooserProcessor, Params, labelled
+from bookreviver.plugins.kit.blocks import write_text
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, image_data, settle_review, source_size_data
 from bookreviver.plugins.kit.models import UNKNOWN_MODEL, install_model, models_dir
 from bookreviver.plugins.kit.tess import joined_languages, trained_folder
@@ -38,7 +37,6 @@ from bookreviver.ports.processing import StepOutput, StepResult
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.plugins.recognition.blocks import SeenPage
     from bookreviver.ports.processing import StepInput
@@ -110,7 +108,7 @@ class Reading:
     left_out: int = 0
 
 
-class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
+class TextReader(ModelChooserProcessor, ModelUser, ABC):
     """A step of Recognition, whose subclasses differ only in what reads the words of the lines.
 
     The trained data of Tesseract the step finds the lines with is pinned and small, so ``install_models`` fetches it
@@ -133,19 +131,6 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         """
         for language in TextLanguage:
             trained_folder(self.settings, files_of(language))
-
-    @override
-    def model_of(self, params: MetadataMap) -> str:
-        """Name the model a step reads with.
-
-        :param params: Parameters of the step, as a recipe stores them.
-        :type params: MetadataMap
-        :returns: The value of the parameter the spec names as the one that chooses the model.
-        :rtype: str
-        :raises InvalidParametersError: If the parameters are not valid for the processor.
-        """
-        validated = self.params_model.model_validate(self.validate_params(params))
-        return str(validated.model_dump(mode='json')[self.spec.model_parameter])
 
     @abstractmethod
     def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams, keys: ProviderKeys) -> Reading:
@@ -193,8 +178,7 @@ class TextReader(ModelProcessor, ModelUser, ModelChooser, ABC):
         reading = self.read(page, seen, params, step_input.keys)
 
         text = self._text(seen, reading, params, step_input.scale)
-        target = step_input.workdir / TEXT_FILE
-        target.write_text(json.dumps(text.to_data(), ensure_ascii=False), encoding='utf-8')
+        target = write_text(text, step_input.workdir)
 
         mode = color_mode_of(samples, facts)
         data = image_data(samples, facts, mode)

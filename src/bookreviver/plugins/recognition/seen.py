@@ -42,10 +42,12 @@ class SeenWord:
 
     :ivar text: The word with the punctuation that touches it.
     :ivar confidence: How sure Tesseract is of the word, from 0 to 1.
+    :ivar box: Frame of the word in the pixels of the image Tesseract read.
     """
 
     text: str
     confidence: float
+    box: Rect
 
 
 def _words_tuple(words: list[SeenWord] | tuple[SeenWord, ...]) -> tuple[SeenWord, ...]:
@@ -79,6 +81,17 @@ class SeenLine:
     def text(self) -> str:
         """The words of the line, one space apart."""
         return WORD_SEPARATOR.join(word.text for word in self.words)
+
+    def scaled(self, factor: float) -> SeenLine:
+        """Give the line with its frame and the frames of its words in the pixels of an image of another size.
+
+        :param factor: Size of the other image over the size of the image Tesseract read.
+        :type factor: float
+        :returns: The line in the pixels of the other image.
+        :rtype: SeenLine
+        """
+        words = [attrs.evolve(word, box=word.box.scaled(factor)) for word in self.words]
+        return attrs.evolve(self, box=self.box.scaled(factor), words=words)
 
 
 @frozen(kw_only=True)
@@ -128,7 +141,7 @@ def read_page(engine: PyTessBaseAPI, page: Image.Image, dpi: float | None) -> li
     size = (round(page.width * factor), round(page.height * factor))
     enlarged = page.resize(size, Image.Resampling.LANCZOS)
     sharp, _ = _read(engine, enlarged, None if dpi is None else dpi * factor)
-    return [attrs.evolve(line, box=line.box.scaled(1 / factor)) for line in sharp]
+    return [line.scaled(1 / factor) for line in sharp]
 
 
 def _read(engine: PyTessBaseAPI, page: Image.Image, dpi: float | None) -> tuple[list[SeenLine], list[float]]:
@@ -193,7 +206,9 @@ class _PageLines:
         if text := (item.GetUTF8Text(WORD_LEVEL) or '').strip():
             share = item.Confidence(WORD_LEVEL) / tess.FULL_CONFIDENCE
             confidence = min(max(share, NO_CONFIDENCE), FULL_CONFIDENCE)
-            self._lines[-1].words.append(SeenWord(text=text, confidence=confidence))
+            left, top, right, bottom = item.BoundingBox(WORD_LEVEL)
+            box = Rect(left=left, top=top, width=right - left, height=bottom - top)
+            self._lines[-1].words.append(SeenWord(text=text, confidence=confidence, box=box))
 
     def lines(self) -> list[SeenLine]:
         """Give the lines that hold words.

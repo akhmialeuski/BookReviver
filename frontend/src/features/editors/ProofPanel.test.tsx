@@ -7,6 +7,7 @@ import { pageContext } from '@/features/editors/fixtures';
 import { ProofPanel } from '@/features/editors/ProofPanel';
 import { version } from '@/features/processing/fixtures';
 import type { TextCorrectionsShape } from '@/features/processing/shapes';
+import { MESSAGES } from '@/shared/messages';
 
 /**
  * The panel of the editor of Proofreading: it reads the text of the version the step read, shows the first line that
@@ -165,13 +166,21 @@ describe('ProofPanel', () => {
     expect(document.activeElement).toBe(find('proof-text'));
   });
 
-  it('offers to drop a correction whose line was read otherwise', async () => {
-    const lost = { line: 0, read: 'Во', text: 'Въ' };
-    render({ corrections: [lost] });
+  it('lists each correction whose line was read otherwise and offers to drop them', async () => {
+    const corrected = { line: 0, read: 'Во', text: 'Во!' };
+    const removed = { line: 1, read: 'шумъ', text: '' };
+    render({ corrections: [corrected, removed] });
 
     await vi.waitFor(() => expect(find('proof-stale')).not.toBeNull());
+    const listed = [...(find('proof-lost')?.querySelectorAll('li') ?? [])].map(
+      (item) => item.textContent,
+    );
     act(() => find('proof-stale')?.querySelector('button')?.click());
 
+    expect(listed).toEqual([
+      MESSAGES.editors.proof.lost(1, 'Во', 'Во!'),
+      MESSAGES.editors.proof.lost(2, 'шумъ', ''),
+    ]);
     expect(onCommit).toHaveBeenCalledWith({ corrections: [] });
   });
 

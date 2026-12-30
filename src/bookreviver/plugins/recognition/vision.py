@@ -115,14 +115,18 @@ class VisionReader(TextReader, ABC):
         lines: list[list[tuple[str, float]]] = []
         tokens: int | None = None
         left_out = 0
+
         for number, members in groupby(seen.lines, key=lambda line: line.block):
             block = list(members)
+            others = [line.box for line in seen.lines if line.block != number]
             transcript = self.transcribe(
-                cropped_block(page, [line.box for line in block], seen.frames.get(number)), params, keys
+                cropped_block(page, [line.box for line in block], seen.frames.get(number), others), params, keys
             )
+
             agreement = Agreement([line.text for line in block], transcript.text)
             lines.extend([(word.text, word.confidence) for word in words] for words in agreement.lines())
             left_out += agreement.left_out
             if transcript.tokens is not None:
                 tokens = (tokens or 0) + transcript.tokens
+
         return Reading(lines=lines, tokens=tokens, left_out=left_out)

@@ -45,7 +45,22 @@ def line(text: str, block: int, full: Rect) -> SeenLine:
     :returns: The line.
     :rtype: SeenLine
     """
-    return SeenLine(block=block, box=full.scaled(SCALE), words=[SeenWord(text=text, confidence=1.0)])
+    box = full.scaled(SCALE)
+    return SeenLine(block=block, box=box, words=[SeenWord(text=text, confidence=1.0, box=box)])
+
+
+def joined(block: int, *words: tuple[str, Rect]) -> SeenLine:
+    """Build a line Tesseract read across blocks, in the pixels of the image it read.
+
+    :param block: Number of the block of Tesseract.
+    :type block: int
+    :param words: The text and the frame of each word, left to right, in the full pixels of the page.
+    :type words: tuple[str, Rect]
+    :returns: The line, framed round all its words.
+    :rtype: SeenLine
+    """
+    seen = [SeenWord(text=text, confidence=1.0, box=full.scaled(SCALE)) for text, full in words]
+    return SeenLine(block=block, box=Rect.enclosing([word.box for word in seen]), words=seen)
 
 
 # Tesseract read the two columns as one block, line by line across both, read text inside the picture, and found a
@@ -200,4 +215,39 @@ class TestPageBlocks:
 
         page = PageBlocks.of(stored((BlockKind.TEXT, frame)), SCALE).arranged((line('long', 0, box),))
 
-        assert page.frames == {0: Rect.enclosing([frame, box]).scaled(SCALE)}
+        assert page.frames == {0: Rect(left=100, top=90, width=800, height=60).scaled(SCALE)}
+
+    def test_a_frame_that_overlaps_its_neighbour_by_a_pixel_is_widened_to_its_line(self) -> None:
+        """Verify a neighbour the frame meets by a strip thinner than half a line leaves the frame free to widen."""
+        frame = Rect(left=100, top=90, width=480, height=60)
+        neighbour = Rect(left=100, top=149, width=800, height=200)
+        box = Rect(left=100, top=100, width=800, height=40)
+
+        page = PageBlocks.of(stored((BlockKind.TEXT, frame), (BlockKind.TEXT, neighbour)), SCALE).arranged(
+            (line('long', 0, box),)
+        )
+
+        assert page.frames == {0: Rect(left=100, top=90, width=800, height=60).scaled(SCALE)}
+
+    def test_the_lines_tesseract_joined_across_two_columns_are_cut_into_their_columns(self) -> None:
+        """Verify each column keeps its part of every joined line, so no column is left without lines."""
+        facts = stored((BlockKind.TEXT, LEFT), (BlockKind.TEXT, RIGHT))
+        seen = tuple(
+            joined(
+                0,
+                (f'left-{row}', Rect(left=110, top=top, width=170, height=30)),
+                (f'left-{row}b', Rect(left=290, top=top, width=170, height=30)),
+                (f'right-{row}', Rect(left=530, top=top, width=360, height=30)),
+            )
+            for row, top in ((1, 350), (2, 400))
+        )
+
+        page = PageBlocks.of(facts, SCALE).arranged(seen)
+
+        assert [(seen.text, seen.block) for seen in page.lines] == [
+            ('left-1 left-1b', 0),
+            ('left-2 left-2b', 0),
+            ('right-1', 1),
+            ('right-2', 1),
+        ]
+        assert page.frames == {0: LEFT.scaled(SCALE), 1: RIGHT.scaled(SCALE)}

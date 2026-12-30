@@ -6,9 +6,9 @@ own by the white space between them, which can join two columns or a heading and
 step holds the blocks of Layout, each line Tesseract read goes into the block that holds the most of it, the smallest of
 those that hold nearly as much, so a caption inside a picture stays a caption even when its line reaches a pixel past
 its frame. The blocks are read in the order of Layout, and a vision model is shown the frame of a block, which is what
-Layout saw of it, widened to the lines it holds while it meets no other printed block. A line Tesseract joined across
-two columns lies mostly inside blocks and goes to the one that holds the most of it, so no crop of its own reads it a
-second time.
+Layout saw of it, widened to the lines it holds while it reaches into no other printed block by a line. A line
+Tesseract joined across two columns is cut by its words, each part going to the block that holds it, so every column
+keeps its own part of the line.
 
 A line a picture or an ornament holds nearly whole is a misreading of the drawing and is left out, while a line that
 only reaches into one goes to the printed block beside it. A line that lies mostly outside every block, such as a note
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from bookreviver.domain.metadata import MetadataMap
-    from bookreviver.plugins.recognition.seen import SeenLine
+    from bookreviver.plugins.recognition.seen import SeenLine, SeenWord
 
 # The share of the area of a line the blocks of Layout must hold together for the line to belong to one of them
 LINE_SHARE: float = 0.5
@@ -43,6 +43,8 @@ SAME_SHARE: float = 0.8
 ARTWORK_SHARE: float = 0.9
 # The kinds of block a release knows, which a block of a newer release may not be
 KNOWN_KINDS: frozenset[str] = frozenset(BlockKind)
+# The part of the height of a line a frame may reach into another block without holding a line of it
+REACH_LINES: float = 0.5
 
 
 @frozen(kw_only=True)
@@ -110,7 +112,7 @@ class PageBlocks:
         # a block of Layout are two blocks, and the crop of neither holds the lines of Layout between them
         loose: list[tuple[int, SeenLine]] = []
         run = 0
-        for line in seen:
+        for line in (part for whole in seen for part in self._parts(whole)):
             index = self._holder(line.box)
             if index is None:
                 loose.append((run, line))
@@ -132,11 +134,38 @@ class PageBlocks:
             lines.extend(attrs.evolve(line, block=number) for _, line in group)
         return SeenPage(lines=tuple(lines), frames=frames)
 
-    def _frame(self, index: int, held: Sequence[SeenLine]) -> Rect:
-        """Widen the frame of a block to each line it holds that reaches past it, while it meets no other printed block.
+    def _parts(self, line: SeenLine) -> list[SeenLine]:
+        """Cut a line Tesseract joined across printed blocks into the runs of its words each block holds.
 
-        A frame drawn a little too narrow would otherwise cut the end of its lines out of the crop, while a line joined
-        across two columns, whose other part the next block shows, leaves the frame as it is.
+        A word no block holds stays with the run before it, so a word between two columns is read with the first.
+
+        :param line: The line as Tesseract read it.
+        :type line: SeenLine
+        :returns: The line whole when its words lie in fewer than two printed blocks, or else one line for each run.
+        :rtype: list[SeenLine]
+        """
+        holders = [self._holder(word.box) for word in line.words]
+        printed = {
+            holder for holder in holders if holder is not None and self._blocks[holder].kind in BlockKind.printed()
+        }
+        if len(printed) <= 1:
+            return [line]
+
+        parts: list[tuple[int | None, list[SeenWord]]] = []
+        for holder, word in zip(holders, line.words, strict=True):
+            if parts and holder in {None, parts[-1][0]}:
+                parts[-1][1].append(word)
+            else:
+                parts.append((holder, [word]))
+
+        return [attrs.evolve(line, box=Rect.enclosing([word.box for word in words]), words=words) for _, words in parts]
+
+    def _frame(self, index: int, held: Sequence[SeenLine]) -> Rect:
+        """Widen the frame of a block to each line it holds that reaches past it, while it reaches into no other block.
+
+        A frame drawn a little too narrow would otherwise cut the end of its lines out of the crop. A frame may reach
+        into another printed block by less than ``REACH_LINES`` of the line either way, which holds no line of it, so a
+        frame that overlaps its neighbour by a pixel or two is still widened.
 
         :param index: The index of the block.
         :type index: int
@@ -154,7 +183,8 @@ class PageBlocks:
         frame = self._blocks[index].rect
         for line in held:
             wider = Rect.enclosing([frame, line.box])
-            if not any(wider.intersects(other) for other in others):
+            slack = line.box.height * REACH_LINES
+            if not any(_reaches(wider, other, slack) for other in others):
                 frame = wider
         return frame
 
@@ -201,3 +231,20 @@ class PageBlocks:
             held[top:bottom, left:right] = True
 
         return float(held.mean())
+
+
+def _reaches(frame: Rect, other: Rect, slack: float) -> bool:
+    """Tell whether a frame reaches into another block by more than a slack both across and down.
+
+    :param frame: The frame.
+    :type frame: Rect
+    :param other: The frame of the other block.
+    :type other: Rect
+    :param slack: The depth a frame may reach into the other block, in pixels.
+    :type slack: float
+    :returns: Whether the two frames share a strip deeper than the slack in both directions.
+    :rtype: bool
+    """
+    across = min(frame.left + frame.width, other.left + other.width) - max(frame.left, other.left)
+    down = min(frame.top + frame.height, other.top + other.height) - max(frame.top, other.top)
+    return min(across, down) > slack
