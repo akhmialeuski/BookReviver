@@ -255,14 +255,29 @@ def detect(
 
     # The exported graph can give the same region several labels. Class-agnostic non-maximum
     # suppression keeps its strongest interpretation, even when labels disagree.
+    return distinct(candidates, overlap)
+
+
+def distinct(blocks: list[Block], overlap: float) -> list[Block]:
+    """Drop the weaker of two blocks that share more than a share of their union, whatever their kinds.
+
+    Both methods of the layout follow this one rule, so the share means the same for each.
+
+    :param blocks: The blocks.
+    :type blocks: list[Block]
+    :param overlap: Intersection over union above which two blocks compete.
+    :type overlap: float
+    :returns: The blocks that survive, the strongest first, and in the order given among blocks of one score.
+    :rtype: list[Block]
+    """
     indices = cv2.dnn.NMSBoxes(
-        [(b.rect.left, b.rect.top, b.rect.width, b.rect.height) for b in candidates],
-        [b.score or 0.0 for b in candidates],
+        [(b.rect.left, b.rect.top, b.rect.width, b.rect.height) for b in blocks],
+        [b.score or 0.0 for b in blocks],
         0.0,
         overlap,
     )
 
-    return [candidates[i] for i in indices]
+    return [blocks[i] for i in indices]
 
 
 def _local_artwork(page: Image.Image, block: Block) -> list[Zone]:
