@@ -14,13 +14,13 @@ from sqlalchemy.engine import Engine
 
 from bookreviver.api.access import WorkingBooks
 from bookreviver.core.book import Book
+from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.services.stage_summaries import StageSummaries
 from tests.harness.adapters.statements import STATEMENT_EVENT, StatementCounter
 from tests.harness.builders.domain import make_job, make_page, make_page_stage, make_record
 from tests.harness.builders.seeding import store_book
 from tests.harness.fakes.jobs import JobFakes
-from tests.harness.fakes.processing import FakeCatalogue
 
 if TYPE_CHECKING:
     from bookreviver.domain.books import BookRecord
@@ -97,10 +97,11 @@ async def _statements_of_list(stores: BookOpener, owner_id: AccountId, window: i
     :rtype: int
     """
     catalogue = stores.catalogue()
-    stages = StageSummaries(processors=FakeCatalogue([]))
+    stages = StageSummaries(processors=ProcessorCatalog([]))
     request = SliceRequest(limit=window)
     entries = await catalogue.read(lambda repos: repos.library.list_for_owner(owner_id, request))
     opened = [Book(entry.directory) for entry in entries.items]
+
     working = WorkingBooks()
     counter = StatementCounter()
     event.listen(Engine, STATEMENT_EVENT, counter)
@@ -108,6 +109,7 @@ async def _statements_of_list(stores: BookOpener, owner_id: AccountId, window: i
         books = [await working.glance(book, stages.overview) for book in opened]
     finally:
         event.remove(Engine, STATEMENT_EVENT, counter)
+
     assert len(books) == window
     assert all(book.progress is not None for book in books)
     return counter.count
