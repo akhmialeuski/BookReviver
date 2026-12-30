@@ -3,7 +3,7 @@
 import enum
 import logging
 import threading
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Literal, override
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
@@ -36,6 +36,9 @@ USERS_PATH: str = '/api/v1/users'
 ME_PATH: str = f'{USERS_PATH}/me'
 CSRF_COOKIE: str = 'csrftoken'
 CSRF_HEADER: str = 'x-csrftoken'
+# The stages of a test whose records caplog keeps, the setup of the fixtures and the body of the test
+SETUP_STAGE: Literal['setup'] = 'setup'
+CALL_STAGE: Literal['call'] = 'call'
 
 
 @frozen
@@ -52,7 +55,9 @@ class MailLog:
     """The messages the log mailer of the application wrote to the log of one test.
 
     The application writes its mail to the log when no SMTP host is set, as the settings of the tests leave it, so a
-    test reads the messages from the records ``caplog`` captured of the logger of the log mailer.
+    test reads the messages from the records ``caplog`` captured of the logger of the log mailer. ``caplog`` keeps the
+    records of the setup of the test apart from those of its body, so the log reads both, and the mail a fixture sent
+    is still there when the body starts.
     """
 
     def __init__(self, caplog: pytest.LogCaptureFixture) -> None:
@@ -63,12 +68,13 @@ class MailLog:
         """
         caplog.set_level(logging.INFO, logger=mail_log.logger.name)
         self._caplog = caplog
+        self._cleared = 0
 
     @property
     def sent(self) -> list[MailMessage]:
         """The messages in the order they were written, rebuilt from the recipient, subject and body of each record."""
         messages: list[MailMessage] = []
-        for record in self._caplog.records:
+        for record in self._records()[self._cleared :]:
             match record.name, record.args:
                 case mail_log.logger.name, (to, subject, body):
                     messages.append(MailMessage(to=str(to), subject=str(subject), body=str(body)))
@@ -79,7 +85,7 @@ class MailLog:
 
     def clear(self) -> None:
         """Forget the records so far, so a test reads only the mail of the request it is about."""
-        self._caplog.clear()
+        self._cleared = len(self._records())
 
     def token(self, subject: str) -> str:
         """Return the token in the link of the last message with this subject.
@@ -92,6 +98,14 @@ class MailLog:
         message = next(message for message in reversed(self.sent) if message.subject == subject)
         link = next(word for word in message.body.split() if word.startswith('http'))
         return parse_qs(urlsplit(link).query)[TOKEN_PARAMETER][0]
+
+    def _records(self) -> list[logging.LogRecord]:
+        """Return the records of the setup of the test, then those of its body, in the order they were written.
+
+        :returns: Every record ``caplog`` captured of the test so far.
+        :rtype: list[logging.LogRecord]
+        """
+        return [*self._caplog.get_records(SETUP_STAGE), *self._caplog.get_records(CALL_STAGE)]
 
 
 class HashStep(enum.StrEnum):
