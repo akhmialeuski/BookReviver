@@ -26,6 +26,8 @@ CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 BINDING_PAGE: Path = SCANS_DIR / 'book_scan_on_binding.jpg'
 # The page numbers are read with trained data and have tests of their own, so the blocks are found here without them
 CLASSICAL = {'method': LayoutMethod.CLASSICAL, LayoutParam.BOOK_PAGE_NUMBERS: False}
+# The kinds of block that hold lines of a paragraph, which the analysis may name a table
+LINES_OF_TEXT: frozenset[BlockKind] = frozenset({BlockKind.TEXT, BlockKind.TABLE})
 # A preview is half the page, so the page itself is the reference page drawn at twice its size
 PREVIEW: float = 0.5
 ENLARGED: int = 2
@@ -270,6 +272,8 @@ class TestClassicalLayout:
     def test_no_picture_lies_inside_a_paragraph(self, tmp_path: Path, scale: float) -> None:
         """Leave out the smudges between the letters the analysis takes for pictures inside a paragraph.
 
+        The analysis names a few lines of a paragraph of this scan a table, whose smudges are left out too.
+
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         :param scale: Ratio of the image the step reads to the full page.
@@ -280,7 +284,7 @@ class TestClassicalLayout:
 
         found = on_scale(page, scale, tmp_path)
 
-        text = [block.rect for block in found if block.kind is BlockKind.TEXT]
+        text = [block.rect for block in found if block.kind in LINES_OF_TEXT]
         pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
         assert [picture for picture in pictures if any(holds(paragraph, picture) for paragraph in text)] == []
 
