@@ -231,20 +231,25 @@ class TestHistoryOfEdits:
     async def test_the_changes_of_a_page_list_only_for_its_step(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify the history of a step lists only its own changes, and the history of an unknown step is not found.
+        """Verify the history of a step lists its own changes alone, and the history of an unknown step is not found.
+
+        The page has an edit on each of two steps of the stage, and the same step has an edit on another page, so
+        neither the other step nor the other page may reach the history.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        actor, book_id, page, _ = await ran_geometry(fx_kit)
+        actor, book_id, page, step_ids, _ = await ran_two_steps(fx_kit)
         other, _ = await fx_kit.seed_scan_page(book_id, order_key=OTHER_ORDER_KEY)
-        key = await step_key(fx_kit, book_id, page)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), FIRST, None)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(evolve(key, page_id=other.id)), SECOND, None)
+        key, second = (PageStepKey(page.id, Stage.GEOMETRY, step_id) for step_id in step_ids)
+        for edited in (key, second, evolve(key, page_id=other.id)):
+            await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(edited), FIRST, None)
+
         history = await history_of(fx_kit, actor, book_id, key)
-        expect([change.page_id for change in history] == [page.id])
+        expect([(change.page_id, change.step_id) for change in history] == [(page.id, key.step_id)])
+
         with pytest.raises(NotFoundError):
             await history_of(fx_kit, actor, book_id, evolve(key, step_id=StepId(uuid4())))
         assert_expectations()
@@ -1118,10 +1123,12 @@ class TestClear:
         key = await step_key(fx_kit, book_id, page)
         preview = await fx_kit.starter.enqueue(await open_book(fx_kit, book_id), JobKind.PREVIEW_STEP)
         queued = len(fx_kit.board.put_jobs)
+
         with pytest.raises(NotFoundError):
             await fx_kit.page_history().start_clear(
                 fx_open_book(actor, book_id), address_of(evolve(key, step_id=StepId(uuid4())))
             )
+
         expect(fx_kit.board.get(preview.id).state is JobState.QUEUED)
         expect(fx_kit.board.put_jobs[queued:] == [])
         assert_expectations()

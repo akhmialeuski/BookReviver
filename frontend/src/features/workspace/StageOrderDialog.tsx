@@ -82,7 +82,10 @@ function IssueGroup({
         <p className="font-medium">{labels.issues[kind]}</p>
         <ul className="list-disc pl-4">
           {issues.map((issue) => (
-            <IssueLine key={`${issue.processor_key}:${issue.other_stage}`} issue={issue} />
+            <IssueLine
+              key={`${issue.processor_key}:${issue.other_stage}:${issue.reason}`}
+              issue={issue}
+            />
           ))}
         </ul>
       </AlertDescription>
