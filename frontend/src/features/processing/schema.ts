@@ -14,7 +14,7 @@ import validator from '@rjsf/validator-ajv8';
 /** The name of the widget that draws a number with both bounds as a slider with an input. */
 export const BOUNDED_NUMBER_WIDGET = 'bounded-number';
 
-/** The option of the hidden name of a method that draws its description under the choice of the method. */
+/** The option of the schema of a method that holds what the method says of itself, drawn under the choice. */
 export const METHOD_NOTE = 'methodNote';
 
 /** The name under which RJSF looks up the widget of a string whose JSON Schema format is `color`. */
@@ -177,15 +177,21 @@ function widgetsOf(schema: RJSFSchema): UiSchema {
   const ui: UiSchema = {};
   for (const [name, property] of Object.entries(propertiesOf(schema))) {
     if (isRecord(property) && 'const' in property) {
-      // The method of a method's own schema is fixed by the choice of the method, which the form draws itself. Its
-      // description, which says what the method needs, stands first, right under the choice
-      ui[name] = { 'ui:widget': 'hidden', 'ui:options': { [METHOD_NOTE]: true } };
-      ui['ui:order'] = [name, '*'];
+      // The method of a method's own schema is fixed by the choice of the method, which the form draws itself
+      ui[name] = { 'ui:widget': 'hidden' };
     } else if (sliderSpecOf(property) !== null) {
       ui[name] = { 'ui:widget': BOUNDED_NUMBER_WIDGET };
     }
   }
   return ui;
+}
+
+/** Give what a method says of itself: the description of the name that fixes it, or nothing when it says none. */
+function noteOf(method: RJSFSchema): string | undefined {
+  const fixed = Object.values(propertiesOf(method)).find(
+    (property) => isRecord(property) && 'const' in property,
+  );
+  return isRecord(fixed) && typeof fixed.description === 'string' ? fixed.description : undefined;
 }
 
 /**
@@ -205,7 +211,9 @@ export function uiSchemaOf(schema: RJSFSchema): UiSchema {
     // The name of the method is in the choice above its fields, so the fields need no heading of the same words
     ui.oneOf = methods.map((method) => ({
       ...widgetsOf(method),
-      'ui:options': { label: false },
+      // The form hides the whole row of the hidden method name, so what the method says of itself goes with the
+      // schema of the method, whose own template is drawn
+      'ui:options': { label: false, [METHOD_NOTE]: noteOf(method) },
     }));
   }
   return ui;
