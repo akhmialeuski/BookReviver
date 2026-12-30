@@ -6,6 +6,7 @@ import pytest
 from delayed_assert import assert_expectations, expect
 from fastapi import status
 
+from bookreviver.api.freshness import ETAG_HEADER, IF_NONE_MATCH_HEADER
 from bookreviver.api.schemas.stage_order import StageOrderSchema
 from bookreviver.domain.processors import OrderRuleKind
 from bookreviver.domain.stages import Stage, StageOrder
@@ -160,4 +161,47 @@ class TestStageOrder:
         read = await fx_client.get(order_path(fx_strangers_book.book_id))
         written = await fx_client.put(order_path(fx_strangers_book.book_id), json={IMAGE_FIELD: BACKGROUND_FIRST})
         expect(read.status_code == written.status_code == status.HTTP_404_NOT_FOUND)
+        assert_expectations()
+
+    async def test_a_body_for_the_book_of_another_account_is_not_found_before_it_is_read(
+        self, fx_client: httpx.AsyncClient, fx_strangers_book: Book
+    ) -> None:
+        """Verify a body that is not an order is answered 404 for a book of another account, as by every route of a book.
+
+        :param fx_client: HTTP client of the application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_strangers_book: A book of another account.
+        :type fx_strangers_book: Book
+        """
+        written = await fx_client.put(order_path(fx_strangers_book.book_id), json={})
+        assert written.status_code == status.HTTP_404_NOT_FOUND
+
+
+class TestConditionalReadOfTheOrder:
+    """Tests for the tag of a read of the order, which holds until the order changes."""
+
+    async def test_a_read_of_the_order_is_answered_304_until_the_order_changes(
+        self, fx_client: httpx.AsyncClient, fx_book: Book
+    ) -> None:
+        """Verify a read sent again with its tag is answered 304, and once the order changes is read in full again.
+
+        :param fx_client: HTTP client of the application.
+        :type fx_client: httpx.AsyncClient
+        :param fx_book: A book of the signed-in account.
+        :type fx_book: Book
+        """
+        path = order_path(fx_book.book_id)
+        # The first read stores the recipes the stages start with, as opening a stage would, so it is tagged with the
+        # book before them and only the second read holds the tag of the book as it stays
+        await fx_client.get(path)
+        tag = (await fx_client.get(path)).headers[ETAG_HEADER]
+        held = await fx_client.get(path, headers={IF_NONE_MATCH_HEADER: tag})
+
+        await fx_client.put(path, json={IMAGE_FIELD: BACKGROUND_FIRST})
+        changed = await fx_client.get(path, headers={IF_NONE_MATCH_HEADER: tag})
+
+        expect(held.status_code == status.HTTP_304_NOT_MODIFIED)
+        expect(changed.status_code == status.HTTP_200_OK)
+        expect(changed.headers[ETAG_HEADER] != tag)
+        expect(StageOrderSchema.model_validate_json(changed.content).image == BACKGROUND_FIRST)
         assert_expectations()
