@@ -17,7 +17,6 @@ from bookreviver.domain.processors import ModelState
 from bookreviver.plugins.pages.blank import BlankPage
 from bookreviver.plugins.split.split_none import SplitNone
 from tests.harness.builders.processing import ProcessingFakesProvider
-from tests.harness.fakes.processing import FakeCatalogue
 from tests.harness.fakes.processors import (
     CHOOSING_KEY,
     MISSING_MODEL,
@@ -70,7 +69,7 @@ class ChoosingProvider(ProcessingFakesProvider):
         :returns: The catalogue of the tests.
         :rtype: ProcessorCatalog
         """
-        return FakeCatalogue([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), self._chooser])
+        return ProcessorCatalog([SplitNone(), BlankPage(), FakeProcessor(), CleanupProcessor(), self._chooser])
 
 
 @pytest.fixture
