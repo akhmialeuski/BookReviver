@@ -1,8 +1,8 @@
 import { LineHighlight } from '@/features/editors/LineHighlight';
 import {
-  nextWaiting,
   proofTextOf,
   selectionKeyOf,
+  shownLineOf,
   useSelectedLine,
 } from '@/features/editors/proof';
 import type { CanvasProps } from '@/features/editors/types';
@@ -12,7 +12,7 @@ import { useInputText } from '@/features/processing/textQueries';
 
 /**
  * The part of the editor of Proofreading on the canvas: the line being checked, lit up on the page, and a click on the
- * page that selects the line under the pointer. While no line is selected the first line that waits is the one shown.
+ * page that selects the line under the pointer. While no line is selected, or the one selected is gone, the first line that waits is the one shown.
  */
 
 export function ProofCanvas({
@@ -33,7 +33,7 @@ export function ProofCanvas({
       scene={scene}
       size={textSizeOf(version)}
       lines={text.data.lines}
-      selected={stored ?? nextWaiting(proof.lines, null, 1)}
+      selected={shownLineOf(proof.lines, stored)}
       onSelect={select}
     />
   );

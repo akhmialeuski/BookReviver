@@ -1994,6 +1994,10 @@ export const MESSAGES = {
       stale: (count: number) =>
         `${count} ${pluralize(count, 'correction', 'corrections')} lost ${pluralize(count, 'its line', 'their lines')} when the page was read again`,
       dropStale: 'Drop',
+      lost: (line: number, read: string, given: string) =>
+        given === ''
+          ? `Line ${line}, read as “${read}”: removed from the text`
+          : `Line ${line}, read as “${read}”: your text “${given}”`,
     },
     brush: {
       name: 'Eraser brush',
