@@ -19,6 +19,7 @@ PDF of one page, which a book in PDF is bound from, and as the setting itself, w
 """
 
 import json
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Annotated, override
 
 import cv2
@@ -27,6 +28,7 @@ from attrs import evolve
 from pydantic import Field
 
 from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.geometry import Regions
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.text import PageText
@@ -231,23 +233,22 @@ class PageTypesetting:
 
         The size of each line is worked out from the text as printed, which filled the frames of the lines on the
         page, so the body type of the book is the same in either spelling, and the line takes its text in the spelling
-        of the step once it is set.
+        of the step once it is set, no larger than that text fits in its frame.
 
         :returns: The setting of the page, its lines as set and the body type the page measured.
         :rtype: tuple[PageSetting, SetLines, float | None]
         :raises ConflictError: If Typst fails.
         """
         face = FACES[self.params.typeface]
-        setter = PageSetter(
-            self.lines,
-            widths=self.typst.widths(face.family, [line.text for line in self.lines]),
-            points_per_pixel=POINTS_PER_INCH / self.dpi,
-        )
+        printed = [line.text for line in self.lines]
+        printed_widths = self.typst.widths(face.family, printed)
+        setter = PageSetter(self.lines, widths=printed_widths, points_per_pixel=POINTS_PER_INCH / self.dpi)
 
         measured = setter.body_size()
         body = TypesetPage.body(measured, self.params.type_size)
-        set_lines = setter.set(body)
         texts = [line.text for line in spelled(self.lines, self.params.spelling)]
+        widths = printed_widths if texts == printed else self.typst.widths(face.family, texts)
+        set_lines = setter.respelled(setter.set(body), texts, widths)
 
         height, width = self.gray.shape[:2]
         setting = PageSetting(
@@ -257,7 +258,7 @@ class PageTypesetting:
             family=face.family,
             font_file=face.file,
             body_size=body,
-            lines=tuple(evolve(line, text=text) for line, text in zip(set_lines.lines, texts, strict=True)),
+            lines=set_lines.lines,
             pictures=tuple(self._pictures()),
         )
 
@@ -290,8 +291,12 @@ class PageTypesetting:
         """
         if not self.params.pictures:
             return []
+
         boxes = [line.box for line in self.lines]
-        regions = leftover_regions(self.gray, boxes)
+        stored = self.step_input.input_data.get(VersionData.PICTURE_REGIONS)
+        zones = Regions.from_data(stored).scaled(self.step_input.scale) if isinstance(stored, Mapping) else None
+        regions = leftover_regions(self.gray, boxes, zones)
+
         for index, region in enumerate(regions):
             write_png(cut(self.image, region, boxes), self.step_input.workdir / PICTURE_FILE.format(index=index))
         return regions

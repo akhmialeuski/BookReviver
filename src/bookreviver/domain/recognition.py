@@ -40,11 +40,6 @@ class CloudModel(LabeledStrEnum):
         """The provider that runs the model, whose key the step needs."""
         return ModelProvider(self.value.partition(PROVIDER_SEPARATOR)[0])
 
-    @property
-    def model_name(self) -> str:
-        """The name of the model at its provider."""
-        return str(self).partition(PROVIDER_SEPARATOR)[2]
-
 
 class LocalModel(LabeledStrEnum):
     """A vision model that an Ollama server on the machine runs, by the tag Ollama pulls it by."""

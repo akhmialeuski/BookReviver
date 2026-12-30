@@ -1,28 +1,27 @@
 """Ask a vision model of a cloud provider through pydantic-ai, which every step that sends a page to one shares.
 
 pydantic-ai asks Google, Anthropic and OpenAI through one interface, checks a structured answer against its model, and
-reports the tokens of a run, so a step holds no client of its own. The client of each provider retries a request the
+reports the tokens of a run, so a step holds no client of its own. It also builds the model from its name and imports
+the client of that provider alone, when the model is first asked, so a process that never asks a cloud model loads
+none of them. The client of each provider retries a request the
 provider throttles or fails, as many times as the step asks, since the client of Google makes one attempt unless it is
 told otherwise. The key of the provider is the one the account that asked for the job saved, which the step finds in
 its input, and a step whose provider has none refuses with the place in the settings of the account to fill it in.
 """
 
 from abc import ABC
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import AgentRunError, UserError
-from pydantic_ai.models.anthropic import AnthropicModel
-from pydantic_ai.models.google import GoogleModel
-from pydantic_ai.models.openai import OpenAIResponsesModel
-from pydantic_ai.providers.anthropic import AnthropicProvider
-from pydantic_ai.providers.google import GoogleProvider
-from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.models import infer_model
+from pydantic_ai.providers import infer_provider_class
 from pydantic_ai.settings import ModelSettings
 
 from bookreviver.core.plugins import Processor
 from bookreviver.domain.errors import ConflictError, NotFoundError
-from bookreviver.domain.processors import ModelChoice, ModelProvider, ModelState
+from bookreviver.domain.processors import ModelChoice, ModelState
 from bookreviver.domain.recognition import CloudModel
 from bookreviver.plugins.kit.models import UNKNOWN_MODEL
 
@@ -31,7 +30,9 @@ if TYPE_CHECKING:
 
     from pydantic_ai import UserContent
     from pydantic_ai.models import Model
+    from pydantic_ai.providers import Provider
 
+    from bookreviver.domain.processors import ModelProvider
     from bookreviver.domain.provider_keys import ProviderKeys
 
 NO_KEY: str = (
@@ -132,14 +133,19 @@ class CloudModels(Processor, ABC):
         if key is None:
             raise ConflictError(NO_KEY.format(model=choice.label, provider=choice.provider.label))
 
-        builders: dict[ModelProvider, Callable[[str, str], Model]] = {
-            ModelProvider.GOOGLE: lambda name, api_key: GoogleModel(name, provider=GoogleProvider(api_key=api_key)),
-            ModelProvider.ANTHROPIC: lambda name, api_key: AnthropicModel(
-                name, provider=AnthropicProvider(api_key=api_key)
-            ),
-            ModelProvider.OPENAI: lambda name, api_key: OpenAIResponsesModel(
-                name, provider=OpenAIProvider(api_key=api_key)
-            ),
-        }
+        return infer_model(choice.value, provider_factory=partial(_provider, key))
 
-        return builders[choice.provider](choice.model_name, key)
+
+def _provider(key: str, name: str) -> Provider[Any]:
+    """Build the provider pydantic-ai names, with the key of the settings.
+
+    :param key: The key of the provider.
+    :type key: str
+    :param name: The name of the provider, as the name of the model gives it.
+    :type name: str
+    :returns: The provider.
+    :rtype: Provider[Any]
+    """
+    # pydantic-ai types the class as a bare provider, while every provider of a cloud model takes its key by this name
+    build = cast('Callable[..., Provider[Any]]', infer_provider_class(name))
+    return build(api_key=key)

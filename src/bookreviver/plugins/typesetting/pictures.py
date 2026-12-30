@@ -1,7 +1,10 @@
 """What a page prints apart from the lines that were read: its pictures, ornaments and rules, and any text not read.
 
 The set page shows these as they are on the page. Its lines are taken out of the ink of the page, each with a margin
-that holds its accents and descenders, and what ink is left is joined over the gaps of a picture into regions. A region
+that holds its accents and descenders, and what ink is left is joined over the gaps of a picture into regions. The
+ink is what is darker than the threshold of Otsu of the page, which on a page of black text lies midway between ink
+and paper, so the light tones of a picture count as paper. The picture zones Layout recorded, with the corrections of
+the user, are joined to the ink, so a picture is kept whole where the book knows it. A region
 too small to be more than a speck is left out. A region is anything else the page printed: a picture, an ornament, a
 rule, or a word the text lacks, which then stays on the set page as it was printed rather than being lost.
 """
@@ -13,10 +16,12 @@ import numpy as np
 
 from bookreviver.domain.geometry import Rect
 from bookreviver.plugins.kit.cv_image import BACKGROUND_ONLY_LABELS, WHITE, OtsuSplit, odd_size
+from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from bookreviver.domain.geometry import Regions
     from bookreviver.plugins.kit.cv_image import Samples
 
 # The margin each line is taken out of the ink with, as a share of the height of a line
@@ -30,18 +35,22 @@ FALLBACK_LINE_SHARE: float = 0.015
 CONNECTIVITY: int = 8
 
 
-def leftover_regions(gray: Samples, lines: Sequence[Rect]) -> list[Rect]:
-    """Find the regions of ink of a page that lie outside its lines.
+def leftover_regions(gray: Samples, lines: Sequence[Rect], zones: Regions | None) -> list[Rect]:
+    """Find the regions of ink of a page that lie outside its lines, joined with the picture zones of the page.
 
     :param gray: The page in gray samples.
     :type gray: Samples
     :param lines: The frames of the lines that were read, in the pixels of the page.
     :type lines: Sequence[Rect]
+    :param zones: The picture zones Layout recorded, in the pixels of the page, or None for a page without them.
+    :type zones: Regions | None
     :returns: The frames of the regions, top to bottom.
     :rtype: list[Rect]
     """
     line_height = float(np.median([line.height for line in lines])) if lines else FALLBACK_LINE_SHARE * gray.shape[0]
     ink = _ink_outside(gray, with_margin(lines))
+    if zones is not None:
+        ink |= PictureZones.paint(gray.shape, zones)
     if not ink.any():
         return []
 

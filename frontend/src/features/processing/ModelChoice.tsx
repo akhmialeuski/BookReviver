@@ -57,9 +57,11 @@ export function ModelChoice({
   const list = models.data ?? [];
   const chosen = chosenModel(list, step.params, processor.model_parameter);
 
+  // A job of the book installs the model of one step, so only the install of the model this step chose is its own
   const running =
-    activeJobs.data?.find((entry) => entry.kind === 'install-model') ??
-    (isActiveJob(job.data) ? job.data : undefined);
+    activeJobs.data?.find(
+      (entry) => entry.kind === 'install-model' && entry.model === chosen?.name,
+    ) ?? (isActiveJob(job.data) ? job.data : undefined);
   const installing = install.isPending || running !== undefined;
   const failure = job.data?.state === 'failed' ? job.data.error : '';
   const waiting = running?.state === 'queued';
