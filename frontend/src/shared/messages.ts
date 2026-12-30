@@ -1949,6 +1949,8 @@ export const MESSAGES = {
     counts: (lines: number, doubtful: number, likelyWrong: number) =>
       `${lines} ${pluralize(lines, 'line', 'lines')} · ${doubtful} doubtful · ${likelyWrong} likely wrong`,
     confidence: (percent: number) => `Confidence ${percent}%`,
+    leftOut: (words: number) =>
+      `${words} ${pluralize(words, 'word', 'words')} on the page left out by the model. Compare the text with the page.`,
     hint: 'Click a line to light it up on the page, or click a line on the page.',
   },
 } as const;
