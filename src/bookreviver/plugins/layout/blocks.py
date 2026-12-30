@@ -65,22 +65,6 @@ def _manual(region: LayoutRegion, page: Image.Image, scale: float) -> Block:
     return Block(region.kind, Rect(left=x, top=y, width=right - x, height=bottom - y), None)
 
 
-def _intersection(candidate: Rect, fixed: Rect) -> float:
-    """Measure the area two half-open rectangles have in common.
-
-    :param candidate: Automatic frame in the current raster.
-    :type candidate: Rect
-    :param fixed: Pinned frame or original detection in the same raster.
-    :type fixed: Rect
-    :returns: The shared area in square pixels, zero for frames that do not meet.
-    :rtype: float
-    """
-    right = min(candidate.left + candidate.width, fixed.left + fixed.width)
-    bottom = min(candidate.top + candidate.height, fixed.top + fixed.height)
-
-    return max(0, right - max(candidate.left, fixed.left)) * max(0, bottom - max(candidate.top, fixed.top))
-
-
 def _duplicate(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
     """Compare half-open rectangles at the detector's configured IoU threshold.
 
@@ -96,10 +80,7 @@ def _duplicate(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
     if candidate == fixed:
         return True
 
-    intersection = _intersection(candidate, fixed)
-    union = candidate.width * candidate.height + fixed.width * fixed.height - intersection
-
-    return intersection > overlap * union
+    return candidate.union_share(fixed) > overlap
 
 
 def _covered(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
@@ -117,7 +98,7 @@ def _covered(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
     if candidate == fixed:
         return True
 
-    return _intersection(candidate, fixed) > overlap * candidate.width * candidate.height
+    return candidate.shared_area(fixed) > overlap * candidate.width * candidate.height
 
 
 def _unpinned(automatic: list[Block], manual: Regions, *, scale: float, overlap: float) -> list[Block]:

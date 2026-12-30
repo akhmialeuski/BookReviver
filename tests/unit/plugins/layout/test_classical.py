@@ -53,6 +53,12 @@ FRAME: Rect = Rect(
     height=NOTE_TOP + NOTE_LINES * NOTE_PITCH - BODY_TOP + 2 * FRAME_MARGIN,
 )
 
+# The slope of the lines of a page tilted by 0.65 degrees, the right side lower, and the width of a short last line
+TILT: float = 0.01135
+SHORT_LINE_WIDTH: float = 60.0
+# The distance between the headings of a title page inside a printed frame
+HEADING_GAP: float = 120.0
+
 # A short column in the upper half of the page above a footnote of more lines, from the middle of the page down
 SHORT_COLUMN_LINES: int = 14
 LONGER_NOTE_LINES: int = 20
@@ -83,19 +89,17 @@ def lines(top: float, count: int, pitch: float, height: float) -> list[Line]:
     return [Line(rect, rect.top + rect.height) for rect in rects]
 
 
-def text(found: list[Line], kind: BlockKind = BlockKind.TEXT) -> FoundBlock:
+def text(found: list[Line]) -> FoundBlock:
     """Make the block the analysis finds around lines of running text.
 
     :param found: The lines of the block from the top down.
     :type found: list[Line]
-    :param kind: What the analysis took the block for.
-    :type kind: BlockKind
     :returns: The block, as wide as the column and as tall as its lines.
     :rtype: FoundBlock
     """
     top, last = found[0].rect.top, found[-1].rect
     rect = Rect(left=COLUMN_LEFT, top=top, width=COLUMN_WIDTH, height=last.top + last.height - top)
-    return FoundBlock(kind, rect, tuple(found), body=True)
+    return FoundBlock(BlockKind.TEXT, rect, tuple(found), body=True)
 
 
 def drawn(kind: BlockKind, rect: Rect) -> FoundBlock:
@@ -234,6 +238,18 @@ class TestFoundLayout:
 
         assert kinds([heading, column, notes]) == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
 
+    def test_a_short_last_line_on_a_tilted_page_stays_text(self) -> None:
+        """Measure a short last line of the column under the line above it, the baselines sloping with the page."""
+        found = [
+            evolve(line, baseline=line.baseline + TILT * i * BODY_PITCH, slope=TILT)
+            for i, line in enumerate(body().lines)
+        ]
+        last = found[-1]
+        rect = evolve(last.rect, width=SHORT_LINE_WIDTH)
+        found[-1] = evolve(last, rect=rect, baseline=last.baseline + TILT * (rect.width - last.rect.width) / 2)
+
+        assert kinds([text(found)]) == [BlockKind.TEXT]
+
     def test_vertical_text_is_never_a_footnote(self) -> None:
         """Leave a block of vertical text as text, whose baselines stand side by side rather than one under another."""
         side = [
@@ -322,9 +338,10 @@ class TestFoundLayout:
 
         assert kinds([body(), notes, number]) == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.TEXT]
 
-    def test_the_heading_and_the_caption_keep_their_kinds(self) -> None:
-        """Leave a block the analysis named other than running text as it is, even closer set at the foot."""
-        caption = text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT), BlockKind.CAPTION)
+    def test_a_caption_keeps_its_kind(self) -> None:
+        """Leave a caption as it is, which is no running text, even closer set at the foot of the page."""
+        found = text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
+        caption = evolve(found, kind=BlockKind.CAPTION, body=False)
 
         assert kinds([body(), caption]) == [BlockKind.TEXT, BlockKind.CAPTION]
 
@@ -366,6 +383,25 @@ class TestDrawnBlocks:
         strip = evolve(STRIP, top=TABLE_TOP)
 
         assert kinds([column, table, drawn(BlockKind.PICTURE, strip)]) == [BlockKind.TEXT, BlockKind.TABLE]
+
+    @pytest.mark.parametrize('counts', [(1, 1, 1), (1, 2)], ids=['three-single-lines', 'one-and-two-lines'])
+    def test_a_frame_around_short_blocks_is_left_out(self, counts: tuple[int, ...]) -> None:
+        """Leave out the picture of a frame around a title page, whose headings are blocks of one or two lines.
+
+        :param counts: How many lines each heading inside the frame has.
+        :type counts: tuple[int, ...]
+        """
+        tops = [BODY_TOP + i * HEADING_GAP for i in range(len(counts))]
+        headings = [text(lines(top, count, BODY_PITCH, LINE_HEIGHT)) for top, count in zip(tops, counts, strict=True)]
+
+        assert kinds([*headings, drawn(BlockKind.PICTURE, FRAME)]) == [BlockKind.TEXT] * len(counts)
+
+    def test_a_stroke_inside_the_column_is_left_out_at_no_fragment_size(self) -> None:
+        """Leave out a stroke thinner than a line inside the column though fragments of every size are kept."""
+        params = ClassicalParams(fragment_lines=0)
+        found = (body(), drawn(BlockKind.PICTURE, STROKE))
+
+        assert [block.kind for block in FoundLayout(found, PAGE_HEIGHT, params).blocks()] == [BlockKind.TEXT]
 
     def test_a_picture_around_the_column_is_left_out(self) -> None:
         """Leave out the picture the analysis makes of a frame printed around the column, which holds the text."""
