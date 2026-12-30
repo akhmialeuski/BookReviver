@@ -42,6 +42,8 @@ htmlcov/
 .tox/
 .coverage
 .coverage.*
+# What pytest-testmon recorded of the code each test reaches
+.testmondata*
 .cache
 nosetests.xml
 coverage.xml
