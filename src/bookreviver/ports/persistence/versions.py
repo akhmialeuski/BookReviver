@@ -90,11 +90,13 @@ class PageVersionRepository(Repository[PageVersion, PageVersionId]):
     def list_matching(
         self, page_id: PageId, version_filter: VersionFilter, request: SliceRequest
     ) -> Slice[PageVersion]:
-        """Return a window of the versions of one page, filtered by stage, step, scale and mark, the earliest first.
+        """Return a window of the versions of one page, filtered by stage, step, scale, mark and processor.
+
+        The earliest come first.
 
         :param page_id: Page owning the versions.
         :type page_id: PageId
-        :param version_filter: The stage, the step, the scale and the mark listed, each of them or all.
+        :param version_filter: The stage, the step, the scale, the mark and the processor listed, each of them or all.
         :type version_filter: VersionFilter
         :param request: Offset and limit of the window.
         :type request: SliceRequest

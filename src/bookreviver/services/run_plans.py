@@ -222,20 +222,27 @@ class RunPlan:
 
             :param page: A page the run would go over.
             :type page: Page
-            :returns: Whether the result of the stage is fresh, ready, made by the steps of the run from fresh earlier
-                      stages and independent of the other pages of the book.
+            :returns: Whether the result of the stage is fresh, ready, from fresh earlier stages and independent of the
+                      other pages of the book, and either a version the user chose or made by the steps of the run. A
+                      chosen version differs from the basis of its record, and a run would put its own result in place
+                      of the choice.
             :rtype: bool
             """
             stages = by_page.get(page.id, {})
             record = stages.get(stage)
-            through_step_id = self._run.through_step_id
+            recipe, through_step_id = picked[page.id], self._run.through_step_id
+            head = None if record is None else record.head_version_id
+            steps = None if head is None else named.get(head)
+
             return (
-                not self._recipes.leaves_to_book(picked[page.id], through_step_id=through_step_id)
-                and self._is_fresh(record, picked[page.id], through_step_id=through_step_id)
-                and record is not None
-                and record.head_version_id is not None
-                and named.get(record.head_version_id)
-                == [step.step_id for _, step in picked[page.id].indexed_steps_through(through_step_id)]
+                record is not None
+                and steps is not None
+                and not self._recipes.leaves_to_book(recipe, through_step_id=through_step_id)
+                and self._is_fresh(record, recipe, through_step_id=through_step_id)
+                and (
+                    head != record.basis_id
+                    or steps == [step.step_id for _, step in recipe.indexed_steps_through(through_step_id)]
+                )
                 and all(earlier.state is StageState.FRESH for key, earlier in stages.items() if key in earlier_stages)
             )
 

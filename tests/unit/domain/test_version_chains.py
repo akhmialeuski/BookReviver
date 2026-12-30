@@ -105,7 +105,7 @@ class TestStepVersions:
         """Verify both runs of the middle step are its versions, and the later versions of every stage go with them."""
         versions = self.book()
         _, _, crop, normalize, cleanup, again = versions
-        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP)
         expect(chain.made == {crop.id, again.id})
         expect(chain.doomed == {crop.id, again.id, normalize.id, cleanup.id})
         assert_expectations()
@@ -116,16 +116,29 @@ class TestStepVersions:
         _, deskew, crop, _, _, _ = versions
         other = made_by(crop.page_id, Step(processor_key=CROP_KEY), Stage.GEOMETRY, 6, deskew)
 
-        chain = StepVersions.of([*versions, other], Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of([*versions, other], Stage.GEOMETRY, CROP)
 
         expect(other.id not in chain.made)
         expect(other.id not in chain.doomed)
         assert_expectations()
 
+    def test_a_version_the_step_made_under_an_earlier_type_is_not_the_step(self) -> None:
+        """Verify a step whose type was replaced keeps out what it made with the processor of its earlier type."""
+        versions = self.book()
+        _, deskew, crop, _, _, _ = versions
+        retyped = evolve(CROP, processor_key=NORMALIZE_KEY)
+        made = made_by(crop.page_id, retyped, Stage.GEOMETRY, 6, deskew)
+
+        chain = StepVersions.of([*versions, made], Stage.GEOMETRY, retyped)
+
+        expect(chain.made == {made.id})
+        expect(crop.id not in chain.doomed)
+        assert_expectations()
+
     def test_a_version_that_names_no_step_belongs_to_none(self) -> None:
         """Verify a version made before the versions named their step is no step's, so a clear leaves it."""
         versions = [evolve(version, step_id=None) for version in self.book()]
-        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP)
         expect(chain.made == frozenset())
         expect(chain.doomed == frozenset())
         assert_expectations()
@@ -134,7 +147,7 @@ class TestStepVersions:
         """Verify the version a head goes back to is the input of the version of the step in the chain of the head."""
         versions = self.book()
         _, deskew, crop, normalize, _, again = versions
-        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP)
 
         expect(chain.input_of(normalize.id) == deskew.id)
         expect(chain.input_of(crop.id) == deskew.id)
@@ -149,7 +162,7 @@ class TestStepVersions:
         crop = made_by(page_id, CROP, Stage.GEOMETRY, 2, taken)
         normalize = made_by(page_id, NORMALIZE, Stage.GEOMETRY, 3, crop)
 
-        chain = StepVersions.of([base, taken, crop, normalize], Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of([base, taken, crop, normalize], Stage.GEOMETRY, CROP)
 
         expect(chain.input_of(normalize.id) is None)
         assert_expectations()
@@ -163,7 +176,7 @@ class TestStepVersions:
         crop = made_by(page_id, CROP, Stage.GEOMETRY, 3, taken)
         normalize = made_by(page_id, NORMALIZE, Stage.GEOMETRY, 4, crop)
 
-        chain = StepVersions.of([base, deskew, taken, crop, normalize], Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of([base, deskew, taken, crop, normalize], Stage.GEOMETRY, CROP)
 
         expect(chain.input_of(normalize.id) == deskew.id)
         assert_expectations()
@@ -172,7 +185,7 @@ class TestStepVersions:
         """Verify what the first step read, which an earlier stage made, is no current version of the stage."""
         versions = self.book()
         _, deskew, crop, normalize, cleanup, again = versions
-        chain = StepVersions.of(versions, Stage.GEOMETRY, DESKEW.step_id)
+        chain = StepVersions.of(versions, Stage.GEOMETRY, DESKEW)
         expect(chain.doomed == {deskew.id, crop.id, normalize.id, cleanup.id, again.id})
         expect(chain.input_of(normalize.id) is None)
         assert_expectations()
@@ -180,7 +193,7 @@ class TestStepVersions:
     def test_a_head_that_the_step_did_not_make_has_no_input_to_stand_on(self) -> None:
         """Verify a version outside the chains of the step, and a version that is not listed, give none."""
         versions = self.book()
-        chain = StepVersions.of(versions, Stage.GEOMETRY, NORMALIZE.step_id)
+        chain = StepVersions.of(versions, Stage.GEOMETRY, NORMALIZE)
         expect(chain.input_of(versions[1].id) is None)
         expect(chain.input_of(UNKNOWN_VERSION) is None)
         assert_expectations()
@@ -189,7 +202,7 @@ class TestStepVersions:
         """Verify the first step of the stage has depth zero, a later one counts its chain, and an unknown one zero."""
         versions = self.book()
         _, deskew, crop, normalize, _, _ = versions
-        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of(versions, Stage.GEOMETRY, CROP)
         expect([chain.depth_of(version.id) for version in (deskew, crop, normalize)] == [0, 1, 2])
         expect(chain.depth_of(UNKNOWN_VERSION) == 0)
         assert_expectations()
@@ -198,7 +211,7 @@ class TestStepVersions:
         """Verify a version listed before the version it reads is doomed as well, across two stages."""
         versions = self.book()
         _, _, crop, normalize, cleanup, again = versions
-        chain = StepVersions.of(versions[::-1], Stage.GEOMETRY, CROP.step_id)
+        chain = StepVersions.of(versions[::-1], Stage.GEOMETRY, CROP)
         expect(chain.made == {crop.id, again.id})
         expect(chain.doomed == {crop.id, again.id, normalize.id, cleanup.id})
         assert_expectations()
