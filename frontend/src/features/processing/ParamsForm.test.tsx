@@ -246,6 +246,13 @@ describe('ParamsForm', () => {
       const text = container.textContent ?? '';
       expect(text).toContain('Without it, choose the classical method.');
       expect(text.indexOf('Without it')).toBeLessThan(text.indexOf('Maximum shared area'));
+
+      // The form hides the whole row of a hidden field, which jsdom draws all the same, so no part of the note may lie
+      // in such a row
+      const note = [...container.querySelectorAll('p')].find((hint) =>
+        hint.textContent?.includes('Without it, choose the classical method.'),
+      );
+      expect(note?.closest('.hidden')).toBeNull();
     });
 
     it('shows the footnote and the smallest picture of the classical analysis and not the model confidence', () => {
