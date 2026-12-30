@@ -3,9 +3,10 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import ANY, call, create_autospec
+from unittest.mock import ANY, call, create_autospec, patch
 from uuid import uuid4
 
+import anyio
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
@@ -23,7 +24,7 @@ from tests.harness.builders.domain import make_page_version
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-    from unittest.mock import Mock
+    from unittest.mock import AsyncMock, Mock
 
     from bookreviver.domain.keys import StorageKey
 
@@ -125,4 +126,28 @@ class TestStoreOfAFullRun:
         )
         expect(not rig.tiler.tile.called)
         expect(not ready.tiles_ready)
+        assert_expectations()
+
+
+class TestStoreOfAPreview:
+    """Tests for StepRunner.store() of a version of the preview scale."""
+
+    @patch.object(anyio.Path, 'mkdir', autospec=True)
+    async def test_the_tiler_shrinks_the_image_into_the_preview_file_alone(self, mkdir: AsyncMock) -> None:
+        """Verify a preview is one call of ``preview`` on the tiler, with no other file written and no pyramid cut.
+
+        :param mkdir: Mock of the creation of the directory, which the runner makes itself for a preview.
+        :type mkdir: AsyncMock
+        """
+        rig = Rig()
+        version = evolve(make_page_version(page_id=PageId(uuid4())), scale=VersionScale.PREVIEW)
+        output = StepOutput(image=OUTPUT_IMAGE, color_mode=ColorMode.GRAY)
+
+        ready = await rig.runner.store(rig.book, version, output, policy=ImagePolicy.COMPACT, tiles=True)
+
+        directory = Path(BookKeys.version_directory(version))
+        expect(mkdir.await_args_list == [call(anyio.Path(directory))])
+        expect(rig.tiler.mock_calls == [call.preview(OUTPUT_IMAGE, directory / Rendition.PREVIEW)])
+        expect(not rig.writer.write.called)
+        expect((ready.renditions, ready.tiles_ready) == (Renditions(ready=True), False))
         assert_expectations()
