@@ -31,6 +31,15 @@ SPECK: Rect = Rect(left=300, top=200, width=20, height=20)
 STROKE: Rect = Rect(left=100, top=300, width=400, height=3)
 RULE: Rect = Rect(left=100, top=700, width=200, height=2)
 PLATE: Rect = Rect(left=100, top=100, width=400, height=300)
+# A smudge between the letters of a line of the body, a little taller than the line, which the analysis takes for a
+# picture inside the column
+STRIP: Rect = Rect(left=100, top=300, width=300, height=20)
+# A long footnote under a column that ends above it, the footnote beginning a little above the middle of the page
+LONG_NOTE_LINES: int = 12
+LONG_NOTE_TOP: float = PAGE_HEIGHT / 2 - 2 * NOTE_PITCH
+COLUMN_LINES: int = 20
+# The lines of a long footnote whose baselines the analysis fitted as far from a neighbour as those of the body
+MISFITTED_LINES: tuple[int, ...] = (3, 8)
 CLASSICAL = ClassicalParams()
 
 
@@ -138,6 +147,30 @@ class TestFoundLayout:
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
         assert made[-1].rect.top == NOTE_TOP
 
+    def test_a_footnote_that_begins_above_the_middle_is_split_off_at_its_first_line(self) -> None:
+        """Split a long footnote merged into the column off at its first line, which stands above the middle."""
+        column_top = LONG_NOTE_TOP - NOTE_GAP - COLUMN_LINES * BODY_PITCH
+        merged = text(
+            lines(column_top, COLUMN_LINES, BODY_PITCH, LINE_HEIGHT)
+            + lines(LONG_NOTE_TOP, LONG_NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT)
+        )
+
+        made = FoundLayout((merged,), PAGE_HEIGHT, CLASSICAL).blocks()
+
+        assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
+        assert made[-1].rect.top == LONG_NOTE_TOP
+
+    def test_a_long_footnote_keeps_every_baseline_the_analysis_misfitted(self) -> None:
+        """Name a footnote of twelve lines a footnote from its first line though two of its baselines are fitted low."""
+        found = lines(NOTE_TOP, LONG_NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT)
+        for line in MISFITTED_LINES:
+            found[line] = evolve(found[line], baseline=found[line].baseline + BODY_PITCH - NOTE_PITCH)
+
+        made = FoundLayout((body(), text(found)), PAGE_HEIGHT, CLASSICAL).blocks()
+
+        assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
+        assert made[-1].rect.top == NOTE_TOP
+
     def test_a_badly_fitted_line_of_the_body_stays_out_of_the_footnote(self) -> None:
         """Begin a merged footnote at its own first line though a baseline of the body above it is fitted low."""
         found = lines(BODY_TOP, BODY_LINES, BODY_PITCH, LINE_HEIGHT) + lines(
@@ -186,6 +219,14 @@ class TestFoundLayout:
 
         assert kinds([body(), first, rest]) == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.FOOTNOTE]
         assert kinds([body(), tall, rest]) == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
+
+    def test_the_last_line_of_a_footnote_joined_with_the_signature_mark_is_a_footnote(self) -> None:
+        """Name a block of the last line of a footnote and a mark a line of the body below it a footnote."""
+        notes = text(lines(NOTE_TOP, NOTE_LINES - 1, NOTE_PITCH, NOTE_HEIGHT))
+        last = NOTE_TOP + (NOTE_LINES - 1) * NOTE_PITCH
+        tail = text(lines(last, 1, NOTE_PITCH, NOTE_HEIGHT) + lines(last + BODY_PITCH, 1, BODY_PITCH, NOTE_HEIGHT))
+
+        assert kinds([body(), notes, tail]) == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.FOOTNOTE]
 
     @pytest.mark.parametrize('gap', [12.0, LINE_HEIGHT], ids=['closer-than-a-line', 'a-line-apart'])
     def test_a_page_number_right_under_the_footnote_stays_text(self, gap: float) -> None:
@@ -243,13 +284,16 @@ class TestFoundLayout:
             (BlockKind.PICTURE, SPECK, False),
             (BlockKind.PICTURE, STROKE, False),
             (BlockKind.PICTURE, PLATE, True),
+            (BlockKind.PICTURE, STRIP, False),
             (BlockKind.RULE, RULE, True),
             (BlockKind.RULE, SPECK, False),
         ],
-        ids=['speck', 'stroke', 'plate', 'rule', 'short-rule'],
+        ids=['speck', 'stroke', 'plate', 'strip-in-the-text', 'rule', 'short-rule'],
     )
     def test_fragments_of_ink_are_left_out(self, kind: BlockKind, rect: Rect, *, kept: bool) -> None:
         """Leave out a picture or a rule smaller than a few lines of the body, and a picture thinner than one.
+
+        Inside the column a picture lower than a few lines is a smudge on a line of the body and is left out too.
 
         :param kind: What the analysis took the block for.
         :type kind: BlockKind
