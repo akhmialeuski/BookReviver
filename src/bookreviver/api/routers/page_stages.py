@@ -59,7 +59,9 @@ async def list_page_stages(
     params: Annotated[Params, Depends()],
     processing: FromDishka[ProcessingService],
 ) -> Page[PageStageSchema]:
-    """List the stages a page has been through, with the current version and the state of each, in pipeline order.
+    """List the stages a page has been through, with the current version and the state of each.
+
+    The stages come in the order the book puts its stages in.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.

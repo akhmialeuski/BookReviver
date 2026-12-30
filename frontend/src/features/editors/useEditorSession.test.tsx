@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageEditSchema, ScanSchema } from '@/api';
 import { listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey } from '@/api/@tanstack/react-query.gen';
+import { invalidatePageLayers } from '@/features/books/queries';
 import type { EditorScene } from '@/features/editors/scene';
 import type { EditorSession } from '@/features/editors/session';
 import { useEditorSession } from '@/features/editors/useEditorSession';
@@ -667,6 +668,30 @@ describe('useEditorSession', () => {
         path: { page_id: 'page', step_id: 'id-geometry.deskew' },
       });
       expect(sdk.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the saved angle on screen when a read of the edits begun before the answer is still going', async () => {
+      const saved = listOf(edit({ geometry: { degrees: 2.5 } }));
+      let answerSave: (value: { data: PageEditSchema }) => void = () => undefined;
+      let answerRead: (value: typeof saved) => void = () => undefined;
+      sdk.put.mockImplementation(() => new Promise((resolve) => (answerSave = resolve)));
+      await render();
+
+      await typeAngle('2.5');
+      // The change the save published reads the edits again before the save is answered
+      sdk.edits.mockImplementationOnce(() => new Promise((resolve) => (answerRead = resolve)));
+      sdk.edits.mockResolvedValue(saved);
+      await act(async () => {
+        void invalidatePageLayers(client);
+      });
+
+      await act(async () => answerSave({ data: edit({ geometry: { degrees: 2.5 } }) }));
+      await settle();
+      expect(field()?.value).toBe('2.5');
+
+      await act(async () => answerRead(saved));
+      await settle();
+      expect(field()?.value).toBe('2.5');
     });
 
     it('takes back a change with Ctrl+Z by asking the server to undo the newest change of the step', async () => {
