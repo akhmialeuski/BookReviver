@@ -37,7 +37,8 @@ pytestmark = pytest.mark.anyio
 CASE_ARG: str = 'case'
 # The clock of the pages of the book, which a test fixes at ``MOMENT``
 CLOCK: str = 'bookreviver.services.pages_work.datetime'
-MOMENT: datetime = datetime(2026, 1, 1, tzinfo=UTC)
+# A day after ``EPOCH``, the update time the builders give every page, so a page that keeps its old time fails
+MOMENT: datetime = datetime(2026, 1, 2, tzinfo=UTC)
 # The order keys of the five pages of the book, first page first
 KEYS: tuple[str, ...] = ('a0', 'a1', 'a2', 'a3', 'a4')
 PAGES: tuple[Page, ...] = tuple(make_page(order_key=key) for key in KEYS)
