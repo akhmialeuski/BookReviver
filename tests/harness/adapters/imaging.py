@@ -84,17 +84,21 @@ class WriterSpies:
         """
         self._patches = patches
 
-    def acting_on_first(self, act: Callable[[PageId], Awaitable[None]]) -> VipsRenditionWriter:
-        """Build a writer that lets something else happen before it writes the first version, as a request would.
+    def acting_on_first(
+        self, act: Callable[[PageId], Awaitable[None]], *, writer: VipsRenditionWriter | None = None
+    ) -> VipsRenditionWriter:
+        """Make a writer let something else happen before it writes the first version, as a request would.
 
         The job holds no block while it writes files, so what ``act`` commits is what the job's own block finds after.
 
         :param act: Coroutine function called with the identifier of the page whose version is written first.
         :type act: Callable[[PageId], Awaitable[None]]
+        :param writer: The writer a kit already holds, which is watched in place, or None for a new libvips writer.
+        :type writer: VipsRenditionWriter | None
         :returns: The writer.
         :rtype: VipsRenditionWriter
         """
-        return self._spied(act=act)
+        return self._spied(vips_renditions() if writer is None else writer, act=act)
 
     def failing_first(self, count: int) -> VipsRenditionWriter:
         """Build a writer whose first writes fail, as a full disk would make them.
@@ -104,13 +108,19 @@ class WriterSpies:
         :returns: The writer.
         :rtype: VipsRenditionWriter
         """
-        return self._spied(failures=count)
+        return self._spied(vips_renditions(), failures=count)
 
     def _spied(
-        self, *, act: Callable[[PageId], Awaitable[None]] | None = None, failures: int = 0
+        self,
+        writer: VipsRenditionWriter,
+        *,
+        act: Callable[[PageId], Awaitable[None]] | None = None,
+        failures: int = 0,
     ) -> VipsRenditionWriter:
-        """Build a libvips writer whose first writes fail, and whose first write that does not lets ``act`` run first.
+        """Make the first writes of a libvips writer fail, and its first write that does not let ``act`` run first.
 
+        :param writer: The writer whose ``write`` is patched until the test ends.
+        :type writer: VipsRenditionWriter
         :param act: Coroutine function called with the identifier of the page of the first write, or None.
         :type act: Callable[[PageId], Awaitable[None]] | None
         :param failures: Number of writes to fail.
@@ -118,7 +128,6 @@ class WriterSpies:
         :returns: The writer.
         :rtype: VipsRenditionWriter
         """
-        writer = vips_renditions()
         original = writer.write
 
         async def write(image: Path, target_dir: Path, *, full: Rendition, color_mode: ColorMode) -> RenditionInfo:
