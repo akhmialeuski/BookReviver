@@ -241,7 +241,7 @@ class TestHistoryOfEdits:
         :param fx_open_book: Opens the books of the test with their databases.
         :type fx_open_book: BookOpener
         """
-        actor, book_id, page, step_ids, _ = await ran_two_steps(fx_kit)
+        actor, book_id, page, step_ids, _ = await ran_steps(fx_kit)
         other, _ = await fx_kit.seed_scan_page(book_id, order_key=OTHER_ORDER_KEY)
         key, second = (PageStepKey(page.id, Stage.GEOMETRY, step_id) for step_id in step_ids)
         for edited in (key, second, evolve(key, page_id=other.id)):
