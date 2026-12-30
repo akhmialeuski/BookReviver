@@ -2882,7 +2882,7 @@
           "stages"
         ],
         "summary": "List Stages",
-        "description": "List the stages of a book in the order of the pipeline, each summed over the pages of the book.\n\nA stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand\nare zero.",
+        "description": "List the stages of a book in the order the book puts them in, each summed over the pages of the book.\n\nA stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand\nare zero.",
         "operationId": "list_stages_api_v1_books__book_id__stages_get",
         "parameters": [
           {
@@ -4704,7 +4704,7 @@
           "page-stages"
         ],
         "summary": "List Page Stages",
-        "description": "List the stages a page has been through, with the current version and the state of each, in pipeline order.",
+        "description": "List the stages a page has been through, with the current version and the state of each.\n\nThe stages come in the order the book puts its stages in.",
         "operationId": "list_page_stages_api_v1_books__book_id__pages__page_id__stages_get",
         "parameters": [
           {
@@ -10033,7 +10033,7 @@
           "updated_at"
         ],
         "title": "BookSchema",
-        "description": "A book being digitised.\n\n:ivar id: Identifier of the book.\n:ivar details: Bibliographic description of the book.\n:ivar image_policy: How the images of the book's scans and page versions are stored.\n:ivar cover_page_id: Page the library shows as the cover, the first page of the kind ``cover`` or else the first\n                     page of the book, or None for a book without pages.\n:ivar page_count: Number of pages of the book, without the pages kept out of it.\n:ivar source_count: Number of sources the book was assembled from.\n:ivar scan_count: Number of scans in all the sources.\n:ivar progress: The status of every stage of the book, in the order of the pipeline.\n:ivar next_stage: The first available stage with work to do or being worked, or None when there is none.\n:ivar created_at: When the book was created.\n:ivar updated_at: When the book was last changed."
+        "description": "A book being digitised.\n\n:ivar id: Identifier of the book.\n:ivar details: Bibliographic description of the book.\n:ivar image_policy: How the images of the book's scans and page versions are stored.\n:ivar cover_page_id: Page the library shows as the cover, the first page of the kind ``cover`` or else the first\n                     page of the book, or None for a book without pages.\n:ivar page_count: Number of pages of the book, without the pages kept out of it.\n:ivar source_count: Number of sources the book was assembled from.\n:ivar scan_count: Number of scans in all the sources.\n:ivar progress: The status of every stage of the book, in the order the book puts its stages in.\n:ivar next_stage: The first available stage with work to do or being worked, or None when there is none.\n:ivar created_at: When the book was created.\n:ivar updated_at: When the book was last changed."
       },
       "BookUpdate": {
         "properties": {

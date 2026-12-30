@@ -467,6 +467,45 @@ class TestBinarizedSheet:
         with Image.open(result.mask) as mask:
             assert [mask.getpixel((x, y)) != 0 for y, x in dots] == [False, True, True]
 
+    def test_a_black_and_white_page_is_cleaned_inside_the_zones_of_its_pictures(self, tmp_path: Path) -> None:
+        """Verify a black and white page that carries the zones of Layout loses the same specks as one without them.
+
+        The zones go on with the page for the stages after Cleanup, while its pictures are ink like the text. A mixed
+        page keeps the tones of its pictures, so its specks inside a zone stay.
+
+        :param tmp_path: Work directory.
+        :type tmp_path: Path
+        """
+        pixels = np.full((160, 200), 255, dtype=np.uint8)
+        dots = [(40, 60), (80, 100), (120, 140)]
+        for dot in dots:
+            pixels[dot] = 0
+        source = tmp_path / 'page.png'
+        Image.fromarray(pixels).save(source)
+
+        zone = Block(BlockKind.PICTURE, Rect(left=20, top=20, width=160, height=120), 1).zone()
+        regions = Regions(zones=(zone,)).to_data()
+        params: MetadataMap = {MAX_AREA_MM2: 0.01, PROTECT: False}
+
+        def removed(facts: MetadataMap) -> list[bool]:
+            """Clean the page with some facts and tell which of the specks went.
+
+            :param facts: What the page carries beside its resolution.
+            :type facts: MetadataMap
+            :returns: For each speck, whether the step removed it.
+            :rtype: list[bool]
+            """
+            result = run_on(Despeckle(), source, tmp_path, params, facts={VersionData.DPI: 300, **facts})
+            assert result.mask is not None
+            with Image.open(result.mask) as mask:
+                return [mask.getpixel((x, y)) != 0 for y, x in dots]
+
+        bare = removed({})
+        expect(bare == [True, True, True])
+        expect(removed({VersionData.PICTURE_REGIONS: regions, VersionData.MODE: 'bw'}) == bare)
+        expect(removed({VersionData.PICTURE_REGIONS: regions, VersionData.MODE: 'mixed'}) == [False, False, False])
+        assert_expectations()
+
     @pytest.mark.parametrize('height', [400, 4200])
     def test_padding_preserves_dots_without_protecting_dust(self, tmp_path: Path, height: int) -> None:
         """Keep dot protection and the editor mask aligned on short and padded sheets.

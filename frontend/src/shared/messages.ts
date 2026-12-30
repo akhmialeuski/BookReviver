@@ -602,7 +602,7 @@ export const MESSAGES = {
       issues: {
         usual: 'Steps that read a stage the saved order puts later',
         required:
-          'Steps that cannot work in the saved order. Until the stage they read comes before them again, or their settings change, they run without it',
+          'Steps that cannot work in the saved order. Put the stages in another order or change the settings of these steps',
       } satisfies Record<OrderRuleKind, string>,
       issue: (
         step: string,
