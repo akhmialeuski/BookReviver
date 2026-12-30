@@ -9,7 +9,9 @@ from bookreviver.domain.labels import LabeledStrEnum
 from bookreviver.domain.versions import ProcessorRef
 
 if TYPE_CHECKING:
-    from bookreviver.domain.ids import StepId
+    from collections.abc import Mapping, Sequence
+
+    from bookreviver.domain.ids import PageId, StepId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.step_measures import StepMeasure
@@ -184,3 +186,17 @@ class ProcessorSpec:
     def ref(self) -> ProcessorRef:
         """The key and the version of the processor, as a page version records them."""
         return ProcessorRef(key=self.key, version=self.version)
+
+
+@frozen(kw_only=True)
+class BookMeasures:
+    """What a measure of the book finds for the steps of one plugin in the recipes of a stage.
+
+    :ivar steps: The fields to write over the parameters of each of the steps, in the order the steps were given.
+    :ivar pages: The data the step would record on each page by the fields written, by page, which a step that reads
+                 the book after it reads over the data of its own version of the page, as a run would hand it on. Empty
+                 for a step whose result no later step reads.
+    """
+
+    steps: Sequence[MetadataMap]
+    pages: Mapping[PageId, MetadataMap] = field(factory=dict)

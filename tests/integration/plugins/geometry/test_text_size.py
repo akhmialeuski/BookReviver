@@ -23,7 +23,7 @@ from bookreviver.plugins.geometry.text_size import GLYPH_COUNT, GLYPH_HEIGHT, TE
 from bookreviver.plugins.geometry.text_size_book import sample_of
 from bookreviver.plugins.kit.cv_image import WHITE
 from bookreviver.plugins.kit.heron import Block
-from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE
+from bookreviver.plugins.kit.tess import ANY_CONFIDENCE, FULL_CONFIDENCE, recognized_symbols
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings, StepInput
 from tests.harness.builders.domain import make_page, make_page_version
 from tests.harness.builders.geometry_books import sheet
@@ -58,6 +58,9 @@ REFERENCE: str = '\N{CYRILLIC SMALL LETTER O}'
 BODY_BOX: tuple[int, int, int, int] = (32, 40, 42, 54)
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 MOCKED_PARAMS: dict[str, object] = {LETTER: REFERENCE, MINIMUM_CONFIDENCE: FULL_CONFIDENCE, TRUST_LETTER: True}
+RECOGNIZE: str = 'bookreviver.plugins.geometry.text_size.recognized_symbols'
+# Targets of a book other than the ones the clean page has
+BOOK_TARGETS: dict[str, float] = {TypeParam.BOOK_DPI: 400.0, TypeParam.LETTER_HEIGHT: 14.0, TypeParam.LINE_HEIGHT: 30.0}
 # A paragraph of the body with a smaller region nested in its foot
 PARAGRAPH: Rect = Rect(left=20, top=20, width=320, height=500)
 SMALL_BOX: tuple[int, int, int, int] = (32, 450, 40, 460)
@@ -607,4 +610,43 @@ class TestTextSizeInput:
             == pytest.approx(BOOK_LINE_HEIGHT_PX / SHEET_LINE_HEIGHT_PX, abs=SCALE_TOLERANCE)
         )
         expect(measured.review is None)
+        assert_expectations()
+
+
+class TestTextSizeByAnEarlierMeasure:
+    """Tests for a run of Text size by other targets of the book, which takes the measure of an earlier run."""
+
+    @pytest.mark.parametrize(
+        'method',
+        [
+            pytest.param(
+                TypeMethod.LETTERS, marks=pytest.mark.skipif(not RUSSIAN_MODEL.is_file(), reason=RUSSIAN_MISSING)
+            ),
+            TypeMethod.LINES,
+        ],
+    )
+    def test_a_run_by_other_targets_records_what_a_full_run_records_without_reading_the_page(
+        self, tmp_path: Path, method: TypeMethod
+    ) -> None:
+        """Verify the version made from an earlier measure equals the one a full run makes, and Tesseract reads nothing.
+
+        :param tmp_path: Test files.
+        :type tmp_path: Path
+        :param method: How the step measures the type.
+        :type method: TypeMethod
+        """
+        processor = TextSize()
+        processor.configure(ProcessorSettings(models_dir=MODELS_DIR))
+        facts: MetadataMap = {VersionData.DPI: SCAN_DPI}
+        first = run_on(processor, CLEAN_PAGE, tmp_path, {TypeParam.METHOD: method}, facts=facts)
+        targets = {TypeParam.METHOD: method, **BOOK_TARGETS}
+        full = run_on(processor, CLEAN_PAGE, tmp_path, targets, facts=facts)
+
+        with patch(RECOGNIZE, side_effect=recognized_symbols) as recognize:
+            again = run_on(processor, CLEAN_PAGE, tmp_path, targets, facts=facts, measured=first.data)
+
+        expect(again.data == full.data)
+        expect(again.review == full.review)
+        expect(again.data[VersionData.TYPE_SCALE] != first.data[VersionData.TYPE_SCALE])
+        expect(recognize.call_count == 0)
         assert_expectations()
