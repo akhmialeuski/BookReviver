@@ -8,6 +8,7 @@ import anyio
 import pytest
 from attrs import evolve
 from delayed_assert import assert_expectations, expect
+from PIL import Image
 
 from bookreviver.domain.editions import EditionFormat
 from bookreviver.domain.errors import ConflictError, NotFoundError
@@ -37,6 +38,7 @@ from tests.harness.fakes.binding import (
     FakePageLabelWriter,
 )
 from tests.harness.fakes.processors import CleanupProcessor, FakeProcessor
+from tests.harness.images.documents import gray_jpeg
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -59,9 +61,15 @@ pytestmark = pytest.mark.anyio
 SETTER_KEY: str = 'typesetting.fake'
 SETTING_FILE: str = 'setting.json'
 DOCUMENT_FILE: str = 'page.pdf'
-# The images of the two pages of the book, whose text the fake setter sets as the one line of each page
-FIRST_IMAGE: bytes = b'first page'
-SECOND_IMAGE: bytes = b'second page'
+# The lines of the two pages of the book, which the fake setter knows each page by from the width of its image
+FIRST_LINE: str = 'first page'
+SECOND_LINE: str = 'second page'
+FIRST_WIDTH_PX: int = 40
+SECOND_WIDTH_PX: int = 48
+IMAGE_HEIGHT_PX: int = 32
+LINES: dict[int, str] = {FIRST_WIDTH_PX: FIRST_LINE, SECOND_WIDTH_PX: SECOND_LINE}
+FIRST_IMAGE: bytes = gray_jpeg((FIRST_WIDTH_PX, IMAGE_HEIGHT_PX))
+SECOND_IMAGE: bytes = gray_jpeg((SECOND_WIDTH_PX, IMAGE_HEIGHT_PX))
 NEW_TITLE: str = 'A title given after binding'
 BROKEN: str = 'The numbering could not be written.'
 # The recipes of the usual fakes, and one step of setting in Typesetting
@@ -74,7 +82,7 @@ SET_DEFAULTS: DefaultRecipes = DefaultRecipes(
 
 
 class FakeSetter(FakeProcessor):
-    """A step of Typesetting that sets the content of the image it read as the one line of the page."""
+    """A step of Typesetting that sets the line the width of the image it read names as the one line of the page."""
 
     spec = ProcessorSpec(
         key=SETTER_KEY,
@@ -96,8 +104,11 @@ class FakeSetter(FakeProcessor):
         """
         assert step_input.image is not None
 
+        with Image.open(step_input.image) as image:
+            width_px = image.width
+
         line = SetLine(
-            text=step_input.image.read_bytes().decode(),
+            text=LINES[width_px],
             box=Rect(left=10, top=10, width=100, height=20),
             size=10.0,
             align=LineAlign.LEFT,
@@ -264,7 +275,7 @@ class TestEditions:
 
         statuses = await fx_set_kit.editions.editions(open_for(actor, book_id))
 
-        expect(written[PAGES_KEY] == [[FIRST_IMAGE.decode()], [SECOND_IMAGE.decode()]])
+        expect(written[PAGES_KEY] == [[FIRST_LINE], [SECOND_LINE]])
         expect(written[TITLE_KEY] == make_record().details.title)
         expect(written[IDENTIFIER_KEY] == f'urn:bookreviver:{open_for(actor, book_id).dir_name}')
         expect(PRINTED_KEY in written)
@@ -313,7 +324,7 @@ class TestEditions:
         written = await bound(fx_set_kit, actor, book_id, EditionFormat.PDF)
 
         [status] = await fx_set_kit.editions.editions(open_for(actor, book_id))
-        expect(written[PAGES_KEY] == [[], [SECOND_IMAGE.decode()]])
+        expect(written[PAGES_KEY] == [[], [SECOND_LINE]])
         expect((len(status.edition.versions), status.edition.set_pages) == (2, 1))
         expect(status.current)
         assert_expectations()
