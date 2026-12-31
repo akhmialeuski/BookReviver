@@ -63,9 +63,28 @@ FRAME: Rect = Rect(
 )
 
 # A road of a map drawn inside the box of the frame, wider than a few lines of the body both ways, as the analysis
-# thresholds it
-ROAD: tuple[slice, slice] = (slice(300, 380), slice(150, 450))
+# thresholds it, and the roads of a map that cover most of the box
+ROAD: Rect = Rect(left=150, top=300, width=300, height=80)
+MAP: Rect = Rect(left=60, top=80, width=480, height=600)
 INK: int = 1
+# The stroke of a frame printed around the headings of a title page, a second line further inside than a line of the
+# body, the short headings in the middle of the page, and an ornament between the first two of them
+FRAME_STROKE: int = 3
+INNER_FRAME: float = 25.0
+HEADING: Rect = Rect(left=200, top=200, width=200, height=LINE_HEIGHT)
+HEADINGS: int = 3
+ORNAMENT: Rect = Rect(left=270, top=240, width=60, height=60)
+# A title in letters taller and wider than a few lines of the body, which the analysis names a caption, below the
+# headings
+TITLE: Rect = Rect(left=100, top=560, width=400, height=120)
+TITLE_LETTERS: int = 4
+TITLE_LETTER_STEP: float = 100.0
+TITLE_LETTER_WIDTH: float = 60.0
+# A low picture under the column around three labels in a row, one line each, as a toned plate of labels gives it
+LABELS_PLATE: Rect = Rect(left=COLUMN_LEFT, top=900, width=500, height=28)
+LABELS: int = 3
+LABEL_WIDTH: float = 100.0
+LABEL_GAP: float = 60.0
 
 # The slope of the lines of a page tilted by 0.65 degrees, the right side lower, and the width of a short last line
 TILT: float = 0.01135
@@ -145,6 +164,46 @@ def blank() -> PageInk:
     :rtype: PageInk
     """
     return PageInk(np.zeros((PAGE_HEIGHT, PAGE_WIDTH), dtype=np.uint8))
+
+
+def paint(pixels: np.ndarray, rect: Rect) -> None:
+    """Fill a box of a page with ink, as the analysis thresholds a drawn stroke.
+
+    :param pixels: The ink of the page, changed in place.
+    :type pixels: np.ndarray
+    :param rect: The box.
+    :type rect: Rect
+    """
+    left, top, right, bottom = rect.pixel_bounds(PAGE_WIDTH, PAGE_HEIGHT)
+    pixels[top:bottom, left:right] = INK
+
+
+def outline(pixels: np.ndarray, rect: Rect) -> None:
+    """Draw the stroke of a frame along the edge of a box.
+
+    :param pixels: The ink of the page, changed in place.
+    :type pixels: np.ndarray
+    :param rect: The box.
+    :type rect: Rect
+    """
+    right, bottom = rect.left + rect.width, rect.top + rect.height
+    paint(pixels, evolve(rect, height=FRAME_STROKE))
+    paint(pixels, evolve(rect, top=bottom - FRAME_STROKE, height=FRAME_STROKE))
+    paint(pixels, evolve(rect, width=FRAME_STROKE))
+    paint(pixels, evolve(rect, left=right - FRAME_STROKE, width=FRAME_STROKE))
+
+
+def inset(rect: Rect, by: float) -> Rect:
+    """Give a box moved in from every edge of another.
+
+    :param rect: The outer box.
+    :type rect: Rect
+    :param by: How far each edge moves in.
+    :type by: float
+    :returns: The inner box.
+    :rtype: Rect
+    """
+    return Rect(left=rect.left + by, top=rect.top + by, width=rect.width - 2 * by, height=rect.height - 2 * by)
 
 
 def kinds(found: list[FoundBlock], ink: PageInk | None = None) -> list[BlockKind]:
@@ -434,12 +493,92 @@ class TestDrawnBlocks:
 
         assert kinds([body(), notes, drawn(BlockKind.PICTURE, FRAME)]) == [BlockKind.TEXT, BlockKind.FOOTNOTE]
 
-    def test_a_drawing_around_lines_of_text_stays_a_picture(self) -> None:
-        """Keep a map whose place names the analysis takes for running text, as its roads are no letters."""
-        pixels = np.zeros((PAGE_HEIGHT, PAGE_WIDTH), dtype=np.uint8)
-        pixels[ROAD] = INK
+    @pytest.mark.parametrize(
+        ('drawing', 'picture'), [(ROAD, ROAD), (MAP, FRAME)], ids=['one-road', 'roads-over-most-of-the-box']
+    )
+    def test_a_drawing_around_lines_of_text_stays_a_picture(self, drawing: Rect, picture: Rect) -> None:
+        """Keep a map whose place names the analysis takes for running text, as its roads are no letters.
 
-        assert kinds([body(), drawn(BlockKind.PICTURE, FRAME)], PageInk(pixels)) == [BlockKind.TEXT, BlockKind.PICTURE]
+        Roads that cover most of the box are one drawing with it, and a road alone is a picture of its own.
+
+        :param drawing: Where the roads are drawn.
+        :type drawing: Rect
+        :param picture: The picture expected of them.
+        :type picture: Rect
+        """
+        pixels = blank().pixels.copy()
+        paint(pixels, drawing)
+        found = FoundLayout((body(), drawn(BlockKind.PICTURE, FRAME)), PageInk(pixels), CLASSICAL).blocks()
+
+        assert [(block.kind, block.rect) for block in found] == [
+            (BlockKind.TEXT, body().rect),
+            (BlockKind.PICTURE, picture),
+        ]
+
+    @pytest.mark.parametrize(
+        ('ornament', 'inner', 'title', 'pictures'),
+        [(True, False, False, [ORNAMENT]), (False, True, False, []), (False, False, True, [])],
+        ids=['ornament', 'double-frame', 'title-in-large-letters'],
+    )
+    def test_a_frame_around_a_title_page_leaves_only_its_ornament(
+        self, *, ornament: bool, inner: bool, title: bool, pictures: list[Rect]
+    ) -> None:
+        """Replace the frame of a title page by the ornament inside it, and keep no picture of a frame or a title.
+
+        :param ornament: Whether an ornament stands between the headings.
+        :type ornament: bool
+        :param inner: Whether a second line runs inside the frame.
+        :type inner: bool
+        :param title: Whether a title in large letters stands below the headings.
+        :type title: bool
+        :param pictures: The pictures expected.
+        :type pictures: list[Rect]
+        """
+        pixels = blank().pixels.copy()
+        outline(pixels, FRAME)
+        if inner:
+            outline(pixels, inset(FRAME, INNER_FRAME))
+        if ornament:
+            paint(pixels, ORNAMENT)
+
+        headings = [evolve(HEADING, top=HEADING.top + i * HEADING_GAP) for i in range(HEADINGS)]
+        found = [
+            FoundBlock(BlockKind.TEXT, rect, (Line(rect, rect.top + rect.height),), body=True) for rect in headings
+        ]
+        found.append(drawn(BlockKind.PICTURE, FRAME))
+        if title:
+            for letter in range(TITLE_LETTERS):
+                paint(pixels, evolve(TITLE, left=TITLE.left + letter * TITLE_LETTER_STEP, width=TITLE_LETTER_WIDTH))
+            found.append(FoundBlock(BlockKind.CAPTION, TITLE, (Line(TITLE, TITLE.top + TITLE.height),), body=False))
+
+        blocks = FoundLayout(tuple(found), PageInk(pixels), CLASSICAL).blocks()
+
+        assert [block.rect for block in blocks if block.kind is BlockKind.PICTURE] == pictures
+
+    def test_a_low_picture_around_labels_in_a_row_is_judged_by_its_size(self) -> None:
+        """Judge a picture with no room for lines inside its edge as any picture, though it holds three lines of text.
+
+        Three labels side by side are three lines in the height of one, and a frame runs around its text with room to
+        spare, so such a picture is no frame.
+        """
+        labels = [
+            text([Line(rect, rect.top + rect.height)])
+            for rect in (
+                Rect(
+                    left=LABELS_PLATE.left + LABEL_GAP / 2 + i * (LABEL_WIDTH + LABEL_GAP),
+                    top=LABELS_PLATE.top + (LABELS_PLATE.height - LINE_HEIGHT) / 2,
+                    width=LABEL_WIDTH,
+                    height=LINE_HEIGHT,
+                )
+                for i in range(LABELS)
+            )
+        ]
+
+        assert kinds([body(), *labels, drawn(BlockKind.PICTURE, LABELS_PLATE)]) == [
+            BlockKind.TEXT,
+            *[BlockKind.TEXT] * LABELS,
+            BlockKind.PICTURE,
+        ]
 
     def test_a_page_without_running_text_keeps_every_block(self) -> None:
         """Keep every block of a page whose text gives no pitch to measure a fragment or a footnote by."""
