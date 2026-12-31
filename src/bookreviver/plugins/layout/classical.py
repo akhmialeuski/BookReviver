@@ -10,6 +10,8 @@ from itertools import pairwise
 from statistics import median
 from typing import TYPE_CHECKING, Literal, cast
 
+import cv2
+import numpy as np
 from attrs import evolve, frozen
 from pydantic import ConfigDict, Field
 from tesserocr import PSM, PT, iterate_level
@@ -24,6 +26,7 @@ from bookreviver.plugins.layout.layout_params import BlocksParams
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from numpy.typing import NDArray
     from PIL import Image
     from tesserocr import PyPageIterator
 
@@ -79,6 +82,15 @@ BODY_PITCHES: int = 5
 # The slope of a line the analysis gives no baseline for, which stands level on the bottom of its box
 LEVEL: float = 0.0
 
+# The value the analysis gives the ink in the page it thresholds, black on white paper
+INK: int = 0
+
+# The size, in lines of the body, from which a stroke of connected ink is drawn, since a letter is about one line
+STROKE_LINES: float = 3.0
+
+# The share of the ink inside a picture, in drawn strokes, from which the picture is a drawing rather than a frame
+DRAWN_SHARE: float = 0.2
+
 
 class ClassicalParams(BlocksParams):
     """The blocks found by the page layout analysis of Tesseract.
@@ -111,20 +123,22 @@ class ClassicalParams(BlocksParams):
         title='Smallest picture, lines',
         description='A picture or a rule smaller than this many lines of the body on both sides is left out as a '
         'fragment of ink, and inside a paragraph so is a picture smaller than this on one side. A picture thinner '
-        'than one line, or one that holds lines of text as a printed frame does, is always left out.',
+        'than one line, or a printed frame around lines of text with no drawing inside, is always left out.',
     )
 
-    def detect(self, page: Image.Image, _settings: ProcessorSettings | None) -> list[Block]:
+    def detect(self, page: Image.Image, _settings: ProcessorSettings | None, dpi: float | None) -> list[Block]:
         """Find the blocks of a page with the layout analysis of Tesseract.
 
         :param page: The page, at the scale of the run.
         :type page: Image.Image
         :param _settings: Where the models of the processors are kept, which the analysis does not read.
         :type _settings: ProcessorSettings | None
+        :param dpi: The resolution of the page at the scale of the run, None when the scan does not give it.
+        :type dpi: float | None
         :returns: The blocks, footnotes named by how close their lines are set and fragments left out.
         :rtype: list[Block]
         """
-        return ClassicalPage(page, self).blocks()
+        return ClassicalPage(page, self, dpi).blocks()
 
 
 def _overlap(rect: Rect, other: Rect) -> bool:
@@ -274,60 +288,115 @@ class Body:
     pitch: float
 
 
+@frozen(eq=False)
+class PageInk:
+    """The ink of a page as the analysis thresholded it.
+
+    :ivar pixels: Nonzero where the page holds ink, one row for every row of pixels of the page.
+    """
+
+    pixels: NDArray[np.uint8]
+
+    @property
+    def height(self) -> int:
+        """Give the height of the page.
+
+        :returns: The number of rows of pixels of the page.
+        :rtype: int
+        """
+        return int(self.pixels.shape[0])
+
+    def drawn_share(self, rect: Rect, line: float) -> float:
+        """Measure how much of the ink inside a box lies in strokes larger than a few lines both ways.
+
+        The letters of a page are about one line each way, while the strokes of a drawing, as the roads and the rivers
+        of a map, run on far longer. The edge of the box, as wide as a line, is left out, since a frame runs along it.
+
+        :param rect: The box, which holds more than a line inside its edge.
+        :type rect: Rect
+        :param line: The height of a line of the body.
+        :type line: float
+        :returns: The share of the ink inside the box in strokes larger than ``STROKE_LINES`` lines on both sides.
+        :rtype: float
+        """
+        left, top, right, bottom = rect.pixel_bounds(self.pixels.shape[1], self.pixels.shape[0])
+        edge = round(line)
+        inside = self.pixels[top + edge : bottom - edge, left + edge : right - edge]
+
+        parts = cv2.connectedComponentsWithStats(inside, connectivity=8)[2][1:]
+        sides = np.minimum(parts[:, cv2.CC_STAT_WIDTH], parts[:, cv2.CC_STAT_HEIGHT])
+        areas = parts[:, cv2.CC_STAT_AREA]
+        return float(areas[sides > STROKE_LINES * line].sum() / max(areas.sum(), 1))
+
+
 @frozen
 class FoundLayout:
     """The blocks the analysis found on a page.
 
     :ivar found: The blocks in the order the analysis found them.
-    :ivar height: The height of the page, whose lower half a footnote stands in.
+    :ivar ink: The ink of the page, whose lower half a footnote stands in.
     :ivar params: The share of the footnote pitch and the size of a fragment.
     """
 
     found: tuple[FoundBlock, ...]
-    height: int
+    ink: PageInk
     params: ClassicalParams
 
     def blocks(self) -> list[Block]:
         """Split the footnotes off and leave the fragments out, measured on the running text of the page.
 
-        The picture the analysis makes of a frame printed around the text is left out first, since that needs no
-        measure. Without two lines of running text in one block there is nothing to measure a footnote or a fragment
-        by, so every other block the analysis found is kept as it is. The pitch of the body is measured on the lines
-        above the middle of the page, where no footnote stands, so a footnote longer than the body does not set it,
-        and on all the lines when too few stand there, as on the first page of a chapter whose upper half holds a
+        The picture the analysis makes of a frame printed around the text is left out first, measured on the height of
+        the lines alone. Without two lines of running text in one block there is nothing to measure a footnote or a
+        fragment by, so every other block the analysis found is kept as it is. The pitch of the body is measured on the
+        lines above the middle of the page, where no footnote stands, so a footnote longer than the body does not set
+        it, and on all the lines when too few stand there, as on the first page of a chapter whose upper half holds a
         heading alone.
 
         :returns: The blocks in the order the analysis found them.
         :rtype: list[Block]
         """
-        found = tuple(item for item in self.found if not self._frame(item))
-        body = [item for item in found if item.body]
-        pitches = [pitch for item in body for pitch in item.pitches()]
+        body = [item for item in self.found if item.body]
+        heights = [line.rect.height for item in body for line in item.lines]
+        if not heights:
+            return [item.block() for item in self.found]
 
+        line = median(heights)
+        found = tuple(item for item in self.found if not self._frame(item, line))
+        pitches = [pitch for item in body for pitch in item.pitches()]
         if not pitches:
             return [item.block() for item in found]
 
         upper = [
             pitch
             for item in body
-            for pitch, line in zip(item.pitches(), item.lines[1:], strict=True)
-            if line.baseline < self.height / 2
+            for pitch, below in zip(item.pitches(), item.lines[1:], strict=True)
+            if below.baseline < self.ink.height / 2
         ]
-        heights = [line.rect.height for item in body for line in item.lines]
         pitch = median(upper if len(upper) >= BODY_PITCHES else pitches)
-        return MeasuredLayout(evolve(self, found=found), Body(median(heights), pitch)).blocks()
+        return MeasuredLayout(evolve(self, found=found), Body(line, pitch)).blocks()
 
-    def _frame(self, item: FoundBlock) -> bool:
+    def _frame(self, item: FoundBlock, line: float) -> bool:
         """Tell the picture the analysis makes of a frame printed around the text, as on a page or a title page.
+
+        The analysis names the place names of a map running text as well, so a picture that holds them is a frame only
+        when little of its ink lies in strokes larger than letters.
 
         :param item: The block the analysis found.
         :type item: FoundBlock
+        :param line: The height of a line of the running text.
+        :type line: float
         :returns: Whether the block is a picture whose box holds blocks of running text of more lines, together, than
-                  a footnote, such as the headings of a title page, of one or two lines each.
+                  a footnote, such as the headings of a title page, of one or two lines each, and no drawing.
         :rtype: bool
         """
+        if item.kind not in BlockKind.artwork():
+            return False
+
         inside = [other for other in self.found if other.body and item.rect.holds(other.rect)]
-        return item.kind in BlockKind.artwork() and sum(len(other.lines) for other in inside) > FOOTNOTE_LINES
+        return (
+            sum(len(other.lines) for other in inside) > FOOTNOTE_LINES
+            and self.ink.drawn_share(item.rect, line) < DRAWN_SHARE
+        )
 
 
 @frozen
@@ -453,7 +522,7 @@ class MeasuredLayout:
         :rtype: int
         """
         lines, pitches = item.lines, item.pitches()
-        if lines[-1].rect.top < self.layout.height / 2:
+        if lines[-1].rect.top < self.layout.ink.height / 2:
             return len(lines)
 
         close = self._close
@@ -512,16 +581,19 @@ class MeasuredLayout:
 class ClassicalPage:
     """The layout analysis of Tesseract on one page."""
 
-    def __init__(self, page: Image.Image, params: ClassicalParams) -> None:
+    def __init__(self, page: Image.Image, params: ClassicalParams, dpi: float | None) -> None:
         """Hold the page and how it is analysed.
 
         :param page: The page, at the scale of the run.
         :type page: Image.Image
         :param params: The share of the footnote pitch and the size of a fragment.
         :type params: ClassicalParams
+        :param dpi: The resolution of the page at the scale of the run, None when the scan does not give it.
+        :type dpi: float | None
         """
         self._page = page
         self._params = params
+        self._dpi = dpi
 
     def blocks(self) -> list[Block]:
         """Find the blocks of the page, without recognising its text.
@@ -535,11 +607,17 @@ class ClassicalPage:
             engine.SetPageSegMode(LAYOUT_ONLY)
             engine.SetImage(self._page)
 
+            # The image tesserocr hands over carries no resolution, so the analysis would take the lowest it credits
+            # and find no rule thicker than a twentieth of it. It must follow the image, which resets it.
+            if self._dpi is not None:
+                engine.SetSourceResolution(round(self._dpi))
+
             # The analysis gives no iterator for an empty page, though its stubs promise one
             iterator = engine.AnalyseLayout()
             found = tuple(_found(iterator)) if iterator else ()
+            ink = PageInk((np.asarray(engine.GetThresholdedImage()) == INK).astype(np.uint8))
 
-        return distinct(FoundLayout(found, self._page.height, self._params).blocks(), self._params.overlap)
+        return distinct(FoundLayout(found, ink, self._params).blocks(), self._params.overlap)
 
 
 def _line(rect: Rect, baseline: tuple[tuple[int, int], tuple[int, int]] | None) -> Line:
@@ -563,23 +641,43 @@ def _line(rect: Rect, baseline: tuple[tuple[int, int], tuple[int, int]] | None) 
     return Line(rect, left_y + slope * (rect.left + rect.width / 2 - left), slope)
 
 
+def _across(baseline: tuple[tuple[int, int], tuple[int, int]] | None) -> bool:
+    """Tell a line that runs across the page from one printed sideways, whose baseline runs down it.
+
+    :param baseline: The left and the right end of the baseline, or None for an element without one.
+    :type baseline: tuple[tuple[int, int], tuple[int, int]] | None
+    :returns: Whether the baseline runs more across the page than down it, or the line has none.
+    :rtype: bool
+    """
+    if baseline is None:
+        return True
+
+    (left, left_y), (right, right_y) = baseline
+    return right - left > abs(right_y - left_y)
+
+
 def _found(iterator: PyPageIterator) -> Iterator[FoundBlock]:
     """Group the lines the analysis found by the block they begin, the kinds the step records alone.
+
+    The analysis names a block of text printed sideways as it names running text, and only its baselines run down the
+    page, so the body is measured only on blocks whose every line runs across it.
 
     :param iterator: The layout of the page, at its first block.
     :type iterator: PyPageIterator
     :returns: The blocks, each with its lines from the top down.
     :rtype: Iterator[FoundBlock]
     """
-    blocks: list[tuple[int, Rect | None, list[Line]]] = []
+    blocks: list[tuple[int, Rect | None, list[tuple[Line, bool]]]] = []
     for item in iterate_level(iterator, LINE_LEVEL):
         if item.IsAtBeginningOf(BLOCK_LEVEL):
             blocks.append((item.BlockType(), _rect(item.BoundingBox(BLOCK_LEVEL)), []))
 
         if blocks and (rect := _rect(item.BoundingBox(LINE_LEVEL))):
-            blocks[-1][2].append(_line(rect, item.Baseline(LINE_LEVEL)))
+            baseline = item.Baseline(LINE_LEVEL)
+            blocks[-1][2].append((_line(rect, baseline), _across(baseline)))
 
     for kind, rect, lines in blocks:
         if kind in KINDS and rect is not None and lines:
-            ordered = tuple(sorted(lines, key=lambda line: line.baseline))
-            yield FoundBlock(KINDS[kind], rect, ordered, kind in BODY_TYPES)
+            ordered = tuple(sorted((line for line, _ in lines), key=lambda line: line.baseline))
+            body = kind in BODY_TYPES and all(across for _, across in lines)
+            yield FoundBlock(KINDS[kind], rect, ordered, body)
