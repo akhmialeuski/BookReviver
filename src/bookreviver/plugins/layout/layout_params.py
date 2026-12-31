@@ -69,13 +69,15 @@ class HeronParams(BlocksParams):
         description='Drop a block the model is less sure of than this, from 0 to 1.',
     )
 
-    def detect(self, page: Image.Image, settings: ProcessorSettings | None) -> list[Block]:
+    def detect(self, page: Image.Image, settings: ProcessorSettings | None, _dpi: float | None) -> list[Block]:
         """Find the blocks of a page with the model.
 
         :param page: The page, at the scale of the run.
         :type page: Image.Image
         :param settings: Where the models of the processors are kept.
         :type settings: ProcessorSettings | None
+        :param _dpi: The resolution of the page, which the model does not read.
+        :type _dpi: float | None
         :returns: The blocks the model is sure enough of, without duplicates.
         :rtype: list[Block]
         :raises ConflictError: If the model is not configured or cannot be downloaded.
