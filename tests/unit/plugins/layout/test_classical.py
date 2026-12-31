@@ -1,5 +1,6 @@
 """Tests for the rules the classical method of ``layout.blocks`` applies to the blocks Tesseract finds on a page."""
 
+import numpy as np
 import pytest
 from attrs import evolve
 
@@ -7,11 +8,19 @@ from bookreviver.domain.geometry import Rect
 from bookreviver.domain.layout import BlockKind, LayoutMethod
 from bookreviver.plugins.kit.heron import Block
 from bookreviver.plugins.layout.blocks import LayoutParams
-from bookreviver.plugins.layout.classical import ANALYSIS_SCORE, ClassicalParams, FoundBlock, FoundLayout, Line
+from bookreviver.plugins.layout.classical import (
+    ANALYSIS_SCORE,
+    ClassicalParams,
+    FoundBlock,
+    FoundLayout,
+    Line,
+    PageInk,
+)
 from bookreviver.plugins.layout.layout_params import HeronParams
 
 # A page of one column of running text, set at the pitch of the body, with its footnotes set closer
 PAGE_HEIGHT: int = 1000
+PAGE_WIDTH: int = 700
 COLUMN_LEFT: float = 60.0
 COLUMN_WIDTH: float = 500.0
 BODY_PITCH: float = 21.5
@@ -52,6 +61,11 @@ FRAME: Rect = Rect(
     width=COLUMN_WIDTH + 2 * FRAME_MARGIN,
     height=NOTE_TOP + NOTE_LINES * NOTE_PITCH - BODY_TOP + 2 * FRAME_MARGIN,
 )
+
+# A road of a map drawn inside the box of the frame, wider than a few lines of the body both ways, as the analysis
+# thresholds it
+ROAD: tuple[slice, slice] = (slice(300, 380), slice(150, 450))
+INK: int = 1
 
 # The slope of the lines of a page tilted by 0.65 degrees, the right side lower, and the width of a short last line
 TILT: float = 0.01135
@@ -124,15 +138,26 @@ def body() -> FoundBlock:
     return text(lines(BODY_TOP, BODY_LINES, BODY_PITCH, LINE_HEIGHT))
 
 
-def kinds(found: list[FoundBlock]) -> list[BlockKind]:
+def blank() -> PageInk:
+    """Give the ink of a page whose blocks hold no drawing, as the letters of a frame of text are.
+
+    :returns: A page without ink.
+    :rtype: PageInk
+    """
+    return PageInk(np.zeros((PAGE_HEIGHT, PAGE_WIDTH), dtype=np.uint8))
+
+
+def kinds(found: list[FoundBlock], ink: PageInk | None = None) -> list[BlockKind]:
     """Name what the step makes of the blocks of a page.
 
     :param found: The blocks the analysis found.
     :type found: list[FoundBlock]
+    :param ink: The ink of the page, none where the page holds no drawing.
+    :type ink: PageInk | None
     :returns: The kind of every block the step records, in order.
     :rtype: list[BlockKind]
     """
-    return [block.kind for block in FoundLayout(tuple(found), PAGE_HEIGHT, CLASSICAL).blocks()]
+    return [block.kind for block in FoundLayout(tuple(found), ink or blank(), CLASSICAL).blocks()]
 
 
 class TestFoundLayout:
@@ -144,7 +169,7 @@ class TestFoundLayout:
             lines(BODY_TOP, BODY_LINES, BODY_PITCH, LINE_HEIGHT) + lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT)
         )
 
-        above, below = FoundLayout((merged,), PAGE_HEIGHT, CLASSICAL).blocks()
+        above, below = FoundLayout((merged,), blank(), CLASSICAL).blocks()
 
         last = merged.lines[BODY_LINES - 1].rect
         assert above == Block(
@@ -168,7 +193,7 @@ class TestFoundLayout:
         found = lines(NOTE_TOP, NOTE_LINES + 1, NOTE_PITCH, NOTE_HEIGHT)
         found[line] = evolve(found[line], baseline=found[line].baseline + shift * (BODY_PITCH - NOTE_PITCH))
 
-        made = FoundLayout((body(), text(found)), PAGE_HEIGHT, CLASSICAL).blocks()
+        made = FoundLayout((body(), text(found)), blank(), CLASSICAL).blocks()
 
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
         assert made[-1].rect.top == NOTE_TOP
@@ -181,7 +206,7 @@ class TestFoundLayout:
             + lines(LONG_NOTE_TOP, LONG_NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT)
         )
 
-        made = FoundLayout((merged,), PAGE_HEIGHT, CLASSICAL).blocks()
+        made = FoundLayout((merged,), blank(), CLASSICAL).blocks()
 
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
         assert made[-1].rect.top == LONG_NOTE_TOP
@@ -192,7 +217,7 @@ class TestFoundLayout:
         for line in MISFITTED_LINES:
             found[line] = evolve(found[line], baseline=found[line].baseline + BODY_PITCH - NOTE_PITCH)
 
-        made = FoundLayout((body(), text(found)), PAGE_HEIGHT, CLASSICAL).blocks()
+        made = FoundLayout((body(), text(found)), blank(), CLASSICAL).blocks()
 
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
         assert made[-1].rect.top == NOTE_TOP
@@ -205,7 +230,7 @@ class TestFoundLayout:
         misfit = BODY_LINES - 3
         found[misfit] = evolve(found[misfit], baseline=found[misfit].baseline + BODY_PITCH - NOTE_PITCH + 1)
 
-        made = FoundLayout((text(found),), PAGE_HEIGHT, CLASSICAL).blocks()
+        made = FoundLayout((text(found),), blank(), CLASSICAL).blocks()
 
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE]
         assert made[-1].rect.top == NOTE_TOP
@@ -217,7 +242,7 @@ class TestFoundLayout:
         )
         rest = text(lines(NOTE_TOP + NOTE_PITCH, NOTE_LINES - 1, NOTE_PITCH, NOTE_HEIGHT))
 
-        made = FoundLayout((column, rest), PAGE_HEIGHT, CLASSICAL).blocks()
+        made = FoundLayout((column, rest), blank(), CLASSICAL).blocks()
 
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.FOOTNOTE, BlockKind.FOOTNOTE]
         assert made[1].rect.top == NOTE_TOP
@@ -314,7 +339,7 @@ class TestFoundLayout:
             lines(above, 1, BODY_PITCH, LINE_HEIGHT - 1) + lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT)
         )
 
-        made = FoundLayout((body(), merged), PAGE_HEIGHT, CLASSICAL).blocks()
+        made = FoundLayout((body(), merged), blank(), CLASSICAL).blocks()
 
         assert [block.kind for block in made] == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
         assert made[-1].rect.top == NOTE_TOP
@@ -401,13 +426,20 @@ class TestDrawnBlocks:
         params = ClassicalParams(fragment_lines=0)
         found = (body(), drawn(BlockKind.PICTURE, STROKE))
 
-        assert [block.kind for block in FoundLayout(found, PAGE_HEIGHT, params).blocks()] == [BlockKind.TEXT]
+        assert [block.kind for block in FoundLayout(found, blank(), params).blocks()] == [BlockKind.TEXT]
 
     def test_a_picture_around_the_column_is_left_out(self) -> None:
         """Leave out the picture the analysis makes of a frame printed around the column, which holds the text."""
         notes = text(lines(NOTE_TOP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
 
         assert kinds([body(), notes, drawn(BlockKind.PICTURE, FRAME)]) == [BlockKind.TEXT, BlockKind.FOOTNOTE]
+
+    def test_a_drawing_around_lines_of_text_stays_a_picture(self) -> None:
+        """Keep a map whose place names the analysis takes for running text, as its roads are no letters."""
+        pixels = np.zeros((PAGE_HEIGHT, PAGE_WIDTH), dtype=np.uint8)
+        pixels[ROAD] = INK
+
+        assert kinds([body(), drawn(BlockKind.PICTURE, FRAME)], PageInk(pixels)) == [BlockKind.TEXT, BlockKind.PICTURE]
 
     def test_a_page_without_running_text_keeps_every_block(self) -> None:
         """Keep every block of a page whose text gives no pitch to measure a fragment or a footnote by."""
