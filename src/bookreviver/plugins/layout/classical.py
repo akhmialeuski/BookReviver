@@ -91,8 +91,11 @@ STROKE_LINES: float = 3.0
 # The size, in lines of the body, that a printed frame exceeds both ways, since its text stands inside its edge
 FRAME_ROOM_LINES: float = 2.0
 
-# The share of a stroke in the middle half of its box below which the stroke runs around that box, as a frame does
-MIDDLE_SHARE: float = 0.05
+# The share of each side of the box of a stroke that the edge of a frame takes, with its ornaments
+EDGE_SHARE: float = 1 / 16
+
+# The share of the box of a stroke that lines of text cover from which the stroke runs around a page of text
+TEXT_COVER: float = 0.3
 
 # The share of a picture that its drawn strokes cover from which they are one drawing, as the roads of a map are
 DRAWN_COVER: float = 0.5
@@ -285,13 +288,11 @@ class Note:
 
 @frozen
 class Body:
-    """The running text of a page, which footnotes and fragments are measured against.
+    """The running text of a page, which footnotes are measured against.
 
-    :ivar height: The median height of its lines.
     :ivar pitch: The median distance from the baseline of a line to the baseline of the next one.
     """
 
-    height: float
     pitch: float
 
 
@@ -347,8 +348,8 @@ class PageInk:
 def _drawn(ink: NDArray[np.uint8], box: Rect, lines: list[Rect], line: float) -> NDArray[np.uint8]:
     """Mark the boxes of the drawn strokes in the ink of a box, those larger than letters that no frame or line is.
 
-    A stroke that runs around lines of text and leaves the middle of its box empty is a frame, and a stroke that lies
-    inside a line is a letter, as those of a large title are.
+    A stroke that runs around lines of text and leaves nothing larger than letters inside its edge is a frame, and a
+    stroke that lies inside a line is a letter, as those of a large title are.
 
     :param ink: The ink of the box, nonzero where it holds ink.
     :type ink: NDArray[np.uint8]
@@ -367,14 +368,45 @@ def _drawn(ink: NDArray[np.uint8], box: Rect, lines: list[Rect], line: float) ->
 
     # The first part of the labelling is the paper around the ink
     for part in np.flatnonzero(sides[1:] > STROKE_LINES * line) + 1:
-        x, y, width, height, area = (int(value) for value in stats[part])
+        x, y, width, height = (int(value) for value in stats[part, :4])
         stroke = Rect(left=box.left + x, top=box.top + y, width=width, height=height)
-        middle = labels[y + height // 4 : y + height - height // 4, x + width // 4 : x + width - width // 4]
-        frame = np.count_nonzero(middle == part) < MIDDLE_SHARE * area and any(stroke.holds(text) for text in lines)
+        stroke_ink = (labels[y : y + height, x : x + width] == part).astype(np.uint8)
+        frame = _around_text(stroke_ink, stroke, lines, line)
         if not frame and not any(text.holds(stroke) for text in lines):
             drawn[y : y + height, x : x + width] = 1
 
     return drawn
+
+
+def _around_text(stroke_ink: NDArray[np.uint8], stroke: Rect, lines: list[Rect], line: float) -> bool:
+    """Tell the stroke of a frame printed around lines of text from a drawing whose box holds text, as a map does.
+
+    A stroke whose box lines of text mostly cover runs around a page of text, whatever rules cross it. Otherwise the
+    edge of the box is cut off: a frame leaves nothing or single straight rules inside it, while the coast or the
+    border of a map leaves long arcs.
+
+    :param stroke_ink: The ink of the stroke in its box, nonzero where it holds ink.
+    :type stroke_ink: NDArray[np.uint8]
+    :param stroke: Where the box of the stroke lies on the page.
+    :type stroke: Rect
+    :param lines: The lines of text inside the box of the picture.
+    :type lines: list[Rect]
+    :param line: The height of a line of the body.
+    :type line: float
+    :returns: Whether the stroke is a frame around lines of text.
+    :rtype: bool
+    """
+    held = [text for text in lines if stroke.holds(text)]
+    covered = sum(text.width * text.height for text in held)
+    if not held or covered >= TEXT_COVER * stroke.width * stroke.height:
+        return bool(held)
+
+    height, width = stroke_ink.shape
+    down, across = round(height * EDGE_SHARE), round(width * EDGE_SHARE)
+    inner = stroke_ink[down : height - down, across : width - across]
+    stats = cv2.connectedComponentsWithStats(inner, connectivity=8)[2][1:]
+    sides = np.minimum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
+    return not (sides > STROKE_LINES * line).any()
 
 
 @frozen
@@ -394,11 +426,11 @@ class FoundLayout:
         """Split the footnotes off and leave the fragments out, measured on the running text of the page.
 
         The picture the analysis makes of a frame printed around the text is replaced first by the drawings inside it,
-        measured on the height of the lines alone. Without two lines of running text in one block there is nothing to
-        measure a footnote or a fragment by, so every other block the analysis found is kept as it is. The pitch of the
-        body is measured on the lines above the middle of the page, where no footnote stands, so a footnote longer than
-        the body does not set it, and on all the lines when too few stand there, as on the first page of a chapter
-        whose upper half holds a heading alone.
+        and the fragments are left out, both measured on the height of the lines alone. Without two lines of running
+        text in one block there is no pitch to measure a footnote by, so every other block is kept as it is. The pitch
+        of the body is measured on the lines above the middle of the page, where no footnote stands, so a footnote
+        longer than the body does not set it, and on all the lines when too few stand there, as on the first page of a
+        chapter whose upper half holds a heading alone.
 
         :returns: The blocks in the order the analysis found them.
         :rtype: list[Block]
@@ -409,7 +441,9 @@ class FoundLayout:
             return [item.block() for item in self.found]
 
         line = median(heights)
-        found = tuple(part for item in self.found for part in self._unframed(item, line))
+        found = tuple(
+            part for item in self.found for part in self._unframed(item, line) if not self._fragment(part, line)
+        )
         pitches = [pitch for item in body for pitch in item.pitches()]
         if not pitches:
             return [item.block() for item in found]
@@ -421,7 +455,7 @@ class FoundLayout:
             if below.baseline < self.ink.height / 2
         ]
         pitch = median(upper if len(upper) >= BODY_PITCHES else pitches)
-        return MeasuredLayout(evolve(self, found=found), Body(line, pitch)).blocks()
+        return MeasuredLayout(evolve(self, found=found), Body(pitch)).blocks()
 
     def _unframed(self, item: FoundBlock, line: float) -> tuple[FoundBlock, ...]:
         """Replace the picture the analysis makes of a frame printed around the text by the drawings inside it.
@@ -453,48 +487,13 @@ class FoundLayout:
             for rect in self.ink.drawings(item.rect, lines, line)
         )
 
-
-@frozen
-class MeasuredLayout:
-    """The blocks of a page measured against its running text.
-
-    :ivar layout: The blocks the analysis found.
-    :ivar body: The running text of the page.
-    """
-
-    layout: FoundLayout
-    body: Body
-
-    def blocks(self) -> list[Block]:
-        """Split the footnotes off and leave the fragments out.
-
-        :returns: The blocks in the order the analysis found them.
-        :rtype: list[Block]
-        """
-        kept = [item for item in self.layout.found if not self._fragment(item)]
-        starts = [self._note_start(item) if self._may_hold_note(item) else len(item.lines) for item in kept]
-        notes = [
-            Note(item.rect, item.lines[start:]) for item, start in zip(kept, starts, strict=True) if item.lines[start:]
-        ]
-
-        # The analysis may end the column with the first line of a footnote and set the other lines apart
-        starts = [
-            len(item.lines) - 1 if start == len(item.lines) and self._ends_in_note(item, notes) else start
-            for item, start in zip(kept, starts, strict=True)
-        ]
-
-        # The analysis may set a line of a footnote apart, which has no pitch of its own to be measured by
-        return [
-            evolve(block, kind=BlockKind.FOOTNOTE) if self._beside(item, block, notes) else block
-            for item, start in zip(kept, starts, strict=True)
-            for block in item.split(start)
-        ]
-
-    def _fragment(self, item: FoundBlock) -> bool:
+    def _fragment(self, item: FoundBlock, line: float) -> bool:
         """Tell a speck or a stroke the analysis took for a picture or a rule.
 
         :param item: The block the analysis found.
         :type item: FoundBlock
+        :param line: The height of a line of the running text.
+        :type line: float
         :returns: Whether the block is drawn and smaller than the fragment size on both sides, or a picture thinner
                   than one line of the body, or than the fragment size inside a block of running text, since a picture
                   the text runs around is taller than that. Inside the paragraph the limit is never less than a line.
@@ -504,8 +503,7 @@ class MeasuredLayout:
             return False
 
         short, long = sorted((item.rect.width, item.rect.height))
-        line = self.body.height
-        size = self.layout.params.fragment_lines * line
+        size = self.params.fragment_lines * line
         if long < size:
             return True
 
@@ -525,8 +523,45 @@ class MeasuredLayout:
             (other.body or other.kind is BlockKind.TABLE)
             and len(other.lines) > FOOTNOTE_LINES
             and other.rect.holds(rect)
-            for other in self.layout.found
+            for other in self.found
         )
+
+
+@frozen
+class MeasuredLayout:
+    """The blocks of a page measured against its running text.
+
+    :ivar layout: The blocks the analysis found.
+    :ivar body: The running text of the page.
+    """
+
+    layout: FoundLayout
+    body: Body
+
+    def blocks(self) -> list[Block]:
+        """Split the footnotes off.
+
+        :returns: The blocks in the order the analysis found them.
+        :rtype: list[Block]
+        """
+        found = self.layout.found
+        starts = [self._note_start(item) if self._may_hold_note(item) else len(item.lines) for item in found]
+        notes = [
+            Note(item.rect, item.lines[start:]) for item, start in zip(found, starts, strict=True) if item.lines[start:]
+        ]
+
+        # The analysis may end the column with the first line of a footnote and set the other lines apart
+        starts = [
+            len(item.lines) - 1 if start == len(item.lines) and self._ends_in_note(item, notes) else start
+            for item, start in zip(found, starts, strict=True)
+        ]
+
+        # The analysis may set a line of a footnote apart, which has no pitch of its own to be measured by
+        return [
+            evolve(block, kind=BlockKind.FOOTNOTE) if self._beside(item, block, notes) else block
+            for item, start in zip(found, starts, strict=True)
+            for block in item.split(start)
+        ]
 
     @property
     def _close(self) -> float:
