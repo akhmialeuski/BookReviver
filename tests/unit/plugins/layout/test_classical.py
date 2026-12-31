@@ -1,5 +1,6 @@
 """Tests for the rules the classical method of ``layout.blocks`` applies to the blocks Tesseract finds on a page."""
 
+import cv2
 import numpy as np
 import pytest
 from attrs import evolve
@@ -67,6 +68,8 @@ FRAME: Rect = Rect(
 ROAD: Rect = Rect(left=150, top=300, width=300, height=80)
 MAP: Rect = Rect(left=60, top=80, width=480, height=600)
 INK: int = 1
+# The angle of a whole turn, in degrees, over which an oval is drawn
+FULL_TURN: int = 360
 # The stroke of a frame printed around the headings of a title page, a second line further inside than a line of the
 # body, the short headings in the middle of the page, and an ornament between the first two of them
 FRAME_STROKE: int = 3
@@ -91,6 +94,10 @@ TILT: float = 0.01135
 SHORT_LINE_WIDTH: float = 60.0
 # The distance between the headings of a title page inside a printed frame
 HEADING_GAP: float = 120.0
+# A rule printed across the middle of the frame of a title page and joined to its sides, and the closed stroke of a
+# coast drawn around the headings, as an outline map gives it
+CROSS_RULE: Rect = Rect(left=FRAME.left, top=FRAME.top + FRAME.height / 2, width=FRAME.width, height=FRAME_STROKE)
+COAST: Rect = Rect(left=150, top=170, width=300, height=320)
 
 # A short column in the upper half of the page above a footnote of more lines, from the middle of the page down
 SHORT_COLUMN_LINES: int = 14
@@ -204,6 +211,29 @@ def inset(rect: Rect, by: float) -> Rect:
     :rtype: Rect
     """
     return Rect(left=rect.left + by, top=rect.top + by, width=rect.width - 2 * by, height=rect.height - 2 * by)
+
+
+def headings() -> list[FoundBlock]:
+    """Make the headings of a title page, a block of one line each, one under another in the middle of the page.
+
+    :returns: The blocks of the headings from the top down.
+    :rtype: list[FoundBlock]
+    """
+    rects = [evolve(HEADING, top=HEADING.top + i * HEADING_GAP) for i in range(HEADINGS)]
+    return [FoundBlock(BlockKind.TEXT, rect, (Line(rect, rect.top + rect.height),), body=True) for rect in rects]
+
+
+def coast(pixels: np.ndarray, rect: Rect) -> None:
+    """Draw a closed oval stroke inside a box, as the coast of an island on an outline map.
+
+    :param pixels: The ink of the page, changed in place.
+    :type pixels: np.ndarray
+    :param rect: The box of the stroke.
+    :type rect: Rect
+    """
+    center = (round(rect.left + rect.width / 2), round(rect.top + rect.height / 2))
+    axes = (round(rect.width / 2), round(rect.height / 2))
+    cv2.ellipse(pixels, center, axes, 0, 0, FULL_TURN, INK, FRAME_STROKE)
 
 
 def kinds(found: list[FoundBlock], ink: PageInk | None = None) -> list[BlockKind]:
@@ -541,11 +571,7 @@ class TestDrawnBlocks:
         if ornament:
             paint(pixels, ORNAMENT)
 
-        headings = [evolve(HEADING, top=HEADING.top + i * HEADING_GAP) for i in range(HEADINGS)]
-        found = [
-            FoundBlock(BlockKind.TEXT, rect, (Line(rect, rect.top + rect.height),), body=True) for rect in headings
-        ]
-        found.append(drawn(BlockKind.PICTURE, FRAME))
+        found = [*headings(), drawn(BlockKind.PICTURE, FRAME)]
         if title:
             for letter in range(TITLE_LETTERS):
                 paint(pixels, evolve(TITLE, left=TITLE.left + letter * TITLE_LETTER_STEP, width=TITLE_LETTER_WIDTH))
@@ -554,6 +580,38 @@ class TestDrawnBlocks:
         blocks = FoundLayout(tuple(found), PageInk(pixels), CLASSICAL).blocks()
 
         assert [block.rect for block in blocks if block.kind is BlockKind.PICTURE] == pictures
+
+    @pytest.mark.parametrize(
+        ('stroke', 'kept'),
+        [(CROSS_RULE, False), (COAST, True)],
+        ids=['rule-across-the-frame', 'coast-around-the-names'],
+    )
+    def test_a_frame_is_told_from_a_drawing_by_what_its_edge_leaves(self, stroke: Rect, *, kept: bool) -> None:
+        """Keep no picture of a frame whose rule crosses its middle, and keep a closed coast around names as a picture.
+
+        Cut off at its edge, a frame leaves straight rules alone, while a coast leaves long arcs.
+
+        :param stroke: The rule joined to the frame, or the coast inside it.
+        :type stroke: Rect
+        :param kept: Whether one picture around the stroke is expected.
+        :type kept: bool
+        """
+        pixels = blank().pixels.copy()
+        if stroke is COAST:
+            coast(pixels, COAST)
+        else:
+            outline(pixels, FRAME)
+            paint(pixels, CROSS_RULE)
+
+        blocks = FoundLayout((*headings(), drawn(BlockKind.PICTURE, FRAME)), PageInk(pixels), CLASSICAL).blocks()
+
+        # The oval spreads by its stroke, so the picture holds its box rather than equals it
+        held = [block.rect.holds(stroke) for block in blocks if block.kind is BlockKind.PICTURE]
+        assert held == ([True] if kept else [])
+
+    def test_a_speck_on_a_page_of_headings_of_one_line_is_left_out(self) -> None:
+        """Leave out a speck on a page whose headings are blocks of one line, measured on the height of their lines."""
+        assert kinds([*headings(), drawn(BlockKind.PICTURE, SPECK)]) == [BlockKind.TEXT] * HEADINGS
 
     def test_a_low_picture_around_labels_in_a_row_is_judged_by_its_size(self) -> None:
         """Judge a picture with no room for lines inside its edge as any picture, though it holds three lines of text.
@@ -581,7 +639,7 @@ class TestDrawnBlocks:
         ]
 
     def test_a_page_without_running_text_keeps_every_block(self) -> None:
-        """Keep every block of a page whose text gives no pitch to measure a fragment or a footnote by."""
+        """Keep every block of a page without a line of running text to measure a fragment or a footnote by."""
         assert kinds([drawn(BlockKind.PICTURE, SPECK), drawn(BlockKind.PICTURE, PLATE)]) == [
             BlockKind.PICTURE,
             BlockKind.PICTURE,
