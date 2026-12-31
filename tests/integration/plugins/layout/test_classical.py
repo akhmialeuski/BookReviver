@@ -138,20 +138,41 @@ def across_page() -> Image.Image:
     return enlarged(page)
 
 
-def framed_page() -> Image.Image:
-    """Draw a frame around the right page of the spread, as a book printed with a frame around its type area has.
+def framed(page: Image.Image) -> Image.Image:
+    """Draw a frame around a page enlarged, as a book printed with a frame around its type area has.
 
-    :returns: The page of several blocks inside the frame.
+    :param page: The page.
+    :type page: Image.Image
+    :returns: The page at twice its size inside the frame.
+    :rtype: Image.Image
+    """
+    page = enlarged(page)
+    edges = (FRAME_MARGIN, FRAME_MARGIN, page.width - FRAME_MARGIN, page.height - FRAME_MARGIN)
+    ImageDraw.Draw(page).rectangle(edges, outline=FRAME_TONE, width=FRAME_WIDTH)
+
+    return page
+
+
+def framed_spread_page() -> Image.Image:
+    """Draw a frame around the right page of the spread, a page of several blocks and a footnote.
+
+    :returns: The page inside the frame.
     :rtype: Image.Image
     """
     with Image.open(SPREAD) as source:
         spread = source.convert('L')
 
-    page = enlarged(spread.crop((spread.width // 2, 0, spread.width, spread.height)))
-    edges = (FRAME_MARGIN, FRAME_MARGIN, page.width - FRAME_MARGIN, page.height - FRAME_MARGIN)
-    ImageDraw.Draw(page).rectangle(edges, outline=FRAME_TONE, width=FRAME_WIDTH)
+    return framed(spread.crop((spread.width // 2, 0, spread.width, spread.height)))
 
-    return page
+
+def framed_binding_page() -> Image.Image:
+    """Draw a frame around the scan on the binding, whose head and foot carry an ornament each.
+
+    :returns: The page inside the frame.
+    :rtype: Image.Image
+    """
+    with Image.open(BINDING_PAGE) as source:
+        return framed(source.convert('L'))
 
 
 def map_page() -> Image.Image:
@@ -328,7 +349,7 @@ class TestClassicalLayout:
         :param scale: Ratio of the image the step reads to the full page.
         :type scale: float
         """
-        found = on_scale(framed_page(), scale, tmp_path)
+        found = on_scale(framed_spread_page(), scale, tmp_path)
 
         kinds = [block.kind for block in found]
         text = [block.rect for block in found if block.kind is BlockKind.TEXT]
@@ -338,6 +359,20 @@ class TestClassicalLayout:
         expect(len(text) > 1)
         expect(BlockKind.FOOTNOTE in kinds)
         assert_expectations()
+
+    def test_a_frame_around_a_page_with_ornaments_is_no_picture(self, tmp_path: Path, scale: float) -> None:
+        """Keep the ornaments inside a frame printed around a page as pictures of their own, and no picture of the page.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        found = on_scale(framed_binding_page(), scale, tmp_path)
+
+        text = [block.rect for block in found if block.kind in LINES_OF_TEXT]
+        pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
+        assert [picture for picture in pictures if any(picture.holds(paragraph) for paragraph in text)] == []
 
     def test_a_map_with_place_names_stays_a_picture(self, tmp_path: Path, scale: float) -> None:
         """Keep the pictures of a map whose place names the analysis takes for running text, as no frame holds roads.
