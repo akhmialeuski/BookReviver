@@ -1,5 +1,6 @@
 """Tests for the classical method of ``layout.blocks``, which finds the blocks of a page with the analysis of Tesseract."""
 
+import math
 from itertools import combinations
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,8 @@ from tests.harness.images.scans import SCANS_DIR
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from bookreviver.domain.metadata import MetadataMap
 
 CLEAN_PAGE: Path = SCANS_DIR / 'book_clean_page.jpg'
 # A page whose paragraphs end in the middle of the page, one of them on a baseline the analysis fits high
@@ -55,6 +58,32 @@ SPREAD: Path = SCANS_DIR / 'spread_1880s.jpg'
 FRAME_MARGIN: int = 40
 FRAME_WIDTH: int = 6
 FRAME_TONE: int = 0
+
+# A map under a paragraph, of roads that wind across it and down it and of place names cut from the lines of the
+# reference page, which the analysis takes for running text
+MAP_PAGE_SIZE: tuple[int, int] = (1240, 1500)
+MAP: tuple[int, int, int, int] = (80, 500, 1160, 1440)
+ROADS_ACROSS: int = 6
+ROADS_DOWN: int = 4
+ROAD_SWING: int = 60
+ROAD_BEND: tuple[int, int] = (90, 110)
+ROAD_STEP: int = 6
+ROAD_WIDTH: int = 3
+ROAD_TONE: int = 60
+NAMES: int = 4
+NAME_SIZE: tuple[int, int] = (110, 22)
+NAME_SOURCE_STEP: tuple[int, int] = (90, 50)
+NAME_STEP: tuple[int, int] = (260, 220)
+NAME_INSET: tuple[int, int] = (60, 90)
+# The share of the map the pictures must cover, which the frame of text it is taken for leaves to small pieces
+MAP_COVERED: float = 0.4
+# The page of two columns and a picture turned by a quarter, its text running down the page
+TURN: int = 90
+# A printed rule of four pixels in a scan of 300 dots per inch, which is a third of a millimetre
+RULE_DPI: float = 300.0
+RULE_TOP: int = 1000
+RULE_THICKNESS: int = 4
+RULE_SPAN: tuple[int, int] = (240, 2240)
 
 
 def enlarged(image: Image.Image) -> Image.Image:
@@ -125,6 +154,42 @@ def framed_page() -> Image.Image:
     return page
 
 
+def map_page() -> Image.Image:
+    """Draw a map of roads and place names under a paragraph of the reference page.
+
+    :returns: The page.
+    :rtype: Image.Image
+    """
+    with Image.open(CLEAN_PAGE) as source:
+        reference = source.convert('L')
+
+    page = Image.new('L', MAP_PAGE_SIZE, PAPER)
+    page.paste(reference.crop(BODY), COLUMNS[0])
+    left, top, right, bottom = MAP
+    draw = ImageDraw.Draw(page)
+    for road in range(ROADS_ACROSS):
+        middle = top + (road + 0.5) * (bottom - top) / ROADS_ACROSS
+        across = [
+            (x, middle + ROAD_SWING * math.sin((x - left) / ROAD_BEND[0] + road)) for x in range(left, right, ROAD_STEP)
+        ]
+        draw.line(across, fill=ROAD_TONE, width=ROAD_WIDTH)
+
+    for road in range(ROADS_DOWN):
+        middle = left + (road + 0.5) * (right - left) / ROADS_DOWN
+        down = [
+            (middle + ROAD_SWING * math.sin((y - top) / ROAD_BEND[1] + road), y) for y in range(top, bottom, ROAD_STEP)
+        ]
+        draw.line(down, fill=ROAD_TONE, width=ROAD_WIDTH)
+
+    for row in range(NAMES):
+        for column in range(NAMES):
+            x, y = BODY[0] + column * NAME_SOURCE_STEP[0], BODY[1] + row * NAME_SOURCE_STEP[1]
+            name = reference.crop((x, y, x + NAME_SIZE[0], y + NAME_SIZE[1]))
+            page.paste(name, (left + NAME_INSET[0] + column * NAME_STEP[0], top + NAME_INSET[1] + row * NAME_STEP[1]))
+
+    return enlarged(page)
+
+
 def blocks_of(output_data: dict[str, object]) -> list[Block]:
     """Read the blocks a run recorded, in reading order.
 
@@ -138,7 +203,7 @@ def blocks_of(output_data: dict[str, object]) -> list[Block]:
     return [Block.from_data(record) for record in records]
 
 
-def on_scale(page: Image.Image, scale: float, tmp_path: Path) -> list[Block]:
+def on_scale(page: Image.Image, scale: float, tmp_path: Path, dpi: float | None = None) -> list[Block]:
     """Run the classical method on the page, or on a preview of it.
 
     :param page: The full page.
@@ -147,13 +212,16 @@ def on_scale(page: Image.Image, scale: float, tmp_path: Path) -> list[Block]:
     :type scale: float
     :param tmp_path: Directory the step writes into.
     :type tmp_path: Path
+    :param dpi: The resolution of the full page the scan gives, None for a scan that gives none.
+    :type dpi: float | None
     :returns: The blocks the step recorded, in the pixels of the full page.
     :rtype: list[Block]
     """
     image = tmp_path / 'page.png'
     page.resize((round(page.width * scale), round(page.height * scale)), Image.Resampling.LANCZOS).save(image)
+    facts: MetadataMap = {} if dpi is None else {VersionData.DPI: dpi}
 
-    return blocks_of(dict(run_on(Layout(), image, tmp_path, CLASSICAL, scale=scale).data))
+    return blocks_of(dict(run_on(Layout(), image, tmp_path, CLASSICAL, scale=scale, facts=facts).data))
 
 
 @pytest.mark.parametrize('scale', [FULL_SCALE, PREVIEW], ids=['full-page', 'preview'])
@@ -270,6 +338,62 @@ class TestClassicalLayout:
         expect(len(text) > 1)
         expect(BlockKind.FOOTNOTE in kinds)
         assert_expectations()
+
+    def test_a_map_with_place_names_stays_a_picture(self, tmp_path: Path, scale: float) -> None:
+        """Keep the pictures of a map whose place names the analysis takes for running text, as no frame holds roads.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        left, top, right, bottom = (side * ENLARGED for side in MAP)
+        drawn = Rect(left=left, top=top, width=right - left, height=bottom - top)
+        found = on_scale(map_page(), scale, tmp_path)
+
+        covered = sum(block.rect.shared_area(drawn) for block in found if block.kind is BlockKind.PICTURE)
+        assert covered > MAP_COVERED * drawn.width * drawn.height
+
+    def test_a_page_printed_sideways_keeps_its_picture(self, tmp_path: Path, scale: float) -> None:
+        """Keep the picture of a page whose text runs down it, on which no body is measured across its lines.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        page = columns_page()
+        turned = Rect(
+            left=PICTURE.top * ENLARGED,
+            top=page.width - (PICTURE.left + PICTURE.width) * ENLARGED,
+            width=PICTURE.height * ENLARGED,
+            height=PICTURE.width * ENLARGED,
+        )
+        found = on_scale(page.rotate(TURN, expand=True), scale, tmp_path)
+
+        kinds = [block.kind for block in found]
+        pictures = [block.rect for block in found if block.kind is BlockKind.PICTURE]
+
+        expect([rect for rect in pictures if rect.union_share(turned) > OVERLAP] != [])
+        expect(BlockKind.FOOTNOTE not in kinds)
+        assert_expectations()
+
+    def test_a_rule_of_a_few_pixels_is_found_at_the_resolution_of_the_scan(self, tmp_path: Path, scale: float) -> None:
+        """Find a printed rule four pixels thick in a scan of 300 dots per inch, at the full page and in a preview.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param scale: Ratio of the image the step reads to the full page.
+        :type scale: float
+        """
+        page = columns_page()
+        ImageDraw.Draw(page).rectangle(
+            (RULE_SPAN[0], RULE_TOP, RULE_SPAN[1], RULE_TOP + RULE_THICKNESS - 1), fill=FRAME_TONE
+        )
+        found = on_scale(page, scale, tmp_path, RULE_DPI)
+
+        rules = [block.rect for block in found if block.kind is BlockKind.RULE]
+        assert [rect for rect in rules if rect.top <= RULE_TOP <= rect.top + rect.height] != []
 
     def test_a_blank_page_has_no_blocks(self, tmp_path: Path, scale: float) -> None:
         """Find no block on a blank leaf, for which the analysis gives no layout at all.
