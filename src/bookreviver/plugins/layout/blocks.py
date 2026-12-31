@@ -14,7 +14,7 @@ from bookreviver.domain.layout import LayoutMethod
 from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import LayoutParam
-from bookreviver.domain.versions import VersionData
+from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, method_discriminator
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, source_size_data
 from bookreviver.plugins.kit.heron import Block, install_layout_model, picture_zones, reading_order
@@ -221,8 +221,12 @@ class Layout(ModelProcessor, ModelUser):
             )
 
             if manual.blocks is None or manual.refresh_blocks:
+                dpi = physical_dpi(step_input.input_data.get(VersionData.DPI))
                 automatic = _unpinned(
-                    params.detect(page, self.settings), manual, scale=step_input.scale, overlap=params.overlap
+                    params.detect(page, self.settings, None if dpi is None else dpi * step_input.scale),
+                    manual,
+                    scale=step_input.scale,
+                    overlap=params.overlap,
                 )
                 automatic = automatic if numbers is None else numbers.named(automatic, detections)
                 detections, data[VersionData.BLOCKS] = _combine(
