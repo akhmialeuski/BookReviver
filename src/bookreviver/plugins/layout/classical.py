@@ -88,8 +88,14 @@ INK: int = 0
 # The size, in lines of the body, from which a stroke of connected ink is drawn, since a letter is about one line
 STROKE_LINES: float = 3.0
 
-# The share of the ink inside a picture, in drawn strokes, from which the picture is a drawing rather than a frame
-DRAWN_SHARE: float = 0.2
+# The size, in lines of the body, that a printed frame exceeds both ways, since its text stands inside its edge
+FRAME_ROOM_LINES: float = 2.0
+
+# The share of a stroke in the middle half of its box below which the stroke runs around that box, as a frame does
+MIDDLE_SHARE: float = 0.05
+
+# The share of a picture that its drawn strokes cover from which they are one drawing, as the roads of a map are
+DRAWN_COVER: float = 0.5
 
 
 class ClassicalParams(BlocksParams):
@@ -123,7 +129,8 @@ class ClassicalParams(BlocksParams):
         title='Smallest picture, lines',
         description='A picture or a rule smaller than this many lines of the body on both sides is left out as a '
         'fragment of ink, and inside a paragraph so is a picture smaller than this on one side. A picture thinner '
-        'than one line, or a printed frame around lines of text with no drawing inside, is always left out.',
+        'than one line, or a printed frame around lines of text, is always left out, and each drawing inside such a '
+        'frame is a picture of its own.',
     )
 
     def detect(self, page: Image.Image, _settings: ProcessorSettings | None, dpi: float | None) -> list[Block]:
@@ -306,27 +313,68 @@ class PageInk:
         """
         return int(self.pixels.shape[0])
 
-    def drawn_share(self, rect: Rect, line: float) -> float:
-        """Measure how much of the ink inside a box lies in strokes larger than a few lines both ways.
+    def drawings(self, rect: Rect, lines: list[Rect], line: float) -> list[Rect]:
+        """Find the drawings inside a box that a frame is printed around, each stroke larger than letters on its own.
 
-        The letters of a page are about one line each way, while the strokes of a drawing, as the roads and the rivers
-        of a map, run on far longer. The edge of the box, as wide as a line, is left out, since a frame runs along it.
+        When the drawn strokes cover most of the box, as the roads of a map do, the box is one drawing, and otherwise
+        each group of them is one.
 
-        :param rect: The box, which holds more than a line inside its edge.
+        :param rect: The box.
         :type rect: Rect
+        :param lines: The lines of text inside the box.
+        :type lines: list[Rect]
         :param line: The height of a line of the body.
         :type line: float
-        :returns: The share of the ink inside the box in strokes larger than ``STROKE_LINES`` lines on both sides.
-        :rtype: float
+        :returns: The box itself, the box of each drawing inside it, or none when it holds only a frame and text.
+        :rtype: list[Rect]
         """
         left, top, right, bottom = rect.pixel_bounds(self.pixels.shape[1], self.pixels.shape[0])
-        edge = round(line)
-        inside = self.pixels[top + edge : bottom - edge, left + edge : right - edge]
+        inside = self.pixels[top:bottom, left:right]
+        if not inside.size:
+            return []
 
-        parts = cv2.connectedComponentsWithStats(inside, connectivity=8)[2][1:]
-        sides = np.minimum(parts[:, cv2.CC_STAT_WIDTH], parts[:, cv2.CC_STAT_HEIGHT])
-        areas = parts[:, cv2.CC_STAT_AREA]
-        return float(areas[sides > STROKE_LINES * line].sum() / max(areas.sum(), 1))
+        drawn = _drawn(inside, Rect(left=left, top=top, width=right - left, height=bottom - top), lines, line)
+        if drawn.mean() >= DRAWN_COVER:
+            return [rect]
+
+        groups = cv2.connectedComponentsWithStats(drawn, connectivity=8)[2][1:]
+        return [
+            Rect(left=left + int(x), top=top + int(y), width=int(width), height=int(height))
+            for x, y, width, height in groups[:, :4]
+        ]
+
+
+def _drawn(ink: NDArray[np.uint8], box: Rect, lines: list[Rect], line: float) -> NDArray[np.uint8]:
+    """Mark the boxes of the drawn strokes in the ink of a box, those larger than letters that no frame or line is.
+
+    A stroke that runs around lines of text and leaves the middle of its box empty is a frame, and a stroke that lies
+    inside a line is a letter, as those of a large title are.
+
+    :param ink: The ink of the box, nonzero where it holds ink.
+    :type ink: NDArray[np.uint8]
+    :param box: Where the box lies on the page.
+    :type box: Rect
+    :param lines: The lines of text inside the box.
+    :type lines: list[Rect]
+    :param line: The height of a line of the body.
+    :type line: float
+    :returns: Nonzero over the box of every drawn stroke, in the pixels of the box.
+    :rtype: NDArray[np.uint8]
+    """
+    labels, stats = cv2.connectedComponentsWithStats(ink, connectivity=8)[1:3]
+    sides = np.minimum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
+    drawn = np.zeros(labels.shape, np.uint8)
+
+    # The first part of the labelling is the paper around the ink
+    for part in np.flatnonzero(sides[1:] > STROKE_LINES * line) + 1:
+        x, y, width, height, area = (int(value) for value in stats[part])
+        stroke = Rect(left=box.left + x, top=box.top + y, width=width, height=height)
+        middle = labels[y + height // 4 : y + height - height // 4, x + width // 4 : x + width - width // 4]
+        frame = np.count_nonzero(middle == part) < MIDDLE_SHARE * area and any(stroke.holds(text) for text in lines)
+        if not frame and not any(text.holds(stroke) for text in lines):
+            drawn[y : y + height, x : x + width] = 1
+
+    return drawn
 
 
 @frozen
@@ -345,12 +393,12 @@ class FoundLayout:
     def blocks(self) -> list[Block]:
         """Split the footnotes off and leave the fragments out, measured on the running text of the page.
 
-        The picture the analysis makes of a frame printed around the text is left out first, measured on the height of
-        the lines alone. Without two lines of running text in one block there is nothing to measure a footnote or a
-        fragment by, so every other block the analysis found is kept as it is. The pitch of the body is measured on the
-        lines above the middle of the page, where no footnote stands, so a footnote longer than the body does not set
-        it, and on all the lines when too few stand there, as on the first page of a chapter whose upper half holds a
-        heading alone.
+        The picture the analysis makes of a frame printed around the text is replaced first by the drawings inside it,
+        measured on the height of the lines alone. Without two lines of running text in one block there is nothing to
+        measure a footnote or a fragment by, so every other block the analysis found is kept as it is. The pitch of the
+        body is measured on the lines above the middle of the page, where no footnote stands, so a footnote longer than
+        the body does not set it, and on all the lines when too few stand there, as on the first page of a chapter
+        whose upper half holds a heading alone.
 
         :returns: The blocks in the order the analysis found them.
         :rtype: list[Block]
@@ -361,7 +409,7 @@ class FoundLayout:
             return [item.block() for item in self.found]
 
         line = median(heights)
-        found = tuple(item for item in self.found if not self._frame(item, line))
+        found = tuple(part for item in self.found for part in self._unframed(item, line))
         pitches = [pitch for item in body for pitch in item.pitches()]
         if not pitches:
             return [item.block() for item in found]
@@ -375,27 +423,34 @@ class FoundLayout:
         pitch = median(upper if len(upper) >= BODY_PITCHES else pitches)
         return MeasuredLayout(evolve(self, found=found), Body(line, pitch)).blocks()
 
-    def _frame(self, item: FoundBlock, line: float) -> bool:
-        """Tell the picture the analysis makes of a frame printed around the text, as on a page or a title page.
+    def _unframed(self, item: FoundBlock, line: float) -> tuple[FoundBlock, ...]:
+        """Replace the picture the analysis makes of a frame printed around the text by the drawings inside it.
 
-        The analysis names the place names of a map running text as well, so a picture that holds them is a frame only
-        when little of its ink lies in strokes larger than letters.
+        A picture is a frame, as on a page or a title page, when its box holds blocks of running text of more lines,
+        together, than a footnote, such as the headings of a title page of one or two lines each, and has room for them
+        inside its edge. The analysis names the place names of a map running text as well, so the frame gives way to
+        the drawings inside it, a map whole and an ornament on its own.
 
         :param item: The block the analysis found.
         :type item: FoundBlock
         :param line: The height of a line of the running text.
         :type line: float
-        :returns: Whether the block is a picture whose box holds blocks of running text of more lines, together, than
-                  a footnote, such as the headings of a title page, of one or two lines each, and no drawing.
-        :rtype: bool
+        :returns: The block itself, or a picture for each drawing inside the frame it is.
+        :rtype: tuple[FoundBlock, ...]
         """
-        if item.kind not in BlockKind.artwork():
-            return False
+        room = min(item.rect.width, item.rect.height) > FRAME_ROOM_LINES * round(line)
+        if item.kind not in BlockKind.artwork() or not room:
+            return (item,)
 
-        inside = [other for other in self.found if other.body and item.rect.holds(other.rect)]
-        return (
-            sum(len(other.lines) for other in inside) > FOOTNOTE_LINES
-            and self.ink.drawn_share(item.rect, line) < DRAWN_SHARE
+        inside = [other for other in self.found if other is not item and item.rect.holds(other.rect)]
+        if sum(len(other.lines) for other in inside if other.body) <= FOOTNOTE_LINES:
+            return (item,)
+
+        # The analysis names a title in large letters a caption, so the lines of every block of text count
+        lines = [text.rect for other in inside if other.kind not in DRAWN_KINDS for text in other.lines]
+        return tuple(
+            FoundBlock(item.kind, rect, (Line(rect, rect.top + rect.height),), body=False)
+            for rect in self.ink.drawings(item.rect, lines, line)
         )
 
 
