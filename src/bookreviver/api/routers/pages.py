@@ -10,10 +10,11 @@ from functools import partial
 from typing import Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Body, Depends, Path, Request, Response, status
+from fastapi import APIRouter, Body, Depends, Path, Query, Request, Response, status
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
+from bookreviver.api.headers import CONTENT_DISPOSITION_HEADER, LOCATION_HEADER
 from bookreviver.api.pagination import ManifestPage, Pager
 from bookreviver.api.route_names import RouteName
 from bookreviver.api.schemas.jobs import JobSchema
@@ -21,6 +22,7 @@ from bookreviver.api.schemas.pages import (
     BlankFillChange,
     ContentDetectionRequest,
     LabelRange,
+    LayoutQuery,
     NumberedPageSchema,
     PageCreate,
     PageCreateList,
@@ -32,12 +34,16 @@ from bookreviver.api.schemas.pages import (
     ScanAttach,
 )
 from bookreviver.domain.ids import BookId, PageId
+from bookreviver.domain.page_layout import LayoutFormat
 from bookreviver.domain.pages import PageOverview
+from bookreviver.services.layout_export import LayoutExport
 from bookreviver.services.pages import PageService
 from bookreviver.services.pagination import PaginationService
 
 PAGE_ID_DESCRIPTION: str = 'Identifier of the page'
-LOCATION_HEADER: str = 'Location'
+# The media type of each format of an exported layout, as OCR-D names it, and the name of its file
+LAYOUT_MEDIA_TYPES: dict[LayoutFormat, str] = {LayoutFormat.PAGE_XML: 'application/vnd.prima.page+xml'}
+LAYOUT_DISPOSITION: dict[LayoutFormat, str] = {LayoutFormat.PAGE_XML: 'attachment; filename="{name}.xml"'}
 
 router = APIRouter(prefix='/books', tags=['pages'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
 
@@ -139,6 +145,58 @@ async def get_page(
     """
     book = await access.book(book_id)
     return PageSchema.from_overview(await pages.get(book, page_id), request, book_id=book_id)
+
+
+@router.get(
+    '/{book_id}/pages/{page_id}/layout',
+    response_class=Response,
+    responses={
+        status.HTTP_200_OK: {
+            'content': {media_type: {} for media_type in LAYOUT_MEDIA_TYPES.values()},
+            'description': 'The layout of the page in the format asked for',
+        }
+    },
+)
+async def export_layout(
+    access: AccessDep,
+    path: Annotated[PagePath, Depends()],
+    query: Annotated[LayoutQuery, Query()],
+    response: Response,
+    export: FromDishka[LayoutExport],
+) -> Response:
+    """Export the blocks of a page in reading order, as the current version of its Layout stage holds them.
+
+    The coordinates are in the pixels of the full image of that version, which is the ``head_version_id`` of the Layout
+    stage of the page. The image of the page itself may come from a later stage and have another size. The document
+    names the image by the position of the page, such as ``page-0002.jpg``, and the image has to be saved under that
+    name, since Kraken and eScriptorium pair the two by it. A page whose layout is missing, out of date or failed is
+    answered 409.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param path: Identifiers of the book and of the page.
+    :type path: PagePath
+    :param query: The format of the export.
+    :type query: LayoutQuery
+    :param response: The response the freshness of the book tagged, whose headers the document is sent with.
+    :type response: Response
+    :param export: The export of the layouts of pages.
+    :type export: LayoutExport
+    :returns: The document of the format, as a file to save.
+    :rtype: Response
+    """
+    book = await access.book(path.book_id)
+    layout_format = query.layout_format
+    document = await export.page_layout(book, path.page_id, layout_format)
+    disposition = LAYOUT_DISPOSITION[layout_format].format(name=document.name)
+    return Response(
+        document.content,
+        media_type=LAYOUT_MEDIA_TYPES[layout_format],
+        # The tag and the caching the freshness of the book set reach only a route that returns data, so they are
+        # passed on to the document here
+        headers={**response.headers, CONTENT_DISPOSITION_HEADER: disposition},
+    )
 
 
 @router.post('/{book_id}/pages/{page_id}/move')

@@ -27,6 +27,8 @@ URL = f'https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve
 DIGEST = '59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a'
 MODEL_NAME: str = 'heron.onnx'
 CONFIDENCE = 0.6
+# The share of the union two detections may have in common before the weaker is dropped
+OVERLAP: float = 0.5
 # The kinds the model finds, in the order of the numbers it gives its classes
 CLASSES: tuple[BlockKind, ...] = (
     BlockKind.CAPTION,
@@ -213,7 +215,7 @@ def reading_order(blocks: list[Block]) -> list[Block]:
 
 
 def detect(
-    page: Image.Image, settings: ProcessorSettings | None, confidence: float = CONFIDENCE, overlap: float = 0.5
+    page: Image.Image, settings: ProcessorSettings | None, confidence: float = CONFIDENCE, overlap: float = OVERLAP
 ) -> list[Block]:
     """Locate text and illustrations before destructive pixel operations.
 
@@ -253,14 +255,29 @@ def detect(
 
     # The exported graph can give the same region several labels. Class-agnostic non-maximum
     # suppression keeps its strongest interpretation, even when labels disagree.
+    return distinct(candidates, overlap)
+
+
+def distinct(blocks: list[Block], overlap: float) -> list[Block]:
+    """Drop the weaker of two blocks that share more than a share of their union, whatever their kinds.
+
+    Both methods of the layout follow this one rule, so the share means the same for each.
+
+    :param blocks: The blocks.
+    :type blocks: list[Block]
+    :param overlap: Intersection over union above which two blocks compete.
+    :type overlap: float
+    :returns: The blocks that survive, the strongest first, and in the order given among blocks of one score.
+    :rtype: list[Block]
+    """
     indices = cv2.dnn.NMSBoxes(
-        [(b.rect.left, b.rect.top, b.rect.width, b.rect.height) for b in candidates],
-        [b.score or 0.0 for b in candidates],
+        [(b.rect.left, b.rect.top, b.rect.width, b.rect.height) for b in blocks],
+        [b.score or 0.0 for b in blocks],
         0.0,
         overlap,
     )
 
-    return [candidates[i] for i in indices]
+    return [blocks[i] for i in indices]
 
 
 def _local_artwork(page: Image.Image, block: Block) -> list[Zone]:

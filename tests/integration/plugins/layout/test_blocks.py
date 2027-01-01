@@ -46,7 +46,7 @@ ORIGINAL_PICTURES: str = 'original_pictures'
 SMOOTH: str = 'smooth'
 MIXED = {METHOD: BinarizationMethod.OTSU, MODE: OutputMode.MIXED, ORIGINAL_PICTURES: True, SMOOTH: False}
 # Patched in place of the model, so the runs with pinned blocks need no downloaded graph
-DETECT: str = 'bookreviver.plugins.layout.blocks.detect'
+DETECT: str = 'bookreviver.plugins.layout.layout_params.detect'
 # A blank scan for the runs with pinned blocks, and the confidence of every block the patched model finds
 PIN_SCAN_SIZE: tuple[int, int] = (320, 400)
 SCORE: float = 0.9
