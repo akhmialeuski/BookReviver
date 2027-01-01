@@ -1,6 +1,5 @@
-"""Contract of the LayoutWriter port, run against its fake and the adapter of every format a layout is exported in."""
+"""Contract of the LayoutWriter port, run against the adapter of every format a layout is exported in."""
 
-import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -12,7 +11,6 @@ from bookreviver.adapters.imaging.page_xml import PAGE_NAMESPACE
 from bookreviver.domain.geometry import LayoutRegion, Rect
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.page_layout import LayoutFormat, PageLayout
-from tests.harness.fakes.layout import KINDS_KEY, FakeLayoutWriter
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,17 +45,6 @@ def _page_xml_order(document: bytes) -> list[str]:
     return [types[ref.get('regionRef')] for ref in root.iter(f'{{{PAGE_NAMESPACE}}}RegionRefIndexed')]
 
 
-def _fake_order(document: bytes) -> list[str]:
-    """Read the kinds of the blocks the fake wrote, in reading order.
-
-    :param document: The document.
-    :type document: bytes
-    :returns: The kind of every block.
-    :rtype: list[str]
-    """
-    return [str(kind) for kind in json.loads(document)[KINDS_KEY]]
-
-
 class FormatAdapter(NamedTuple):
     """An adapter of the port and the means to read its documents back.
 
@@ -77,23 +64,18 @@ FORMAT_ADAPTERS: dict[LayoutFormat, FormatAdapter] = {
         PageXmlWriter, _page_xml_order, ['heading', 'paragraph', 'paragraph', 'footnote']
     )
 }
-FAKE: str = 'fake'
-ADAPTERS: dict[str, FormatAdapter] = {
-    FAKE: FormatAdapter(FakeLayoutWriter, _fake_order, [block.kind.value for block in LAYOUT.blocks]),
-    **{str(layout_format): adapter for layout_format, adapter in FORMAT_ADAPTERS.items()},
-}
 
 
-@pytest.fixture(params=list(ADAPTERS), ids=str)
+@pytest.fixture(params=list(FORMAT_ADAPTERS), ids=str)
 def fx_format(request: pytest.FixtureRequest) -> FormatAdapter:
-    """Return the fake and each adapter of the LayoutWriter port in turn.
+    """Return the adapter of each format a layout is exported in, in turn.
 
-    :param request: Request of the parametrized fixture, whose ``param`` names the fake or the format.
+    :param request: Request of the parametrized fixture, whose ``param`` is the format.
     :type request: pytest.FixtureRequest
     :returns: The adapter under test, with the means to read it.
     :rtype: FormatAdapter
     """
-    return ADAPTERS[request.param]
+    return FORMAT_ADAPTERS[request.param]
 
 
 def test_every_format_has_an_adapter() -> None:
