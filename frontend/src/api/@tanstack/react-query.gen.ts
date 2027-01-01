@@ -609,6 +609,12 @@ export const exportLayoutApiV1BooksBookIdPagesPageIdLayoutGetQueryKey = (options
  * Export Layout
  *
  * Export the blocks of a page in reading order, as the current version of its Layout stage holds them.
+ *
+ * The coordinates are in the pixels of the full image of that version, which is the ``head_version_id`` of the Layout
+ * stage of the page. The image of the page itself may come from a later stage and have another size. The document
+ * names the image by the position of the page, such as ``page-0002.jpg``, and the image has to be saved under that
+ * name, since Kraken and eScriptorium pair the two by it. A page whose layout is missing, out of date or failed is
+ * answered 409.
  */
 export const exportLayoutApiV1BooksBookIdPagesPageIdLayoutGetOptions = (options: Options<ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetData>) => queryOptions<unknown, ExportLayoutApiV1BooksBookIdPagesPageIdLayoutGetError, unknown, ReturnType<typeof exportLayoutApiV1BooksBookIdPagesPageIdLayoutGetQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
