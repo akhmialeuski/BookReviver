@@ -42,9 +42,11 @@ export async function dragFrom(
   if (box === null) {
     throw new Error('The editor layer has no box.');
   }
+
   await page.mouse.move(box.x + from.x, box.y + from.y);
   await page.mouse.down();
   await page.mouse.move(box.x + from.x + by.x, box.y + from.y + by.y, { steps: DRAG_STEPS });
+
   await whileHeld?.();
   await page.mouse.up();
 }
