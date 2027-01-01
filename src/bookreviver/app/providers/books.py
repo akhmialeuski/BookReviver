@@ -1,10 +1,13 @@
 """Provider of the books feature: the services of books, pages, places, sources and scans, and their runtime."""
 
+from collections.abc import Mapping
+
 from dishka import Provider, Scope, provide
 
 from bookreviver.api.access import WorkingBooks
 from bookreviver.core.plugins import ProcessorCatalog
-from bookreviver.ports.imaging import Tiler
+from bookreviver.domain.page_layout import LayoutFormat
+from bookreviver.ports.imaging import LayoutWriter, Tiler
 from bookreviver.ports.ordering import OrderKeys
 from bookreviver.ports.persistence import CatalogueDatabase
 from bookreviver.services.base_versions import BaseVersions
@@ -12,6 +15,7 @@ from bookreviver.services.book_opening import BookOpening
 from bookreviver.services.book_steps import BookSteps
 from bookreviver.services.books import BooksService
 from bookreviver.services.freshness import BookFreshness
+from bookreviver.services.layout_export import LayoutExport
 from bookreviver.services.pages import PageService
 from bookreviver.services.pages_work import PageKeeping
 from bookreviver.services.pagination import PaginationService
@@ -114,6 +118,17 @@ class BooksProvider(Provider):
         :rtype: PageService
         """
         return PageService(keeping=keeping)
+
+    @provide(scope=Scope.APP)
+    def layout_export(self, writers: Mapping[LayoutFormat, LayoutWriter]) -> LayoutExport:
+        """Build the export of the layouts of pages, which works on the book it is given.
+
+        :param writers: The writer of each format of layouts.
+        :type writers: Mapping[LayoutFormat, LayoutWriter]
+        :returns: The export of the application.
+        :rtype: LayoutExport
+        """
+        return LayoutExport(writers=writers)
 
     @provide(scope=Scope.APP)
     def stage_upkeep(self, processors: ProcessorCatalog) -> StageUpkeep:

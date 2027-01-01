@@ -41,7 +41,7 @@ from tests.harness.builders.processing import (
     stored_job,
 )
 from tests.harness.builders.spreads import head_of, run_stage, stage_of
-from tests.harness.builders.stage_heads import seed_head
+from tests.harness.builders.stage_heads import HeadSeed, seed_head
 from tests.harness.concurrency.held_steps import steps_held
 from tests.harness.fakes.processors import (
     FAILING_PARAMETER,
@@ -354,7 +354,11 @@ class TestRunStage:
         page, _ = await fx_kit.seed_scan_page(book_id)
         base = await fx_kit.seed_base_version(book_id, page)
         await seed_head(
-            book_id, PageStageKey(page.id, Stage.GEOMETRY), after=base, ready=False, databases=fx_kit.databases
+            book_id,
+            PageStageKey(page.id, Stage.GEOMETRY),
+            after=base,
+            seed=HeadSeed(ready=False),
+            databases=fx_kit.databases,
         )
         await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.CLEANUP))
         assert (await head_of(fx_kit, book_id, page, Stage.CLEANUP)).input_id == base.id
