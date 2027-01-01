@@ -191,6 +191,7 @@ test('the content box and the border of a page are found on opening, edited with
       .poll(async () => (await pairOf(layer, 'data-side-left')).x, { timeout: RUN_TIMEOUT_MS })
       .toBeGreaterThan(0);
     await stillBorder();
+
     // Every side of the border can be grabbed: its handle stands inside the canvas and above the toolbar that floats over
     // the bottom of it, the places of the handles being counted from the corner of the layer
     const view = await layer.boundingBox();
@@ -202,9 +203,11 @@ test('the content box and the border of a page are found on opening, edited with
       expect(handle.y).toBeGreaterThan(0);
       expect(handle.y).toBeLessThan((view?.height ?? 0) - TOOLBAR_PX);
     }
+
     await snap(page, 'margins-border-in-view');
     const before = await numbersOf(layer, 'data-outer');
     const side = await pairOf(layer, 'data-side-left');
+
     // While the side is held, the page drawn round the box follows the dragged border and does not end short of it,
     // since only this page has been run and its page is the box and its margins
     await dragFrom(page, layer, side, { x: -DRAG_PX, y: 0 }, async () => {
@@ -216,15 +219,19 @@ test('the content box and the border of a page are found on opening, edited with
       const [outerLeft = 0] = await numbersOf(layer, 'data-outer');
       expect(sheetLeft).toBeLessThanOrEqual(outerLeft + 1);
     });
+
     await expect.poll(() => settingSaves.length, { timeout: RUN_TIMEOUT_MS }).toBe(1);
     expect(LEFT_MARGIN_SETTINGS.some((name) => settingSaves[0]?.endsWith(`/${name}`))).toBe(true);
     await settled();
     await stillBorder();
+
     const after = await numbersOf(layer, 'data-outer');
     expect(after[0]).toBeLessThan(before[0] ?? 0);
+
     const [first = '', second = ''] = await pageIds(page);
     expect((await readSettings(page, first)).length).toBe(1);
     expect(await readSettings(page, second)).toHaveLength(0);
+
     await snap(page, 'margins-side-dragged');
   });
 
