@@ -7,6 +7,7 @@ from pydantic import ConfigDict, Field
 from bookreviver.domain.layout import LayoutMethod
 from bookreviver.plugins.kit.base import METHOD_TITLE, Params
 from bookreviver.plugins.kit.heron import CONFIDENCE, OVERLAP, detect
+from bookreviver.plugins.layout.page_numbers import DEFAULT_BOOK_PAGE_NUMBERS, NumberPlace
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -22,6 +23,9 @@ class BlocksParams(Params):
                    the share of the union two found blocks may have in common before the weaker is dropped.
     :ivar protect_blocks: Whether the pixels of a picture keep their original values when the paper is corrected.
     :ivar trace_pictures: Whether a picture follows the contours of its tones instead of its rectangle.
+    :ivar book_page_numbers: Whether the step reads the numbers at the head and the foot of the page and names the
+                             number in the places the book prints its numbers in.
+    :ivar page_number_places: Where the book prints its numbers, empty to leave them to the book.
     """
 
     overlap: float = Field(
@@ -43,6 +47,21 @@ class BlocksParams(Params):
         default=False,
         title='Trace continuous tones inside pictures',
         description='Trace artwork contours and leave enclosed paper available for text processing.',
+    )
+    book_page_numbers: bool = Field(
+        default=DEFAULT_BOOK_PAGE_NUMBERS,
+        title='Page numbers by the book',
+        description=(
+            'Read the numbers at the head and the foot of the page, find where the book prints its numbers from the '
+            'pages numbered in Order, and name the number in that place on every page, cutting it out of an ornament '
+            'it touches. Until the book is measured, a run goes over the pages twice when they print numbers.'
+        ),
+    )
+    # A default of a value, which pydantic copies for each model, so the form of a new step knows it is empty
+    page_number_places: list[NumberPlace] = Field(
+        default=[],
+        title='Page number places',
+        description='Where the pages print their number, as shares of the page. Leave empty to find them by the book.',
     )
 
 

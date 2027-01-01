@@ -108,6 +108,38 @@ describe('answersPreview', () => {
   });
 });
 
+describe('answersPreview for the step that finds the places of the page numbers', () => {
+  const place = { left: 0.48, top: 0.87, width: 0.03, height: 0.02 };
+
+  const ask: PreviewRequest = {
+    pageId: 'page',
+    stepIndex: 0,
+    bookFields: ['page_number_places'],
+    steps: [{ processor_key: 'layout.blocks', params: { page_number_places: [], overlap: 0.5 } }],
+  };
+
+  const made = (params: Record<string, unknown>) =>
+    version('v1', {
+      scale: 'preview',
+      preview: '/preview/v1.png',
+      params,
+      processor: { key: 'layout.blocks', version: '7' },
+    });
+
+  it('takes the places the book gave for the places the ask left empty', () => {
+    expect(answersPreview(made({ page_number_places: [place], overlap: 0.5 }), ask)).toBe(true);
+  });
+
+  it('still tells places asked for that differ from the ones the version ran with', () => {
+    const given: PreviewRequest = {
+      ...ask,
+      steps: [{ processor_key: 'layout.blocks', params: { page_number_places: [place] } }],
+    };
+
+    expect(answersPreview(made({ page_number_places: [], overlap: 0.5 }), given)).toBe(false);
+  });
+});
+
 describe('answersPreview for the step that places the content box', () => {
   const ask: PreviewRequest = {
     pageId: 'page',
@@ -158,5 +190,25 @@ describe('answersPreview for the step that places the content box', () => {
         other,
       ),
     ).toBe(false);
+  });
+});
+
+describe('answersPreview for the step that paints the paper of the book', () => {
+  const ask: PreviewRequest = {
+    pageId: 'page',
+    stepIndex: 0,
+    bookFields: ['book_colour'],
+    steps: [{ processor_key: 'background.paper', params: { surface: 'book', book_colour: '' } }],
+  };
+  const made = (params: Record<string, unknown>) =>
+    version('v1', {
+      scale: 'preview',
+      preview: '/preview/v1.png',
+      params,
+      processor: { key: 'background.paper', version: '1' },
+    });
+
+  it('takes the colour the book gave for a colour the ask left empty', () => {
+    expect(answersPreview(made({ surface: 'book', book_colour: '#f0e8d8' }), ask)).toBe(true);
   });
 });

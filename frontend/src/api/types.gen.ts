@@ -2532,8 +2532,9 @@ export type ProcessorRefSchema = {
  * :ivar after: Processors whose steps its step usually stands after.
  * :ivar before: Processors whose steps its step usually stands before.
  * :ivar requires_after: Processors whose steps its step must stand after, which the interface keeps it from leaving.
- * :ivar book_fields: Names of the settings that the value 0 leaves to the book, so the interface offers the measure
- * of the book beside them. Empty for a step that needs one page only.
+ * :ivar book_fields: Names of the settings that the value 0, an empty text or an empty list leaves to the book, so
+ * the interface offers the measure of the book beside them. Empty for a step that needs one page
+ * only.
  * :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
  * :ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws.
  */

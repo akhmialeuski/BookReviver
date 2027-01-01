@@ -20,6 +20,8 @@ from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.cleanup import sbb
 from bookreviver.plugins.geometry import uvdoc
 from bookreviver.plugins.kit import heron, tess
+from bookreviver.plugins.layout.blocks import Layout
+from bookreviver.plugins.layout.page_numbers import NUMBER_LANGUAGE
 from bookreviver.ports.processing import ProcessorSettings
 
 if TYPE_CHECKING:
@@ -76,13 +78,15 @@ def refuse(*_args: object, **_kwargs: object) -> None:
 
 @pytest.fixture
 def fx_pinned_test_models(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin one Tesseract language, Heron, SBB and the two files of UVDoc to the digest of the bytes the fake servers give.
+    """Pin two Tesseract languages, Heron, SBB and the two files of UVDoc to the digest of the bytes the fake servers give.
+
+    The languages are the one of the recognition and the one the page numbers of the layout are read with.
 
     :param monkeypatch: Fixture that replaces the pins.
     :type monkeypatch: pytest.MonkeyPatch
     """
     digest = hashlib.sha256(MODEL_BYTES).hexdigest()
-    monkeypatch.setattr(tess, 'DIGESTS', {LANGUAGE: digest})
+    monkeypatch.setattr(tess, 'DIGESTS', dict.fromkeys((LANGUAGE, NUMBER_LANGUAGE), digest))
     monkeypatch.setattr(heron, 'DIGEST', digest)
     monkeypatch.setattr(sbb, 'DIGEST', digest)
     monkeypatch.setattr(uvdoc, 'MODEL_FILES', tuple(attrs.evolve(file, sha256=digest) for file in uvdoc.MODEL_FILES))
@@ -134,6 +138,7 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
     trained = tmp_path / tess.TESSDATA / TRAINED_DATA
     trained.parent.mkdir()
     trained.write_bytes(MODEL_BYTES)
+    (trained.parent / f'{NUMBER_LANGUAGE}{tess.TRAINED_DATA_SUFFIX}').write_bytes(MODEL_BYTES)
 
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         (tmp_path / name).write_bytes(MODEL_BYTES)
@@ -177,3 +182,25 @@ def test_a_model_with_another_digest_is_refused(tmp_path: Path, monkeypatch: pyt
     with pytest.raises(ConflictError, match=f'Unexpected checksum.*{TRAINED_DATA}'):
         tess.install_languages(ProcessorSettings(models_dir=tmp_path))
     assert not (tmp_path / tess.TESSDATA / TRAINED_DATA).exists()
+
+
+@pytest.mark.usefixtures('fx_pinned_test_models')
+def test_the_layout_step_installs_heron_and_the_data_of_the_page_numbers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the layout step downloads the Heron model and the trained data its page numbers are read with.
+
+    :param tmp_path: Temporary directory of the test, which is the models directory.
+    :type tmp_path: Path
+    :param monkeypatch: Fixture that replaces the downloads.
+    :type monkeypatch: pytest.MonkeyPatch
+    """
+    monkeypatch.setattr(httpx, 'stream', fake_stream)
+    processor = Layout()
+    processor.configure(ProcessorSettings(models_dir=tmp_path))
+
+    processor.install_models()
+
+    expect((tmp_path / heron.MODEL_NAME).read_bytes() == MODEL_BYTES)
+    expect((tmp_path / tess.TESSDATA / f'{NUMBER_LANGUAGE}{tess.TRAINED_DATA_SUFFIX}').read_bytes() == MODEL_BYTES)
+    assert_expectations()
