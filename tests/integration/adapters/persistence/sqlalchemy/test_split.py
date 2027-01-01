@@ -11,8 +11,10 @@ carried down to the baselines by the downgrades, so they have the shape the appl
 import shutil
 import sqlite3
 from contextlib import closing
+from functools import partial
 from typing import TYPE_CHECKING
 
+import anyio
 import pytest
 from anyio import to_thread
 from attrs import evolve, frozen
@@ -62,6 +64,8 @@ CATALOGUE_BASELINE: str = '56d52a4a1656'
 BOOK_BASELINE: str = '99e96bc47c3c'
 # The directory of the files the shared database is gathered from, and the name each is attached under
 PARTS: str = 'parts'
+# The directory the shared database of the module is written in once
+TEMPLATE: str = 'shared'
 PART: str = 'part'
 MANUAL_LABEL: str = 'xii'
 
@@ -237,17 +241,35 @@ async def _build_shared(directory: Path, *, revision: str) -> SharedBooks:
     )
 
 
-@pytest.fixture
-async def fx_shared(fx_settings: Settings) -> SharedBooks:
-    """Write the shared database of the test at the last revision of its chain, in the data directory.
+@pytest.fixture(scope='module')
+def fx_shared_template(tmp_path_factory: pytest.TempPathFactory) -> SharedBooks:
+    """Write the shared database at the last revision of its chain once, which each test of the module copies.
 
-    :param fx_settings: Settings pointing at a fresh data directory of the test.
+    The file is made by migrating three files up and down, which takes seconds, and no test changes the template.
+
+    :param tmp_path_factory: Factory of the directory the template lies in.
+    :type tmp_path_factory: pytest.TempPathFactory
+    :returns: What the template stores.
+    :rtype: SharedBooks
+    """
+    return anyio.run(partial(_build_shared, tmp_path_factory.mktemp(TEMPLATE), revision=SHARED_REVISION))
+
+
+@pytest.fixture
+def fx_shared(fx_settings: Settings, fx_shared_template: SharedBooks) -> SharedBooks:
+    """Copy the shared database of the last revision of its chain into the data directory of the test.
+
+    :param fx_settings: Settings of the test, whose data directory receives the shared file.
     :type fx_settings: Settings
-    :returns: What the shared database stores.
+    :param fx_shared_template: The shared database written once for the module.
+    :type fx_shared_template: SharedBooks
+    :returns: What the shared database stores, at its path in the data directory.
     :rtype: SharedBooks
     """
     fx_settings.data_dir.mkdir(parents=True, exist_ok=True)
-    return await _build_shared(fx_settings.data_dir, revision=SHARED_REVISION)
+    path = fx_settings.data_dir / SHARED_FILE
+    shutil.copyfile(fx_shared_template.path, path)
+    return evolve(fx_shared_template, path=path)
 
 
 @pytest.mark.usefixtures('fx_book_parts')
