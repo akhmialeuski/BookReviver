@@ -59,6 +59,10 @@ SETTINGS: ProcessorSettings = ProcessorSettings(models_dir=MODELS_DIR)
 # The pages are right pages, and a preview is half the page
 SIDE: PageSide = PageSide.RIGHT
 PREVIEW: float = 0.5
+# The number of the page the place is learnt on, and the numbers of pages joined to their ornament read in that place:
+# a number that follows it, and odd numbers ending in 1, 3, 7 and 9 that Tesseract was unsure of at the size of the scan
+PLACE_NUMBER: str = '61'
+JOINED_NUMBERS: tuple[str, ...] = ('62', '41', '43', '47', '49', '89')
 
 pytestmark = pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
 
@@ -275,33 +279,36 @@ def page_number(data: dict[str, object]) -> Block:
 class TestPageNumbers:
     """Tests for the page numbers of Layout.run, with the classical method and Tesseract."""
 
+    @pytest.mark.parametrize('number', JOINED_NUMBERS)
     @pytest.mark.parametrize('scale', [FULL_SCALE, PREVIEW], ids=['full-page', 'preview'])
     def test_a_number_joined_to_an_ornament_is_cut_out_in_the_place_of_the_book(
-        self, tmp_path: Path, scale: float
+        self, tmp_path: Path, scale: float, number: str
     ) -> None:
-        """Read the number of a page where it stands apart, then cut the number of the next page out of its ornament.
+        """Read the number of a page where it stands apart, then cut the number of another page out of its ornament.
 
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
         :param scale: Ratio of the image the step reads to the full page.
         :type scale: float
+        :param number: The number the page joined to its ornament prints.
+        :type number: str
         """
-        place = place_of('61', tmp_path)
-        joined = numbered_page('62', ornament=True)
+        place = place_of(PLACE_NUMBER, tmp_path)
+        joined = numbered_page(number, ornament=True)
 
         before = run_layout(joined, tmp_path, [], scale)
         after = run_layout(joined, tmp_path, [place], scale)
 
         assert BlockKind.PAGE_NUMBER not in [block.kind for block in blocks_of(before)]
 
-        number = page_number(after)
-        assert number.rect.top == pytest.approx(NUMBER_TOP, abs=8)
-        assert number.rect.top + number.rect.height <= BAND_TOP + 2
-        assert [read[PageNumbers.READ_KEY] for read in reads_of(after)] == ['62']
+        cut = page_number(after)
+        assert cut.rect.top == pytest.approx(NUMBER_TOP, abs=8)
+        assert cut.rect.top + cut.rect.height <= BAND_TOP + 2
+        assert [read[PageNumbers.READ_KEY] for read in reads_of(after)] == [number]
 
         band = [b for b in blocks_of(after) if b.rect.top < BAND_TOP + DIAMOND < b.rect.top + b.rect.height]
         assert band
-        assert all(block.rect.top >= number.rect.top + number.rect.height for block in band)
+        assert all(block.rect.top >= cut.rect.top + cut.rect.height for block in band)
         assert blank_blocks(joined, blocks_of(after)) == []
 
     def test_a_number_alone_in_its_place_is_named_a_page_number(self, tmp_path: Path) -> None:
