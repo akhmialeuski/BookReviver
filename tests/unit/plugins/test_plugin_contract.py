@@ -21,6 +21,9 @@ METHODS: str = 'oneOf'
 REFERENCE: str = '$ref'
 MODELS: str = '$defs'
 DEFAULT: str = 'default'
+# The keys of the schema of a setting that mark the fixed name of a method and the note the form shows under the choice
+CONST: str = 'const'
+DESCRIPTION: str = 'description'
 
 
 def _forms(schema: MetadataMap) -> list[MetadataMap]:
@@ -140,3 +143,23 @@ class TestPluginContract:
         tooled = [spec for spec in fx_processors.specs() if spec.paper_tools]
         assert tooled
         assert all(spec.editor is EditorKind.REGIONS for spec in tooled)
+
+    def test_every_method_of_a_step_has_a_note_of_its_own(self, fx_processors: EntryPointCatalog) -> None:
+        """Verify each method of a step describes itself and no two alike, since the form shows that under the choice.
+
+        :param fx_processors: The plugins installed through the entry points.
+        :type fx_processors: EntryPointCatalog
+        """
+        notes = {
+            spec.key: [
+                field.get(DESCRIPTION, '')
+                for form in _forms(spec.parameters)
+                for field in form.values()
+                if CONST in field
+            ]
+            for spec in fx_processors.specs()
+            if METHODS in spec.parameters
+        }
+
+        assert notes
+        assert {key: said for key, said in notes.items() if not all(said) or len(set(said)) < len(said)} == {}
