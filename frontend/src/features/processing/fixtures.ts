@@ -416,7 +416,7 @@ export const LAYOUT_PARAMETERS = {
         fragment_lines: {
           default: 3.0,
           description:
-            'A picture or a rule smaller than this many lines of the body on both sides is left out as a fragment of ink. A picture thinner than one line is always left out.',
+            'A picture or a rule smaller than this many lines of the body on both sides is left out as a fragment of ink, and inside a paragraph so is a picture smaller than this on one side. A picture thinner than one line, or a printed frame around lines of text, is always left out, and each drawing inside such a frame is a picture of its own.',
           minimum: 0,
           title: 'Smallest picture, lines',
           type: 'number',
