@@ -10,8 +10,10 @@ it. The root names where the schema lies, by which eScriptorium checks a documen
 """
 
 from io import BytesIO
-from typing import TYPE_CHECKING, NamedTuple, override
+from typing import TYPE_CHECKING, override
 from xml.etree import ElementTree as ET
+
+from attrs import frozen
 
 from bookreviver.domain.layout import BlockKind
 from bookreviver.ports.imaging import LayoutWriter
@@ -34,7 +36,8 @@ ENCODING: str = 'utf-8'
 STRUCTURE: str = 'structure {{type:{kind};}}'
 
 
-class RegionKind(NamedTuple):
+@frozen
+class RegionKind:
     """The element a block is written as, and the type PAGE gives it.
 
     :ivar element: The local name of the region element.
