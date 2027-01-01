@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 SYMBOL_LEVEL = cast('RIL', RIL.SYMBOL)
 LINE_LEVEL = cast('RIL', RIL.TEXTLINE)
+BLOCK_LEVEL = cast('RIL', RIL.BLOCK)
 
 # Tesseract reports symbol confidence on the closed percentage scale.
 ANY_CONFIDENCE = 0.0
@@ -102,6 +103,17 @@ def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTe
     """
     directory = install_language(directory=_directory(settings), language=language)
     return PyTessBaseAPI(path=str(directory), lang=language)
+
+
+def layout_engine() -> PyTessBaseAPI:
+    """Create an engine for the page layout analysis alone, which reads no trained data and recognises nothing.
+
+    :returns: Tesseract context manager, which takes only a page and an analysis of its layout.
+    :rtype: PyTessBaseAPI
+    """
+    engine = PyTessBaseAPI(init=False)
+    engine.InitForAnalysePage()
+    return engine
 
 
 def recognized_symbols(engine: PyTessBaseAPI) -> Iterator[PyResultIterator]:
