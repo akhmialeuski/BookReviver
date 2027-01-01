@@ -49,3 +49,7 @@ In each place Layout names the block that holds the number alone a **Page number
 joined to a larger block, such as an ornament, Layout cuts it out and keeps the parts of that block that
 hold ink. A pinned block that covers the middle of a place leaves the number there to you, and Layout
 names nothing in that place.
+
+Layout knows the places and not the number of the page, so on a page without a printed number it names
+whatever reads as a number in the place, such as the year at the foot of a title page. Pin that block and
+choose its type.
