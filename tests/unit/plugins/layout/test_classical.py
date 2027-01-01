@@ -609,6 +609,26 @@ class TestDrawnBlocks:
         held = [block.rect.holds(stroke) for block in blocks if block.kind is BlockKind.PICTURE]
         assert held == ([True] if kept else [])
 
+    @pytest.mark.parametrize(('printed', 'pictures'), [(True, []), (False, [FRAME])], ids=['frame', 'no-frame'])
+    def test_a_frame_around_two_headings_is_found_by_its_stroke(self, *, printed: bool, pictures: list[Rect]) -> None:
+        """Leave out the picture of a frame printed around two headings, and keep a picture of two labels without one.
+
+        Two lines are fewer than a footnote takes, so only the stroke of the frame tells the title page from a picture.
+
+        :param printed: Whether the stroke of a frame runs around the headings.
+        :type printed: bool
+        :param pictures: The pictures expected.
+        :type pictures: list[Rect]
+        """
+        pixels = blank().pixels.copy()
+        if printed:
+            outline(pixels, FRAME)
+
+        found = (*headings()[:2], drawn(BlockKind.PICTURE, FRAME))
+        blocks = FoundLayout(found, PageInk(pixels), CLASSICAL).blocks()
+
+        assert [block.rect for block in blocks if block.kind is BlockKind.PICTURE] == pictures
+
     def test_a_speck_on_a_page_of_headings_of_one_line_is_left_out(self) -> None:
         """Leave out a speck on a page whose headings are blocks of one line, measured on the height of their lines."""
         assert kinds([*headings(), drawn(BlockKind.PICTURE, SPECK)]) == [BlockKind.TEXT] * HEADINGS
