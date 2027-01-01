@@ -125,7 +125,7 @@ class NumberPlace(Params):
     :ivar height: Height, as a share of the height.
     """
 
-    model_config = ConfigDict(title='Place')
+    model_config = ConfigDict(title='Page number place')
 
     side: Annotated[PageSide, labelled(PageSide)] = Field(title='Side')
     left: float = Field(ge=0, le=1, title='Left')

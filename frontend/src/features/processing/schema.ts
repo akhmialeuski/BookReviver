@@ -14,6 +14,9 @@ import validator from '@rjsf/validator-ajv8';
 /** The name of the widget that draws a number with both bounds as a slider with an input. */
 export const BOUNDED_NUMBER_WIDGET = 'bounded-number';
 
+/** The option of the schema of a method that holds what the method says of itself, drawn under the choice. */
+export const METHOD_NOTE = 'methodNote';
+
 /** The name under which RJSF looks up the widget of a string whose JSON Schema format is `color`. */
 export const COLOUR_WIDGET = 'ColorWidget';
 
@@ -183,6 +186,14 @@ function widgetsOf(schema: RJSFSchema): UiSchema {
   return ui;
 }
 
+/** Give what a method says of itself: the description of the name that fixes it, or nothing when it says none. */
+function noteOf(method: RJSFSchema): string | undefined {
+  const fixed = Object.values(propertiesOf(method)).find(
+    (property) => isRecord(property) && 'const' in property,
+  );
+  return isRecord(fixed) && typeof fixed.description === 'string' ? fixed.description : undefined;
+}
+
 /**
  * Choose the widget of every field of the schema: a slider with an input for a number with both bounds, and none for the
  * name of a method that is fixed.
@@ -195,14 +206,18 @@ export function uiSchemaOf(schema: RJSFSchema): UiSchema {
     'ui:submitButtonOptions': { norender: true },
     ...widgetsOf(schema),
   };
+
   const methods = methodsOf(schema);
   if (methods.length > 0) {
     // The name of the method is in the choice above its fields, so the fields need no heading of the same words
     ui.oneOf = methods.map((method) => ({
       ...widgetsOf(method),
-      'ui:options': { label: false },
+      // The form hides the whole row of the hidden method name, so what the method says of itself goes with the
+      // schema of the method, whose own template is drawn
+      'ui:options': { label: false, [METHOD_NOTE]: noteOf(method) },
     }));
   }
+
   return ui;
 }
 

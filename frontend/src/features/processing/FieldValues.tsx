@@ -1,9 +1,10 @@
 import Form, { generateTemplates } from '@rjsf/shadcn';
-import type { FieldTemplateProps, RJSFSchema } from '@rjsf/utils';
+import { type FieldTemplateProps, getTemplate, getUiOptions, type RJSFSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import { PlusIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { FORM_WIDGETS } from '@/features/processing/BoundedNumberWidget';
+import { formString } from '@/features/processing/formStrings';
 import {
   chipsOf,
   choicesOf,
@@ -13,7 +14,7 @@ import {
   type ValueChoice,
 } from '@/features/processing/pageSettings';
 import { useRemoveValue, useSetValue } from '@/features/processing/queries';
-import { fieldSchemaOf, uiSchemaOf } from '@/features/processing/schema';
+import { fieldSchemaOf, METHOD_NOTE, uiSchemaOf } from '@/features/processing/schema';
 import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
 import { describeError } from '@/shared/http/problem';
 import { cn } from '@/shared/lib/utils';
@@ -61,6 +62,28 @@ if (THEME_FIELD_TEMPLATE === undefined) {
 const DefaultFieldTemplate = THEME_FIELD_TEMPLATE;
 
 /**
+ * The fields of the chosen method, under what the method says of itself, which stands right under the choice.
+ *
+ * A method that needs something installed, such as a model, says there what to choose without it, since the choice
+ * itself shows only the names of the methods. The note goes with the fields of the method and not with its name,
+ * because the form hides the whole row of a hidden field.
+ */
+function MethodNote(props: FieldTemplateProps & { note: string }): React.JSX.Element {
+  const Hint = getTemplate('DescriptionFieldTemplate', props.registry);
+  return (
+    <>
+      <Hint
+        id={`${props.id}__note`}
+        description={props.note}
+        schema={props.schema}
+        registry={props.registry}
+      />
+      <DefaultFieldTemplate {...props} />
+    </>
+  );
+}
+
+/**
  * The template of a field of a step: the field the theme draws, with the values the parts of the pages have for it
  * under its widget.
  */
@@ -68,6 +91,12 @@ export function ValuesFieldTemplate(props: FieldTemplateProps): React.JSX.Elemen
   const { values, schema } = props.registry.formContext as FormContext;
   const path = props.fieldPathId.path;
   const name = path.length === 1 && typeof path[0] === 'string' ? path[0] : undefined;
+  const note: unknown = getUiOptions(props.uiSchema)[METHOD_NOTE];
+
+  if (typeof note === 'string') {
+    return <MethodNote {...props} note={note} />;
+  }
+
   // Only a field that is drawn and holds one value has values of its own: not the form itself, nor a hidden method name
   if (
     values === undefined ||
@@ -77,6 +106,7 @@ export function ValuesFieldTemplate(props: FieldTemplateProps): React.JSX.Elemen
   ) {
     return <DefaultFieldTemplate {...props} />;
   }
+
   return (
     <DefaultFieldTemplate {...props}>
       <div className="grid gap-2">
@@ -287,9 +317,11 @@ function ValueEditor({
   const [held, setHeld] = useState(value);
   const field = useMemo(() => {
     const property = fieldSchemaOf(schema, name);
+
     if (property === undefined) {
       return undefined;
     }
+
     const alone: RJSFSchema = {
       type: 'object',
       properties: { [name]: property },
@@ -304,9 +336,11 @@ function ValueEditor({
       },
     };
   }, [schema, name]);
+
   if (field === undefined) {
     return null;
   }
+
   return (
     <div data-testid="value-editor">
       <Form
@@ -314,6 +348,7 @@ function ValueEditor({
         uiSchema={field.uiSchema}
         validator={validator}
         widgets={FORM_WIDGETS}
+        translateString={formString}
         formData={{ [name]: held }}
         liveValidate
         showErrorList={false}

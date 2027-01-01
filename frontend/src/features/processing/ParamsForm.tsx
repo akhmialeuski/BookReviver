@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import type { ProcessorSchema } from '@/api';
 import { FORM_WIDGETS } from '@/features/processing/BoundedNumberWidget';
 import { type StepFormValues, ValuesFieldTemplate } from '@/features/processing/FieldValues';
+import { formString } from '@/features/processing/formStrings';
 import {
   errorsOfChosenMethod,
   formSchemaOf,
@@ -98,6 +99,7 @@ export function ParamsForm({
       validator={validator}
       widgets={FORM_WIDGETS}
       templates={TEMPLATES}
+      translateString={formString}
       formContext={formContext}
       formData={params}
       idPrefix={idPrefix}
