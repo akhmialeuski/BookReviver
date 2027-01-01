@@ -206,6 +206,7 @@ export function uiSchemaOf(schema: RJSFSchema): UiSchema {
     'ui:submitButtonOptions': { norender: true },
     ...widgetsOf(schema),
   };
+
   const methods = methodsOf(schema);
   if (methods.length > 0) {
     // The name of the method is in the choice above its fields, so the fields need no heading of the same words
@@ -216,6 +217,7 @@ export function uiSchemaOf(schema: RJSFSchema): UiSchema {
       'ui:options': { label: false, [METHOD_NOTE]: noteOf(method) },
     }));
   }
+
   return ui;
 }
 
