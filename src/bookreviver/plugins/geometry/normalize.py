@@ -623,7 +623,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='21',
+        version='22',
         title=MARGINS_TITLE,
         summary='One page size and margins for the book',
         stage=Stage.GEOMETRY,
