@@ -296,6 +296,18 @@ class Body:
     pitch: float
 
 
+@frozen
+class Drawings:
+    """The drawings inside a box that the analysis took for one picture.
+
+    :ivar rects: The box itself, the box of each drawing inside it, or none when it holds only a frame and text.
+    :ivar framed: Whether a stroke inside the box is a frame printed around its lines of text.
+    """
+
+    rects: tuple[Rect, ...]
+    framed: bool
+
+
 @frozen(eq=False)
 class PageInk:
     """The ink of a page as the analysis thresholded it.
@@ -314,8 +326,8 @@ class PageInk:
         """
         return int(self.pixels.shape[0])
 
-    def drawings(self, rect: Rect, lines: list[Rect], line: float) -> list[Rect]:
-        """Find the drawings inside a box that a frame is printed around, each stroke larger than letters on its own.
+    def drawings(self, rect: Rect, lines: list[Rect], line: float) -> Drawings:
+        """Find the drawings inside a box a frame may be printed around, each stroke larger than letters on its own.
 
         When the drawn strokes cover most of the box, as the roads of a map do, the box is one drawing, and otherwise
         each group of them is one.
@@ -326,26 +338,28 @@ class PageInk:
         :type lines: list[Rect]
         :param line: The height of a line of the body.
         :type line: float
-        :returns: The box itself, the box of each drawing inside it, or none when it holds only a frame and text.
-        :rtype: list[Rect]
+        :returns: The drawings, and whether a frame runs around the lines.
+        :rtype: Drawings
         """
         left, top, right, bottom = rect.pixel_bounds(self.pixels.shape[1], self.pixels.shape[0])
         inside = self.pixels[top:bottom, left:right]
         if not inside.size:
-            return []
+            return Drawings((), framed=False)
 
-        drawn = _drawn(inside, Rect(left=left, top=top, width=right - left, height=bottom - top), lines, line)
+        box = Rect(left=left, top=top, width=right - left, height=bottom - top)
+        drawn, framed = _drawn(inside, box, lines, line)
         if drawn.mean() >= DRAWN_COVER:
-            return [rect]
+            return Drawings((rect,), framed)
 
         groups = cv2.connectedComponentsWithStats(drawn, connectivity=8)[2][1:]
-        return [
+        rects = tuple(
             Rect(left=left + int(x), top=top + int(y), width=int(width), height=int(height))
             for x, y, width, height in groups[:, :4]
-        ]
+        )
+        return Drawings(rects, framed)
 
 
-def _drawn(ink: NDArray[np.uint8], box: Rect, lines: list[Rect], line: float) -> NDArray[np.uint8]:
+def _drawn(ink: NDArray[np.uint8], box: Rect, lines: list[Rect], line: float) -> tuple[NDArray[np.uint8], bool]:
     """Mark the boxes of the drawn strokes in the ink of a box, those larger than letters that no frame or line is.
 
     A stroke that runs around lines of text and leaves nothing larger than letters inside its edge is a frame, and a
@@ -359,12 +373,13 @@ def _drawn(ink: NDArray[np.uint8], box: Rect, lines: list[Rect], line: float) ->
     :type lines: list[Rect]
     :param line: The height of a line of the body.
     :type line: float
-    :returns: Nonzero over the box of every drawn stroke, in the pixels of the box.
-    :rtype: NDArray[np.uint8]
+    :returns: Nonzero over the box of every drawn stroke, in the pixels of the box, and whether a stroke is a frame.
+    :rtype: tuple[NDArray[np.uint8], bool]
     """
     labels, stats = cv2.connectedComponentsWithStats(ink, connectivity=8)[1:3]
     sides = np.minimum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
     drawn = np.zeros(labels.shape, np.uint8)
+    framed = False
 
     # The first part of the labelling is the paper around the ink
     for part in np.flatnonzero(sides[1:] > STROKE_LINES * line) + 1:
@@ -372,10 +387,11 @@ def _drawn(ink: NDArray[np.uint8], box: Rect, lines: list[Rect], line: float) ->
         stroke = Rect(left=box.left + x, top=box.top + y, width=width, height=height)
         stroke_ink = (labels[y : y + height, x : x + width] == part).astype(np.uint8)
         frame = _around_text(stroke_ink, stroke, lines, line)
+        framed = framed or frame
         if not frame and not any(text.holds(stroke) for text in lines):
             drawn[y : y + height, x : x + width] = 1
 
-    return drawn
+    return drawn, framed
 
 
 def _around_text(stroke_ink: NDArray[np.uint8], stroke: Rect, lines: list[Rect], line: float) -> bool:
@@ -460,10 +476,11 @@ class FoundLayout:
     def _unframed(self, item: FoundBlock, line: float) -> tuple[FoundBlock, ...]:
         """Replace the picture the analysis makes of a frame printed around the text by the drawings inside it.
 
-        A picture is a frame, as on a page or a title page, when its box holds blocks of running text of more lines,
-        together, than a footnote, such as the headings of a title page of one or two lines each, and has room for them
-        inside its edge. The analysis names the place names of a map running text as well, so the frame gives way to
-        the drawings inside it, a map whole and an ornament on its own.
+        A picture that holds lines of text and has room for them inside its edge may be a frame, as on a page or a
+        title page. It is one when a stroke inside it runs around the lines, however few headings they are, or when its
+        box holds blocks of running text of more lines, together, than a footnote. A picture that holds a label or two
+        and no frame stays whole. The analysis names the place names of a map running text as well, so the frame gives
+        way to the drawings inside it, a map whole and an ornament on its own.
 
         :param item: The block the analysis found.
         :type item: FoundBlock
@@ -477,14 +494,19 @@ class FoundLayout:
             return (item,)
 
         inside = [other for other in self.found if other is not item and item.rect.holds(other.rect)]
-        if sum(len(other.lines) for other in inside if other.body) <= FOOTNOTE_LINES:
-            return (item,)
 
         # The analysis names a title in large letters a caption, so the lines of every block of text count
         lines = [text.rect for other in inside if other.kind not in DRAWN_KINDS for text in other.lines]
+        if not lines:
+            return (item,)
+
+        drawings = self.ink.drawings(item.rect, lines, line)
+        few = sum(len(other.lines) for other in inside if other.body) <= FOOTNOTE_LINES
+        if few and not drawings.framed:
+            return (item,)
+
         return tuple(
-            FoundBlock(item.kind, rect, (Line(rect, rect.top + rect.height),), body=False)
-            for rect in self.ink.drawings(item.rect, lines, line)
+            FoundBlock(item.kind, rect, (Line(rect, rect.top + rect.height),), body=False) for rect in drawings.rects
         )
 
     def _fragment(self, item: FoundBlock, line: float) -> bool:
@@ -702,10 +724,12 @@ class ClassicalPage:
             if self._dpi is not None:
                 engine.SetSourceResolution(round(self._dpi))
 
+            # The analysis erases from this image every stroke it takes for a rule, so the ink is read before it
+            ink = PageInk((np.asarray(engine.GetThresholdedImage()) == INK).astype(np.uint8))
+
             # The analysis gives no iterator for an empty page, though its stubs promise one
             iterator = engine.AnalyseLayout()
             found = tuple(_found(iterator)) if iterator else ()
-            ink = PageInk((np.asarray(engine.GetThresholdedImage()) == INK).astype(np.uint8))
 
         return distinct(FoundLayout(found, ink, self._params).blocks(), self._params.overlap)
 
