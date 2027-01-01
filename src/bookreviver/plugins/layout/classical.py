@@ -76,7 +76,8 @@ FOOTNOTE_SHARE: float = 0.9
 # The size, in lines of the body, below which a picture or a rule is a fragment of ink on both sides
 FRAGMENT_LINES: float = 3.0
 
-# The fewest pitches above the middle of the page that measure the body, since a heading alone there has fewer
+# The fewest pitches that measure the body, above the middle of the page where a heading alone has fewer, and on the
+# whole page where the headings of a title page have fewer
 BODY_PITCHES: int = 5
 
 # The slope of a line the analysis gives no baseline for, which stands level on the bottom of its box
@@ -446,7 +447,9 @@ class FoundLayout:
         text in one block there is no pitch to measure a footnote by, so every other block is kept as it is. The pitch
         of the body is measured on the lines above the middle of the page, where no footnote stands, so a footnote
         longer than the body does not set it, and on all the lines when too few stand there, as on the first page of a
-        chapter whose upper half holds a heading alone.
+        chapter whose upper half holds a heading alone. A page with too few pitches that are not close themselves has
+        no body, as a title page of headings alone, so no footnote is split off there: the lines of a footnote do not
+        stand for the body they are compared with.
 
         :returns: The blocks in the order the analysis found them.
         :rtype: list[Block]
@@ -471,6 +474,12 @@ class FoundLayout:
             if below.baseline < self.ink.height / 2
         ]
         pitch = median(upper if len(upper) >= BODY_PITCHES else pitches)
+
+        # The headings of a title page are too few to be a body, and the imprint below them is no footnote
+        wide = [apart for apart in pitches if apart >= self.params.footnote_share * pitch]
+        if len(wide) < BODY_PITCHES:
+            return [item.block() for item in found]
+
         return MeasuredLayout(evolve(self, found=found), Body(pitch)).blocks()
 
     def _unframed(self, item: FoundBlock, line: float) -> tuple[FoundBlock, ...]:
