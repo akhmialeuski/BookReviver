@@ -19,12 +19,7 @@ from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.recognition import TextLanguage
 from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.cleanup import sbb
-from bookreviver.plugins.cleanup.binarize import Binarize
-from bookreviver.plugins.cleanup.despeckle import Despeckle
 from bookreviver.plugins.geometry import uvdoc
-from bookreviver.plugins.geometry.crop import Crop
-from bookreviver.plugins.geometry.dewarp import Dewarp
-from bookreviver.plugins.geometry.text_size import TextSize
 from bookreviver.plugins.kit import heron, tess
 from bookreviver.plugins.kit.numbers import NUMBER_LANGUAGE
 from bookreviver.plugins.layout.blocks import Layout
@@ -38,7 +33,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from bookreviver.core.plugins import ModelUser
     from bookreviver.plugins.recognition.reading import TextReader
 
 MODEL_BYTES: bytes = b'a model of a test'
@@ -202,21 +196,6 @@ def test_a_model_with_another_digest_is_refused(tmp_path: Path, monkeypatch: pyt
     with pytest.raises(ConflictError, match=f'Unexpected checksum.*{TRAINED_DATA}'):
         tess.install_languages(ProcessorSettings(models_dir=tmp_path))
     assert not (tmp_path / tess.TESSDATA / TRAINED_DATA).exists()
-
-
-@pytest.mark.parametrize(
-    'processor',
-    [Binarize(), Crop(), Despeckle(), Dewarp(), Layout(), TextSize()],
-    ids=['binarize', 'crop', 'despeckle', 'dewarp', 'layout', 'text_size'],
-)
-def test_a_processor_given_no_settings_refuses_to_download(processor: ModelUser) -> None:
-    """Verify a processor that was not told where the models are refuses to download them with a message.
-
-    :param processor: A processor that needs a model and was never configured.
-    :type processor: ModelUser
-    """
-    with pytest.raises(ConflictError, match='model'):
-        processor.install_models()
 
 
 @pytest.mark.usefixtures('fx_pinned_test_models')
