@@ -110,6 +110,9 @@ HEADING_HEIGHT: float = 30.0
 HEADING_LINES: int = 2
 CHAPTER_LINES: int = 12
 
+# The lines of the imprint at the foot of a title page, set closer than its headings
+IMPRINT_LINES: int = 2
+
 
 def lines(top: float, count: int, pitch: float, height: float) -> list[Line]:
     """Set lines of text one under another, each standing on its baseline.
@@ -351,6 +354,13 @@ class TestFoundLayout:
         notes = text(lines(last + NOTE_GAP, NOTE_LINES, NOTE_PITCH, NOTE_HEIGHT))
 
         assert kinds([heading, column, notes]) == [BlockKind.TEXT, BlockKind.TEXT, BlockKind.FOOTNOTE]
+
+    def test_the_imprint_under_the_headings_of_a_title_page_stays_text(self) -> None:
+        """Keep the closer set lines under a heading as text where the page has too few pitches to measure a body."""
+        heading = text(lines(BODY_TOP, HEADING_LINES, HEADING_PITCH, HEADING_HEIGHT))
+        imprint = text(lines(NOTE_TOP, IMPRINT_LINES, NOTE_PITCH, NOTE_HEIGHT))
+
+        assert kinds([heading, imprint]) == [BlockKind.TEXT, BlockKind.TEXT]
 
     def test_a_short_last_line_on_a_tilted_page_stays_text(self) -> None:
         """Measure a short last line of the column under the line above it, the baselines sloping with the page."""
