@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Self, cast
 import cv2
 import numpy as np
 from attrs import frozen
-from PIL import ImageOps
+from PIL import Image, ImageOps
 from pydantic import ConfigDict, Field
 from tesserocr import PSM
 
@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from types import TracebackType
 
-    from PIL import Image
     from tesserocr import PyTessBaseAPI
 
     from bookreviver.ports.processing import ProcessorSettings
@@ -54,10 +53,14 @@ WHITELIST_VARIABLE: str = 'tessedit_char_whitelist'
 ONE_LINE = cast('PSM', PSM.SINGLE_LINE)
 # The least mean confidence of Tesseract, from 0 to 100, at which a read is a number and not a word squeezed into digits
 MIN_CONFIDENCE: float = 60.0
-# A glyph of a number, the x of a Roman one included, is at most this many times as wide as it is high, and a margin of
-# blank paper of this share of the height is left round the glyphs when they are read
+# A glyph of a number, the x of a Roman one included, is at most this many times as wide as it is high, and the glyphs
+# of a number may be wider than that by this share of their height, the slack of a frame round them
 MAX_GLYPH_RATIO: float = 1.1
 READ_MARGIN: float = 0.25
+# The heights in pixels the glyphs are read at, the next when one gives no number, and the blank paper left round them.
+# Tesseract is unsure of digits much larger than a line of text at 300 dpi and of glyphs close to the edge of the image
+READ_HEIGHTS: Final[tuple[int, ...]] = (32, 24)
+READ_BORDER: Final[int] = 16
 # Where a page number may stand: within this share of the height of the page from its top or its bottom, no higher
 # than this share of the height of the page and no wider than this share of its width
 EDGE_SHARE: float = 0.15
@@ -383,6 +386,9 @@ class PageNumbers:
     def _text(self, number: Rect) -> NumberRead | None:
         """Read the glyphs of a number with Tesseract and keep the read only when it is a number.
 
+        The glyphs are scaled to each of the heights in turn and framed in the same blank paper, since Tesseract is
+        unsure of digits far larger or smaller than a line of text and of glyphs close to the edge of the image.
+
         :param number: The frame of the glyphs, whose shape tells whether the number read fits them.
         :type number: Rect
         :returns: The number, or None.
@@ -391,8 +397,17 @@ class PageNumbers:
         # Only the glyphs are cropped and the margin is of blank paper, so a dash or a frame close to them is not read
         glyphs = self._page.crop(number.pixel_bounds(*self._page.size))
         paper = int(np.asarray(glyphs, dtype=np.uint8).max())
-        self._engine.SetImage(ImageOps.expand(glyphs, border=round(number.height * READ_MARGIN), fill=paper))
-        return NumberRead.accepted(self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf(), number)
+
+        # The glyphs are read at a height of their own, whatever the size of the scan
+        for height in READ_HEIGHTS:
+            width = max(1, round(glyphs.width * height / glyphs.height))
+            sized = glyphs.resize((width, height), Image.Resampling.LANCZOS)
+            self._engine.SetImage(ImageOps.expand(sized, border=READ_BORDER, fill=paper))
+            read = NumberRead.accepted(self._engine.GetUTF8Text().strip(), self._engine.MeanTextConf(), number)
+            if read is not None:
+                return read
+
+        return None
 
     def _candidate(self, block: Block) -> bool:
         """Tell whether a block is small enough and close enough to the head or the foot of the page to be its number.
