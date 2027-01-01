@@ -411,7 +411,7 @@ class NeuralParams(CommonParams):
         gt=0,
         lt=1,
         title='Minimum ink probability',
-        description='Equal odds at 0.5. Lower to retain faint strokes. The model downloads once and runs locally.',
+        description='Equal odds at 0.5. Lower to retain faint strokes.',
     )
 
     @model_validator(mode='before')
