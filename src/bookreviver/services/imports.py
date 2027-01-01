@@ -55,7 +55,8 @@ from bookreviver.services.source_labels import SourceLabels
 from bookreviver.services.worker_group import WorkerGroup
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
     from bookreviver.core.book import Book
     from bookreviver.domain.books import BookRecord
@@ -190,6 +191,7 @@ class ImportRun:
         :raises JobCancelledError: If the job was cancelled.
         """
         supported: list[str] = []
+
         for name in names:
             if SystemFile.matches(name):
                 await self.reject([name], RejectionReason.SYSTEM_FILE, RejectionReason.SYSTEM_FILE.label)
@@ -197,21 +199,16 @@ class ImportRun:
                 await self.reject([name], RejectionReason.UNSUPPORTED_TYPE, RejectionReason.UNSUPPORTED_TYPE.label)
             else:
                 supported.append(name)
+
         if not supported:
             return
+
+        # The upload is listed once for the grouping and every source, since a listing for each source would read
+        # thousands of names for every one of thousands of scans
         async with self.book.sources.staged_files(self.job_id) as paths:
             grouped = await self.imports.inspector.group({name: paths[name] for name in supported})
-        for uploaded in grouped:
-            await self._import_source(uploaded)
-
-    async def _import_source(self, uploaded: UploadedSource) -> None:
-        """Import one source: check it is new and readable, store it with its scans and pages, and promote its files.
-
-        :param uploaded: The staged files that make the source.
-        :type uploaded: UploadedSource
-        :raises JobCancelledError: If the job was cancelled.
-        """
-        await SourceImport(run=self, uploaded=uploaded).execute()
+            for uploaded in grouped:
+                await SourceImport(run=self, uploaded=uploaded, paths=paths).execute()
 
     async def _cut_scans(self) -> None:
         """Cut the images of every scan of the book that has none, a few at a time, in the order of the book.
@@ -322,19 +319,23 @@ class SourceImport:
     :ivar run: The run of the job, which holds the book, the staged files and the report of the import.
     :ivar uploaded: The staged files that make the source.
     :ivar files: The staged files of the source, the main file first.
+    :ivar paths: The local paths of the staged files of the source, the main file first.
     """
 
-    def __init__(self, *, run: ImportRun, uploaded: UploadedSource) -> None:
+    def __init__(self, *, run: ImportRun, uploaded: UploadedSource, paths: Mapping[str, Path]) -> None:
         """Prepare to import one source of the upload.
 
         :param run: The run of the job.
         :type run: ImportRun
         :param uploaded: The staged files that make the source.
         :type uploaded: UploadedSource
+        :param paths: The local paths of the staged files of the upload, by name, while the run holds them open.
+        :type paths: Mapping[str, Path]
         """
         self.run = run
         self.uploaded = uploaded
         self.files = [run.files[name] for name in uploaded.names]
+        self.paths = [paths[name] for name in uploaded.names]
 
     async def execute(self) -> None:
         """Import the source: check it is new and readable, store it with its scans and pages, and promote its files.
@@ -363,13 +364,11 @@ class SourceImport:
         :rtype: SourceAnalysis | None
         :raises JobCancelledError: If the job was cancelled while the rejection was reported.
         """
-        names = self.uploaded.names
-        async with self.run.book.sources.staged_files(self.run.job_id) as paths:
-            try:
-                return await self.run.imports.inspector.inspect(self.uploaded.kind, [paths[name] for name in names])
-            except UnsupportedSourceError as error:
-                await self.run.reject(names, RejectionReason.UNREADABLE, str(error), uploaded=self.uploaded)
-                return None
+        try:
+            return await self.run.imports.inspector.inspect(self.uploaded.kind, self.paths)
+        except UnsupportedSourceError as error:
+            await self.run.reject(self.uploaded.names, RejectionReason.UNREADABLE, str(error), uploaded=self.uploaded)
+            return None
 
 
 class StoredSource:
@@ -481,16 +480,21 @@ class StoredSource:
             rules=self._analysis.label_rules,
             pages=pages,
             moment=self._moment,
-            book_has_sections=bool(repos.pagination_sections.list_all()),
+            book_has_sections=repos.pagination_sections.has_any(),
         )
         pages = source_labels.pages
+
         repos.sources.add(self.source)
         repos.scans.add_many(self.scans)
         repos.pages.add_many(pages)
         if source_labels.sections:
             repos.pagination_sections.add_many(source_labels.sections)
-        # The new pages may take numbers past what a section of the book can write
-        self._run.labels.settle(repos)
+
+        # The sections of the source number its pages and were checked when they were made, so only a series by kind
+        # the book had before can take the new pages, and number them past what it can write
+        if repos.pagination_sections.series_kinds() & {page.kind for page in pages}:
+            self._run.labels.settle(repos)
+
         self._describe_book(repos, book_record)
         return pages
 

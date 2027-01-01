@@ -18,7 +18,7 @@ if TYPE_CHECKING:
         ScanId,
         SourceId,
     )
-    from bookreviver.domain.pages import BookOrder, RecipeKind
+    from bookreviver.domain.pages import BookOrder, PageKind, RecipeKind
     from bookreviver.domain.sides import Side
     from bookreviver.domain.slices import Slice, SliceRequest
 
@@ -142,6 +142,19 @@ class PageRepository(Repository[Page, PageId]):
         """
 
     @abstractmethod
+    def ids_from(self, key: str) -> Sequence[PageId]:
+        """Return the pages whose order key is ``key`` or comes after it, in book order, in one read of the keys alone.
+
+        Every page counts, whether it is included in the book or not, as in ``order``. A change that adds pages at the
+        end of a long book reads only those pages, where ``order`` would read the whole book.
+
+        :param key: The order key the pages start at, which need not be the key of a page.
+        :type key: str
+        :returns: The identifiers of the pages from ``key`` on, empty when no page lies there.
+        :rtype: Sequence[PageId]
+        """
+
+    @abstractmethod
     def last_order_key(self) -> str | None:
         """Return the order key of the last page of a book, after which new pages are appended.
 
@@ -175,4 +188,20 @@ class PaginationSectionRepository(Repository[PaginationSection, PaginationSectio
 
         :returns: Every section of the book.
         :rtype: Sequence[PaginationSection]
+        """
+
+    @abstractmethod
+    def has_any(self) -> bool:
+        """Tell whether the book has a section, without reading them.
+
+        :returns: Whether the book has at least one section.
+        :rtype: bool
+        """
+
+    @abstractmethod
+    def series_kinds(self) -> frozenset[PageKind]:
+        """Return the kinds of page that a series by kind of the book takes, without reading the sections whole.
+
+        :returns: Every kind some series of the book takes; empty for a book whose sections are all of the main flow.
+        :rtype: frozenset[PageKind]
         """

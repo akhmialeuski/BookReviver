@@ -27,7 +27,7 @@ from bookreviver.domain.ids import (
     PageId,
     PaginationSectionId,
 )
-from bookreviver.domain.pages import BookOrder, ContentType, Page, PageOrigin, RecipeKind
+from bookreviver.domain.pages import BookOrder, ContentType, Page, PageKind, PageOrigin, RecipeKind
 from bookreviver.domain.pagination import PaginationSection
 from bookreviver.domain.sides import Side
 from bookreviver.domain.slices import Slice
@@ -222,6 +222,18 @@ class SqlAlchemyPageRepository(SqlAlchemyRepository[Page, PageId, PageRow], Page
         return BookOrder(keys={PageId(page_id): key for page_id, key in self._rows.session.execute(statement)})
 
     @override
+    def ids_from(self, key: str) -> Sequence[PageId]:
+        """Return the pages from an order key on in the byte order of the keys, read from the unique index of the key.
+
+        :param key: The order key the pages start at.
+        :type key: str
+        :returns: The identifiers of the pages from ``key`` on.
+        :rtype: Sequence[PageId]
+        """
+        statement = select(PageRow.id).where(PageRow.order_key >= key).order_by(PageRow.order_key)
+        return [PageId(page_id) for page_id in self._rows.session.scalars(statement)]
+
+    @override
     def last_order_key(self) -> str | None:
         """Return the greatest order key of the book's pages, read from the unique index of the key.
 
@@ -271,3 +283,23 @@ class SqlAlchemyPaginationSectionRepository(
         """
         rows = self._rows.get_many(order_by=[PaginationSectionRow.created_at.asc(), PaginationSectionRow.id.asc()])
         return [self._mapper.to_entity(row) for row in rows]
+
+    @override
+    def has_any(self) -> bool:
+        """Tell whether the book has a section, by reading the identifier of one at most.
+
+        :returns: Whether the book has at least one section.
+        :rtype: bool
+        """
+        return self._rows.session.scalar(select(PaginationSectionRow.id).limit(1)) is not None
+
+    @override
+    def series_kinds(self) -> frozenset[PageKind]:
+        """Return the kinds of page that a series by kind of the book takes, reading the kinds of the series alone.
+
+        :returns: Every kind some series of the book takes.
+        :rtype: frozenset[PageKind]
+        """
+        # SQLite keeps the kinds as a JSON list, and a section of the main flow has an empty one
+        statement = select(PaginationSectionRow.kinds).where(func.json_array_length(PaginationSectionRow.kinds) > 0)
+        return frozenset(PageKind(kind) for kinds in self._rows.session.scalars(statement) for kind in kinds)

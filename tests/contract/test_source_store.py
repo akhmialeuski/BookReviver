@@ -4,6 +4,7 @@ import hashlib
 from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
 
+import anyio
 import pytest
 from delayed_assert import assert_expectations, expect
 
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 CASE_ARG: str = 'case'
-NAMES_ARG: str = 'names'
 BOOK_ID: BookId = BookId(uuid4())
 OTHER_BOOK_ID: BookId = BookId(uuid4())
 JOB_ID: JobId = JobId(uuid4())
@@ -37,7 +37,28 @@ NEW_CONTENT: bytes = b'new book'
 PAGE_NAME: str = 'page.png'
 FIRST_VOLUME_PAGE: str = 'vol1/001.tif'
 SECOND_VOLUME_PAGE: str = 'vol2/001.tif'
+# The first page of the first volume spelled otherwise than stage reports it, with a backslash or through a folder
+OTHER_SPELLINGS: tuple[str, ...] = ('vol1\\001.tif', 'vol1/../vol1/001.tif', 'vol1//001.tif')
 UNLIMITED_BYTES: int = 1024**3
+
+
+class NotStagedCase(NamedTuple):
+    """A promotion the store must refuse, because a name is not one the upload reported.
+
+    :ivar staged: Name of the one staged file.
+    :ivar names: Names of the files to promote.
+    """
+
+    staged: str
+    names: Sequence[str]
+
+
+NOT_STAGED_CASES: tuple[NotStagedCase, ...] = (
+    NotStagedCase(staged=OLD_NAME, names=(PAGE_NAME,)),
+    NotStagedCase(staged=OLD_NAME, names=(OLD_NAME, PAGE_NAME)),
+    NotStagedCase(staged=OLD_NAME, names=('../escape.pdf',)),
+    *(NotStagedCase(staged=FIRST_VOLUME_PAGE, names=(spelling,)) for spelling in OTHER_SPELLINGS),
+)
 
 
 class RejectedUploadCase(NamedTuple):
@@ -382,23 +403,25 @@ class TestPromote:
             await _source_files(fx_stores, SOURCE_ID)
         assert_expectations()
 
-    @pytest.mark.parametrize(NAMES_ARG, [(PAGE_NAME,), (OLD_NAME, PAGE_NAME), ('../escape.pdf',)])
+    @pytest.mark.parametrize(CASE_ARG, NOT_STAGED_CASES)
     async def test_name_not_staged_raises_not_found_and_moves_nothing(
-        self, fx_stores: DirectoryOpener, names: Sequence[str]
+        self, fx_stores: DirectoryOpener, case: NotStagedCase
     ) -> None:
         """Reject a promotion naming a file the job has not staged, keeping every staged file where it was.
 
+        A name that leads to a staged file but is spelled otherwise than the upload reported it is not staged either.
+
         :param fx_stores: Opens the stores of a book of the storage backend under test.
         :type fx_stores: DirectoryOpener
-        :param names: Names of the files to promote, at least one of them not staged.
-        :type names: Sequence[str]
+        :param case: The staged file and the names to promote, at least one of them not staged.
+        :type case: NotStagedCase
         """
-        await _stage(fx_stores, JOB_ID, upload(OLD_NAME, content=OLD_CONTENT))
+        await _stage(fx_stores, JOB_ID, upload(case.staged, content=OLD_CONTENT))
 
         with pytest.raises(NotFoundError):
-            await fx_stores(directory_of(BOOK_ID)).sources.promote(JOB_ID, SOURCE_ID, names=names)
+            await fx_stores(directory_of(BOOK_ID)).sources.promote(JOB_ID, SOURCE_ID, names=case.names)
 
-        assert await _staged(fx_stores, JOB_ID) == {OLD_NAME: OLD_CONTENT}
+        assert await _staged(fx_stores, JOB_ID) == {case.staged: OLD_CONTENT}
         with pytest.raises(NotFoundError):
             await _source_files(fx_stores, SOURCE_ID)
 
@@ -451,6 +474,29 @@ class TestPromote:
 
         with pytest.raises(ValueError, match='needs at least one file'):
             await fx_stores(directory_of(BOOK_ID)).sources.promote(JOB_ID, SOURCE_ID, names=[])
+
+
+class TestStagedFiles:
+    """Contract of SourceStore.staged_files()."""
+
+    async def test_a_file_promoted_while_the_context_is_open_leaves_the_others_readable(
+        self, fx_stores: DirectoryOpener
+    ) -> None:
+        """Verify an import may hold one listing open for every source, promoting each source while the others wait.
+
+        :param fx_stores: Opens the stores of a book of the storage backend under test.
+        :type fx_stores: DirectoryOpener
+        """
+        await _stage(fx_stores, JOB_ID, upload(OLD_NAME, content=OLD_CONTENT), upload(NEW_NAME, content=NEW_CONTENT))
+        sources = fx_stores(directory_of(BOOK_ID)).sources
+
+        async with sources.staged_files(JOB_ID) as paths:
+            await sources.promote(JOB_ID, SOURCE_ID, names=[OLD_NAME])
+            left = await anyio.Path(paths[NEW_NAME]).read_bytes()
+
+        expect(left == NEW_CONTENT)
+        expect(await _staged(fx_stores, JOB_ID) == {NEW_NAME: NEW_CONTENT})
+        assert_expectations()
 
 
 class TestDiscard:

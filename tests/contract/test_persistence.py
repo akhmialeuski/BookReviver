@@ -1540,6 +1540,35 @@ class TestPageOrder:
         expect(empty.keys == {})
         assert_expectations()
 
+    async def test_ids_from_a_key_are_the_pages_at_and_after_it_in_byte_order(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify the pages from a key on are listed in byte order, an excluded one too, and none past the last page.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        owner_id = await fx_new_owner()
+        by_key = {key: make_page(order_key=key) for key in UNORDERED_KEYS}
+        by_key[KEY_A1] = evolve(by_key[KEY_A1], included=False)
+        book_id = await store_book(
+            fx_catalogue(), make_record(), *by_key.values(), owner=owner_id, databases=fx_databases()
+        )
+        book = fx_databases().open(book_id)
+
+        from_upper = await book.read(lambda repos: repos.pages.ids_from(KEY_A0_UPPER))
+        between = await book.read(lambda repos: repos.pages.ids_from(KEY_A0_W))
+        past_the_end = await book.read(lambda repos: repos.pages.ids_from(KEY_B0))
+
+        expect(from_upper == [by_key[key].id for key in (KEY_A0_UPPER, KEY_A0_LOWER, KEY_A1)])
+        expect(between == [by_key[key].id for key in (KEY_A0_LOWER, KEY_A1)])
+        expect(past_the_end == [])
+        assert_expectations()
+
 
 class TestPageVersionRepository:
     """Contract of PageVersionRepository."""

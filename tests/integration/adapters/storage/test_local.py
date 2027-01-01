@@ -12,7 +12,7 @@ import pytest
 from delayed_assert import assert_expectations, expect
 
 from bookreviver.adapters.storage import LocalAssetStore, LocalBookDirectory, local
-from bookreviver.domain.errors import ConflictError
+from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.ids import BookId, JobId, PageId, SourceId
 from bookreviver.domain.images import Rendition
 from bookreviver.domain.keys import BookKeys
@@ -35,6 +35,9 @@ JOB_ID: JobId = JobId(uuid4())
 SOURCE_ID: SourceId = SourceId(uuid4())
 PAGE_NAME: str = 'page.png'
 PAGE_CONTENT: bytes = b'page'
+# A folder beside the books, and the folder of an upload that links to it
+OUTSIDE_FOLDER: str = 'outside'
+LINKED_FOLDER: str = 'linked'
 SOURCE_TAKEN: str = 'Another source was published under this identifier first.'
 MAX_BYTES: int = 1024
 ARCHIVED_FILES: tuple[str, ...] = (BookKeys.DATABASE, 'sources/first/page.png')
@@ -81,6 +84,23 @@ class TestLocalSourceStore:
         sources_dir = tmp_path / 'books' / str(BOOK_ID) / 'sources'
         assert [path.name for path in sources_dir.iterdir()] == [str(SOURCE_ID)]
         assert (sources_dir / str(SOURCE_ID) / PAGE_NAME).read_bytes() == PAGE_CONTENT
+
+    async def test_a_name_through_a_linked_folder_outside_the_upload_is_not_promoted(self, tmp_path: Path) -> None:
+        """Verify a folder of the upload that links outside it gives no file to promote, and the file stays where it is.
+
+        :param tmp_path: Storage root of the test, which also holds the folder outside the upload.
+        :type tmp_path: Path
+        """
+        await _sources(tmp_path).stage(JOB_ID, [upload(PAGE_NAME, content=PAGE_CONTENT)], max_bytes=MAX_BYTES)
+        outside = tmp_path / OUTSIDE_FOLDER
+        outside.mkdir()
+        (outside / PAGE_NAME).write_bytes(PAGE_CONTENT)
+        (tmp_path / BOOK_DIRECTORY / BookKeys.incoming(JOB_ID) / LINKED_FOLDER).symlink_to(outside)
+
+        with pytest.raises(NotFoundError):
+            await _sources(tmp_path).promote(JOB_ID, SOURCE_ID, names=[f'{LINKED_FOLDER}/{PAGE_NAME}'])
+
+        assert (outside / PAGE_NAME).read_bytes() == PAGE_CONTENT
 
     async def test_refused_promotion_leaves_no_hidden_directory(self, tmp_path: Path) -> None:
         """Verify a promotion onto an existing source removes the directory it gathered the files in.

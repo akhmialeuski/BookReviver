@@ -112,6 +112,9 @@ class SourceStore(ABC):
     def staged_files(self, job_id: JobId) -> AbstractAsyncContextManager[Mapping[str, Path]]:
         """Give local paths of the files an import job has staged and not promoted, while the context is open.
 
+        The files are those staged when the context opens. The path of a file promoted while it is open may no longer
+        be read, and the paths of the other files stay valid, so an import holds one context open for all its sources.
+
         :param job_id: Import job whose upload is read.
         :type job_id: JobId
         :returns: Context manager yielding the path of every file by its name as ``stage`` reported it, the relative
