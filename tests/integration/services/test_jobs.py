@@ -233,6 +233,9 @@ class TestCancel:
     ) -> None:
         """Verify the upload of an import that never ran is removed, since nothing else would remove it.
 
+        The real queue answers the cancel of a queued job with a job that never started, which is what the service
+        removes the upload for.
+
         :param fx_fakes: Adapters of the service.
         :type fx_fakes: JobFakes
         :param fx_job_service: Job service of the request.
@@ -246,7 +249,9 @@ class TestCancel:
         """
         job = fx_fakes.board.put(fx_book, make_job(kind=JobKind.IMPORT_SOURCE))
         await fx_directories.sources(fx_book).stage(job.id, [upload(STAGED_UPLOAD_NAME)], max_bytes=UPLOAD_LIMIT_BYTES)
+
         await fx_job_service.cancel(fx_open_own_book(fx_book), job.id)
+
         with pytest.raises(NotFoundError):
             async with fx_directories.sources(fx_book).staged_files(job.id):
                 pass
