@@ -4,6 +4,7 @@ import {
   bookApiV1BooksBookIdGetQueryKey,
   listBookJobsApiV1BooksBookIdJobsGetQueryKey,
   listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetQueryKey,
+  listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetQueryKey,
   listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey,
   listStagesApiV1BooksBookIdStagesGetQueryKey,
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGetQueryKey,
@@ -110,6 +111,27 @@ describe('refreshQueries', () => {
 
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toBe('new'));
     expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads again the steps of a page of the stage whose rows changed, and of no other stage or book', async () => {
+    const keyOf = (book: string, stage: 'cleanup' | 'geometry') =>
+      listPageStepsApiV1BooksBookIdStagesStagePagesPageIdStepsGetQueryKey({
+        path: { book_id: book, stage, page_id: 'page' },
+        query: { step: ['a', 'b'] },
+      });
+    for (const key of [
+      keyOf('book', 'cleanup'),
+      keyOf('book', 'geometry'),
+      keyOf('other', 'cleanup'),
+    ]) {
+      client.setQueryData(key, 'old');
+    }
+
+    await invalidateStageRows(client, 'book', 'cleanup');
+
+    expect(client.getQueryState(keyOf('book', 'cleanup'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(keyOf('book', 'geometry'))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(keyOf('other', 'cleanup'))?.isInvalidated).toBe(false);
   });
 
   it('reads again the results of a page whose first read is still in flight', async () => {

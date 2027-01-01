@@ -2,17 +2,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, row } from '@/features/pages/fixtures';
+import type { EditorSession } from '@/features/editors/session';
+import { images, page, row } from '@/features/pages/fixtures';
 import { type BarStep, barStepsOf } from '@/features/processing/barSteps';
+import { type ImageSource, SourceKind } from '@/features/processing/compare';
 import { processing, recipe, version } from '@/features/processing/fixtures';
 import { CompareMode } from '@/features/processing/stageParams';
+import type { StripItem } from '@/features/processing/strip';
 import type { Processing } from '@/features/processing/useProcessing';
 import type { StepWorkspace } from '@/features/processing/useStepWorkspace';
 import { StageScreen } from '@/features/workspace/StageScreen';
 
 /**
- * What the screen of a stage tells the compare canvas about the rows of the open step: the canvas waits for the place of
- * the two pictures only while the rows are read, and draws them without a place once the read of the rows has failed.
+ * What the screen of a stage tells the compare canvas: the canvas waits for the place of the two pictures only while the
+ * rows of the open step are read, and draws them without a place once the read of the rows has failed, and it reads the
+ * pictures the pages around the open one are drawn with.
  *
  * The compare canvas, the layout and the page editor are replaced by stand-ins, and the workspace of the step by the
  * state the test gives it, so the test reads the props the screen hands to the canvas. The pages, the rows and the
@@ -23,12 +27,14 @@ import { StageScreen } from '@/features/workspace/StageScreen';
 interface CanvasProps {
   mode: CompareMode;
   placementPending?: boolean;
+  around?: readonly ImageSource[];
 }
 
 const mocks = vi.hoisted(() => ({
   compareCanvas: vi.fn<(props: CanvasProps) => void>(),
   workspace: undefined as StepWorkspace | undefined,
   processing: undefined as Processing | undefined,
+  editor: null as EditorSession | null,
 }));
 const sdk = vi.hoisted(() => ({
   book: vi.fn(),
@@ -62,7 +68,7 @@ vi.mock('@/features/processing/useProcessing', async (importOriginal) => ({
 vi.mock('@/features/processing/useStepWorkspace', () => ({
   useStepWorkspace: () => mocks.workspace,
 }));
-vi.mock('@/features/editors/useEditorSession', () => ({ useEditorSession: () => null }));
+vi.mock('@/features/editors/useEditorSession', () => ({ useEditorSession: () => mocks.editor }));
 
 const BOOK_ID = 'book';
 const LIST = { total: 1, page: 1, size: 1000, pages: 1 };
@@ -77,6 +83,67 @@ interface RowsCase {
   rowsPending: boolean;
   placementPending: boolean;
 }
+
+/** The pages of a book of three, which the screen opens on the second. */
+const BOOK_PAGES = ['p1', 'p2', 'p3'];
+const BOOK_LIST = { ...LIST, total: BOOK_PAGES.length };
+
+/** The picture the open step reads on a page of the book, and the result the step made on it. */
+const beforeOf = (id: string): ImageSource => ({
+  kind: SourceKind.Iiif,
+  url: images(`version-before-${id}`).iiif_info,
+});
+const afterOf = (id: string): ImageSource => ({
+  kind: SourceKind.Iiif,
+  url: images(`version-after-${id}`).iiif_info,
+});
+
+/** The scan of a page, which the editor of the test lies on. */
+const scanOf = (id: string): ImageSource => ({
+  kind: SourceKind.Iiif,
+  url: images(`scan-${id}`).iiif_info,
+});
+
+/** What the screen has open, and the pictures of the next page and of the page before that the canvas is to read. */
+interface AroundCase {
+  title: string;
+  stepOpen: boolean;
+  editorOnScan: boolean;
+  /** The compare the reader chose, none unless given. */
+  compare?: CompareMode;
+  /** The page the step has not run on, which has no result, or none. */
+  resultless?: string;
+  around: readonly ImageSource[];
+}
+
+const AROUND_CASES: readonly AroundCase[] = [
+  {
+    title: 'the picture each step reads while a step is open',
+    stepOpen: true,
+    editorOnScan: false,
+    around: [beforeOf('p3'), beforeOf('p1')],
+  },
+  {
+    title: 'the result of the stage and the picture before it while no step is open',
+    stepOpen: false,
+    editorOnScan: false,
+    around: [beforeOf('p3'), afterOf('p3'), beforeOf('p1'), afterOf('p1')],
+  },
+  {
+    title: 'the scan while an editor on the scan is open',
+    stepOpen: true,
+    editorOnScan: true,
+    around: [scanOf('p3'), scanOf('p1')],
+  },
+  {
+    title: 'the pair of each page that has a result while the open one has none to compare',
+    stepOpen: true,
+    editorOnScan: false,
+    compare: CompareMode.Swipe,
+    resultless: 'p2',
+    around: [beforeOf('p3'), afterOf('p3'), beforeOf('p1'), afterOf('p1')],
+  },
+];
 
 const ROWS_CASES: readonly RowsCase[] = [
   {
@@ -121,18 +188,49 @@ describe('StageScreen', () => {
   }
 
   /**
-   * Draw the screen of the Geometry stage with the compare open on a step.
+   * Give an editor that is open and lies on the scan of each page.
    *
-   * @param stepId - The step the compare is open on.
+   * @returns The session the screen gets from its hook.
    */
-  async function render(stepId: string): Promise<void> {
+  function editorOnScan(): EditorSession {
+    return {
+      picture: scanOf('p2'),
+      pictureFor: (item: StripItem) => scanOf(item.page.id),
+      alwaysOn: true,
+      focused: false,
+      figure: 'default',
+      active: true,
+      steps: [],
+      choose: vi.fn(),
+      hasEdit: false,
+      busy: false,
+      error: null,
+      open: vi.fn(),
+      close: vi.fn(),
+      auto: vi.fn(),
+      reach: null,
+      renderCanvas: () => null,
+      renderPanel: () => null,
+    };
+  }
+
+  /**
+   * Draw the screen of the Geometry stage.
+   *
+   * @param stepId - The step the screen has open, if any.
+   * @param search - The compare and the page the address names.
+   */
+  async function render(
+    stepId: string | undefined,
+    search: { compare?: CompareMode; page?: string } = { compare: CompareMode.Swipe },
+  ): Promise<void> {
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
           <StageScreen
             bookId={BOOK_ID}
             stage="geometry"
-            search={{ compare: CompareMode.Swipe }}
+            search={search}
             stepId={stepId}
             onSearchChange={() => undefined}
             onStepChange={() => undefined}
@@ -144,15 +242,20 @@ describe('StageScreen', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+
     mocks.compareCanvas.mockReset();
     mocks.processing = processing({ bookId: BOOK_ID, recipes: [SAVED], recipe: SAVED });
+    mocks.editor = null;
+
     sdk.book.mockReset().mockResolvedValue({ data: { id: BOOK_ID } });
     sdk.pages.mockReset().mockResolvedValue({ data: { ...LIST, items: [page('p1')] } });
     sdk.rows.mockReset().mockResolvedValue({ data: { ...LIST, items: [ROW] } });
     sdk.stages.mockReset().mockResolvedValue({ data: { ...LIST, items: [] } });
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
+
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
 
@@ -176,4 +279,39 @@ describe('StageScreen', () => {
     await vi.waitFor(() => expect(lastProps()?.mode).toBe(CompareMode.Swipe));
     expect(lastProps()?.placementPending).toBe(placementPending);
   });
+
+  it.each(AROUND_CASES)(
+    'reads before a turn $title',
+    async ({ stepOpen, editorOnScan: editorOpen, compare, resultless, around }) => {
+      const open = BAR[0];
+      if (open === undefined) {
+        throw new Error('The recipe of the test has no step.');
+      }
+      mocks.workspace = { ...workspaceOf(open, false), open: stepOpen ? open : null };
+      mocks.editor = editorOpen ? editorOnScan() : null;
+
+      sdk.pages.mockResolvedValue({
+        data: {
+          ...BOOK_LIST,
+          items: BOOK_PAGES.map((id, position) => page(id, { position })),
+        },
+      });
+      sdk.rows.mockResolvedValue({
+        data: {
+          ...BOOK_LIST,
+          items: BOOK_PAGES.map((id) =>
+            row(id, {
+              picture: version(`before-${id}`),
+              version: id === resultless ? null : version(`after-${id}`),
+            }),
+          ),
+        },
+      });
+
+      await render(stepOpen ? open.stepId : undefined, { compare, page: 'p2' });
+
+      // The pages around are known once the pages and their rows are read
+      await vi.waitFor(() => expect(lastProps()?.around).toEqual(around));
+    },
+  );
 });

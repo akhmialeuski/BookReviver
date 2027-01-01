@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { row, stepPage } from '@/features/pages/fixtures';
 import {
+  canvasPairOf,
   clampDivider,
   clipWidth,
+  comparable,
   comparePairOf,
   innerRect,
+  picturesOf,
   placementOf,
   Side,
   SourceKind,
@@ -85,6 +88,43 @@ describe('comparePairOf', () => {
   });
 });
 
+describe('canvasPairOf', () => {
+  const BEFORE = { kind: SourceKind.Image, url: '/before.jpg' } as const;
+  const AFTER = { kind: SourceKind.Iiif, url: '/after/info.json' } as const;
+  const PAIR = { before: BEFORE, after: AFTER };
+
+  it('gives both pictures of a compare', () => {
+    expect(canvasPairOf(PAIR, true, true)).toEqual(PAIR);
+  });
+
+  it('draws the picture before while a step is open, which the step and its editor lie on', () => {
+    expect(canvasPairOf(PAIR, true, false)).toEqual({ before: BEFORE, after: BEFORE });
+  });
+
+  it('draws the result of the stage while no step is open, and keeps the picture before for the hold key', () => {
+    expect(canvasPairOf(PAIR, false, false)).toEqual(PAIR);
+    expect(canvasPairOf({ before: BEFORE, after: null }, false, false)).toEqual({
+      before: BEFORE,
+      after: BEFORE,
+    });
+  });
+});
+
+describe('picturesOf', () => {
+  const BEFORE = { kind: SourceKind.Image, url: '/before.jpg' } as const;
+  const AFTER = { kind: SourceKind.Iiif, url: '/after/info.json' } as const;
+
+  it('gives both pictures of a pair, and one picture on both sides once', () => {
+    expect(picturesOf({ before: BEFORE, after: AFTER })).toEqual([BEFORE, AFTER]);
+    expect(picturesOf({ before: BEFORE, after: { ...BEFORE } })).toEqual([BEFORE]);
+  });
+
+  it('leaves out the pictures the page does not have', () => {
+    expect(picturesOf({ before: null, after: AFTER })).toEqual([AFTER]);
+    expect(picturesOf({ before: null, after: null })).toEqual([]);
+  });
+});
+
 describe('sameImage', () => {
   it('is true for one picture and false for two, or for none', () => {
     const a = sourceOfResult(version('a'));
@@ -94,6 +134,18 @@ describe('sameImage', () => {
     expect(sameImage(a, b)).toBe(false);
     expect(sameImage(a, null)).toBe(false);
     expect(sameImage(null, null)).toBe(false);
+  });
+});
+
+describe('comparable', () => {
+  it('is true only for a pair of two different pictures', () => {
+    const a = sourceOfResult(version('a'));
+    const b = sourceOfResult(version('b'));
+
+    expect(comparable({ before: a, after: b })).toBe(true);
+    expect(comparable({ before: a, after: sourceOfResult(version('a')) })).toBe(false);
+    expect(comparable({ before: a, after: null })).toBe(false);
+    expect(comparable({ before: null, after: b })).toBe(false);
   });
 });
 

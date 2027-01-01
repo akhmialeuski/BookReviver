@@ -9,7 +9,13 @@ import { useManifest } from '@/features/pages/manifest';
 import { pruneSelection } from '@/features/pages/selection';
 import { barStepsOf, defaultStepOf, hasStepBar } from '@/features/processing/barSteps';
 import { ContentTypeMenu } from '@/features/processing/ContentTypeMenu';
-import { comparePairOf, placementOf, sameImage } from '@/features/processing/compare';
+import {
+  canvasPairOf,
+  comparable,
+  comparePairOf,
+  picturesOf,
+  placementOf,
+} from '@/features/processing/compare';
 import { useAllScans } from '@/features/processing/queries';
 import { RecipePicker } from '@/features/processing/RecipePicker';
 import { reasonWithStep } from '@/features/processing/reasons';
@@ -343,12 +349,33 @@ export function StageScreen({
     ? MESSAGES.processing.compare.spreadOnly
     : editorOpen && editor?.focused !== true
       ? MESSAGES.editors.compareOff
-      : pair.before === null || pair.after === null || sameImage(pair.before, pair.after)
+      : !comparable(pair)
         ? MESSAGES.processing.compare.none
         : null;
+
   const compareMode = compareBlocked === null ? compareChoice : CompareMode.Off;
+  const compared = compareMode !== CompareMode.Off;
+  const canvasPair = canvasPairOf(pair, openStep !== null, compared);
+
   const editing =
     editor?.active && (!editor.focused || compareMode === CompareMode.Off) ? editor : null;
+
+  // Each page around the open one is drawn the way it will be once it is open, compared when its own pictures can be,
+  // or with the picture the open editor lies on, so the canvas reads its pictures before a turn to it
+  const aroundPictures = navigation.around.flat().flatMap((item) => {
+    const itemPair = comparePairOf(pictureOf(item), item.row);
+    const itemCompared =
+      compareChoice !== CompareMode.Off &&
+      !spread &&
+      (!editorOpen || editor?.focused === true) &&
+      comparable(itemPair);
+
+    return picturesOf(
+      editor?.active === true && !itemCompared
+        ? { before: null, after: editor.pictureFor(item, itemPair.before) }
+        : canvasPairOf(itemPair, openStep !== null, itemCompared),
+    );
+  });
 
   // A step that moves and scales its input, such as the margins, makes a picture that stands inside the other, or the other
   // way round
@@ -368,12 +395,9 @@ export function StageScreen({
   const stageName = MESSAGES.stages.names[stage];
   const stageBeforeThis = stageBefore(stage);
 
-  // With the compare off the canvas draws one picture: the picture of the strip, which is the picture before, while a
-  // step is open, and the result of the stage when none is, or the picture before until it has one
-  const singlePicture = openStep === null ? (pair.after ?? pair.before) : pair.before;
   // Match the version to the image on the canvas, including editors that show step output.
   const row = currentItem?.row;
-  const shownPicture = editing !== null ? editing.picture : singlePicture;
+  const shownPicture = editing !== null ? editing.picture : canvasPair.after;
   const guideVersion = guideVersionOf(
     downstream && levelGridOn && compareMode === CompareMode.Off,
     shownPicture,
@@ -387,14 +411,7 @@ export function StageScreen({
       <div className="relative size-full">
         {processed && !spread ? (
           <CompareCanvas
-            pairs={
-              editing !== null
-                ? { before: null, after: editing.picture }
-                : {
-                    before: pair.before,
-                    after: compareMode !== CompareMode.Off ? pair.after : singlePicture,
-                  }
-            }
+            pairs={editing !== null ? { before: null, after: editing.picture } : canvasPair}
             mode={compareMode}
             beforeLabel={
               openStep === null
@@ -422,6 +439,7 @@ export function StageScreen({
             reach={editing?.reach ?? null}
             placement={placement}
             placementPending={placementPending}
+            around={aroundPictures}
           />
         ) : (
           <PageCanvas view={view} around={around} fitMode={FitMode.Page} handle={canvas} />

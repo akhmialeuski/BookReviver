@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompareCanvas } from '@/features/editors/CompareCanvas';
@@ -26,6 +26,7 @@ const stage = vi.hoisted(() => ({
   setHolding: vi.fn(),
   setPadding: vi.fn(),
   setReach: vi.fn(),
+  keep: vi.fn(),
   destroy: vi.fn(),
   viewer: { name: 'viewer' },
   image: { name: 'image' } as { name: string } | null,
@@ -42,6 +43,7 @@ vi.mock('@/features/processing/compareStage', () => ({
     setHolding = stage.setHolding;
     setPadding = stage.setPadding;
     setReach = stage.setReach;
+    keep = stage.keep;
     destroy = stage.destroy;
     viewer = stage.viewer;
     get image() {
@@ -56,6 +58,17 @@ vi.mock('@/features/processing/compareStage', () => ({
 const BEFORE = { kind: SourceKind.Iiif, url: '/before/info.json' } as const;
 const AFTER = { kind: SourceKind.Image, url: '/after.png' } as const;
 
+/** An editor that remembers the handle grabbed last, as the editors of the corners and of the mesh do. */
+function Grabbed(): React.JSX.Element {
+  const [grabbed, setGrabbed] = useState<string | null>(null);
+
+  return (
+    <button type="button" data-testid="grab" onClick={() => setGrabbed('corner')}>
+      {grabbed ?? 'none'}
+    </button>
+  );
+}
+
 describe('CompareCanvas', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -65,7 +78,7 @@ describe('CompareCanvas', () => {
     pairs: ComparePair = { before: BEFORE, after: AFTER },
     editor: Pick<
       React.ComponentProps<typeof CompareCanvas>,
-      'overlay' | 'roomShare' | 'reach' | 'placement' | 'placementPending'
+      'overlay' | 'roomShare' | 'reach' | 'placement' | 'placementPending' | 'around'
     > = {},
   ): void {
     act(() =>
@@ -87,16 +100,24 @@ describe('CompareCanvas', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+
     stage.instances.length = 0;
-    stage.show.mockReset();
+    for (const mock of [
+      stage.show,
+      stage.setMode,
+      stage.setDivider,
+      stage.setHolding,
+      stage.setPadding,
+      stage.setReach,
+      stage.keep,
+      stage.destroy,
+    ]) {
+      mock.mockReset();
+    }
+
     stage.show.mockResolvedValue({ failed: [], loaded: [] });
-    stage.setMode.mockReset();
-    stage.setDivider.mockReset();
-    stage.setHolding.mockReset();
-    stage.setPadding.mockReset();
-    stage.setReach.mockReset();
-    stage.destroy.mockReset();
     stage.image = { name: 'image' };
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -190,6 +211,37 @@ describe('CompareCanvas', () => {
     expect(stage.setPadding).toHaveBeenLastCalledWith(0.08);
   });
 
+  it('starts the editor anew on another page, even when the stage shows its pictures at once', async () => {
+    const NEXT_AFTER = { kind: SourceKind.Image, url: '/next-after.png' } as const;
+    const overlay = () => <Grabbed />;
+    render(CompareMode.Off, undefined, { overlay });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => container.querySelector<HTMLElement>('[data-testid="grab"]')?.click());
+    expect(container.querySelector('[data-testid="grab"]')?.textContent).toBe('corner');
+
+    // The picture of the next page is kept, so the stage answers at once. React draws the turn as the browser does, on
+    // its own schedule, where the answer comes before the canvas is drawn as loading
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    root.render(
+      <CompareCanvas
+        pairs={{ before: BEFORE, after: NEXT_AFTER }}
+        mode={CompareMode.Off}
+        beforeLabel="Before · result of Order"
+        afterLabel="After · Geometry"
+        pageIds={['p2']}
+        overlay={overlay}
+      />,
+    );
+
+    await vi.waitFor(() => expect(stage.show).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+
+    expect(container.querySelector('[data-testid="grab"]')?.textContent).toBe('none');
+  });
+
   it('hands what the editor draws beyond the page to the stage, and nothing when there is none', async () => {
     const reach = { rect: { left: -10, top: -20, width: 120, height: 240 }, size: null };
     render(CompareMode.Off, { before: null, after: AFTER }, { reach });
@@ -215,6 +267,21 @@ describe('CompareCanvas', () => {
 
     expect(container.querySelector('[data-testid="editor-stand-in"]')).toBeNull();
     expect(stage.setPadding).toHaveBeenLastCalledWith(0);
+  });
+
+  it('hands the pictures of the pages around and the pictures of the open page to the stage to keep', async () => {
+    const next = { kind: SourceKind.Iiif, url: '/next/info.json' } as const;
+    render(CompareMode.Off, { before: null, after: AFTER }, { around: [next] });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(stage.keep).toHaveBeenLastCalledWith([next], [AFTER]);
+
+    // The same pictures in new objects are kept already
+    const calls = stage.keep.mock.calls.length;
+    render(CompareMode.Off, { before: null, after: AFTER }, { around: [{ ...next }] });
+    expect(stage.keep).toHaveBeenCalledTimes(calls);
   });
 
   it('does not load the pictures again when only the mode changes', async () => {

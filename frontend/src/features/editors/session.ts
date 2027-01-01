@@ -3,6 +3,7 @@ import type { FigureState } from '@/api';
 import type { EditorScene } from '@/features/editors/scene';
 import type { ImageSource } from '@/features/processing/compare';
 import type { EditorReach } from '@/features/processing/compareStage';
+import type { StripItem } from '@/features/processing/strip';
 
 /** One step of the recipe of a stage that has an editor, as the reader picks it from the list in the panel. */
 export interface StepChoice {
@@ -25,6 +26,14 @@ export interface StepChoice {
 export interface EditorSession {
   /** The picture the canvas shows while the editor is open. */
   picture: ImageSource;
+  /**
+   * Find the picture the editor would lie on for another page, so the canvas reads it before a turn to that page.
+   *
+   * @param item The page.
+   * @param before The picture the server gives for the page, which is what the open step reads, if any.
+   * @returns The picture, or null when it is not there yet or the editor lies on what its step made on that page.
+   */
+  pictureFor: (item: StripItem, before: ImageSource | null) => ImageSource | null;
   /** Whether the editor is open whenever the stage is, and so has no "Set by hand" to press. */
   alwaysOn: boolean;
   /** Whether the editor belongs to a step open in the step workspace, which the screen names and picks itself. */

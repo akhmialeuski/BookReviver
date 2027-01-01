@@ -43,8 +43,7 @@ export interface ShownView {
 }
 
 export class ViewerStage extends CanvasStage {
-  /** Image of each page that is loading or loaded, by the path of its `info.json`. */
-  private readonly pending = new Map<string, Promise<OpenSeadragon.TiledImage | null>>();
+  /** Image of each page that is loaded and kept, by the path of its `info.json`. */
   private readonly loaded = new Map<string, OpenSeadragon.TiledImage>();
   private layout: ViewLayout | null = null;
 
@@ -108,7 +107,6 @@ export class ViewerStage extends CanvasStage {
 
   override destroy(): void {
     super.destroy();
-    this.pending.clear();
     this.loaded.clear();
   }
 
@@ -157,35 +155,21 @@ export class ViewerStage extends CanvasStage {
   }
 
   /** Add the pyramid of a page to the world once, hidden, and keep it for the next view that needs it. */
-  private load(infoUrl: string): Promise<OpenSeadragon.TiledImage | null> {
-    const known = this.pending.get(infoUrl);
-    if (known !== undefined) {
-      return known;
+  private async load(infoUrl: string): Promise<OpenSeadragon.TiledImage | null> {
+    const item = await this.loadKept(infoUrl, infoUrl);
+    if (item !== null) {
+      this.loaded.set(infoUrl, item);
     }
-    const request = this.loadPicture(this.viewer, infoUrl).then((item) => {
-      if (item === null) {
-        // A pyramid that is not cut yet is tried again by the next view that asks for the page
-        this.pending.delete(infoUrl);
-      } else {
-        this.loaded.set(infoUrl, item);
-      }
-      return item;
-    });
-    this.pending.set(infoUrl, request);
-    return request;
+    return item;
   }
 
   /** Take the pages that no view needs any more out of the world. */
   private evict(wanted: ReadonlySet<string>): void {
-    for (const [url, request] of this.pending) {
-      if (wanted.has(url)) {
-        continue;
+    for (const url of this.loaded.keys()) {
+      if (!wanted.has(url)) {
+        this.loaded.delete(url);
       }
-      this.pending.delete(url);
-      this.loaded.delete(url);
-      void request.then((item) => {
-        this.drop(this.viewer, item);
-      });
     }
+    this.letGoExcept(wanted);
   }
 }

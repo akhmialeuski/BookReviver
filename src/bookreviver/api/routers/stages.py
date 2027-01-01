@@ -1,7 +1,9 @@
-"""The stages of a book as a whole: the summary every stage bar draws from, and the pages of one stage for its strip.
+"""The stages of a book as a whole: the summary of every stage, the pages of a stage, and the steps of a page.
 
-The recipes, the runs and the previews of a stage live in the processing router. These two routes only read, and each
-answers for the whole book in one request, so the interface never asks page by page.
+The stage bar draws the summary, the strip the pages of a stage, and the step bar the steps of the open page. The
+recipes, the runs and the previews of a stage live in the processing router. These routes only read. The summary and
+the strip each answer for the whole book in one request, so the interface never asks page by page, and the steps of
+the open page answer for every step of its bar in one request, so a page turn never asks step by step.
 """
 
 from dataclasses import dataclass
@@ -16,9 +18,10 @@ from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import ManifestPage, ManifestParams, Pager
 from bookreviver.api.routers.processing import StagePath
-from bookreviver.api.schemas.stages import StagePageSchema, StageSummarySchema
-from bookreviver.domain.ids import BookId, StepId
-from bookreviver.domain.stage_summaries import StageRow, StageSummary
+from bookreviver.api.schemas.stages import StagePageSchema, StageSummarySchema, StepPageSchema
+from bookreviver.api.schemas.types import RECIPE_STEPS_MAX_LENGTH
+from bookreviver.domain.ids import BookId, PageId, StepId
+from bookreviver.domain.stage_summaries import StageRow, StageSummary, StepRow
 from bookreviver.services.stage_summaries import StageSummaries
 
 
@@ -32,6 +35,16 @@ class StageRowsPath(StagePath):
 
     book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
     request: Request
+
+
+@dataclass(frozen=True)
+class PageStepsPath(StageRowsPath):
+    """The address of one page of a book in a stage, whose rows at the steps of the stage are read.
+
+    :ivar page_id: Identifier of the page.
+    """
+
+    page_id: Annotated[PageId, Path(description='Identifier of the page')]
 
 
 router = APIRouter(prefix='/books', tags=['stages'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
@@ -101,3 +114,43 @@ async def list_stage_pages(
     to_schema = partial(StagePageSchema.of, book_id=address.book_id, request=address.request)
     pager = Pager[StageRow, StagePageSchema](params, to_schema)
     return pager.page(await stages.rows(book, address.stage, pager.request, step))
+
+
+@router.get('/{book_id}/stages/{stage}/pages/{page_id}/steps')
+async def list_page_steps(
+    access: AccessDep,
+    address: Annotated[PageStepsPath, Depends()],
+    params: Annotated[Params, Depends()],
+    stages: FromDishka[StageSummaries],
+    step: Annotated[
+        list[StepId],
+        Query(
+            min_length=1,
+            max_length=RECIPE_STEPS_MAX_LENGTH,
+            description='The steps of a recipe of the stage to place the page at, in the order of the rows',
+        ),
+    ],
+) -> Page[StepPageSchema]:
+    """List where one page stands at each of some steps of a stage, as the rows of the stage at each step hold it.
+
+    A row says what the step read and made on the page and where the shape of the step comes from, and the rows come in
+    the order the steps are asked for. A step no recipe of the stage has is a 404, as is a page the book does not hold.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param address: Identifiers of the book, the stage and the page, and the request.
+    :type address: PageStepsPath
+    :param params: Page number and size from the query.
+    :type params: Params
+    :param stages: Stage summaries of the request.
+    :type stages: StageSummaries
+    :param step: The steps to place the page at.
+    :type step: list[StepId]
+    :returns: One page of the rows of the page at the steps.
+    :rtype: Page[StepPageSchema]
+    """
+    book = await access.book(address.book_id)
+    to_schema = partial(StepPageSchema.of, book_id=address.book_id, request=address.request)
+    pager = Pager[StepRow, StepPageSchema](params, to_schema)
+    return pager.page(await stages.page_steps(book, address.stage, address.page_id, step, pager.request))

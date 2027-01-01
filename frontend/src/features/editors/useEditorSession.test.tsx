@@ -933,6 +933,28 @@ describe('useEditorSession', () => {
       });
     });
 
+    it('lies on the scan of another page for that page, so the screen reads it before a turn', async () => {
+      const OTHER = scan('s2', 1000, 600);
+      const items = joinRows(
+        [
+          page('p0', { scan_id: 's1', slot: 1, position: 0, images: images('p0') }),
+          page('p1', { scan_id: 's2', slot: 1, position: 1, images: images('p1') }),
+        ],
+        [row('p0', { version: version('v0') }), row('p1', { version: version('v1') })],
+      );
+      const next = items[1];
+      if (next === undefined) {
+        throw new Error('The book of the test has no second page.');
+      }
+
+      await render({ state, items, current: items[0], scans: [SCAN, OTHER], before: null });
+
+      expect(session?.pictureFor(next, null)).toEqual({
+        kind: SourceKind.Iiif,
+        url: '/scan-s2/info.json',
+      });
+    });
+
     it('has no editor for a scan whose pictures are not cut yet', async () => {
       const items = pages([1, 2]);
       const uncut: ScanSchema = { ...SCAN, images: null };

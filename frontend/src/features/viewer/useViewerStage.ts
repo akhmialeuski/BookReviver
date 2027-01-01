@@ -34,7 +34,7 @@ export interface ViewerStageHandle {
 }
 
 /** Keep returning the first value given for a key, so equal contents under a new object do not re-run effects. */
-function useStableValue<T>(value: T, key: string): T {
+export function useStableValue<T>(value: T, key: string): T {
   const kept = useRef({ key, value });
   if (kept.current.key !== key) {
     kept.current = { key, value };

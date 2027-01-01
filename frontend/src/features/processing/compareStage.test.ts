@@ -16,6 +16,17 @@ import { CompareMode } from '@/features/processing/stageParams';
 const fake = vi.hoisted(() => {
   /** The size in pixels of each picture by its address. */
   const sizes = new Map<string, { x: number; y: number }>();
+  /** The addresses of the pictures read, in the order the reads were asked for. */
+  const reads: string[] = [];
+  /** The addresses whose reads answer only when `release` is called, as a slow server does. */
+  const held = new Set<string>();
+  const pending: (() => void)[] = [];
+
+  function release(): void {
+    for (const answer of pending.splice(0)) {
+      answer();
+    }
+  }
 
   class Point {
     x: number;
@@ -44,8 +55,10 @@ const fake = vi.hoisted(() => {
     position = new Point(0, 0);
     opacity = 0;
     readonly size: { x: number; y: number };
-    constructor(size: { x: number; y: number }) {
+    readonly url: string;
+    constructor(size: { x: number; y: number }, url: string) {
       this.size = size;
+      this.url = url;
     }
     setHeight(height: number): void {
       this.height = height;
@@ -98,19 +111,31 @@ const fake = vi.hoisted(() => {
         tileSource: { url: string };
         success: (event: { item: Item }) => void;
       }) => {
-        const item = new Item(sizes.get(options.tileSource.url) ?? { x: 100, y: 100 });
-        items.push(item);
-        options.success({ item });
+        const { url } = options.tileSource;
+        const item = new Item(sizes.get(url) ?? { x: 100, y: 100 }, url);
+        reads.push(url);
+
+        const answer = () => {
+          items.push(item);
+          options.success({ item });
+        };
+
+        if (held.has(url)) {
+          pending.push(answer);
+        } else {
+          answer();
+        }
       },
       forceResize: vi.fn(),
       isDestroyed: () => false,
       destroy: vi.fn(),
     };
+
     viewers.push(made);
     return made;
   }
 
-  return { sizes, Point, Rect, viewer, viewers };
+  return { sizes, reads, held, pending, release, Point, Rect, viewer, viewers };
 });
 
 vi.mock('openseadragon', () => ({
@@ -136,9 +161,14 @@ describe('CompareStage', () => {
   beforeEach(() => {
     fake.viewers.length = 0;
     fake.sizes.clear();
+    fake.reads.length = 0;
+    fake.held.clear();
+    fake.pending.length = 0;
+
     // The block of 1276 by 2645 pixels, and the page of the margins
     fake.sizes.set(BEFORE.url, { x: 1276, y: 2645 });
     fake.sizes.set(AFTER.url, { x: WIDTH, y: HEIGHT });
+
     element = document.createElement('div');
     stage = new CompareStage(element, document.createElement('div'));
   });
@@ -304,5 +334,155 @@ describe('CompareStage', () => {
 
     const [, aside] = fake.viewers as { items: { getBounds: () => unknown }[] }[];
     expect(aside?.items[0]?.getBounds()).toEqual(picture(0).getBounds());
+  });
+
+  describe('the pictures of the pages around the open one', () => {
+    const NEXT = { kind: SourceKind.Image, url: '/next.png' } as const;
+    const OTHER = { kind: SourceKind.Image, url: '/other.png' } as const;
+
+    const first = () =>
+      fake.viewers[0] as {
+        items: { opacity: number; setClip: { mock: { calls: unknown[][] } } }[];
+        world: { removeItem: { mock: { calls: unknown[][] } } };
+      };
+
+    it('are read hidden once the open page is on the stage, and a turn to one draws it without reading it again', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT], [AFTER]);
+      await vi.waitFor(() => expect(first().items).toHaveLength(2));
+      const kept = first().items[1];
+      expect(kept?.opacity).toBe(0);
+
+      await stage.show(null, NEXT, 'p2');
+
+      expect(first().items).toHaveLength(2);
+      expect(kept?.opacity).toBe(1);
+      expect(first().items[0]?.opacity).toBe(0);
+    });
+
+    it('wait for the open page when the screen asks for them before its pictures are on the stage', async () => {
+      // The place of the pair is still read, so the screen keeps the pictures before it shows the open page
+      stage.keep([NEXT, OTHER], [AFTER]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fake.reads).toEqual([]);
+
+      await stage.show(null, AFTER, 'p1');
+
+      await vi.waitFor(() => expect(fake.reads).toEqual([AFTER.url, NEXT.url, OTHER.url]));
+    });
+
+    it('leave the world once no page asks for them, and the picture of the open page stays', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT], [AFTER]);
+      await vi.waitFor(() => expect(first().items).toHaveLength(2));
+      const kept = first().items[1];
+
+      stage.keep([OTHER], [AFTER]);
+
+      await vi.waitFor(() => expect(first().world.removeItem.mock.calls).toEqual([[kept]]));
+      await vi.waitFor(() => expect(first().items).toHaveLength(3));
+    });
+
+    it('keep the pictures the screen asks for while it waits to show them', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT], [AFTER]);
+      await vi.waitFor(() => expect(first().items).toHaveLength(2));
+
+      // The open page has turned to the next one, whose pictures are asked for before the place of the pair is read
+      stage.keep([AFTER], [NEXT]);
+      await stage.show(null, NEXT, 'p2');
+
+      expect(first().world.removeItem.mock.calls).toEqual([]);
+      expect(first().items).toHaveLength(2);
+    });
+
+    it('stop being read when the screen asks for other pages around before they are all read', async () => {
+      await stage.show(null, AFTER, 'p1');
+      stage.keep([NEXT, OTHER], [AFTER]);
+      // The first neighbour is read at once, and the screen asks for others before the second is
+      stage.keep([BEFORE], [AFTER]);
+
+      await vi.waitFor(() => expect(first().items).toHaveLength(3));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // The open page, the first neighbour that was read and let go, and the neighbour asked for now
+      expect(first().items).toHaveLength(3);
+    });
+
+    it('take back their clip when a picture that was swiped stays only for a page around', async () => {
+      await stage.show(BEFORE, AFTER, 'p1');
+      stage.setMode(CompareMode.Swipe);
+      await vi.waitFor(() =>
+        expect(first().items[1]?.setClip.mock.calls.length).toBeGreaterThan(0),
+      );
+      stage.keep([BEFORE], [NEXT]);
+
+      await stage.show(null, NEXT, 'p2');
+
+      expect(first().items[1]?.setClip.mock.calls.at(-1)).toEqual([null]);
+      expect(first().items[1]?.opacity).toBe(0);
+    });
+  });
+
+  it('shows beside the open page its own picture after a turn made while the page before was read aside', async () => {
+    const KEPT = { kind: SourceKind.Image, url: '/kept.png' } as const;
+    const LATER = { kind: SourceKind.Image, url: '/later.png' } as const;
+    await stage.show(null, AFTER, 'p1');
+    stage.setMode(CompareMode.Side);
+    stage.keep([KEPT], [AFTER]);
+    await vi.waitFor(() => expect(fake.reads).toContain(KEPT.url));
+
+    // The kept page is on the stage at once, and its picture aside answers only after the turn to the next page
+    fake.held.add(KEPT.url);
+    const toKept = stage.show(null, KEPT, 'p2');
+    await vi.waitFor(() => expect(fake.pending).toHaveLength(1));
+    const toLater = stage.show(null, LATER, 'p3');
+    fake.release();
+    await Promise.all([toKept, toLater]);
+
+    const aside = fake.viewers[1] as {
+      items: { url: string; opacity: number }[];
+      world: { removeItem: { mock: { calls: unknown[][] } } };
+    };
+    const removed = aside.world.removeItem.mock.calls.map(([item]) => item);
+    const drawn = aside.items.filter((item) => item.opacity === 1 && !removed.includes(item));
+    expect(drawn.map((item) => item.url)).toEqual([LATER.url]);
+  });
+
+  it('keeps one picture aside when the mode and the pictures change together, and only that of the open page after a turn', async () => {
+    const LATER = { kind: SourceKind.Image, url: '/later.png' } as const;
+    await stage.show(BEFORE, BEFORE, 'p1');
+
+    // The result comes with the side by side mode in one render, so both read the picture aside
+    fake.held.add(AFTER.url);
+    const shown = stage.show(BEFORE, AFTER, 'p1');
+    stage.setMode(CompareMode.Side);
+    await vi.waitFor(() => expect(fake.pending.length).toBeGreaterThanOrEqual(2));
+    while (fake.pending.length > 0) {
+      fake.pending.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await shown;
+
+    await stage.show(BEFORE, LATER, 'p2');
+    const aside = fake.viewers[1] as {
+      items: { url: string; opacity: number }[];
+      world: { removeItem: { mock: { calls: unknown[][] } } };
+    };
+    await vi.waitFor(() => expect(aside.items.map((item) => item.url)).toContain(LATER.url));
+    const removed = aside.world.removeItem.mock.calls.map(([item]) => item);
+    const drawn = aside.items.filter((item) => item.opacity === 1 && !removed.includes(item));
+    expect(drawn.map((item) => item.url)).toEqual([LATER.url]);
+  });
+
+  it('draws one picture for both sides when they are the same, whatever key is held', async () => {
+    await stage.show(BEFORE, BEFORE, 'p1');
+    const items = (fake.viewers[0] as { items: { opacity: number }[] }).items;
+    stage.setHolding(true);
+    const held = items[0]?.opacity;
+    stage.setHolding(false);
+
+    expect(items).toHaveLength(1);
+    expect(held).toBe(1);
+    expect(items[0]?.opacity).toBe(1);
   });
 });

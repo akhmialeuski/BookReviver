@@ -552,6 +552,12 @@ export function useEditorSession({
 
   return {
     picture,
+    pictureFor: (item, pageBefore) =>
+      pictureOf(
+        editor.picture,
+        scans.find((candidate) => candidate.id === item.page.scan_id) ?? null,
+        pageBefore,
+      ),
     alwaysOn,
     focused,
     figure,
