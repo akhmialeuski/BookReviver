@@ -84,6 +84,18 @@ RULE_DPI: float = 300.0
 RULE_TOP: int = 1000
 RULE_THICKNESS: int = 4
 RULE_SPAN: tuple[int, int] = (240, 2240)
+# A framed page of two paragraphs and between them a wood engraving of level hatching crossed by upright strokes,
+# which the analysis takes for rules and erases from the image it thresholds, at the full page alone, since a preview
+# blurs the hatching to gray
+ENGRAVED_PAGE_SIZE: tuple[int, int] = (1570, 2310)
+ENGRAVED_FRAME_WIDTH: int = 5
+PARAGRAPH: tuple[int, int, int, int] = (61, 81, 579, 281)
+PARAGRAPHS_AT: tuple[tuple[int, int], ...] = ((267, 150), (267, 1450))
+ENGRAVING: Rect = Rect(left=285, top=650, width=1000, height=700)
+HATCH_WIDTH: int = 2
+HATCH_STEP: tuple[int, int] = (40, 6)
+# The share of the engraving its pictures must cover
+ENGRAVING_COVERED: float = 0.8
 
 
 def enlarged(image: Image.Image) -> Image.Image:
@@ -209,6 +221,33 @@ def map_page() -> Image.Image:
             page.paste(name, (left + NAME_INSET[0] + column * NAME_STEP[0], top + NAME_INSET[1] + row * NAME_STEP[1]))
 
     return enlarged(page)
+
+
+def engraved_page() -> Image.Image:
+    """Draw a framed page of two paragraphs of the reference page with a hatched engraving between them.
+
+    :returns: The page.
+    :rtype: Image.Image
+    """
+    with Image.open(CLEAN_PAGE) as source:
+        paragraph = enlarged(source.convert('L').crop(PARAGRAPH))
+
+    page = Image.new('L', ENGRAVED_PAGE_SIZE, PAPER)
+    for place in PARAGRAPHS_AT:
+        page.paste(paragraph, place)
+
+    draw = ImageDraw.Draw(page)
+    left, top = int(ENGRAVING.left), int(ENGRAVING.top)
+    right, bottom = left + int(ENGRAVING.width), top + int(ENGRAVING.height)
+    for y in range(top, bottom, HATCH_STEP[1]):
+        draw.rectangle((left, y, right - 1, y + HATCH_WIDTH - 1), fill=FRAME_TONE)
+    for x in range(left, right, HATCH_STEP[0]):
+        draw.rectangle((x, top, x + HATCH_WIDTH - 1, bottom - 1), fill=FRAME_TONE)
+
+    edges = (FRAME_MARGIN, FRAME_MARGIN, page.width - FRAME_MARGIN, page.height - FRAME_MARGIN)
+    draw.rectangle(edges, outline=FRAME_TONE, width=ENGRAVED_FRAME_WIDTH)
+
+    return page
 
 
 def blocks_of(output_data: dict[str, object]) -> list[Block]:
@@ -454,3 +493,15 @@ class TestClassicalLayout:
         found = on_scale(page, scale, tmp_path)
 
         assert [(a.rect, b.rect) for a, b in combinations(found, 2) if a.rect.union_share(b.rect) > OVERLAP] == []
+
+
+def test_a_hatched_engraving_inside_a_frame_stays_a_picture(tmp_path: Path) -> None:
+    """Keep an engraving of hatched strokes on a framed page, whose strokes the analysis erases as rules it found.
+
+    :param tmp_path: Temporary directory of the test.
+    :type tmp_path: Path
+    """
+    found = on_scale(engraved_page(), FULL_SCALE, tmp_path)
+
+    covered = sum(block.rect.shared_area(ENGRAVING) for block in found if block.kind is BlockKind.PICTURE)
+    assert covered > ENGRAVING_COVERED * ENGRAVING.width * ENGRAVING.height
