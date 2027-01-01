@@ -654,3 +654,16 @@ def make_step_values(
         params={'max_angle_deg': 3} if params is None else params,
         updated_at=EPOCH,
     )
+
+
+def steps_of(*keys: str, enabled: bool = True) -> list[Step]:
+    """Build steps of the processors in the given order.
+
+    :param keys: Keys of the processors.
+    :type keys: str
+    :param enabled: Whether the steps are on.
+    :type enabled: bool
+    :returns: The steps.
+    :rtype: list[Step]
+    """
+    return [Step(processor_key=key, enabled=enabled) for key in keys]
