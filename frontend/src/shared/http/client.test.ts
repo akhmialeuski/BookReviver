@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authCookieLoginApiV1AuthLoginPost,
   listBooksApiV1BooksGet,
   usersCurrentUserApiV1UsersMeGet,
 } from '@/api';
 import { client } from '@/api/client.gen';
-import { configureApiClient } from './client';
+import { configureApiClient, READ_PRIORITY } from './client';
 import { CSRF_HEADER_NAME } from './csrf';
 import { ProblemError } from './problem';
 
@@ -77,6 +77,48 @@ describe('the configured API client', () => {
     await listBooksApiV1BooksGet({ throwOnError: true });
 
     expect(sentRequest(fetchMock, 0).headers.has(CSRF_HEADER_NAME)).toBe(false);
+  });
+
+  describe('the priority of a request', () => {
+    // Node's Request drops the priority it is given, so the one the browser would send is kept beside each request
+    const priorities = new WeakMap<Request, RequestPriority | undefined>();
+
+    class PrioritizedRequest extends Request {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        super(input, init);
+        const inherited = input instanceof Request ? priorities.get(input) : undefined;
+        priorities.set(this, init?.priority ?? inherited);
+      }
+    }
+
+    beforeEach(() => {
+      vi.stubGlobal('Request', PrioritizedRequest);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('sends a read at the priority of a picture', async () => {
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify({ items: [], total: 0, page: 1, size: 50, pages: 0 }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      await listBooksApiV1BooksGet({ throwOnError: true });
+
+      expect(priorities.get(sentRequest(fetchMock, 0))).toBe(READ_PRIORITY);
+    });
+
+    it('sends a change at the priority of a fetch', async () => {
+      cookies = 'csrftoken=token-1';
+      fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+      await authCookieLoginApiV1AuthLoginPost({ body: LOGIN, throwOnError: true });
+
+      expect(priorities.get(sentRequest(fetchMock, 0))).toBeUndefined();
+    });
   });
 
   it('fetches a token with a GET first when a mutating request finds no cookie', async () => {
