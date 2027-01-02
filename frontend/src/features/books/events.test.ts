@@ -33,6 +33,7 @@ function job(state: JobSchema['state'], done = 1, total = 4): JobSchema {
     id: 'j-1',
     kind: 'import-source',
     stage: null,
+    model: null,
     state,
     progress: { done, total, fraction: total === 0 ? 0 : done / total },
     error: '',
@@ -299,6 +300,20 @@ describe('applyBookEvent', () => {
       'listStagesApiV1BooksBookIdStagesGet',
     ]);
   });
+
+  it.each(['install-model', 'run-stage'] as const)(
+    'reads the models of the steps again when a %s job ends, which can install one',
+    (kind) => {
+      applyBookEvent(
+        queryClient,
+        BOOK_ID,
+        { event: EventName.JobChanged, data: { ...job('succeeded', 4), kind } },
+        sync,
+      );
+
+      expect(invalidated()).toContain(BY_PREDICATE);
+    },
+  );
 
   it('marks the jobs stale at the start and at the end of a burst of progress events of a running job', () => {
     const JOBS_READ = 'listBookJobsApiV1BooksBookIdJobsGet';

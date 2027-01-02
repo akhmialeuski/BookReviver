@@ -56,6 +56,7 @@ class Rendition(LabeledStrEnum):
     TILES = 'iiif', 'IIIF tile pyramid'
     MASK = 'mask.png', 'Mask of the areas a step removed'
     MESH = 'mesh.json', 'Grid of the mesh a dewarping followed'
+    TEXT = 'text.json', 'Lines and words of the text a step read on the page'
 
 
 @frozen(kw_only=True)

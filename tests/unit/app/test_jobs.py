@@ -33,11 +33,14 @@ class TestJobWorkers:
         imports, pages, processing = Mock(spec=ImportService), Mock(spec=PageService), Mock(spec=ProcessingJobs)
         choices, history = Mock(spec=ProcessingService), Mock(spec=PageHistoryService)
         workers = job_workers(imports, pages, processing, choices, history)
+
         expect(workers.of(JobKind.IMPORT_SOURCE) is imports.run_import)
         expect(workers.of(JobKind.PREPARE_PAGES) is pages.prepare_images)
         expect(workers.of(JobKind.RUN_STAGE) is processing.run_stage)
         expect(workers.of(JobKind.MEASURE_BOOK) is processing.measure_book)
+
         expect(workers.of(JobKind.CHOOSE_VERSION) is choices.make_current)
+        expect(workers.of(JobKind.INSTALL_MODEL) is choices.install_model)
         expect(workers.of(JobKind.CLEAR_STEP) is history.clear_step)
         assert_expectations()
 

@@ -78,7 +78,8 @@ def job_workers(
     :type pages: PageService
     :param processing: The work of the processing jobs of the scope.
     :type processing: ProcessingJobs
-    :param choices: Processing service of the scope, which makes the version a reader chose current.
+    :param choices: Processing service of the scope, which makes the version a reader chose current and installs the
+                    model a step chose.
     :type choices: ProcessingService
     :param history: Page history service of the scope, which clears a step on a page.
     :type history: PageHistoryService
@@ -98,6 +99,7 @@ def job_workers(
                 JobKind.DETECT_CONTENT: processing.detect_content,
                 JobKind.CLEAR_STEP: history.clear_step,
                 JobKind.CHOOSE_VERSION: choices.make_current,
+                JobKind.INSTALL_MODEL: choices.install_model,
             }
         )
     )

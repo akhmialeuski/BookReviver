@@ -7,6 +7,7 @@ from the spec alone, so what the spec says must be what the plugin does.
 
 from typing import TYPE_CHECKING
 
+from bookreviver.core.plugins import ModelChooser
 from bookreviver.domain.geometry import EditorKind
 from bookreviver.domain.processors import ProcessorRole
 
@@ -73,6 +74,18 @@ class TestPluginContract:
             if set(spec.book_fields) - _settings(spec.parameters)
         }
         assert unknown == {}
+
+    def test_a_plugin_names_the_parameter_of_its_model_exactly_when_it_lets_the_user_choose_one(
+        self, fx_processors: EntryPointCatalog
+    ) -> None:
+        """Verify a spec names a setting of the step as its model for a plugin that lists and installs models, no other."""
+        mismatched = [
+            spec.key
+            for spec in fx_processors.specs()
+            if bool(spec.model_parameter) != isinstance(fx_processors.get(spec.key), ModelChooser)
+            or (spec.model_parameter and spec.model_parameter not in _settings(spec.parameters))
+        ]
+        assert mismatched == []
 
     def test_the_form_knows_the_default_of_every_field_of_the_book(self, fx_processors: EntryPointCatalog) -> None:
         """Verify the schema of every method gives the default of each setting left to the book.

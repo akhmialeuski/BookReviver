@@ -69,11 +69,21 @@ export function comparePairOf(
   picture: PageVersionSchema | null,
   row: StageRowSchema | undefined,
 ): ComparePair {
-  const made = row?.step === null || row?.step === undefined ? row?.version : row.step.version;
   return {
     before: sourceOfResult(picture),
-    after: sourceOfResult(made),
+    after: sourceOfResult(madeVersionOf(row)),
   };
+}
+
+/**
+ * Give what the open step made on a page, or, with no step open, the result of the stage.
+ *
+ * @param row The row of the page, asked for the open step when one is open, or undefined while it loads.
+ */
+export function madeVersionOf(
+  row: StageRowSchema | undefined,
+): PageVersionSchema | null | undefined {
+  return row?.step === null || row?.step === undefined ? row?.version : row.step.version;
 }
 
 /**

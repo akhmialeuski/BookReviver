@@ -5,11 +5,13 @@ from typing import TYPE_CHECKING, override
 
 from attrs import evolve
 
-from bookreviver.core.plugins import Processor
-from bookreviver.domain.errors import ConflictError, InvalidParametersError
+from bookreviver.core.plugins import ModelChooser, Processor
+from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
 from bookreviver.domain.geometry import EditorKind
 from bookreviver.domain.images import ColorMode
 from bookreviver.domain.processors import (
+    ModelChoice,
+    ModelState,
     OrderRule,
     ProcessorRole,
     ProcessorScope,
@@ -24,7 +26,7 @@ from bookreviver.plugins.geometry.normalize_book import NormalizeBook
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from bookreviver.domain.metadata import MetadataMap
@@ -385,3 +387,85 @@ class KeptProcessor(FakeProcessor):
     """A processor every recipe of its stage keeps a step of."""
 
     spec = evolve(FakeProcessor.spec, key=KEPT_KEY, title='Kept', required_in_recipe=KEPT_REASON)
+
+
+CHOOSING_KEY: str = 'geometry.choosing'
+# The parameter of the choosing processor that chooses its model, and the models it reads with
+MODEL_PARAMETER: str = 'model'
+READY_MODEL: str = 'ready-model'
+MISSING_MODEL: str = 'missing-model'
+# How many parts the install of a model reports, each of the same size
+INSTALL_PARTS: int = 4
+# The size a download tells before it knows it
+UNKNOWN_SIZE: int = 0
+
+
+class ChoosingProcessor(FakeProcessor, ModelChooser):
+    """A processor of the geometry stage whose step reads with one of two models, the missing one of which it installs.
+
+    :ivar installed: The models installed through it, in the order asked.
+    """
+
+    spec = evolve(FakeProcessor.spec, key=CHOOSING_KEY, title='Choosing', model_parameter=MODEL_PARAMETER)
+
+    def __init__(self) -> None:
+        """Start with the ready model only."""
+        super().__init__()
+        self.installed: list[str] = []
+
+    @override
+    def validate_params(self, raw: MetadataMap) -> MetadataMap:
+        """Accept the parameter of the model besides those of the fake, the missing model by default.
+
+        :param raw: Parameters to check.
+        :type raw: MetadataMap
+        :returns: The parameters with their defaults.
+        :rtype: MetadataMap
+        :raises InvalidParametersError: If a parameter is not known.
+        """
+        model = raw.get(MODEL_PARAMETER, MISSING_MODEL)
+        rest = {name: value for name, value in raw.items() if name != MODEL_PARAMETER}
+        return {**super().validate_params(rest), MODEL_PARAMETER: model}
+
+    @override
+    def model_of(self, params: MetadataMap) -> str:
+        """Name the model the parameters choose.
+
+        :param params: Parameters of the step.
+        :type params: MetadataMap
+        :returns: The model.
+        :rtype: str
+        """
+        return str(self.validate_params(params)[MODEL_PARAMETER])
+
+    @override
+    def models(self) -> Sequence[ModelChoice]:
+        """List the two models, the missing one ready once installed.
+
+        :returns: The models.
+        :rtype: Sequence[ModelChoice]
+        """
+        return [
+            ModelChoice(name=name, title=name, state=ModelState.READY if ready else ModelState.MISSING)
+            for name, ready in ((READY_MODEL, True), (MISSING_MODEL, MISSING_MODEL in self.installed))
+        ]
+
+    @override
+    def install_model(self, name: str, progress: Callable[[int, int], None]) -> None:
+        """Install a model in equal parts, telling them as a download does.
+
+        A download tells nothing in all before it learns the size, and tells the same share again as its bytes come.
+
+        :param name: The model.
+        :type name: str
+        :param progress: Called with the parts done and the parts in all, which is zero until known.
+        :type progress: Callable[[int, int], None]
+        :raises NotFoundError: If the processor has no model of that name.
+        """
+        if name not in {READY_MODEL, MISSING_MODEL}:
+            raise NotFoundError(name)
+        progress(0, UNKNOWN_SIZE)
+        for done in range(1, INSTALL_PARTS + 1):
+            progress(done, INSTALL_PARTS)
+            progress(done, INSTALL_PARTS)
+        self.installed.append(name)

@@ -1116,7 +1116,7 @@ export type ImagePolicy = 'compact' | 'lossless';
  *
  * What a background job does.
  */
-export type JobKind = 'import-source' | 'prepare-pages' | 'run-stage' | 'preview-step' | 'cut-tiles' | 'collect-versions' | 'measure-book' | 'detect-content' | 'clear-step' | 'choose-version';
+export type JobKind = 'import-source' | 'prepare-pages' | 'run-stage' | 'preview-step' | 'cut-tiles' | 'collect-versions' | 'measure-book' | 'detect-content' | 'clear-step' | 'choose-version' | 'install-model';
 
 /**
  * JobSchema
@@ -1129,6 +1129,7 @@ export type JobKind = 'import-source' | 'prepare-pages' | 'run-stage' | 'preview
  * :ivar id: Identifier of the job.
  * :ivar kind: What the job does.
  * :ivar stage: The stage a ``run-stage`` job runs, or None for any other kind of job.
+ * :ivar model: The model an ``install-model`` job installs, or None for any other kind of job.
  * :ivar state: Where the job is in its life cycle.
  * :ivar progress: How many of its tasks are done; for an import the files dealt with and the scans cut.
  * :ivar error: Why the job failed, shown to the user, or empty.
@@ -1143,6 +1144,10 @@ export type JobSchema = {
     id: string;
     kind: JobKind;
     stage: Stage | null;
+    /**
+     * Model
+     */
+    model: string | null;
     state: JobState;
     progress: ProgressSchema;
     /**
@@ -1358,6 +1363,40 @@ export type MissingStepSchema = {
      */
     reason: string;
 };
+
+/**
+ * ModelChoiceSchema
+ *
+ * One model a step of a processor can read with.
+ *
+ * :ivar name: Value of the parameter of the step that chooses the model.
+ * :ivar title: Name the interface shows.
+ * :ivar state: Whether the model is ready on this machine, missing, waiting for the key of its provider, or on a
+ * server that does not answer.
+ * :ivar installable: Whether the application can install it, which it does for a missing model only.
+ */
+export type ModelChoiceSchema = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Title
+     */
+    title: string;
+    state: ModelState;
+    /**
+     * Installable
+     */
+    installable: boolean;
+};
+
+/**
+ * ModelState
+ *
+ * Whether a model a step can choose is ready to read with on this machine, and what it lacks when it is not.
+ */
+export type ModelState = 'ready' | 'missing' | 'needs-key' | 'no-server';
 
 /**
  * NewPageOrigin
@@ -1950,6 +1989,8 @@ export type PageUpdate = {
  * :ivar error: Why the version failed, or empty.
  * :ivar images: Paths of the images of a ready full run that has an image, or None.
  * :ivar preview: Path of the preview image of a preview run, or None.
+ * :ivar text: Path of the file of the text a step of Recognition read, as JSON of lines with their frames and words,
+ * or None for a version without one.
  * :ivar created_at: When the version was created.
  * :ivar mark: What the user judged of the result, or None while it is not judged.
  * :ivar comment: What the user wrote about the result, or empty.
@@ -2003,6 +2044,10 @@ export type PageVersionSchema = {
      * Preview
      */
     preview: string | null;
+    /**
+     * Text
+     */
+    text: string | null;
     /**
      * Created At
      */
@@ -2561,6 +2606,9 @@ export type ProcessorRefSchema = {
  * only.
  * :ivar paper_tools: Whether the regions editor supports paper sampling and correction strokes.
  * :ivar reading_order: Whether it finds the blocks of a page in reading order, which the editor of its regions draws.
+ * :ivar model_parameter: Name of the parameter that chooses the model its step reads with, which the panel lists with
+ * whether each is ready and installs on request, or an empty string for a step without a
+ * choice of model.
  */
 export type ProcessorSchema = {
     /**
@@ -2621,6 +2669,10 @@ export type ProcessorSchema = {
      * Reading Order
      */
     reading_order: boolean;
+    /**
+     * Model Parameter
+     */
+    model_parameter: string;
 };
 
 /**
@@ -6148,6 +6200,52 @@ export type ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponses = {
 
 export type ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponse = ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponses[keyof ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponses];
 
+export type InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostData = {
+    body?: never;
+    path: {
+        /**
+         * Book Id
+         *
+         * Identifier of the book
+         */
+        book_id: string;
+        /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+    };
+    query?: never;
+    url: '/api/v1/books/{book_id}/steps/{step_id}/model-installation';
+};
+
+export type InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostError = InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostErrors[keyof InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostErrors];
+
+export type InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: JobSchema;
+};
+
+export type InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostResponse = InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostResponses[keyof InstallStepModelApiV1BooksBookIdStepsStepIdModelInstallationPostResponses];
+
 export type DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData = {
     body?: never;
     path: {
@@ -7572,6 +7670,48 @@ export type ListProcessorsApiV1ProcessorsGetResponses = {
 };
 
 export type ListProcessorsApiV1ProcessorsGetResponse = ListProcessorsApiV1ProcessorsGetResponses[keyof ListProcessorsApiV1ProcessorsGetResponses];
+
+export type ListModelsApiV1ProcessorsKeyModelsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Key
+         *
+         * Key of the processor
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/api/v1/processors/{key}/models';
+};
+
+export type ListModelsApiV1ProcessorsKeyModelsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * Client Error
+     */
+    '4XX': Problem;
+    /**
+     * Server Error
+     */
+    '5XX': Problem;
+};
+
+export type ListModelsApiV1ProcessorsKeyModelsGetError = ListModelsApiV1ProcessorsKeyModelsGetErrors[keyof ListModelsApiV1ProcessorsKeyModelsGetErrors];
+
+export type ListModelsApiV1ProcessorsKeyModelsGetResponses = {
+    /**
+     * Response List Models Api V1 Processors  Key  Models Get
+     *
+     * Successful Response
+     */
+    200: Array<ModelChoiceSchema>;
+};
+
+export type ListModelsApiV1ProcessorsKeyModelsGetResponse = ListModelsApiV1ProcessorsKeyModelsGetResponses[keyof ListModelsApiV1ProcessorsKeyModelsGetResponses];
 
 export type CancelJobApiV1BooksBookIdJobsJobIdDeleteData = {
     body?: never;
