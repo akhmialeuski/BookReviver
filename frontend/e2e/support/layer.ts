@@ -26,19 +26,27 @@ export async function pairOf(layer: Locator, attribute: string): Promise<{ x: nu
   return { x, y };
 }
 
-/** Drag from a place of the layer by an offset, in small steps so that the shape follows. */
+/**
+ * Drag from a place of the layer by an offset, in small steps so that the shape follows.
+ *
+ * @param whileHeld What to check while the shape is still held at the end of the drag, before the button is let go.
+ */
 export async function dragFrom(
   page: Page,
   layer: Locator,
   from: { x: number; y: number },
   by: { x: number; y: number },
+  whileHeld?: () => Promise<void>,
 ): Promise<void> {
   const box = await layer.boundingBox();
   if (box === null) {
     throw new Error('The editor layer has no box.');
   }
+
   await page.mouse.move(box.x + from.x, box.y + from.y);
   await page.mouse.down();
   await page.mouse.move(box.x + from.x + by.x, box.y + from.y + by.y, { steps: DRAG_STEPS });
+
+  await whileHeld?.();
   await page.mouse.up();
 }

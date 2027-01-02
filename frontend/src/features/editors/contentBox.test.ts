@@ -6,6 +6,7 @@ import {
   outerOf,
   sameMargins,
   settingOf,
+  sheetOf,
   sidePoint,
   withMargin,
 } from '@/features/editors/contentBox';
@@ -13,13 +14,16 @@ import { readResult } from '@/features/processing/results';
 
 /** The arithmetic of the Margins editor. */
 
-const FOUND = readResult({
-  data: {
-    content_box: { left: 100, top: 200, width: 300, height: 400 },
-    margin_box: { left: 70, top: 150, width: 380, height: 520 },
-    margin_pixels_per_mm: 4,
-  },
-});
+const FOUND_DATA = {
+  content_box: { left: 100, top: 200, width: 300, height: 400 },
+  margin_box: { left: 70, top: 150, width: 380, height: 520 },
+  // The page of the book is taller than the border, since the box is short and stands at the top of the page, and
+  // across it the box and its margins fill the page
+  sheet_box: { left: 70, top: 150, width: 380, height: 900 },
+  sheet_anchors: ['center', 'start'],
+  margin_pixels_per_mm: 4,
+};
+const FOUND = readResult({ data: FOUND_DATA });
 const BOX = { left: 100, top: 200, width: 300, height: 400 };
 
 describe('marginsOf', () => {
@@ -53,6 +57,101 @@ describe('outerOf', () => {
 
     expect(moved.left).toBe(80);
     expect(moved.top).toBe(140);
+  });
+});
+
+describe('sheetOf', () => {
+  const MARGINS = { left: 30, top: 50, right: 50, bottom: 70 };
+
+  /** A box of 1200 x 1000 px whose margins fill a page of the book, laid by the anchors given. */
+  function filled(across: string, down: string) {
+    return readResult({
+      data: {
+        content_box: { left: 100, top: 200, width: 1200, height: 1000 },
+        margin_box: { left: -50, top: 120, width: 1496, height: 1200 },
+        sheet_box: { left: -50, top: 120, width: 1496, height: 1200 },
+        sheet_anchors: [across, down],
+      },
+    });
+  }
+
+  const FILLED_MARGINS = { left: 150, top: 80, right: 146, bottom: 120 };
+
+  it('gives the page the step made where it recorded it, round the box it found', () => {
+    expect(sheetOf(FOUND, BOX, MARGINS)).toEqual({ left: 70, top: 150, width: 380, height: 900 });
+  });
+
+  it('keeps the page at the margins the box was laid against when the box moves or grows', () => {
+    // Across, the 50 pixels the narrower box frees fall in the middle; down, the box stays against the top margin
+    expect(sheetOf(FOUND, { ...BOX, left: 120, top: 180, width: 250 }, MARGINS)).toEqual({
+      left: 65,
+      top: 130,
+      width: 380,
+      height: 900,
+    });
+  });
+
+  it('keeps a centred box in the middle of a page it fills, when its right side is dragged in', () => {
+    const narrower = { left: 100, top: 200, width: 1000, height: 1000 };
+
+    expect(sheetOf(filled('center', 'start'), narrower, FILLED_MARGINS)).toEqual({
+      left: -150,
+      top: 120,
+      width: 1496,
+      height: 1200,
+    });
+  });
+
+  it('keeps a box laid at the bottom against the bottom margin of a page it fills, when its foot is dragged up', () => {
+    const lower = { left: 100, top: 200, width: 1200, height: 800 };
+
+    expect(sheetOf(filled('start', 'end'), lower, FILLED_MARGINS)).toEqual({
+      left: -50,
+      top: -80,
+      width: 1496,
+      height: 1200,
+    });
+  });
+
+  it('holds a widened margin on a page sized by its box, which grows round it', () => {
+    const wider = { ...FILLED_MARGINS, left: 190 };
+
+    expect(
+      sheetOf(filled('start', 'start'), filled('start', 'start').contentBox ?? BOX, wider),
+    ).toEqual({
+      left: -90,
+      top: 120,
+      width: 1536,
+      height: 1200,
+    });
+  });
+
+  it('holds a widened margin on a larger page, which keeps its size and gives up the room', () => {
+    // The page is 600 pixels wide and the box and its margins take 380, so a centred box has 110 on each side
+    const larger = readResult({
+      data: { ...FOUND_DATA, sheet_box: { left: -40, top: 150, width: 600, height: 900 } },
+    });
+
+    expect(sheetOf(larger, BOX, MARGINS)?.left).toBe(-40);
+    expect(sheetOf(larger, BOX, { ...MARGINS, left: 70 })).toEqual({
+      left: -60,
+      top: 150,
+      width: 600,
+      height: 900,
+    });
+  });
+
+  it('gives none for a version that recorded no page or no anchors, or no result', () => {
+    const older = readResult({
+      data: {
+        content_box: BOX,
+        margin_box: BOX,
+        sheet_box: { left: 0, top: 0, width: 400, height: 600 },
+      },
+    });
+
+    expect(sheetOf(older, BOX, MARGINS)).toBeNull();
+    expect(sheetOf(null, BOX, MARGINS)).toBeNull();
   });
 });
 

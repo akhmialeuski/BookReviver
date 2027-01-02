@@ -99,6 +99,14 @@ class VersionData(LabeledStrEnum):
     TYPE_DPI = 'type_dpi', 'Resolution of the page once its type is scaled by the factor of Text size, zero if unknown'
     BODY_TYPE = 'body_type', 'Whether Text size brought the type of the page to the body type of the book'
     MARGIN_BOX = 'margin_box', 'Content box grown by the margins of the page, in the pixels of the full image read'
+    SHEET_BOX = (
+        'sheet_box',
+        'Page of the book as the step made it, round the content box, in the pixels of the full image read',
+    )
+    SHEET_ANCHORS = (
+        'sheet_anchors',
+        'Where the alignment laid the content box in the room the margins leave, across then down: start, center, end',
+    )
     MARGIN_PARAMS = (
         'margin_params',
         'Names of the parameters that hold the margin of each side of the page, which the side of the book decides',

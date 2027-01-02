@@ -21,7 +21,8 @@ import { measureTypeByLines } from './support/steps';
  * The content box and the border of the page on the Margins step: both are found when the step is opened on a page that has
  * not been run, the box is dragged by its handles, a side of the border sets a margin of that page, the alignment is chosen
  * in the panel, and a run on all pages gives every page one size without the book being measured while it keeps the box and
- * the margin of the page the reader worked on. "Auto" takes the box away and the step finds it again.
+ * the margin of the page the reader worked on, and the editor draws the page of that size round the border. "Auto" takes the
+ * box away and the step finds it again.
  *
  * The two scans show the same kind of sheet at two scales of the text, so the blocks of the two pages differ in size and a
  * page of the size of its own block would differ from the other.
@@ -193,6 +194,7 @@ test('the content box and the border of a page are found on opening, edited with
       .poll(async () => (await pairOf(layer, 'data-side-left')).x, { timeout: RUN_TIMEOUT_MS })
       .toBeGreaterThan(0);
     await stillBorder();
+
     // Every side of the border can be grabbed: its handle stands inside the canvas and above the toolbar that floats over
     // the bottom of it, the places of the handles being counted from the corner of the layer
     const view = await layer.boundingBox();
@@ -204,19 +206,35 @@ test('the content box and the border of a page are found on opening, edited with
       expect(handle.y).toBeGreaterThan(0);
       expect(handle.y).toBeLessThan((view?.height ?? 0) - TOOLBAR_PX);
     }
+
     await snap(page, 'margins-border-in-view');
     const before = await numbersOf(layer, 'data-outer');
     const side = await pairOf(layer, 'data-side-left');
-    await dragFrom(page, layer, side, { x: -DRAG_PX, y: 0 });
+
+    // While the side is held, the page drawn round the box follows the dragged border and does not end short of it,
+    // since only this page has been run and its page is the box and its margins
+    await dragFrom(page, layer, side, { x: -DRAG_PX, y: 0 }, async () => {
+      await expect
+        .poll(async () => (await numbersOf(layer, 'data-outer'))[0] ?? 0)
+        .toBeLessThan(before[0] ?? 0);
+
+      const [sheetLeft = 0] = await numbersOf(layer, 'data-sheet');
+      const [outerLeft = 0] = await numbersOf(layer, 'data-outer');
+      expect(sheetLeft).toBeLessThanOrEqual(outerLeft + 1);
+    });
+
     await expect.poll(() => settingSaves.length, { timeout: RUN_TIMEOUT_MS }).toBe(1);
     expect(LEFT_MARGIN_SETTINGS.some((name) => settingSaves[0]?.endsWith(`/${name}`))).toBe(true);
     await settled();
     await stillBorder();
+
     const after = await numbersOf(layer, 'data-outer');
     expect(after[0]).toBeLessThan(before[0] ?? 0);
+
     const [first = '', second = ''] = await pageIds(page);
     expect((await readSettings(page, first)).length).toBe(1);
     expect(await readSettings(page, second)).toHaveLength(0);
+
     await snap(page, 'margins-side-dragged');
   });
 
@@ -239,13 +257,43 @@ test('the content box and the border of a page are found on opening, edited with
         timeout: RUN_TIMEOUT_MS,
       })
       .toBe(true);
+
     const sizes = await sizesOf(page, bookId);
     expect(sizes).toHaveLength(PAGES);
     expect(new Set(sizes.map((size) => `${size?.width}x${size?.height}`)).size).toBe(1);
+
     const [first = ''] = await pageIds(page);
     expect(await countEdits(page, first)).toBe(1);
     await expect(layer).toHaveAttribute('data-figure', 'by-hand');
     expect(await numbersOf(layer, 'data-rect')).toEqual(boxByHand);
+
+    // The editor draws the page of the result round the border: of the shape of the page the run made, once the page
+    // has been read after the run, and holding the border
+    const made = sizes[0];
+    await expect
+      .poll(
+        async () => {
+          const [, , width = 0, height = 1] = await numbersOf(layer, 'data-sheet');
+          return width / height;
+        },
+        { timeout: RUN_TIMEOUT_MS },
+      )
+      .toBeCloseTo((made?.width ?? 0) / (made?.height ?? 1), 2);
+
+    const [sheetLeft = 0, sheetTop = 0, sheetWidth = 0, sheetHeight = 0] = await numbersOf(
+      layer,
+      'data-sheet',
+    );
+    const [outerLeft = 0, outerTop = 0, outerWidth = 0, outerHeight = 0] = await numbersOf(
+      layer,
+      'data-outer',
+    );
+
+    expect(sheetLeft).toBeLessThanOrEqual(outerLeft + 1);
+    expect(sheetTop).toBeLessThanOrEqual(outerTop + 1);
+    expect(sheetLeft + sheetWidth).toBeGreaterThanOrEqual(outerLeft + outerWidth - 1);
+    expect(sheetTop + sheetHeight).toBeGreaterThanOrEqual(outerTop + outerHeight - 1);
+
     await snap(page, 'margins-after-run-on-all-pages');
   });
 

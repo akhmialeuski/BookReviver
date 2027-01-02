@@ -1,5 +1,10 @@
 import { rectOf } from '@/features/editors/rect';
-import { MARGIN_SIDES, type MarginSide, type PageResult } from '@/features/processing/results';
+import {
+  MARGIN_SIDES,
+  type MarginSide,
+  type PageResult,
+  type SheetAnchor,
+} from '@/features/processing/results';
 import type { Point, RectShape, Size } from '@/features/processing/shapes';
 
 /**
@@ -42,6 +47,70 @@ export function outerOf(box: RectShape, margins: Margins): RectShape {
     width: box.width + margins.left + margins.right,
     height: box.height + margins.top + margins.bottom,
   };
+}
+
+/** Where a box stands along one axis: the start of it and its length. */
+interface Span {
+  start: number;
+  length: number;
+}
+
+/**
+ * Give where the page stands along one axis round the box and its margins, at the place the alignment laid the box.
+ *
+ * The page is at least as long as the box and its two margins, and the room left over lies after the box, on both sides
+ * of it, or before it, as the box was laid against the margin at the start, in the middle or against the one at the end.
+ */
+function sheetAlong(
+  anchor: SheetAnchor,
+  sheetLength: number,
+  box: Span,
+  before: number,
+  after: number,
+): Span {
+  const taken = before + box.length + after;
+  const length = Math.max(sheetLength, taken);
+  const free = length - taken;
+  const lead = { start: 0, center: free / 2, end: free }[anchor];
+  return { start: box.start - before - lead, length };
+}
+
+/**
+ * Give the page of the book the step made round the box and the margins as they are now, so it follows a box that is
+ * moved or resized, and a margin that is dragged, until the step runs again.
+ *
+ * @param result What the step found on the page.
+ * @param box The box as it is now, moved or not.
+ * @param margins The margins the border is drawn with, dragged or not.
+ * @returns The page, or null when the step did not record it and where it laid the box.
+ */
+export function sheetOf(
+  result: PageResult | null,
+  box: RectShape,
+  margins: Margins,
+): RectShape | null {
+  const sheet = result?.sheetBox ?? null;
+  const anchors = result?.sheetAnchors ?? null;
+  if (sheet === null || anchors === null) {
+    return null;
+  }
+
+  const across = sheetAlong(
+    anchors.across,
+    sheet.width,
+    { start: box.left, length: box.width },
+    margins.left,
+    margins.right,
+  );
+  const down = sheetAlong(
+    anchors.down,
+    sheet.height,
+    { start: box.top, length: box.height },
+    margins.top,
+    margins.bottom,
+  );
+
+  return { left: across.start, top: down.start, width: across.length, height: down.length };
 }
 
 /** Give the place of the middle of a side of a rectangle. */

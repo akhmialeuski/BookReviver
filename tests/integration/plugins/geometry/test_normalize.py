@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING, ClassVar, Unpack
 
 import numpy as np
 import pytest
+from attrs import frozen
 from delayed_assert import assert_expectations, expect
 from PIL import Image
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Point, Rect, TransformKind
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.margins import MM_PER_INCH, MarginsBy, MarginScale, NormalizeParam
+from bookreviver.domain.margins import MM_PER_INCH, MarginsBy, MarginScale, NormalizeParam, SheetAnchor
 from bookreviver.domain.processors import ProcessorScope
 from bookreviver.domain.sides import PageSide
 from bookreviver.domain.stages import ReviewReason, Stage
@@ -77,6 +78,8 @@ LINE_TOLERANCE: float = 0.02
 EDGE_TOLERANCE_PX: float = 2.0
 # The block of the alignment tests: shorter and narrower than the work area, so there is room to stand at an edge
 SHORT_BLOCK_PX: tuple[int, int] = (300, 200)
+# A block wider than the room the margins leave on the page, which the step scales down to fit
+WIDE_BLOCK_PX: tuple[int, int] = (1_200, 200)
 # The ink of a block is black, and every sample below this is ink
 INK_LIMIT: int = 128
 # The sheet a block of text lies on in the tests that find the box themselves, and where the block lies on it
@@ -85,6 +88,8 @@ BLOCK_AT_PX: tuple[int, int] = (300, 400)
 # How far the box a search finds may be from the ink of the block, which it keeps a few pixels of room round
 SEARCH_TOLERANCE_PX: float = 10.0
 HALF_SCALE: float = 0.5
+# Type a fifth larger than the target, which Text size measures and the step scales down by
+LARGER_TYPE: float = 1.2
 LINE_HEIGHT: str = TypeParam.LINE_HEIGHT
 # The names of the parameters of Text size, which a test gives beside those of the step
 TYPE_NAMES: frozenset[str] = frozenset(TypeParam)
@@ -236,6 +241,22 @@ def typed(
     return margins, measured.data
 
 
+@frozen
+class RecordedPage:
+    """A page of the test of the recorded page: its block, how the step reads it and the factor it scales the box by.
+
+    :ivar block: The block of the page, in the pixels of the image read.
+    :ivar given: Size of the type over the target, which the resolution of the page says.
+    :ivar scale: Ratio of the image the step reads to the full image.
+    :ivar expected: The factor the box is scaled by, for the type or to fit the room.
+    """
+
+    block: Image.Image
+    given: float
+    scale: float
+    expected: float
+
+
 def normalized(
     processor: Processor,
     block: Image.Image,
@@ -264,6 +285,28 @@ def normalized(
     image = save(block, workdir / BLOCK_NAME)
     margins, extras['facts'] = typed(image, workdir, {**PAGE, **(params or {})}, **extras)
     return run_on(processor, image, workdir, params=margins, **extras)
+
+
+def sheet_start(anchor: SheetAnchor, length: float, start: float, extent: float, margins: tuple[float, float]) -> float:
+    """Give where the page starts along one axis, from the box, its margins and the anchor, as the editor works it out.
+
+    :param anchor: Where the alignment laid the box in the room.
+    :type anchor: SheetAnchor
+    :param length: Length of the page along the axis.
+    :type length: float
+    :param start: Start of the box along the axis.
+    :type start: float
+    :param extent: Length of the box along the axis.
+    :type extent: float
+    :param margins: The margin before the box and the one after it.
+    :type margins: tuple[float, float]
+    :returns: The start of the page.
+    :rtype: float
+    """
+    before, after = margins
+    free = max(length, before + extent + after) - (before + extent + after)
+    lead = {SheetAnchor.START: 0.0, SheetAnchor.CENTER: free / 2, SheetAnchor.END: free}[anchor]
+    return start - before - lead
 
 
 def stems(height: int, spacing: int, lines: int) -> Image.Image:
@@ -1125,6 +1168,140 @@ class TestNormalizeContentBox:
         expect(grown.width == pytest.approx(block.width + (MARGIN_INNER_PX + MARGIN_OUTER_PX) / factor, abs=1))
         expect(grown.height == pytest.approx(block.height + (MARGIN_TOP_PX + MARGIN_BOTTOM_PX) / factor, abs=1))
 
+        assert_expectations()
+
+    @pytest.mark.parametrize(
+        'case',
+        [
+            pytest.param(RecordedPage(text_block(), 1.0, 1.0, 1.0), id='at-the-target'),
+            pytest.param(RecordedPage(text_block(LARGER_TYPE), LARGER_TYPE, 1.0, 1 / LARGER_TYPE), id='larger-type'),
+            pytest.param(
+                RecordedPage(text_block(LARGER_TYPE * HALF_SCALE), LARGER_TYPE, HALF_SCALE, 1 / LARGER_TYPE),
+                id='preview',
+            ),
+            pytest.param(
+                RecordedPage(
+                    solid_block(*WIDE_BLOCK_PX),
+                    1.0,
+                    1.0,
+                    (PAGE_WIDTH_PX - MARGIN_INNER_PX - MARGIN_OUTER_PX) / WIDE_BLOCK_PX[0],
+                ),
+                id='fitted-into-the-room',
+            ),
+        ],
+    )
+    def test_the_page_recorded_for_the_editor_is_the_page_of_the_result(
+        self, fx_normalize: Processor, tmp_path: Path, case: RecordedPage
+    ) -> None:
+        """Verify the page round the box, which the editor draws on the input, is the page the step made.
+
+        The box is short, so the page of the book is taller than the box and its margins, and the box stands at its top.
+        Brought to the pixels of the result by the scale, the recorded page has the size of the result, and the box
+        stands in it where the ink of the result is, also for larger type, on a preview and for a box too wide for the
+        room, each scaled by the factor it is there for.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param case: The block of the page, how it is read and the factor the box is scaled by.
+        :type case: RecordedPage
+        """
+        output = normalized(
+            fx_normalize,
+            case.block,
+            tmp_path,
+            params={LINE_HEIGHT: TARGET_LINE_PX, ALIGN_Y: VerticalAlign.TOP},
+            facts={VersionData.DPI: TEST_DPI * case.given},
+            side=PageSide.RIGHT,
+            scale=case.scale,
+        )
+        assert output.image is not None
+
+        sheet = Rect.from_data(output.data[VersionData.SHEET_BOX])
+        box = Rect.from_data(output.data[VersionData.CONTENT_BOX])
+        grown = Rect.from_data(output.data[VersionData.MARGIN_BOX])
+        factor = output.data[VersionData.BLOCK_SCALE]
+        assert isinstance(factor, float)
+        expect(factor == pytest.approx(case.expected, rel=LINE_TOLERANCE))
+
+        # The result is drawn at the scale of the image read, and the recorded boxes are in the pixels of the full image
+        raster = factor * case.scale
+        left, top, _, _ = ink_box(output.image)
+
+        expect(sheet.width * raster == pytest.approx(output.data[VersionData.WIDTH_PX], abs=1))
+        expect(sheet.height * raster == pytest.approx(output.data[VersionData.HEIGHT_PX], abs=1))
+        expect((box.left - sheet.left) * raster == pytest.approx(left, abs=1))
+        expect((box.top - sheet.top) * raster == pytest.approx(top, abs=1))
+        # The margins alone end short of the foot of the page, which the editor drew as the page before
+        expect(sheet.top + sheet.height > grown.top + grown.height + 1)
+        assert_expectations()
+
+    @pytest.mark.parametrize(
+        ('block', 'align', 'anchors'),
+        [
+            pytest.param(
+                SHORT_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.INNER, ALIGN_Y: VerticalAlign.TOP},
+                [SheetAnchor.START, SheetAnchor.START],
+                id='inner-top',
+            ),
+            pytest.param(
+                SHORT_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.CENTER, ALIGN_Y: VerticalAlign.CENTER},
+                [SheetAnchor.CENTER, SheetAnchor.CENTER],
+                id='centred',
+            ),
+            pytest.param(
+                SHORT_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.OUTER, ALIGN_Y: VerticalAlign.BOTTOM},
+                [SheetAnchor.END, SheetAnchor.END],
+                id='outer-bottom',
+            ),
+            pytest.param(
+                WIDE_BLOCK_PX,
+                {ALIGN_X: HorizontalAlign.CENTER, ALIGN_Y: VerticalAlign.BOTTOM},
+                [SheetAnchor.CENTER, SheetAnchor.END],
+                id='fills-the-room',
+            ),
+        ],
+    )
+    def test_the_page_follows_from_the_anchors_the_margins_and_the_box(
+        self,
+        fx_normalize: Processor,
+        tmp_path: Path,
+        block: tuple[int, int],
+        align: dict[str, object],
+        anchors: list[SheetAnchor],
+    ) -> None:
+        """Verify the anchors recorded are the alignment, and lay the recorded page round the box as the editor does.
+
+        The right page has its gutter on the left, so the inner alignment is the start and the outer one the end. A box
+        that fills the room keeps the anchor of its alignment, which the gaps of the page alone cannot tell.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        :param block: Width and height of the block of ink, in the pixels of the image read.
+        :type block: tuple[int, int]
+        :param align: The alignment of the box on the page.
+        :type align: dict[str, object]
+        :param anchors: The anchors the step records for it, across then down.
+        :type anchors: list[SheetAnchor]
+        """
+        output = normalized(fx_normalize, solid_block(*block), tmp_path, params=align, side=PageSide.RIGHT)
+
+        sheet = Rect.from_data(output.data[VersionData.SHEET_BOX])
+        box = Rect.from_data(output.data[VersionData.CONTENT_BOX])
+        grown = Rect.from_data(output.data[VersionData.MARGIN_BOX])
+        across, down = (SheetAnchor(anchor) for anchor in output.data[VersionData.SHEET_ANCHORS])
+
+        expect([across, down] == anchors)
+        sides = (box.left - grown.left, grown.left + grown.width - (box.left + box.width))
+        ends = (box.top - grown.top, grown.top + grown.height - (box.top + box.height))
+        expect(sheet_start(across, sheet.width, box.left, box.width, sides) == pytest.approx(sheet.left, abs=1))
+        expect(sheet_start(down, sheet.height, box.top, box.height, ends) == pytest.approx(sheet.top, abs=1))
         assert_expectations()
 
 
