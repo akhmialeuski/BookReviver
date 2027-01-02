@@ -24,6 +24,7 @@ from bookreviver.adapters.persistence.sqlalchemy.book_database import SqlAlchemy
 from bookreviver.adapters.persistence.sqlalchemy.books import BookRegistry
 from bookreviver.adapters.persistence.sqlalchemy.catalogue_database import SqlAlchemyCatalogueDatabase
 from bookreviver.adapters.persistence.sqlalchemy.database import Schema, SqlDatabase
+from bookreviver.adapters.persistence.sqlalchemy.vault import KeyVault
 from bookreviver.app.settings import Settings
 from bookreviver.domain.ids import BookDirectoryName
 from bookreviver.ports.ordering import OrderKeys
@@ -46,9 +47,10 @@ RUN: str = ': run `'
 
 
 class DatabaseProvider(Provider):
-    """One catalogue and one registry of books per application, and one catalogue database per request.
+    """One catalogue, registry of books and key vault per application, and one catalogue database per request.
 
-    The catalogue is at its head revision.
+    The catalogue is at its head revision. The vault seals the keys of the cloud providers the accounts save, and the
+    catalogue database of a request is given it.
 
     :ivar catalogue_database_port: The catalogue database of the request as the ``CatalogueDatabase`` port.
     """
@@ -143,10 +145,22 @@ class DatabaseProvider(Provider):
         """
         return lambda dir_name: SqlAlchemyBookDatabase(dir_name, books=books, order_keys=order_keys, upkeep=upkeep.keep)
 
+    @provide(scope=Scope.APP)
+    def key_vault(self, settings: Settings) -> KeyVault:
+        """Build the vault of the keys of the providers once, from the secret of the application.
+
+        :param settings: Application settings, of which the secret of the accounts is read.
+        :type settings: Settings
+        :returns: The vault the catalogue seals the keys of the providers with.
+        :rtype: KeyVault
+        """
+        return KeyVault(settings.auth.secret.get_secret_value())
+
     @provide(scope=Scope.REQUEST)
     def catalogue_database(
         self,
         database: SqlDatabase,
+        vault: KeyVault,
         wait_seconds: ChangeWaitSeconds,
     ) -> SqlAlchemyCatalogueDatabase:
         """Build the catalogue database of a request or job, which keeps no state but the wait limit of its scope.
@@ -156,11 +170,13 @@ class DatabaseProvider(Provider):
 
         :param database: The catalogue, whose threads and connections the transactions of the catalogue use.
         :type database: SqlDatabase
+        :param vault: The vault of the keys of the providers.
+        :type vault: KeyVault
         :param wait_seconds: How long a change of the catalogue database waits for a writer, by the scope it lives in.
         :type wait_seconds: ChangeWaitSeconds
         :returns: Catalogue database over the catalogue.
         :rtype: SqlAlchemyCatalogueDatabase
         """
-        return SqlAlchemyCatalogueDatabase(database, wait_seconds=wait_seconds)
+        return SqlAlchemyCatalogueDatabase(database, vault=vault, wait_seconds=wait_seconds)
 
     catalogue_database_port = alias(source=SqlAlchemyCatalogueDatabase, provides=CatalogueDatabase)

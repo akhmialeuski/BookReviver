@@ -15,8 +15,8 @@ import {
   invalidateStageRows,
   invalidateStageSummary,
   invalidateVersions,
-  refreshQueries,
 } from '@/features/books/queries';
+import { refreshQueries } from '@/shared/http/queries';
 
 /**
  * The refresh that follows a change the screen has just made: a read that is still in flight was asked for before the

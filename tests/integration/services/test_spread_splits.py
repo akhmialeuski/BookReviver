@@ -333,9 +333,11 @@ class TestSplit:
         preview = StepPreview(
             page_id=page.id, stage=Stage.PAGE_SPLIT, steps=(Step(processor_key=SPLIT_SPREAD),), step_index=0
         )
-        job = await fx_cv_kit.service().start_preview(fx_open_book(actor, book_id), preview)
+
+        job = await fx_cv_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         await fx_cv_kit.work_queue()
         stored = stored_job(fx_cv_kit, job.id)
+
         expect(stored.state is JobState.FAILED)
         expect('cannot be previewed' in (stored.error or ''))
         expect(len(await book_of(book_id, databases=fx_open_book.databases)) == 1)
@@ -547,7 +549,7 @@ class TestSplitApplyStep:
         book = SplitBook(actor, book_id, page)
         await use_recipe(fx_cv_kit, actor, book_id, Stage.PAGE_SPLIT, SPLIT_SPREAD)
         job = await fx_cv_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.PAGE_SPLIT, StageRun(stage=Stage.PAGE_SPLIT)
+            fx_open_book(actor, book_id), Stage.PAGE_SPLIT, StageRun(stage=Stage.PAGE_SPLIT), asker=actor
         )
 
         async def change_the_basis(_: PageId) -> None:

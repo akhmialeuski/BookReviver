@@ -33,6 +33,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.ids import BookId
     from bookreviver.domain.pages import Page
+    from bookreviver.domain.processors import ModelProvider
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.domain.versions import PageVersion
     from tests.harness.builders.domain import BookOpener
 
@@ -79,7 +81,7 @@ class SuggestingStep(LineSuggester):
     spec = evolve(LineCorrections.spec, key=SUGGESTING_KEY, title='Suggesting', editor=EditorKind.NONE)
 
     @override
-    def propose(self, block: bytes, numbered: str, params: SuggestionParams) -> Proposal:
+    def propose(self, block: bytes, numbered: str, params: SuggestionParams, keys: ProviderKeys) -> Proposal:
         """Answer the one line of the block as printed.
 
         :param block: The part of the page.
@@ -88,17 +90,21 @@ class SuggestingStep(LineSuggester):
         :type numbered: str
         :param params: Parameters of the step.
         :type params: SuggestionParams
+        :param keys: The keys of the providers, which the step needs none of.
+        :type keys: ProviderKeys
         :returns: The printed line for the first number.
         :rtype: Proposal
         """
-        del block, numbered, params
+        del block, numbered, params, keys
         type(self).asked += 1
         return Proposal(lines={1: PRINTED}, tokens=1)
 
     @override
-    def models(self) -> Sequence[ModelChoice]:
+    def models(self, keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
         """List no model.
 
+        :param keyed: The providers the asking account saved a key for, which the step needs none of.
+        :type keyed: frozenset[ModelProvider]
         :returns: None.
         :rtype: Sequence[ModelChoice]
         """

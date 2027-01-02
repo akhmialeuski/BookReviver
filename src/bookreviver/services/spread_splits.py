@@ -351,7 +351,9 @@ class PageSplit:
             input_data=source.data,
             image=source.image,
             edit=None if basis.state is None else basis.state.edit,
+            keys=spread.work.keys,
         )
+
         try:
             made = await self._cached(basis.stored)
             if made is None:
@@ -364,6 +366,7 @@ class PageSplit:
             logger.exception('The split %s of page %s failed', run.processor_key, page.id)
             await self._fail(basis.templates[0], UNEXPECTED_FAILURE)
             return RunOutcome.FAILED
+
         result = MadeSplit(self, basis, made, undoing)
         if not await result.store():
             return RunOutcome.SKIPPED

@@ -15,6 +15,7 @@ from bookreviver.api.routers import (
     places,
     processors,
     profiles,
+    provider_keys,
     recipes,
     sources,
     stage_order,
@@ -42,6 +43,7 @@ GUARDED_ROUTERS = (
     editions.router,
     processors.router,
     jobs.router,
+    provider_keys.router,
 )
 # Served to anyone who holds the address
 PUBLIC_ROUTERS = (iiif.router,)

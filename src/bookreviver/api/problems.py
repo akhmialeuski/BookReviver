@@ -1,10 +1,16 @@
-"""The single mapping from domain errors to RFC 9457 problems, installed by the application factory."""
+"""The single mapping from domain errors to RFC 9457 problems, installed by the application factory.
+
+A request that fails its validation is answered with the errors of Pydantic, each of which says where the request was
+wrong and why, and leaves out what the request sent there, so a secret such as the key of a cloud provider never comes
+back in an answer.
+"""
 
 from http import HTTPStatus
 from typing import TYPE_CHECKING, ClassVar
 
+from fastapi.exceptions import RequestValidationError
 from fastapi_problem.error import StatusProblem
-from fastapi_problem.handler import new_exception_handler
+from fastapi_problem.handler import new_exception_handler, request_validation_handler_
 
 from bookreviver.domain.errors import (
     BookBusyError,
@@ -34,6 +40,8 @@ OVERSIZED_UPLOADS: frozenset[UploadProblem] = frozenset({UploadProblem.TOO_LARGE
 RETRY_AFTER_HEADER: str = 'Retry-After'
 NOT_FOUND_DETAIL: str = 'The requested resource does not exist.'
 UNEXPECTED_DETAIL: str = 'An unexpected error occurred. It has been logged.'
+# The field of an error of Pydantic that holds what the request sent, which a problem leaves out
+SENT_INPUT: str = 'input'
 
 
 class ApiProblem(StatusProblem):
@@ -168,6 +176,22 @@ def _handle(_handler: ExceptionHandler, _request: Request, error: DomainError) -
     return _problem_for(error)
 
 
+def _invalid_request(handler: ExceptionHandler, request: Request, error: RequestValidationError) -> Problem:
+    """Answer a request that failed its validation with the errors of Pydantic, without what the request sent.
+
+    :param handler: The exception handler calling this function.
+    :type handler: ExceptionHandler
+    :param request: Request whose validation failed.
+    :type request: Request
+    :param error: The errors of the validation.
+    :type error: RequestValidationError
+    :returns: The problem of fastapi-problem for a request that failed its validation.
+    :rtype: Problem
+    """
+    errors = [{field: value for field, value in found.items() if field != SENT_INPUT} for found in error.errors()]
+    return request_validation_handler_(handler, request, RequestValidationError(errors))
+
+
 def problem_handler(logger: Logger) -> ExceptionHandler:
     """Build the exception handler that answers every error with a problem document.
 
@@ -178,4 +202,9 @@ def problem_handler(logger: Logger) -> ExceptionHandler:
     """
     handlers: dict[type[Exception], Callable[..., Problem]] = {DomainError: _handle}
     # The default wrapper would put ``str(exc)`` of an unhandled error into the response
-    return new_exception_handler(logger=logger, handlers=handlers, unhandled_wrappers={'default': Unexpected})
+    return new_exception_handler(
+        logger=logger,
+        handlers=handlers,
+        unhandled_wrappers={'default': Unexpected},
+        request_validation_handler=_invalid_request,
+    )

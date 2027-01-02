@@ -31,7 +31,9 @@ from bookreviver.adapters.persistence.sqlalchemy.catalogue_database import SqlAl
 from bookreviver.api.routers.accounts import AccountRoutes
 from bookreviver.app.settings import Settings
 from bookreviver.domain.accounts import MailMessage
+from bookreviver.ports.persistence import CatalogueDatabase
 from bookreviver.ports.runtime import Mailer
+from bookreviver.services.provider_keys import ProviderKeysService
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -610,7 +612,7 @@ class SessionCleanup:
 
 
 class AccountsProvider(Provider):
-    """Builds the mailer, the password hasher and the session cleanup, and per request the user manager and sessions."""
+    """Builds the mailer, the password hasher and the session cleanup, and per request the users, sessions and keys."""
 
     @provide(scope=Scope.APP)
     def mailer(self, settings: Settings) -> Mailer:
@@ -676,6 +678,17 @@ class AccountsProvider(Provider):
         :rtype: AccessTokenDatabase
         """
         return AccessTokenDatabase(catalogue)
+
+    @provide(scope=Scope.REQUEST)
+    def provider_keys(self, catalogue: CatalogueDatabase) -> ProviderKeysService:
+        """Build the keys of the cloud providers the accounts save, read and written through the catalogue database.
+
+        :param catalogue: Catalogue database of the request or the job, which keeps the keys.
+        :type catalogue: CatalogueDatabase
+        :returns: The keys of the providers.
+        :rtype: ProviderKeysService
+        """
+        return ProviderKeysService(catalogue=catalogue)
 
     @provide(scope=Scope.APP)
     def session_cleanup(self, container: AsyncContainer, settings: Settings) -> SessionCleanup:

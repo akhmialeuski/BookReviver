@@ -5,8 +5,8 @@ reports the tokens of a run, so a step holds no client of its own. It also build
 the client of that provider alone, when the model is first asked, so a process that never asks a cloud model loads
 none of them. The client of each provider retries a request the
 provider throttles or fails, as many times as the step asks, since the client of Google makes one attempt unless it is
-told otherwise. The key of the provider comes from the settings of the application, and a step whose provider has none
-refuses with the setting to fill in.
+told otherwise. The key of the provider is the one the account that asked for the job saved, which the step finds in
+its input, and a step whose provider has none refuses with the place in the settings of the account to fill it in.
 """
 
 from abc import ABC
@@ -23,7 +23,7 @@ from bookreviver.core.plugins import Processor
 from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.processors import ModelChoice, ModelState
 from bookreviver.domain.recognition import CloudModel
-from bookreviver.plugins.kit.models import UNKNOWN_MODEL, configured
+from bookreviver.plugins.kit.models import UNKNOWN_MODEL
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -32,11 +32,16 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
     from pydantic_ai.providers import Provider
 
+    from bookreviver.domain.processors import ModelProvider
+    from bookreviver.domain.provider_keys import ProviderKeys
+
 NO_KEY: str = (
-    '{model} needs a key of {provider}. Set BOOKREVIVER_PROCESSING__PROVIDER_KEYS__{setting} in the .env file of the '
-    'server and start it again.'
+    '{model} needs a key of {provider}. Add the key of {provider} under Provider keys in the settings of your account.'
 )
-NOT_INSTALLABLE: str = 'A model of a cloud provider runs at the provider and is not installed. Set its key instead.'
+NOT_INSTALLABLE: str = (
+    'A model of a cloud provider runs at the provider and is not installed. '
+    'Add its key in the settings of your account.'
+)
 REFUSED: str = 'The model {model} could not answer: {error}'
 # How many times the client of the provider sends again a request the provider throttles or fails. Pages are read
 # several at a time and block by block, so a run over a book meets the rate limit, and a failed request costs the page
@@ -46,19 +51,20 @@ PROVIDER_RETRIES: int = 4
 class CloudModels(Processor, ABC):
     """The part of a processor whose step asks a model of a cloud provider, which the parameters of the step choose."""
 
-    def cloud_models(self) -> Sequence[ModelChoice]:
-        """List the models a step can choose, ready when the settings hold the key of their provider.
+    @staticmethod
+    def cloud_models(keyed: frozenset[ModelProvider]) -> Sequence[ModelChoice]:
+        """List the models a step can choose, ready when the asking account saved the key of their provider.
 
+        :param keyed: The providers the account saved a key for.
+        :type keyed: frozenset[ModelProvider]
         :returns: One model for each model of a cloud provider.
         :rtype: Sequence[ModelChoice]
-        :raises ConflictError: If the processor was given no settings.
         """
-        keys = configured(self.settings).provider_keys
         return [
             ModelChoice(
                 name=model.value,
                 title=model.label,
-                state=ModelState.READY if keys.get(model.provider) else ModelState.NEEDS_KEY,
+                state=ModelState.READY if model.provider in keyed else ModelState.NEEDS_KEY,
             )
             for model in CloudModel
         ]
@@ -76,12 +82,19 @@ class CloudModels(Processor, ABC):
         raise ConflictError(NOT_INSTALLABLE)
 
     def ask_cloud[OutputT](
-        self, choice: CloudModel, instructions: str, content: Sequence[UserContent], output_type: type[OutputT]
+        self,
+        choice: CloudModel,
+        keys: ProviderKeys,
+        instructions: str,
+        content: Sequence[UserContent],
+        output_type: type[OutputT],
     ) -> tuple[OutputT, int]:
         """Ask a model of a cloud provider once and wait for its answer.
 
         :param choice: The model.
         :type choice: CloudModel
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :param instructions: What the model is told to do.
         :type instructions: str
         :param content: What the model is given: images and text.
@@ -91,10 +104,10 @@ class CloudModels(Processor, ABC):
         :type output_type: type[OutputT]
         :returns: The answer and the tokens the model read and wrote, which its provider bills.
         :rtype: tuple[OutputT, int]
-        :raises ConflictError: If the provider has no key in the settings, or refuses or fails the request.
+        :raises ConflictError: If the account has no key of the provider, or the provider refuses or fails the request.
         """
         agent = Agent(
-            self._model(choice),
+            self._model(choice, keys),
             instructions=instructions,
             output_type=output_type,
             model_settings=ModelSettings(max_retries=PROVIDER_RETRIES),
@@ -105,25 +118,26 @@ class CloudModels(Processor, ABC):
             raise ConflictError(REFUSED.format(model=choice.label, error=error)) from error
         return result.output, result.usage.total_tokens
 
-    def _model(self, choice: CloudModel) -> Model:
+    def _model(self, choice: CloudModel, keys: ProviderKeys) -> Model:
         """Build the model of pydantic-ai with the key of its provider.
 
         :param choice: The model.
         :type choice: CloudModel
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: The model, ready to be asked.
         :rtype: Model
-        :raises ConflictError: If the settings hold no key of the provider.
+        :raises ConflictError: If the account saved no key of the provider.
         """
-        key = configured(self.settings).provider_keys.get(choice.provider)
-        if not key:
-            message = NO_KEY.format(model=choice.label, provider=choice.provider.label, setting=choice.provider.name)
-            raise ConflictError(message)
+        key = keys.key_of(choice.provider)
+        if key is None:
+            raise ConflictError(NO_KEY.format(model=choice.label, provider=choice.provider.label))
 
         return infer_model(choice.value, provider_factory=partial(_provider, key))
 
 
 def _provider(key: str, name: str) -> Provider[Any]:
-    """Build the provider pydantic-ai names, with the key of the settings.
+    """Build the provider pydantic-ai names, with the key the account saved for it.
 
     :param key: The key of the provider.
     :type key: str

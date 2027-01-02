@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useMatch, useRouter } from '@tanstack/react-router';
-import { LogOutIcon } from 'lucide-react';
+import { LogOutIcon, SettingsIcon } from 'lucide-react';
 import { authCookieLogoutApiV1AuthLogoutPostMutation } from '@/api/@tanstack/react-query.gen';
 import { useSession } from '@/features/auth/session';
 import { MESSAGES } from '@/shared/messages';
@@ -15,7 +15,8 @@ import {
 } from '@/shared/ui/dropdown-menu';
 
 /**
- * The bar above the screens of the signed-in area: the application name, who is signed in, and the way out.
+ * The bar above the screens of the signed-in area: the application name, who is signed in, the settings of the
+ * account, and the way out.
  *
  * The screens of a book have a header of their own, which holds the account menu defined here, so this bar leaves
  * the page when a book is open.
@@ -36,7 +37,7 @@ function useSignOut() {
   });
 }
 
-/** The round button with the initials of the signed-in account, which opens its email and the way out. */
+/** The round button with the initials of the signed-in account, which opens its email, its settings and the way out. */
 export function AccountMenu(): React.JSX.Element {
   const session = useSession();
   const signOut = useSignOut();
@@ -57,6 +58,12 @@ export function AccountMenu(): React.JSX.Element {
       <DropdownMenuContent>
         <DropdownMenuLabel className="font-normal text-muted-foreground">{email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/settings">
+            <SettingsIcon />
+            {MESSAGES.auth.settings.link}
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem disabled={signOut.isPending} onSelect={() => signOut.mutate({})}>
           <LogOutIcon />
           {signOut.isPending ? MESSAGES.auth.signingOut : MESSAGES.auth.signOut}
@@ -85,6 +92,12 @@ export function AppHeader(): React.JSX.Element | null {
           <span className="hidden text-sm text-muted-foreground sm:inline">
             {session.data?.email}
           </span>
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/settings">
+              <SettingsIcon />
+              {MESSAGES.auth.settings.link}
+            </Link>
+          </Button>
           <Button
             variant="outline"
             size="sm"

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from bookreviver.domain.editions import EditionFormat
-    from bookreviver.domain.ids import JobId, PageId, PageVersionId, StepId
+    from bookreviver.domain.ids import AccountId, JobId, PageId, PageVersionId, StepId
     from bookreviver.domain.page_steps import PageStepKey
     from bookreviver.domain.recipes import Step
     from bookreviver.domain.sources import SourceFile
@@ -331,6 +331,9 @@ class Job:
     :ivar work: What the job was asked to do, as the value of its kind: the stage and the pages of a run, the stage of
                 a measure of the book, the steps of a preview, the files of an import, or None when the job was put with
                 none, which its worker refuses.
+    :ivar owner: The account whose keys of the cloud providers the steps of the job send: the one that asked for a run
+                 of a stage or for a preview, kept by the run of the leaves that follows. None for every other job,
+                 whoever asked for it, since its steps send no key.
     :ivar created_at: When the job was queued.
     :ivar started_at: When its book began to run the job, or None while it is queued.
     :ivar finished_at: When the job reached a final state, or None before.
@@ -342,6 +345,7 @@ class Job:
     progress: Progress = field(factory=Progress)
     error: str = ''
     work: JobWork | None = None
+    owner: AccountId | None = None
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None

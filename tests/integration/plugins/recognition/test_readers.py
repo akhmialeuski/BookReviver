@@ -9,6 +9,7 @@ import json
 import re
 from http import HTTPStatus
 from typing import TYPE_CHECKING, cast, override
+from unittest.mock import Mock, patch
 
 import httpx
 import pytest
@@ -24,10 +25,12 @@ from bookreviver.domain.errors import ConflictError, InvalidParametersError, Not
 from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Regions, Zone, ZoneMode
 from bookreviver.domain.layout import BlockKind
 from bookreviver.domain.processors import ModelProvider, ModelState
+from bookreviver.domain.provider_keys import ProviderKeys
 from bookreviver.domain.recognition import CloudModel, LocalModel, TextLanguage
 from bookreviver.domain.stages import ReviewReason
 from bookreviver.domain.text import FULL_CONFIDENCE, NO_CONFIDENCE, PageText, WordDoubt
 from bookreviver.domain.versions import VersionData
+from bookreviver.plugins.kit import cloud
 from bookreviver.plugins.kit.cloud import PROVIDER_RETRIES
 from bookreviver.plugins.recognition.blocks import ARTWORK_SHARE
 from bookreviver.plugins.recognition.cloud import CloudReading
@@ -65,6 +68,8 @@ PRE_REFORM_WORDS: tuple[str, ...] = ('крупчатникъ', 'дѣлу')
 # What the answering models write for every block
 ANSWER: str = 'Поздно явился, голубчикъ'
 KEY: str = 'a key of a test'
+# Where the cloud models build their providers, which a test watches
+PROVIDER_TARGET: str = 'bookreviver.plugins.kit.cloud._provider'
 # How many times larger a copy of the reference page is drawn, which puts its x-height above what Tesseract reads well,
 # and the resolution of the reference scan
 LARGE_TYPE: int = 3
@@ -93,30 +98,26 @@ TIMED_OUT: str = 'timed out'
 QUOTA_SPENT: str = 'the quota of the key is spent'
 
 
-def settings(**keys: str) -> ProcessorSettings:
-    """Build the settings of a reader over the models directory of the tests.
+def keys_of(*providers: ModelProvider) -> ProviderKeys:
+    """Give each provider the key of the tests, as an account that saved them would.
 
-    :param keys: The key of each provider by its value.
-    :type keys: str
-    :returns: The settings.
-    :rtype: ProcessorSettings
+    :param providers: The providers with a key.
+    :type providers: ModelProvider
+    :returns: The keys.
+    :rtype: ProviderKeys
     """
-    return ProcessorSettings(
-        models_dir=MODELS_DIR, provider_keys={ModelProvider(name): key for name, key in keys.items()}
-    )
+    return ProviderKeys(by_provider=dict.fromkeys(providers, KEY))
 
 
-def configured[T: TextReader](reader: T, **keys: str) -> T:
+def configured[T: TextReader](reader: T) -> T:
     """Give a reader the settings of the tests.
 
     :param reader: The reader.
     :type reader: T
-    :param keys: The key of each provider by its value.
-    :type keys: str
     :returns: The reader, configured.
     :rtype: T
     """
-    reader.configure(settings(**keys))
+    reader.configure(ProcessorSettings(models_dir=MODELS_DIR))
     return reader
 
 
@@ -146,17 +147,28 @@ def answer(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
 
 
 class AnsweringCloud(CloudReading):
-    """The cloud reader with a model that answers in the process in the place of the provider."""
+    """The cloud reader with a model that answers in the process in the place of the provider.
+
+    :ivar keyed: The keys the step gave for every model it built.
+    """
+
+    def __init__(self) -> None:
+        """Start with no model built."""
+        super().__init__()
+        self.keyed: list[ProviderKeys] = []
 
     @override
-    def _model(self, choice: CloudModel) -> Model:
-        """Give the answering model whatever the parameters choose.
+    def _model(self, choice: CloudModel, keys: ProviderKeys) -> Model:
+        """Keep the keys and give the answering model whatever the parameters choose.
 
         :param choice: The model the parameters choose.
         :type choice: CloudModel
+        :param keys: The keys of the providers the step was given.
+        :type keys: ProviderKeys
         :returns: The answering model.
         :rtype: Model
         """
+        self.keyed.append(keys)
         return FunctionModel(answer)
 
 
@@ -172,19 +184,21 @@ class RecordingCloud(AnsweringCloud):
         self.sizes: list[tuple[int, int]] = []
 
     @override
-    def transcribe(self, block: bytes, params: ReadingParams) -> Transcript:
+    def transcribe(self, block: bytes, params: ReadingParams, keys: ProviderKeys) -> Transcript:
         """Keep the size of the block and answer as the model does.
 
         :param block: The block as a PNG image.
         :type block: bytes
         :param params: Parameters of the step.
         :type params: ReadingParams
+        :param keys: The keys of the providers of the account that asked for the step.
+        :type keys: ProviderKeys
         :returns: The answer of the model.
         :rtype: Transcript
         """
         with Image.open(io.BytesIO(block)) as image:
             self.sizes.append(image.size)
-        return super().transcribe(block, params)
+        return super().transcribe(block, params, keys)
 
 
 def refuse(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
@@ -205,11 +219,13 @@ class RefusingCloud(CloudReading):
     """The cloud reader with a model that refuses every request in the place of the provider."""
 
     @override
-    def _model(self, choice: CloudModel) -> Model:
+    def _model(self, choice: CloudModel, keys: ProviderKeys) -> Model:
         """Give the refusing model whatever the parameters choose.
 
         :param choice: The model the parameters choose.
         :type choice: CloudModel
+        :param keys: The keys of the providers, which the refusing model needs none of.
+        :type keys: ProviderKeys
         :returns: The refusing model.
         :rtype: Model
         """
@@ -228,11 +244,13 @@ class SettingsCloud(CloudReading):
         self.settings_seen: list[ModelSettings | None] = []
 
     @override
-    def _model(self, choice: CloudModel) -> Model:
+    def _model(self, choice: CloudModel, keys: ProviderKeys) -> Model:
         """Give a model that keeps the settings of a request and answers it.
 
         :param choice: The model the parameters choose.
         :type choice: CloudModel
+        :param keys: The keys of the providers, which the model needs none of.
+        :type keys: ProviderKeys
         :returns: The model.
         :rtype: Model
         """
@@ -407,7 +425,7 @@ class TestTesseractReading:
         reader = TesseractReading()
         reader.configure(ProcessorSettings(models_dir=tmp_path))
 
-        states = {model.name: model.state for model in reader.models()}
+        states = {model.name: model.state for model in reader.models(frozenset())}
 
         expect(list(states) == [language.value for language in TextLanguage])
         expect(states.pop(TextLanguage.PRE_REFORM_RUSSIAN) is ModelState.READY)
@@ -492,12 +510,15 @@ class TestCloudReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        output = run_on(configured(AnsweringCloud(), google=KEY), CLEAN_PAGE, tmp_path)
+        reader = configured(AnsweringCloud())
+
+        output = run_on(reader, CLEAN_PAGE, tmp_path, keys=keys_of(ModelProvider.GOOGLE))
 
         text = text_of(output.text)
         expect(text.text.split() == ANSWER.split() * len({line.block for line in text.lines}))
         expect({word.doubt for line in text.lines for word in line.words} != {WordDoubt.SURE})
         expect(output.data[VersionData.MODEL_TOKENS] > 0)
+        expect(bool(reader.keyed) and all(keys.key_of(ModelProvider.GOOGLE) == KEY for keys in reader.keyed))
         assert_expectations()
 
     def test_the_model_reads_each_block_of_layout_once(self, tmp_path: Path) -> None:
@@ -508,9 +529,9 @@ class TestCloudReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        reader = configured(RecordingCloud(), google=KEY)
+        reader = configured(RecordingCloud())
 
-        output = run_on(reader, CLEAN_PAGE, tmp_path, facts=LAID_OUT)
+        output = run_on(reader, CLEAN_PAGE, tmp_path, facts=LAID_OUT, keys=keys_of(ModelProvider.GOOGLE))
 
         [(width, height)] = reader.sizes
         expect(text_of(output.text).text.split() == ANSWER.split())
@@ -524,27 +545,29 @@ class TestCloudReading:
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        reader = configured(SettingsCloud(), google=KEY)
+        reader = configured(SettingsCloud())
 
-        run_on(reader, CLEAN_PAGE, tmp_path)
+        run_on(reader, CLEAN_PAGE, tmp_path, keys=keys_of(ModelProvider.GOOGLE))
 
         assert reader.settings_seen
         assert {(seen or {}).get('max_retries') for seen in reader.settings_seen} == {PROVIDER_RETRIES}
 
-    def test_a_provider_without_a_key_names_the_setting_to_fill_in(self, tmp_path: Path) -> None:
-        """Verify a step refuses before it asks anything, with the setting of the key of the provider.
+    def test_a_provider_without_a_key_points_to_the_settings_of_the_account(self, tmp_path: Path) -> None:
+        """Verify a step refuses before it asks anything when the account saved no key of the provider.
 
         :param tmp_path: Temporary directory of the test, the work directory of the step.
         :type tmp_path: Path
         """
-        with pytest.raises(ConflictError, match='BOOKREVIVER_PROCESSING__PROVIDER_KEYS__GOOGLE'):
-            run_on(configured(CloudReading()), CLEAN_PAGE, tmp_path)
+        with pytest.raises(
+            ConflictError, match='key of Google Gemini under Provider keys in the settings of your account'
+        ):
+            run_on(configured(CloudReading()), CLEAN_PAGE, tmp_path, keys=keys_of(ModelProvider.ANTHROPIC))
 
     def test_a_model_is_ready_once_its_provider_has_a_key_and_is_never_installed(self) -> None:
         """Verify the models of the provider with a key are ready, the others need one, and none installs."""
-        reader = configured(CloudReading(), anthropic=KEY)
+        reader = configured(CloudReading())
 
-        states = {model.name: model.state for model in reader.models()}
+        states = {model.name: model.state for model in reader.models(frozenset({ModelProvider.ANTHROPIC}))}
 
         expect(states[CloudModel.CLAUDE_OPUS] is ModelState.READY)
         expect(states[CloudModel.GEMINI_FLASH] is ModelState.NEEDS_KEY)
@@ -554,13 +577,22 @@ class TestCloudReading:
             reader.install_model(UNKNOWN_NAME, lambda _done, _total: None)
         assert_expectations()
 
-    def test_every_model_is_built_for_its_provider_with_its_key(self) -> None:
-        """Verify each choice of the parameters is a model of pydantic-ai of its provider, by its name there."""
-        reader = configured(CloudReading(), **{provider.value: KEY for provider in ModelProvider})
+    @patch(PROVIDER_TARGET, wraps=cloud._provider)
+    def test_every_model_is_built_for_its_provider_with_its_key(self, provider: Mock) -> None:
+        """Verify each choice of the parameters is a model of its provider by its name there, built with its own key.
 
-        built = {choice: reader._model(choice) for choice in CloudModel}
+        :param provider: The builder of the providers, which builds them as it always does.
+        :type provider: Mock
+        """
+        keys = ProviderKeys(by_provider={one: f'{KEY}-{one.value}' for one in ModelProvider})
+        reader = configured(CloudReading())
+
+        built = {choice: reader._model(choice, keys) for choice in CloudModel}
 
         expect(all(f'{model.system}:{model.model_name}' == choice.value for choice, model in built.items()))
+        expect(
+            [call.args[0] for call in provider.call_args_list] == [f'{KEY}-{one.provider.value}' for one in CloudModel]
+        )
         assert_expectations()
 
     def test_a_provider_that_refuses_the_request_fails_the_run_with_its_reason(self, tmp_path: Path) -> None:
@@ -570,7 +602,7 @@ class TestCloudReading:
         :type tmp_path: Path
         """
         with pytest.raises(ConflictError, match=QUOTA_SPENT):
-            run_on(configured(RefusingCloud(), google=KEY), CLEAN_PAGE, tmp_path)
+            run_on(configured(RefusingCloud()), CLEAN_PAGE, tmp_path, keys=keys_of(ModelProvider.GOOGLE))
 
 
 class TestLocalReading:
@@ -604,9 +636,9 @@ class TestLocalReading:
 
         with pytest.raises(ConflictError, match='not installed'):
             run_on(reader, CLEAN_PAGE, tmp_path)
-        missing = {model.name: model.state for model in reader.models()}
+        missing = {model.name: model.state for model in reader.models(frozenset())}
         reader.install_model(LocalModel.DEEPSEEK_OCR, lambda done, total: progress.append((done, total)))
-        ready = {model.name: model.state for model in reader.models()}
+        ready = {model.name: model.state for model in reader.models(frozenset())}
 
         expect(missing[LocalModel.DEEPSEEK_OCR] is ModelState.MISSING)
         expect(progress == PULL_PROGRESS)
@@ -637,7 +669,7 @@ class TestLocalReading:
         """
         reader = configured(MemoryLocal(MemoryOllama(set(), failing=httpx.ReadTimeout(TIMED_OUT))))
 
-        expect({model.state for model in reader.models()} == {ModelState.NO_SERVER})
+        expect({model.state for model in reader.models(frozenset())} == {ModelState.NO_SERVER})
         with pytest.raises(ConflictError, match=TIMED_OUT):
             run_on(reader, CLEAN_PAGE, tmp_path)
         assert_expectations()
@@ -661,7 +693,7 @@ class TestLocalReading:
         """
         reader = configured(TransportLocal(failure))
 
-        expect({model.state for model in reader.models()} == {ModelState.NO_SERVER})
+        expect({model.state for model in reader.models(frozenset())} == {ModelState.NO_SERVER})
         with pytest.raises(ConflictError, match=re.escape(LOCAL_MODELS_URL)):
             reader.install_model(LocalModel.DEEPSEEK_OCR, lambda _done, _total: None)
         with pytest.raises(ConflictError, match=re.escape(LOCAL_MODELS_URL)):

@@ -22,6 +22,7 @@ from bookreviver.plugins.recognition.reading import Reading, ReadingParams, Text
 if TYPE_CHECKING:
     from PIL import Image
 
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.plugins.recognition.blocks import SeenPage
 
 # A word on which the model and Tesseract part on more than half of the letters is likely wrong, and any word they part
@@ -80,20 +81,22 @@ class VisionReader(TextReader, ABC):
     """A step that asks a vision model for the text of each block of the page, of Layout or else of Tesseract."""
 
     @abstractmethod
-    def transcribe(self, block: bytes, params: ReadingParams) -> Transcript:
+    def transcribe(self, block: bytes, params: ReadingParams, keys: ProviderKeys) -> Transcript:
         """Ask the model of the step for the text of a block.
 
         :param block: The block as a PNG image.
         :type block: bytes
         :param params: Parameters of the step, which choose the model.
         :type params: ReadingParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: What the model read.
         :rtype: Transcript
         :raises ConflictError: If the model cannot be asked, with the reason the person can act on.
         """
 
     @override
-    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams) -> Reading:
+    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams, keys: ProviderKeys) -> Reading:
         """Ask the model for each block and put its words on the lines of Tesseract.
 
         :param page: The page in shades of gray.
@@ -102,6 +105,8 @@ class VisionReader(TextReader, ABC):
         :type seen: SeenPage
         :param params: Parameters of the step.
         :type params: ReadingParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: The words of the model on each line, with the share of each Tesseract read the same, and the words of
                   Tesseract the model left out.
         :rtype: Reading
@@ -115,7 +120,7 @@ class VisionReader(TextReader, ABC):
             block = list(members)
             others = [line.box for line in seen.lines if line.block != number]
             transcript = self.transcribe(
-                cropped_block(page, [line.box for line in block], seen.frames.get(number), others), params
+                cropped_block(page, [line.box for line in block], seen.frames.get(number), others), params, keys
             )
 
             agreement = Agreement([line.text for line in block], transcript.text)

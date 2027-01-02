@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
     from bookreviver.core.book import Book
     from bookreviver.core.plugins import ProcessorCatalog
+    from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.geometry import Point
     from bookreviver.domain.ids import PageId, PageVersionId, SourceId, StepId
@@ -225,7 +226,7 @@ class ProcessingService:
 
         return await book.change(work)
 
-    async def start_run(self, book: Book, stage: Stage, run: StageRun) -> Job:
+    async def start_run(self, book: Book, stage: Stage, run: StageRun, *, asker: Actor) -> Job:
         """Record a job that runs a stage over some pages, each by the recipe of its kind, and queue it.
 
         :param book: The open book.
@@ -234,6 +235,9 @@ class ProcessingService:
         :type stage: Stage
         :param run: The pages and the mode, with the stage the request names.
         :type run: StageRun
+        :param asker: The account that asks for the run, the owner of the job, whose keys of the providers its steps
+                      send.
+        :type asker: Actor
         :returns: The queued job; a preview of the book that is queued or running is cancelled for it.
         :rtype: Job
         :raises NotFoundError: If the book has no such page, or the stage has no recipe.
@@ -253,6 +257,7 @@ class ProcessingService:
                 repos.pages.list_by_ids(page_ids)
 
         await self._recipes.recipes(book, stage, checking=check)
+
         if (step_id := run.through_step_id) is not None:
             planned = {recipe.id: recipe for recipe in (await self._plan(book, run).recipes()).values()}
             holding = [recipe for recipe in planned.values() if recipe.holds(step_id)]
@@ -260,11 +265,13 @@ class ProcessingService:
             if refused or (planned and not holding):
                 names = NAME_SEPARATOR.join(recipe.kind.label for recipe in refused or planned.values())
                 raise ConflictError(NO_STEP_TO_RUN_THROUGH.format(step_id=step_id, names=names))
+
         if run.mode is not RunMode.KEEP and not run.confirm_overwrite:
             affected = (await self._plan(book, run).impact()).affected
             if affected:
                 raise ConflictError(NEEDS_CONFIRMATION.format(mode=run.mode.label, pages=affected))
-        return await self._starter.enqueue(book, JobKind.RUN_STAGE, run)
+
+        return await self._starter.enqueue(book, JobKind.RUN_STAGE, run, owner=asker.account_id)
 
     async def split_imported(self, book: Book, source_ids: Sequence[SourceId]) -> Job | None:
         """Queue a run of the page split on the pages of imported sources, when the recipe splits them without the user.
@@ -320,13 +327,16 @@ class ProcessingService:
         await self._recipes.recipes(book, stage)
         return await self._starter.enqueue(book, JobKind.MEASURE_BOOK, StageMeasure(stage=stage))
 
-    async def start_preview(self, book: Book, preview: StepPreview) -> Job:
+    async def start_preview(self, book: Book, preview: StepPreview, *, asker: Actor) -> Job:
         """Record a job that previews the steps of a form on a page, and queue it.
 
         :param book: The open book.
         :type book: Book
         :param preview: The page, the stage, the steps of the form and the step the result is wanted of.
         :type preview: StepPreview
+        :param asker: The account that asks for the preview, the owner of the job, whose keys of the providers its
+                      steps send.
+        :type asker: Actor
         :returns: The queued job.
         :rtype: Job
         :raises NotFoundError: If the book has no such page.
@@ -340,7 +350,7 @@ class ProcessingService:
             steps=self._recipes.check(preview.stage, preview.steps, order=OrderMode.FREE),
             step_index=preview.step_index,
         )
-        return await self._starter.enqueue(book, JobKind.PREVIEW_STEP, checked)
+        return await self._starter.enqueue(book, JobKind.PREVIEW_STEP, checked, owner=asker.account_id)
 
     async def page_stages(self, book: Book, page_id: PageId, request: SliceRequest) -> Slice[PageStage]:
         """List the current version and the state of every stage a page has been through, in the order of the book.

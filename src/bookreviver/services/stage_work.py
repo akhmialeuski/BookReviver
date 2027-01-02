@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.domain.recipes import Step
     from bookreviver.domain.stages import Stage
     from bookreviver.domain.versions import PageVersion
@@ -166,9 +167,12 @@ class StageWork:
     :ivar book: The open book, whose transactions are opened for each version and never held while a step runs.
     :ivar book_record: Record of the book, whose image policy chooses the format of a version's ``full``.
     :ivar control: What the job reports through: every step of a page is a task, and the job stops between two.
+    :ivar keys: The keys of the cloud providers of the owner of the job, which every step of the job is given.
     """
 
-    def __init__(self, *, engine: StageEngine, book: Book, book_record: BookRecord, control: JobControl) -> None:
+    def __init__(
+        self, *, engine: StageEngine, book: Book, book_record: BookRecord, control: JobControl, keys: ProviderKeys
+    ) -> None:
         """Work over the ports of one job.
 
         :param engine: What runs the steps of the job.
@@ -179,11 +183,14 @@ class StageWork:
         :type book_record: BookRecord
         :param control: What the job reports through.
         :type control: JobControl
+        :param keys: The keys of the cloud providers of the owner of the job, read once for the job.
+        :type keys: ProviderKeys
         """
         self.engine = engine
         self.book = book
         self.book_record = book_record
         self.control = control
+        self.keys = keys
 
     async def refresh(self, page: Page, stage: Stage) -> None:
         """Bring a stale earlier stage of a page up to date before a step reads it; a preview leaves it as it is.

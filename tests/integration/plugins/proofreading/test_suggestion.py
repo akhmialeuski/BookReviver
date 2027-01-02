@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast, override
 from uuid import uuid4
 
 import pytest
+from attrs import evolve
 from PIL import Image
 from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
@@ -21,6 +22,7 @@ from bookreviver.domain.geometry import EditorKind, LineCorrection, Rect, TextCo
 from bookreviver.domain.page_steps import PageEdit
 from bookreviver.domain.processors import ModelProvider, ModelState
 from bookreviver.domain.proofreading import LocalProofModel, ProofScope
+from bookreviver.domain.provider_keys import ProviderKeys
 from bookreviver.domain.recognition import CloudModel
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.text import PageText, ReadLine, ReadWord, WordDoubt
@@ -115,7 +117,15 @@ def step_input(
     workdir.mkdir()
 
     input_data: MetadataMap = {} if earlier is None else {VersionData.REVIEW: earlier.value}
-    return StepInput(image=image, params=params or {}, text=text, edit=edit, input_data=input_data, workdir=workdir)
+    return StepInput(
+        image=image,
+        params=params or {},
+        text=text,
+        edit=edit,
+        input_data=input_data,
+        keys=ProviderKeys(),
+        workdir=workdir,
+    )
 
 
 def text_of(output: StepOutput) -> PageText:
@@ -134,6 +144,7 @@ class AnsweringCloud(CloudSuggestion):
     """The cloud step with a model that answers in the process and records what it was asked.
 
     :ivar asked: The numbered lines of every request.
+    :ivar keyed: The keys the step gave for every model it built.
     :ivar answers: What the model writes for each line as read.
     """
 
@@ -145,18 +156,22 @@ class AnsweringCloud(CloudSuggestion):
         """
         super().__init__()
         self.asked: list[str] = []
+        self.keyed: list[ProviderKeys] = []
         self.answers = answers if answers is not None else {DOUBTED: ANSWERED, FIRST: FIRST, SURE: SURE}
-        self.configure(ProcessorSettings(models_dir=Path(), provider_keys={ModelProvider.GOOGLE: KEY}))
+        self.configure(ProcessorSettings(models_dir=Path()))
 
     @override
-    def _model(self, choice: CloudModel) -> Model:
+    def _model(self, choice: CloudModel, keys: ProviderKeys) -> Model:
         """Give the answering model whatever the parameters choose.
 
         :param choice: The model the parameters choose.
         :type choice: CloudModel
+        :param keys: The keys of the providers, which are recorded and which the answering model needs none of.
+        :type keys: ProviderKeys
         :returns: The answering model.
         :rtype: Model
         """
+        self.keyed.append(keys)
         return FunctionModel(self._answer)
 
     def _answer(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -251,6 +266,19 @@ class TestCloudSuggestion:
             VersionData.MODERNISED_WORDS: 2,
         }
 
+    def test_the_model_is_built_with_the_keys_the_step_was_given(self, tmp_path: Path) -> None:
+        """Verify the keys of the account that asked for the step reach the model of every request.
+
+        :param tmp_path: Directory of the test.
+        :type tmp_path: Path
+        """
+        step = AnsweringCloud()
+        keys = ProviderKeys(by_provider={ModelProvider.GOOGLE: KEY})
+
+        step.run(evolve(step_input(tmp_path), keys=keys))
+
+        assert [given.key_of(ModelProvider.GOOGLE) for given in step.keyed] == [KEY]
+
     def test_the_review_of_an_earlier_stage_is_carried_on(self, tmp_path: Path) -> None:
         """Verify the step that asks the model keeps the mark of an earlier stage for the corrections after it.
 
@@ -302,8 +330,8 @@ class TestCloudSuggestion:
         with pytest.raises(ConflictError, match='Run the Recognition stage'):
             AnsweringCloud().run(StepInput(image=given.image, workdir=given.workdir))
 
-    def test_a_provider_without_a_key_names_the_setting_to_fill_in(self, tmp_path: Path) -> None:
-        """Verify the step refuses with the variable of the provider of the model it chose.
+    def test_a_provider_without_a_key_points_to_the_settings_of_the_account(self, tmp_path: Path) -> None:
+        """Verify the step refuses with the provider of the model it chose when the account saved no key of it.
 
         :param tmp_path: Directory of the test.
         :type tmp_path: Path
@@ -311,9 +339,9 @@ class TestCloudSuggestion:
         step = CloudSuggestion()
         step.configure(ProcessorSettings(models_dir=Path()))
 
-        with pytest.raises(ConflictError, match='PROVIDER_KEYS__ANTHROPIC'):
+        with pytest.raises(ConflictError, match='key of Anthropic Claude under Provider keys'):
             step.run(step_input(tmp_path, params={'model': CloudModel.CLAUDE_OPUS.value}))
-        assert [choice.state for choice in step.models()] == [ModelState.NEEDS_KEY] * len(CloudModel)
+        assert [choice.state for choice in step.models(frozenset())] == [ModelState.NEEDS_KEY] * len(CloudModel)
 
 
 class TestLocalSuggestion:
@@ -354,7 +382,7 @@ class TestLocalSuggestion:
         step = MemoryLocal(server)
         progress: list[tuple[int, int]] = []
 
-        missing = [choice.state for choice in step.models()]
+        missing = [choice.state for choice in step.models(frozenset())]
         step.install_model(LocalProofModel.QWEN3_VL_4B.value, lambda done, total: progress.append((done, total)))
 
         assert (missing, LocalProofModel.QWEN3_VL_4B.value in server.pulled, bool(progress)) == (

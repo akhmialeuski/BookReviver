@@ -1,9 +1,10 @@
 """The models a step reads with when the user chooses one among several, and the job that installs the chosen one.
 
-A processor that is a ``ModelChooser`` lists its models with whether each is ready on this machine, and installs one on
-request. Both may wait on the disk or the network, so they run in a worker thread. An install is a job on the queue of
-the book whose step chose the model: the user asks for it from the settings of that step, and the runs of the stage that
-need the model wait behind it, in the order of the queue.
+A processor that is a ``ModelChooser`` lists its models with whether each is ready on this machine for the account that
+asks, whose saved keys make the models of their cloud providers ready, and installs one on request. Both may wait on the
+disk or the network, so they run in a worker thread. An install is a job on the queue of the book whose step chose the
+model: the user asks for it from the settings of that step, and the runs of the stage that need the model wait behind
+it, in the order of the queue.
 """
 
 from functools import partial
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
     from bookreviver.core.book import Book
     from bookreviver.core.plugins import ProcessorCatalog
+    from bookreviver.domain.accounts import Actor
     from bookreviver.domain.ids import StepId
     from bookreviver.domain.jobs import Job
     from bookreviver.domain.processors import ModelChoice
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.job_starter import JobStarter
+    from bookreviver.services.provider_keys import ProviderKeysService
 
 NO_MODEL_CHOICE: str = 'The processor {key} reads with one model, which bookreviver-models installs.'
 # The parts of a download the progress of an install counts in, so a job reports at most once a percent
@@ -38,28 +41,35 @@ PROGRESS_STEPS: int = 100
 class ModelInstalls:
     """Lists the models of the processors that let a step choose one, and installs the model a step chose."""
 
-    def __init__(self, *, processors: ProcessorCatalog, starter: JobStarter) -> None:
+    def __init__(self, *, processors: ProcessorCatalog, starter: JobStarter, keys: ProviderKeysService) -> None:
         """Keep the catalogue the processors come from and the starter the install jobs are put on the queue with.
 
         :param processors: The catalogue of processors.
         :type processors: ProcessorCatalog
         :param starter: The starter of jobs.
         :type starter: JobStarter
+        :param keys: The keys of the cloud providers of the accounts, which tell which providers have ready models.
+        :type keys: ProviderKeysService
         """
         self._processors = processors
         self._starter = starter
+        self._keys = keys
 
-    async def models(self, processor_key: str) -> Sequence[ModelChoice]:
-        """List the models a step of a processor can choose, with whether each is ready on this machine.
+    async def models(self, processor_key: str, actor: Actor) -> Sequence[ModelChoice]:
+        """List the models a step of a processor can choose, with whether each is ready on this machine for the account.
 
         :param processor_key: Key of the processor.
         :type processor_key: str
+        :param actor: The account that asks, whose saved keys make the models of their providers ready.
+        :type actor: Actor
         :returns: The models, in the order the parameters of the step offer them.
         :rtype: Sequence[ModelChoice]
         :raises NotFoundError: If no processor has the key.
         :raises InvalidParametersError: If the processor reads with one model of its own.
         """
-        return await anyio.to_thread.run_sync(self._chooser(processor_key).models)
+        chooser = self._chooser(processor_key)
+        keyed = await self._keys.keyed(actor)
+        return await anyio.to_thread.run_sync(chooser.models, keyed)
 
     async def start(self, book: Book, step_id: StepId) -> Job:
         """Put on the queue of the book a job that installs the model a step of its recipes chose.

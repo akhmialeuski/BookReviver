@@ -213,7 +213,7 @@ class TestRunPage:
 
         monkeypatch.setattr(RecipeRun, 'run', delete_the_page_and_fail)
         job = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY)
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
         )
 
         await fx_kit.work_queue()

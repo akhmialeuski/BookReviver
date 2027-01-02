@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import PageId
     from bookreviver.domain.jobs import StageRun
     from bookreviver.domain.pages import Page
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.domain.recipes import Recipe
     from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
@@ -51,9 +52,10 @@ class StageRunJob:
                 the steps are reached.
     :ivar book: The open book of the job.
     :ivar run: What the job was asked to run.
+    :ivar keys: The keys of the cloud providers of the owner of the job, which its steps send.
     """
 
-    def __init__(self, runs: StageRuns, book: Book, run: StageRun) -> None:
+    def __init__(self, runs: StageRuns, book: Book, run: StageRun, keys: ProviderKeys) -> None:
         """Work on a run of a stage of a book.
 
         :param runs: What opens the work of the job.
@@ -62,10 +64,13 @@ class StageRunJob:
         :type book: Book
         :param run: What the job was asked to run.
         :type run: StageRun
+        :param keys: The keys of the cloud providers of the owner of the job.
+        :type keys: ProviderKeys
         """
         self.runs = runs
         self.book = book
         self.run = run
+        self.keys = keys
 
     async def outcomes(self, control: JobControl) -> list[RunOutcome]:
         """Run the recipe of the job over its pages, a task for each step of each page.
@@ -83,7 +88,7 @@ class StageRunJob:
         plan = RunPlan(recipes=recipes_of_book, book=self.book, run=run)
         pages = await plan.pages()
 
-        executor = self.runs.recipe_run(self.book, book_record, control)
+        executor = self.runs.recipe_run(self.book, book_record, control, self.keys)
         recipes = await plan.recipes()
 
         # The work the mode takes away goes first, as one batch, so one undo gives it back on every page

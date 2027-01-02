@@ -1,9 +1,9 @@
 """Catalogue database that runs the work of a use case whole in a worker thread, on one SQLite transaction of one file.
 
 The catalogue database holds the :class:`~bookreviver.adapters.persistence.sqlalchemy.database.SqlDatabase` of the
-catalogue and a wait limit, and nothing else, so it keeps no state between calls and coroutines may share one. Each call
-hands a synchronous function to one database, which runs it in a thread of its own on a session of a transaction that
-the call opens and ends:
+catalogue, the vault the keys of the providers are sealed with and a wait limit, and nothing else, so it keeps no state
+between calls and coroutines may share one. Each call hands a synchronous function to one database, which runs it in a
+thread of its own on a session of a transaction that the call opens and ends:
 
 - ``read`` runs on a reader connection of the catalogue. Every statement of the work sees one committed state of the
   file, a write of another transaction in the meantime stays invisible to it, and the transaction ends by rollback when
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from bookreviver.adapters.persistence.sqlalchemy.database import SqlDatabase
+    from bookreviver.adapters.persistence.sqlalchemy.vault import KeyVault
     from bookreviver.ports.persistence import CatalogueRepositories
 
 
@@ -39,6 +40,7 @@ class SqlAlchemyCatalogueDatabase(CatalogueDatabase):
     """Runs the work of a use case on the repositories of one transaction of the catalogue.
 
     :ivar _catalogue: The database of the catalogue.
+    :ivar _vault: The vault the repositories seal and open the keys of the providers with.
     :ivar _wait_seconds: How long a change waits for the writer of its file before it gives up with ``BookBusyError``.
     """
 
@@ -46,18 +48,22 @@ class SqlAlchemyCatalogueDatabase(CatalogueDatabase):
         self,
         catalogue: SqlDatabase,
         *,
+        vault: KeyVault,
         wait_seconds: float = DEFAULT_CHANGE_WAIT_SECONDS,
     ) -> None:
-        """Run the transactions of the catalogue with the given wait limit for its writer.
+        """Run the transactions of the catalogue with the given vault and wait limit for its writer.
 
         :param catalogue: The database of the catalogue, shared by every catalogue database.
         :type catalogue: SqlDatabase
+        :param vault: The vault of the keys of the providers, derived from the secret of the application.
+        :type vault: KeyVault
         :param wait_seconds: How long a change waits for the writer of its file before it gives up with
                              ``BookBusyError``; :mod:`bookreviver.adapters.persistence.sqlalchemy.database` says what it
                              covers.
         :type wait_seconds: float
         """
         self._catalogue = catalogue
+        self._vault = vault
         self._wait_seconds = wait_seconds
 
     @override
@@ -70,7 +76,7 @@ class SqlAlchemyCatalogueDatabase(CatalogueDatabase):
         :rtype: T
         :raises NoChangeOpenError: If the work writes.
         """
-        return await self.read_session(lambda session: work(SqlAlchemyCatalogueRepositories(session)))
+        return await self.read_session(lambda session: work(SqlAlchemyCatalogueRepositories(session, self._vault)))
 
     @override
     async def change[T](self, work: Callable[[CatalogueRepositories], T]) -> T:
@@ -82,7 +88,7 @@ class SqlAlchemyCatalogueDatabase(CatalogueDatabase):
         :rtype: T
         :raises BookBusyError: If the writer or SQLite's write lock was not free within the wait limit.
         """
-        return await self.change_session(lambda session: work(SqlAlchemyCatalogueRepositories(session)))
+        return await self.change_session(lambda session: work(SqlAlchemyCatalogueRepositories(session, self._vault)))
 
     async def read_session[T](self, work: Callable[[Session], T]) -> T:
         """Run ``work`` over a session of the catalogue that only reads, which is not part of the port.

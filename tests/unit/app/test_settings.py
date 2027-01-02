@@ -20,6 +20,8 @@ SECRET: str = 'test-secret-that-is-long-enough-for-signing'
 ENABLED_VARIABLE: str = 'BOOKREVIVER_TRACING__ENABLED'
 EXPORT_PATH_VARIABLE: str = 'BOOKREVIVER_TRACING__EXPORT_PATH'
 SECRET_VARIABLE: str = 'BOOKREVIVER_AUTH__SECRET'
+# The place of the secret in the settings, which the refusal of a blank one names
+SECRET_FIELD: str = 'auth.secret'
 TRUE_VALUE: str = 'true'
 STEP_PROCESSES_VARIABLE: str = 'BOOKREVIVER_PROCESSING__STEP_PROCESSES'
 PREVIEW_STEP_PROCESSES_VARIABLE: str = 'BOOKREVIVER_PROCESSING__PREVIEW_STEP_PROCESSES'
@@ -35,6 +37,21 @@ JOB_SECONDS_FIELD: str = 'job_seconds'
 EQUAL_ID: str = 'equal'
 # Where the default number of processes reads the cores, which a test replaces
 CPU_COUNT_TARGET: str = 'bookreviver.app.settings.os.process_cpu_count'
+
+
+class TestAuthSettings:
+    """Tests for AuthSettings."""
+
+    def test_a_blank_secret_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Verify the settings do not load with the blank secret of the example file, which encrypts nothing.
+
+        :param monkeypatch: Fixture that restores the environment after the test.
+        :type monkeypatch: pytest.MonkeyPatch
+        """
+        monkeypatch.setenv(SECRET_VARIABLE, '')
+
+        with pytest.raises(ValidationError, match=SECRET_FIELD):
+            Settings(_env_file=None)
 
 
 class TestTracingSettings:

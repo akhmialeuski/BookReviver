@@ -17,7 +17,7 @@ from bookreviver.domain.step_settings import BlankParam
 from bookreviver.domain.text_scale import TypeParam
 from bookreviver.domain.versions import PageSize, VersionData
 from bookreviver.plugins.pages.blank import BlankPage
-from bookreviver.services.processing_jobs import ProcessingJobs
+from bookreviver.services.run_follow_ups import RunFollowUps
 from tests.harness.builders.domain import PAGES_BLANK, open_for
 from tests.harness.builders.geometry_books import (
     NORMALIZE,
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from bookreviver.core.book import Book
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.ids import BookId
+    from bookreviver.domain.jobs import Job
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
     from bookreviver.domain.stages import PageStage
@@ -136,25 +137,25 @@ async def run_losing_the_drawing(kit: ProcessingKit, actor: Actor, book_id: Book
     :param book_id: The book.
     :type book_id: BookId
     """
-    redraw = ProcessingJobs._redraw_leaves
+    redraw = RunFollowUps._redraw_leaves
 
-    async def redraw_then_cancel(jobs: ProcessingJobs, book: Book, run: StageRun) -> None:
+    async def redraw_then_cancel(follow_ups: RunFollowUps, book: Book, run: Job) -> None:
         """Queue the drawing of the leaves as the run does, then cancel it while it waits.
 
-        :param jobs: The processing jobs.
-        :type jobs: ProcessingJobs
+        :param follow_ups: The jobs that follow from a run.
+        :type follow_ups: RunFollowUps
         :param book: The open book.
         :type book: Book
-        :param run: What the run went over.
-        :type run: StageRun
+        :param run: The run that ended.
+        :type run: Job
         """
-        await redraw(jobs, book, run)
+        await redraw(follow_ups, book, run)
         for job in kit.board.jobs(book_id, active=True):
             if job.kind is JobKind.PREPARE_PAGES and job.state is JobState.QUEUED:
                 await kit.board.cancel(job.id)
 
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(ProcessingJobs, '_redraw_leaves', redraw_then_cancel)
+        patched.setattr(RunFollowUps, '_redraw_leaves', redraw_then_cancel)
         await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
 
 
@@ -245,7 +246,9 @@ class TestSettleBook:
         types: dict[RecipeKind, MetadataMap] = {RecipeKind.COLOR_PICTURE: {TypeParam.BOOK_DPI: PRINT_DPI}}
         actor, book_id, _ = await seed_kinds_book(kit, pages=text_and_plate(), params=params, types=types)
 
-        job = await kit.service().start_run(open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY))
+        job = await kit.service().start_run(
+            open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
+        )
         await kit.work_queue()
 
         ended = stored_job(kit, job.id)
@@ -350,6 +353,8 @@ class TestLeavesFollowTheSheet:
     ) -> None:
         """Verify a leaf drawn of the median size of the scans takes the sheet, and its Geometry passes it, fresh.
 
+        The run that passes the leaf has the owner of the run before it, so its steps send the keys of that account.
+
         :param fx_cv_kit: Real OpenCV services.
         :type fx_cv_kit: ProcessingKit
         """
@@ -370,12 +375,15 @@ class TestLeavesFollowTheSheet:
         passed = await head_of(kit, book_id, blank, Stage.GEOMETRY)
         record = await geometry_record(kit, book_id, blank)
         sheet_of_book = (placed.data[VersionData.WIDTH_PX], placed.data[VersionData.HEIGHT_PX])
+        runs = [job for job in kit.board.put_jobs if job.kind is JobKind.RUN_STAGE and job.stage is Stage.GEOMETRY]
 
         expect((drawn.data[VersionData.WIDTH_PX], drawn.data[VersionData.HEIGHT_PX]) != sheet_of_book)
         expect((leaf.data[VersionData.WIDTH_PX], leaf.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(leaf.processor == PAGES_BLANK)
+
         expect((passed.data[VersionData.WIDTH_PX], passed.data[VersionData.HEIGHT_PX]) == sheet_of_book)
         expect(record.state is StageState.FRESH)
+        expect([job.owner for job in runs] == [actor.account_id] * 2)
         assert_expectations()
 
     async def test_a_leaf_whose_drawing_was_cancelled_reaches_the_sheet_with_the_next_run(
@@ -478,7 +486,9 @@ class TestLeavesFollowTheSheet:
         await pages.set_blank_fill(open_for(actor, book_id), [blanks[0].id], BlankFill.WHITE)
         await kit.work_queue()
 
-        await kit.service().start_run(open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY))
+        await kit.service().start_run(
+            open_for(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
+        )
         await pages.set_blank_fill(open_for(actor, book_id), [blanks[1].id], BlankFill.WHITE)
         await kit.work_queue()
 

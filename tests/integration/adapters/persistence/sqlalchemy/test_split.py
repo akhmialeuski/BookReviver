@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from bookreviver.adapters.persistence.sqlalchemy.books import BookRegistry
+    from bookreviver.adapters.persistence.sqlalchemy.vault import KeyVault
     from bookreviver.app.settings import Settings
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import AccountId, BookId, PageId
@@ -282,6 +283,7 @@ class TestSplit:
         fx_empty_catalogue: SqlDatabase,
         fx_books: BookRegistry,
         fx_databases: BookDatabasesFactory,
+        fx_vault: KeyVault,
     ) -> None:
         """Verify the catalogue lists the books of the owner and every book file holds its own rows and no other.
 
@@ -293,10 +295,13 @@ class TestSplit:
         :type fx_books: BookRegistry
         :param fx_databases: Function opening a new opener of the databases of the books of the test.
         :type fx_databases: BookDatabasesFactory
+        :param fx_vault: The vault of the keys of the providers of the test.
+        :type fx_vault: KeyVault
         """
         report = await SharedDatabaseSplit(fx_shared.path, catalogue_db=fx_empty_catalogue, books=fx_books).run()
-        catalogue = SqlAlchemyCatalogueDatabase(fx_empty_catalogue)
+        catalogue = SqlAlchemyCatalogueDatabase(fx_empty_catalogue, vault=fx_vault)
         entries = await catalogue.read(lambda repos: repos.library.list_for_owner(fx_shared.owner_id, SliceRequest()))
+
         first = (
             await fx_databases()
             .open(fx_shared.first_id)
@@ -314,11 +319,13 @@ class TestSplit:
             .open(fx_shared.second_id)
             .read(lambda repos: repos.pages.list_window(SliceRequest()).total)
         )
+
         expect((report.accounts, report.books) == (1, 2))
         expect({entry.book_id for entry in entries.items} == {fx_shared.first_id, fx_shared.second_id})
         expect(
             {entry.book_id: entry.added_at for entry in entries.items}[fx_shared.first_id] == fx_shared.first.created_at
         )
+
         expect(first[0] == fx_shared.first)
         expect(first[1:3] == (PAGES_OF_FIRST, 1))
         expect(first[3] is not None)

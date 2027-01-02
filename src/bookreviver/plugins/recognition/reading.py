@@ -37,6 +37,7 @@ from bookreviver.ports.processing import StepOutput, StepResult
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from bookreviver.domain.provider_keys import ProviderKeys
     from bookreviver.plugins.recognition.blocks import SeenPage
     from bookreviver.ports.processing import StepInput
 
@@ -132,7 +133,7 @@ class TextReader(ModelChooserProcessor, ModelUser, ABC):
             trained_folder(self.settings, files_of(language))
 
     @abstractmethod
-    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams) -> Reading:
+    def read(self, page: Image.Image, seen: SeenPage, params: ReadingParams, keys: ProviderKeys) -> Reading:
         """Read the words of the lines Tesseract found.
 
         :param page: The page in shades of gray.
@@ -141,6 +142,8 @@ class TextReader(ModelChooserProcessor, ModelUser, ABC):
         :type seen: SeenPage
         :param params: Parameters of the step.
         :type params: ReadingParams
+        :param keys: The keys of the cloud providers of the account that asked for the job.
+        :type keys: ProviderKeys
         :returns: The words of each line, in the order of the lines of ``seen``.
         :rtype: Reading
         :raises ConflictError: If the reader cannot read, such as a model whose provider refuses.
@@ -172,7 +175,7 @@ class TextReader(ModelChooserProcessor, ModelUser, ABC):
             seen = PageBlocks.of(facts, step_input.scale).arranged(
                 read_page(engine, page, None if dpi is None else dpi * step_input.scale)
             )
-        reading = self.read(page, seen, params)
+        reading = self.read(page, seen, params, step_input.keys)
 
         text = self._text(seen, reading, params, step_input.scale)
         target = write_text(text, step_input.workdir)
