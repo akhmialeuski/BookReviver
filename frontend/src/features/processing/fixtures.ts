@@ -9,7 +9,7 @@ import type {
 import { images } from '@/features/pages/fixtures';
 import type { PageValues } from '@/features/processing/pageSettings';
 import { draftOf } from '@/features/processing/recipe';
-import type { Processing } from '@/features/processing/useProcessing';
+import { isSavable, type Processing } from '@/features/processing/useProcessing';
 
 /**
  * Processors, recipes and versions as the tests of the processing workspace build them: the parameter schemas are the
@@ -671,7 +671,7 @@ export function scan(id: string, widthPx: number, heightPx: number): ScanSchema 
 /** The processing state of a screen, idle and clean, with any part of it changed. */
 export function processing(overrides: Partial<Processing> = {}): Processing {
   const saved = recipe('r1');
-  return {
+  const state: Omit<Processing, 'savable'> = {
     bookId: 'book',
     stage: 'geometry',
     available: true,
@@ -692,7 +692,6 @@ export function processing(overrides: Partial<Processing> = {}): Processing {
     orderIssues: new Map(),
     refused: [],
     missing: [],
-    savable: true,
     refusalOf: () => undefined,
     restoreOrder: () => undefined,
     loadSteps: () => undefined,
@@ -704,6 +703,8 @@ export function processing(overrides: Partial<Processing> = {}): Processing {
     discard: () => undefined,
     ...overrides,
   };
+
+  return { ...state, savable: overrides.savable ?? isSavable(state) };
 }
 
 /**
