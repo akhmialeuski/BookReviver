@@ -49,7 +49,9 @@ if TYPE_CHECKING:
 BOOK_RECORDS: Final = 'book_records'
 PAGES: Final = 'pages'
 PAGE_VERSIONS: Final = 'page_versions'
-# The part of the book each table of a book holds, the tables of no part left out
+# The tables of a book that hold no part a reader asks for again: the place the reader left the book at
+NO_PART_TABLES: Final[frozenset[str]] = frozenset({'book_places'})
+# The part of the book each other table of a book holds, which a test holds to every table of the schema of a book
 PART_OF_TABLE: Final[Mapping[str, BookResource]] = {
     BOOK_RECORDS: BookResource.RECORD,
     'sources': BookResource.SOURCES,
@@ -68,6 +70,8 @@ PART_OF_TABLE: Final[Mapping[str, BookResource]] = {
     'steps': BookResource.RECIPES,
     'recipe_steps': BookResource.RECIPES,
     'recipe_step_params': BookResource.RECIPES,
+    # The database empties the profile of a recipe when the profile is deleted, which no listener sees, so the two
+    # tables hold one part
     'recipe_profiles': BookResource.RECIPES,
 }
 # The column that names the page of a row, for each table that holds what the stages of one page read
@@ -80,6 +84,21 @@ PAGE_OF_TABLE: Final[Mapping[str, str]] = {
 # The tables that hold what the stages of many pages read: the recipes with their steps, and the values of the parts
 BOOK_TABLES: Final[frozenset[str]] = frozenset(
     {'recipes', 'steps', 'recipe_steps', 'recipe_step_params', 'step_values', 'group_values'}
+)
+# The tables whose rows no stage reads, which a test holds with the two above to every table of the schema of a book.
+# The columns of the record of the book that a stage reads are found apart, in _flushed
+UNREAD_TABLES: Final[frozenset[str]] = frozenset(
+    {
+        BOOK_RECORDS,
+        'sources',
+        'scans',
+        'pagination_sections',
+        'page_groups',
+        'step_changes',
+        'page_history',
+        'recipe_profiles',
+        'book_places',
+    }
 )
 # The columns of a page no stage reads. The order key is read apart, as the place the page moved from or to
 UNREAD_OF_PAGE: Final[frozenset[str]] = frozenset(
@@ -149,13 +168,17 @@ class WrittenParts:
         )
 
     def _mark(self, table: str) -> None:
-        """Note the part of the book a table holds, if it holds one.
+        """Note the part of the book a table holds, which every table but those of ``NO_PART_TABLES`` does.
+
+        A table in neither list fails the first write of it and is named by the error, so a new table is never left out
+        of the parts a change announces.
 
         :param table: Name of a table a statement wrote rows of.
         :type table: str
+        :raises KeyError: If the table is in neither list.
         """
-        if (part := PART_OF_TABLE.get(table)) is not None:
-            self.parts.add(part)
+        if table not in NO_PART_TABLES:
+            self.parts.add(PART_OF_TABLE[table])
 
     def _flushed(self, session: Session, _context: UOWTransaction) -> None:
         """Note the parts of the rows a flush inserted, updated or deleted.
@@ -213,11 +236,16 @@ class WrittenParts:
         :type rows: Iterable[Mapping[str, Any]]
         :param moved: Whether the rows of pages were added or removed, so their order keys are places that changed.
         :type moved: bool
+        :raises KeyError: If the table is in none of ``PAGE_OF_TABLE``, ``BOOK_TABLES`` and ``UNREAD_TABLES``.
         """
+        if table in UNREAD_TABLES:
+            return
+
         if table in BOOK_TABLES:
             self.book = True
-        if (column := PAGE_OF_TABLE.get(table)) is None:
             return
+
+        column = PAGE_OF_TABLE[table]
         for row in rows:
             if (page_id := row.get(column)) is None:
                 # A write that does not name its pages may have reached any of them

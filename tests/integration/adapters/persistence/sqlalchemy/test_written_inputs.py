@@ -2,11 +2,14 @@
 
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import pytest
 from attrs import evolve
 
-from bookreviver.domain.pages import ContentType
+from bookreviver.adapters.persistence.sqlalchemy.changes import PART_OF_TABLE
+from bookreviver.adapters.persistence.sqlalchemy.tables import RecipeRow
+from bookreviver.domain.pages import ContentType, RecipeKind
 from bookreviver.domain.stages import PageStageKey, Stage, WrittenInputs
 from bookreviver.domain.versions import ProcessorRef
 from tests.harness.builders.domain import (
@@ -42,6 +45,8 @@ WHOLE_BOOK: WrittenInputs = evolve(NOTHING, book=True)
 ORDER_KEYS: tuple[str, ...] = ('a0', 'a1', 'a2')
 BETWEEN_THE_LAST_TWO: str = 'a1V'
 LATER: datetime = EPOCH + timedelta(hours=1)
+# The table of the recipes, which a test leaves out of the parts of the book
+RECIPES: str = RecipeRow.__tablename__
 
 
 class WatchedBook:
@@ -271,3 +276,20 @@ class TestWrittenInputs:
         await fx_watched.wrote(lambda repos, _book_record: repos.pages.update(detected))
         written = await fx_watched.wrote(lambda repos, _book_record: repos.pages.update(by_hand))
         assert written == evolve(NOTHING, page_ids=frozenset({by_hand.id}))
+
+
+class TestWrittenParts:
+    """Tests for the parts of a book a change finds from the tables it wrote."""
+
+    async def test_a_write_of_a_table_that_holds_no_known_part_fails_and_names_the_table(
+        self, fx_watched: WatchedBook
+    ) -> None:
+        """Verify a table left out of both lists of the parts fails its first write instead of announcing nothing.
+
+        :param fx_watched: The book of three pages whose changes are watched.
+        :type fx_watched: WatchedBook
+        """
+        unlisted = {table: part for table, part in PART_OF_TABLE.items() if table != RECIPES}
+
+        with patch.dict(PART_OF_TABLE, unlisted, clear=True), pytest.raises(KeyError, match=RECIPES):
+            await fx_watched.wrote(lambda repos, _book_record: repos.recipes.add(make_recipe(kind=RecipeKind.BLANK)))
