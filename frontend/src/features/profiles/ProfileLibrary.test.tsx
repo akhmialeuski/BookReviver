@@ -100,6 +100,7 @@ describe('ProfileLibrary', () => {
         savable: options.savable ?? true,
       }),
     };
+
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
@@ -107,6 +108,7 @@ describe('ProfileLibrary', () => {
         </QueryClientProvider>,
       );
     });
+
     await flush();
   }
 
