@@ -66,6 +66,11 @@ export function MarginsCanvas({
   const found = marginsOf(result);
   const foundKey = JSON.stringify(result?.marginBox ?? null);
   const [moved, setMoved] = useState<MovedMargins | null>(null);
+  // The step has found the page again, so the margins of an earlier drag stand no longer
+  if (moved !== null && moved.found !== foundKey) {
+    setMoved(null);
+  }
+
   const margins = moved?.found === foundKey ? moved.margins : found;
   const latestMargins = useRef(margins);
   useEffect(() => {
