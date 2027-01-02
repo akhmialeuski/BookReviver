@@ -1,6 +1,6 @@
 import { BookmarkPlusIcon, SettingsIcon } from 'lucide-react';
 import { useState } from 'react';
-import type { StagePageSchema } from '@/api';
+import type { StageRowSchema } from '@/api';
 import { StepList } from '@/features/processing/StepList';
 import type { Processing } from '@/features/processing/useProcessing';
 import { SaveProfileDialog } from '@/features/profiles/SaveProfileDialog';
@@ -36,7 +36,7 @@ export function StepsWindow({
 }: {
   processing: Processing;
   /** The rows of the stage, which the number of pages a save makes out of date is counted from. */
-  rows: readonly StagePageSchema[];
+  rows: readonly StageRowSchema[];
 }): React.JSX.Element | null {
   const { stage, steps } = processing;
   const [savedAs, setSavedAs] = useState<string | null>(null);

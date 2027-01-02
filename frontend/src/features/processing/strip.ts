@@ -2,7 +2,7 @@ import type {
   PageSchema,
   PageVersionSchema,
   RecipeKind,
-  StagePageSchema,
+  StageRowSchema,
   StageSummarySchema,
   StepFlag,
 } from '@/api';
@@ -21,7 +21,7 @@ import { PageFilter } from '@/features/processing/stageParams';
 export interface StripItem {
   page: PageSchema;
   /** The state of the page in the open stage, or undefined while the rows of the stage are still loading. */
-  row: StagePageSchema | undefined;
+  row: StageRowSchema | undefined;
   /** Whether the page is cut from a scan wider than tall, which only the Split stage looks for. */
   wide?: boolean;
 }
@@ -123,7 +123,7 @@ export interface PageListProps extends PageListFilters {
 export type FlagsByPage = ReadonlyMap<string, readonly StepFlag[]>;
 
 /** Read the flags the server put on the rows of a stage that was asked for a step. */
-export function flagsOf(rows: readonly StagePageSchema[]): FlagsByPage {
+export function flagsOf(rows: readonly StageRowSchema[]): FlagsByPage {
   return new Map(rows.flatMap((row) => (row.step === null ? [] : [[row.page_id, row.step.flags]])));
 }
 
@@ -157,7 +157,7 @@ export function applyFlag(
  */
 export function joinRows(
   pages: readonly PageSchema[],
-  rows: readonly StagePageSchema[],
+  rows: readonly StageRowSchema[],
   wideScans: ReadonlySet<string> = new Set(),
 ): StripItem[] {
   const rowOf = new Map(rows.map((row) => [row.page_id, row]));
@@ -284,9 +284,9 @@ export function countFilters(items: readonly StripItem[]): FilterCounts {
  */
 export function stripRowsOf(
   hasBar: boolean,
-  stepRows: readonly StagePageSchema[] | undefined,
-  stageRows: readonly StagePageSchema[] | undefined,
-): readonly StagePageSchema[] | undefined {
+  stepRows: readonly StageRowSchema[] | undefined,
+  stageRows: readonly StageRowSchema[] | undefined,
+): readonly StageRowSchema[] | undefined {
   return hasBar ? stepRows : stageRows;
 }
 

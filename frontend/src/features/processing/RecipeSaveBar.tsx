@@ -1,4 +1,4 @@
-import type { StagePageSchema } from '@/api';
+import type { StageRowSchema } from '@/api';
 import { useSaveRecipe } from '@/features/processing/queries';
 import { bodyOf, pagesToGoStale } from '@/features/processing/recipe';
 import type { Processing } from '@/features/processing/useProcessing';
@@ -23,7 +23,7 @@ export function RecipeSaveBar({
   rows,
 }: {
   processing: Processing;
-  rows: readonly StagePageSchema[];
+  rows: readonly StageRowSchema[];
 }): React.JSX.Element | null {
   const { bookId, stage, recipe, steps } = processing;
   const save = useSaveRecipe(bookId);

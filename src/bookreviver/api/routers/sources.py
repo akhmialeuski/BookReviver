@@ -1,34 +1,101 @@
-"""The sources a book was assembled from and their scans, which are read-only records of where the book came from.
+"""The sources a book was assembled from and their scans, the records of where the book came from that an upload makes.
 
-Uploading files, which creates sources, is the import route. A source is deleted here, with its files and its scans,
-and the pages of the book stay with their own images. That is also how a user gets out of an import that keeps failing
-on one scan: the source is deleted by hand.
+``POST /books/{book_id}/sources`` takes any number of files, whether chosen one by one or as a whole directory,
+puts an import job on the board and answers 202 with it at once. The files are imported in the background, and the job
+and the events of the book tell the browser how it goes. Every file of an upload is a source with a status, and the
+rejected and skipped ones are the report of the import. The list shows the imported sources unless it is asked for the
+others, and the report is closed by deleting them all.
 
-Every file of an upload is a source with a status, and the rejected and skipped ones are the report of the import. The
-list shows the imported sources unless it is asked for the others, and the report is closed by deleting them all.
+FastAPI parses a declared body before it runs any dependency, so a route with a ``File()`` parameter would spool the
+upload to disk before the caller is known to be signed in, to own the book or to be allowed another import. The
+upload route therefore declares no body. A dependency reads the form after the actor and the book have been checked,
+and the schema of the body is given to OpenAPI by ``openapi_extra``. Starlette's parser stops at 1000 files and answers
+a 400 of its own, so it is given no ceiling. The one limit is then ``max_upload_files``, which
+``ImportService.start_import`` enforces and answers with its 413 problem for any number of files past it.
+
+A source is deleted here, with its files and its scans, and the pages of the book stay with their own images. That is
+also how a user gets out of an import that keeps failing on one scan: the source is deleted by hand.
 """
 
+import math
+from collections.abc import AsyncIterator
 from functools import partial
 from typing import Annotated
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Depends, Path, Query, Request, status
+from dishka.integrations.fastapi import DishkaRoute, FromDishka, inject
+from fastapi import APIRouter, Depends, Path, Query, Request, UploadFile, status
+from fastapi.exceptions import RequestValidationError
 from fastapi_pagination import Page, Params
+from pydantic import ValidationError
 
 from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import Pager
+from bookreviver.api.schemas.imports import UploadForm
+from bookreviver.api.schemas.jobs import JobSchema
 from bookreviver.api.schemas.pages import PageAnchorBody
 from bookreviver.api.schemas.sources import ScanQuery, ScanSchema, SourceSchema
 from bookreviver.domain.ids import BookId, SourceId
 from bookreviver.domain.sources import Scan, Source, SourceStatus
+from bookreviver.services.imports import ImportService
 from bookreviver.services.pages import PageService
 from bookreviver.services.sources import SourceService
 
 SOURCE_ID_DESCRIPTION: str = 'Identifier of the source'
+
+
 STATUS_DESCRIPTION: str = 'List the files in these statuses; the imported sources by default'
+
+
 # The statuses the list shows when it is asked for none, which are the sources of the book and not the import report
 IMPORTED_ONLY: frozenset[SourceStatus] = frozenset({SourceStatus.IMPORTED})
+
+
+# Starlette's parser takes a float limit, and infinity leaves the count of files to the service
+MULTIPART_FILES_UNLIMITED: float = math.inf
+
+
+MULTIPART_MEDIA_TYPE: str = 'multipart/form-data'
+
+
+FILES_FIELD: str = 'files'
+
+
+@inject
+async def read_upload(
+    access: AccessDep,
+    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
+    request: Request,
+    imports: FromDishka[ImportService],
+) -> AsyncIterator[list[UploadFile]]:
+    """Read the uploaded files of the request, once the caller may import into the book.
+
+    The form is closed when the response has been sent, which removes the temporary files it spooled.
+
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param book_id: Identifier of the book, from the path.
+    :type book_id: BookId
+    :param request: The request, whose multipart body holds the files.
+    :type request: Request
+    :param imports: Import service of the request.
+    :type imports: ImportService
+    :returns: Iterator yielding once the uploaded files, and closing the form afterwards.
+    :rtype: AsyncIterator[list[UploadFile]]
+    :raises RequestValidationError: If the form holds no file, or a ``files`` field that is not one.
+    """
+    book = await access.book(book_id)
+    await imports.authorize_upload(book)
+    form = await request.form(max_files=MULTIPART_FILES_UNLIMITED)
+    # try/finally rather than a context manager around the yield, because FastAPI drives this generator
+    try:
+        try:
+            yield UploadForm.model_validate({FILES_FIELD: form.getlist(FILES_FIELD)}).files
+        except ValidationError as error:
+            raise RequestValidationError(error.errors()) from error
+    finally:
+        await form.close()
+
 
 router = APIRouter(prefix='/books', tags=['sources'], route_class=DishkaRoute, dependencies=[Depends(fresh_book)])
 
@@ -66,6 +133,44 @@ async def list_sources(
     book = await access.book(book_id)
     pager = Pager[Source, SourceSchema](params, SourceSchema.model_validate)
     return pager.page(await sources.list(book, pager.request, statuses=status))
+
+
+@router.post(
+    '/{book_id}/sources',
+    status_code=status.HTTP_202_ACCEPTED,
+    openapi_extra={
+        'requestBody': {
+            'required': True,
+            'content': {MULTIPART_MEDIA_TYPE: {'schema': UploadForm.model_json_schema()}},
+        }
+    },
+)
+async def upload_sources(
+    access: AccessDep,
+    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
+    files: Annotated[list[UploadFile], Depends(read_upload)],
+    imports: FromDishka[ImportService],
+) -> JobSchema:
+    """Receive the files of an upload and import them in the background, each one as a source of the book.
+
+    The response is the queued job. Every file of the upload becomes a source of the book, and the ones the import
+    rejected, with the reason, or skipped when it was cancelled, are listed by the sources of the book until the
+    reader closes the report. A book imports one upload at a time.
+
+    \N{FORM FEED}
+    :param access: Access of the signed-in account, which opens the book the path names.
+    :type access: Access
+    :param book_id: Identifier of the book, from the path.
+    :type book_id: BookId
+    :param files: The uploaded files, read once the caller was checked.
+    :type files: list[UploadFile]
+    :param imports: Import service of the request.
+    :type imports: ImportService
+    :returns: The queued import job.
+    :rtype: JobSchema
+    """
+    book = await access.book(book_id)
+    return JobSchema.model_validate(await imports.start_import(book, files))
 
 
 @router.delete('/{book_id}/sources/unimported', status_code=status.HTTP_204_NO_CONTENT)

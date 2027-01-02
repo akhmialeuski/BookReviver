@@ -1,7 +1,7 @@
 import { useIsMutating } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
-import type { PageSchema, PaginationSectionSchema, StagePageSchema } from '@/api';
+import type { PageSchema, PaginationSectionSchema, StageRowSchema } from '@/api';
 import { AttachDialog } from '@/features/order/AttachDialog';
 import { DeletePagesDialog } from '@/features/order/DeletePagesDialog';
 import { insertBody, missingPageBodies } from '@/features/order/insert';
@@ -52,7 +52,7 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  */
 
 const NO_PAGES: readonly PageSchema[] = [];
-const NO_ROWS: readonly StagePageSchema[] = [];
+const NO_ROWS: readonly StageRowSchema[] = [];
 const NO_SECTIONS: readonly PaginationSectionSchema[] = [];
 const NOTHING_SELECTED: SelectionState = { selected: new Set(), anchorId: null };
 

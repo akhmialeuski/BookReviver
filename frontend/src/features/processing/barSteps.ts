@@ -1,4 +1,4 @@
-import type { FigureState, ProcessorSchema, RecipeSchema, Stage, StagePageSchema } from '@/api';
+import type { FigureState, ProcessorSchema, RecipeSchema, Stage, StageRowSchema } from '@/api';
 
 /**
  * The steps of the open recipe as the step bar reads them: the saved steps with their titles, the step the address names
@@ -74,7 +74,7 @@ export function openStepOf(steps: readonly BarStep[], stepId: string | undefined
  */
 export function defaultStepOf(
   steps: readonly BarStep[],
-  rows: readonly StagePageSchema[],
+  rows: readonly StageRowSchema[],
   recipeId: string,
 ): BarStep | null {
   const last = steps[steps.length - 1] ?? null;

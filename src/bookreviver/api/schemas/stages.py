@@ -43,7 +43,7 @@ class KindRecipeSchema(ResponseModel):
     pages: int
 
 
-class StepPagesSchema(ResponseModel):
+class StepTallySchema(ResponseModel):
     """How many pages of a stage a run stopped at one step.
 
     :ivar through_step_id: The last step the pages were run through.
@@ -86,10 +86,10 @@ class StageSummarySchema(ResponseModel):
     check: int
     partial: int
     recipes: list[KindRecipeSchema]
-    stopped: list[StepPagesSchema]
+    stopped: list[StepTallySchema]
 
 
-class StepPageSchema(ResponseModel):
+class StepRowSchema(ResponseModel):
     """One page of a book at one step of a stage: what the step read and made, and where its shape comes from.
 
     :ivar step_id: The step of the recipe.
@@ -133,7 +133,7 @@ class StepPageSchema(ResponseModel):
         )
 
 
-class StagePageSchema(ResponseModel):
+class StageRowSchema(ResponseModel):
     """One page of a book in one stage: where it stands there and the version that is its result.
 
     :ivar page_id: The page.
@@ -167,7 +167,7 @@ class StagePageSchema(ResponseModel):
     version: PageVersionSchema | None
     through_step_id: StepId | None
     review_processor: str | None
-    step: StepPageSchema | None
+    step: StepRowSchema | None
     marked_bad: bool
     picture: PageVersionSchema | None
 
@@ -195,7 +195,7 @@ class StagePageSchema(ResponseModel):
             version=version,
             through_step_id=row.through_step_id,
             review_processor=row.review_processor,
-            step=None if row.step is None else StepPageSchema.of(row.step, book_id, request),
+            step=None if row.step is None else StepRowSchema.of(row.step, book_id, request),
             marked_bad=row.marked_bad,
             picture=None if row.picture is None else PageVersionSchema.of(row.picture, book_id, request),
         )

@@ -1,4 +1,4 @@
-import type { StagePageSchema } from '@/api';
+import type { StageRowSchema } from '@/api';
 import { draftIdAt } from '@/features/processing/recipe';
 import { StepCatalogue } from '@/features/processing/StepCatalogue';
 import { StepList, type StepProgress } from '@/features/processing/StepList';
@@ -25,7 +25,7 @@ export function RecipeSection({
   run,
 }: {
   processing: Processing;
-  rows: readonly StagePageSchema[];
+  rows: readonly StageRowSchema[];
   /** The run of the stage, which tells how many pages the steps can be passed by. Absent for steps that only edit. */
   run?: StageRun;
 }): React.JSX.Element | null {

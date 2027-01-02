@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
-import type { PageSchema, RecipeKind, ScanSchema, Stage, StagePageSchema, StepFlag } from '@/api';
+import type { PageSchema, RecipeKind, ScanSchema, Stage, StageRowSchema, StepFlag } from '@/api';
 import { bookApiV1BooksBookIdGetOptions } from '@/api/@tanstack/react-query.gen';
 import { CompareCanvas } from '@/features/editors/CompareCanvas';
 import { EDITOR_ROOM_SHARE } from '@/features/editors/scene';
@@ -84,7 +84,7 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  */
 
 const NO_PAGES: readonly PageSchema[] = [];
-const NO_ROWS: readonly StagePageSchema[] = [];
+const NO_ROWS: readonly StageRowSchema[] = [];
 const NOTHING_SELECTED: SelectionState = { selected: new Set(), anchorId: null };
 const NO_SCANS: readonly ScanSchema[] = [];
 

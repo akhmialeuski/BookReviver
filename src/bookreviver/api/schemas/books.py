@@ -9,7 +9,7 @@ title is refused. Pydantic declares no field that may be omitted but not null ou
 sentinel, which mypy cannot check yet, so a field validator states that one rule.
 
 The rule of an identifier lives in the domain, where the suggestions read from files meet it too, and
-``IdentifierSchema`` only calls it, so a wrong ISBN is refused with a validation error that names the field. The
+``BookIdentifierSchema`` only calls it, so a wrong ISBN is refused with a validation error that names the field. The
 contributors and identifiers are nested schemas, so their list types are declared here beside them and not with the
 other constrained types.
 
@@ -77,7 +77,7 @@ class ContributorSchema(RequestModel):
     role: ContributorRole
 
 
-class IdentifierSchema(RequestModel):
+class BookIdentifierSchema(RequestModel):
     """A number or an address that identifies a book or a copy of it.
 
     :ivar scheme: Kind of the identifier.
@@ -103,7 +103,7 @@ class IdentifierSchema(RequestModel):
 
 
 ContributorList = Annotated[list[ContributorSchema], Field(max_length=CONTRIBUTORS_MAX_LENGTH)]
-IdentifierList = Annotated[list[IdentifierSchema], Field(max_length=IDENTIFIERS_MAX_LENGTH)]
+IdentifierList = Annotated[list[BookIdentifierSchema], Field(max_length=IDENTIFIERS_MAX_LENGTH)]
 
 
 def _domain_value(value: object) -> object:
@@ -119,7 +119,7 @@ def _domain_value(value: object) -> object:
             return tuple(_domain_value(item) for item in value)
         case ContributorSchema():
             return Contributor(name=value.name, role=value.role)
-        case IdentifierSchema():
+        case BookIdentifierSchema():
             return BookIdentifier.parse(value.scheme, value.value)
         case _:
             return value
@@ -355,7 +355,7 @@ class BookDetailsSchema(ResponseModel):
     height_cm: int | None
     illustrations: str
     binding: str
-    identifiers: list[IdentifierSchema]
+    identifiers: list[BookIdentifierSchema]
     subjects: list[str]
     rights: RightsStatus
     copy_holder: str

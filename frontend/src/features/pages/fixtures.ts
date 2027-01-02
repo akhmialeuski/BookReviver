@@ -3,8 +3,8 @@ import type {
   ImagePathsSchema,
   PageSchema,
   PaginationSectionSchema,
-  StagePageSchema,
-  StepPageSchema,
+  StageRowSchema,
+  StepRowSchema,
 } from '@/api';
 
 /**
@@ -71,7 +71,7 @@ export function section(
 }
 
 /** The row of a page in a stage, up to date unless told otherwise. */
-export function row(id: string, overrides: Partial<StagePageSchema> = {}): StagePageSchema {
+export function row(id: string, overrides: Partial<StageRowSchema> = {}): StageRowSchema {
   return {
     page_id: id,
     status: 'fresh',
@@ -93,7 +93,7 @@ export function row(id: string, overrides: Partial<StagePageSchema> = {}): Stage
 export function stepPage(
   stepId: string,
   state: FigureState = 'found',
-  overrides: Partial<StepPageSchema> = {},
-): StepPageSchema {
+  overrides: Partial<StepRowSchema> = {},
+): StepRowSchema {
   return { step_id: stepId, state, input_version: null, version: null, flags: [], ...overrides };
 }

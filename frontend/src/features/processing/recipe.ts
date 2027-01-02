@@ -1,5 +1,5 @@
 import { arrayMove } from '@dnd-kit/sortable';
-import type { ProcessorSchema, RecipeSchema, StagePageSchema, StepBody } from '@/api';
+import type { ProcessorSchema, RecipeSchema, StageRowSchema, StepBody } from '@/api';
 import { withMarginsSource } from '@/features/processing/margins';
 import { defaultsOf, formSchemaOf } from '@/features/processing/schema';
 
@@ -183,6 +183,6 @@ export function sameAsSaved(
  * @param rows The rows of the stage.
  * @param recipeId The recipe being saved.
  */
-export function pagesToGoStale(rows: readonly StagePageSchema[], recipeId: string): number {
+export function pagesToGoStale(rows: readonly StageRowSchema[], recipeId: string): number {
   return rows.filter((row) => row.recipe_id === recipeId && row.status === 'fresh').length;
 }
