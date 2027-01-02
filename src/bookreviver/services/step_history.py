@@ -32,7 +32,7 @@ from bookreviver.domain.ids import ChangeBatchId
 from bookreviver.domain.page_steps import PageStepState, StepLayer
 from bookreviver.domain.stages import StaleReason
 from bookreviver.domain.step_values import StepValues, StepValuesKey, ValueScope
-from bookreviver.domain.version_chains import StepVersions, step_places
+from bookreviver.domain.version_chains import StepVersions
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import PageHistoryEntryId, PageId, PageVersionId, RecipeId, StepId
     from bookreviver.domain.page_steps import PageStepAddress, PageStepKey
     from bookreviver.domain.recipes import Recipe
+    from bookreviver.domain.versions import PageVersion
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.stage_records import StageRecords
     from bookreviver.services.step_types import StepTypes
@@ -368,11 +369,15 @@ class StepClear:
         stored = repos.page_step_states.find(key)
         if stored is not None:
             repos.page_step_states.delete(key)
+
         changes = repos.page_history.delete_for_step(key)
         versions = repos.page_versions.list_for_page(key.page_id)
-        chain = StepVersions.of(versions, key.stage, step_places(recipes, key.step_id))
+        # A step has one type in every recipe that holds it, and its results of an earlier type stay
+        step = next(step for recipe in recipes for step in recipe.steps if step.step_id == key.step_id)
+        chain = StepVersions.of(versions, key.stage, step)
         if stored is None and not changes and not chain.doomed:
             return ClearedStep(changes=0, versions=()), ()
+
         untiled = self._restore_heads(chain, recipes)
         deleted = tuple(version for version in versions if version.id in chain.doomed)
         repos.page_versions.delete_many([version.id for version in deleted])
@@ -390,35 +395,56 @@ class StepClear:
         """
         repos, key, records = self.step.repos, self.step.key, self.step.records
         untiled: list[PageVersionId] = []
+
         for record in repos.page_stages.list_for_page(key.page_id):
             if record.head_version_id is None or record.head_version_id not in chain.doomed:
                 continue
+
             head = chain.input_of(record.head_version_id) if record.stage is key.stage else None
             if head is None:
                 records.clear(repos, record.key)
                 continue
+
             if (kept := chain.versions[head]).renditions is not None and not kept.tiles_ready:
                 untiled.append(head)
-            through_step_id = self._through_step(recipes, record.recipe_id, chain.depths[head])
+            through_step_id = self._through_step(recipes, record.recipe_id, kept, chain)
             records.stand_on(repos, record.key, head_version_id=head, through_step_id=through_step_id)
+
         return untiled
 
     @staticmethod
-    def _through_step(recipes: Sequence[Recipe], recipe_id: RecipeId | None, place: int) -> StepId | None:
-        """Return the step a page was run through when its new current version is the result at this depth.
+    def _through_step(
+        recipes: Sequence[Recipe], recipe_id: RecipeId | None, head: PageVersion, chain: StepVersions
+    ) -> StepId | None:
+        """Return the step a page was run through when its new current version is the result of one step.
 
-        The new head is the result of the step at its depth in the recipe the page was run by, and the page was run
-        through that step only, which is before the last step that is on.
+        A clear always leaves the page short of the run its basis belongs to, so a step is named even for the result of
+        the last step that is on, which keeps the record out of date when that run is asked again. A version of a step
+        that is off stops at the last step that is on before it, or names its own step when none is on before it. A
+        version that names no step of the recipe, as one made before the versions named their step, is taken as the
+        result of the step at its place among the steps that are on, the number of versions of its stage it reads.
 
         :param recipes: The recipes of the stage.
         :type recipes: Sequence[Recipe]
         :param recipe_id: The recipe the page was run by, or None.
         :type recipe_id: RecipeId | None
-        :param place: The depth of the new current version among the steps that are on.
-        :type place: int
-        :returns: The step the run stopped at, or None when the version is the result of the last step that is on.
+        :param head: The new current version.
+        :type head: PageVersion
+        :param chain: The versions of the page, which the place of the head is counted in.
+        :type chain: StepVersions
+        :returns: The step the run stopped at, or None when the page was run by no recipe of the stage or the recipe has
+                  no step that is on.
         :rtype: StepId | None
         """
         recipe = next((recipe for recipe in recipes if recipe.id == recipe_id), None)
-        enabled = () if recipe is None else recipe.indexed_steps_through(None)
-        return None if recipe is None or place >= len(enabled) else recipe.stopped_at(enabled[place][1].step_id)
+        if recipe is None:
+            return None
+
+        if head.step_id is not None and recipe.holds(head.step_id):
+            return recipe.stopped_at(head.step_id) or head.step_id
+
+        enabled = recipe.enabled_steps
+        if not enabled:
+            return None
+
+        return enabled[min(chain.depth_of(head.id), len(enabled) - 1)].step_id

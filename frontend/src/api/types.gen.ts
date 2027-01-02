@@ -2041,6 +2041,8 @@ export type PageUpdate = {
  * :ivar page_id: Page the version belongs to.
  * :ivar stage: Stage of the step.
  * :ivar processor: Processor that ran the step.
+ * :ivar step_id: Step of a recipe whose run last made the version or found it made, or None for a base version, a
+ * preview of a step the book does not keep, and a version made before the versions named their step.
  * :ivar input_id: Version the step read, or None for a base version.
  * :ivar params: Parameters of the step.
  * :ivar transform: Transform of coordinates from the input.
@@ -2071,6 +2073,10 @@ export type PageVersionSchema = {
     page_id: string;
     stage: Stage;
     processor: ProcessorRefSchema;
+    /**
+     * Step Id
+     */
+    step_id: string | null;
     /**
      * Input Id
      */

@@ -26,7 +26,7 @@ from bookreviver.domain.stage_summaries import StepTally
 from bookreviver.domain.stages import PageStageKey, ReviewReason, Stage, StageState
 from bookreviver.domain.step_settings import BlankParam
 from bookreviver.domain.step_values import ValueScope
-from bookreviver.domain.versions import ProcessorRef, ResultMark, VersionScale, VersionState
+from bookreviver.domain.versions import ProcessorRef, ResultMark, VersionFilter, VersionScale, VersionState
 from tests.harness.builders.domain import (
     DESKEW,
     DESKEW_STEP_ID,
@@ -87,6 +87,8 @@ CROP_MARGIN: str = 'margin'
 TYPE_FIELD: str = 'processor_key'
 # The widest window of versions or states a test reads
 EVERYTHING: SliceRequest = SliceRequest(limit=10)
+# The processor a step of the recipe runs once its type is replaced
+RETYPED_KEY: str = 'geometry.measuring'
 # The attribute the records of the pages are sorted by, and the key of a processor that blanks pages
 PAGE_ID: str = 'page_id'
 BLANK_PROCESSOR: str = 'pages.blank'
@@ -2408,7 +2410,7 @@ class TestPageVersionProcessing:
         )
         assert [version.id for version in found] == [older.id, newer.id]
 
-    async def test_list_for_stage_filters_and_pages_the_versions_of_a_page(
+    async def test_list_matching_filters_and_pages_the_versions_of_a_page(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
     ) -> None:
         """Verify the versions of a page are filtered by stage and scale and cut into windows with their total.
@@ -2426,6 +2428,7 @@ class TestPageVersionProcessing:
         second = evolve(_version(base), created_at=EPOCH + timedelta(minutes=2))
         preview = evolve(_version(base, scale=VersionScale.PREVIEW), created_at=EPOCH + timedelta(minutes=3))
         cleanup = evolve(_version(base, stage=Stage.CLEANUP), created_at=EPOCH + timedelta(minutes=4))
+
         await (
             fx_databases()
             .open(book_id)
@@ -2433,24 +2436,30 @@ class TestPageVersionProcessing:
                 lambda repos, _book_record: repos.page_versions.add_many([base, first, second, preview, cleanup]),
             )
         )
+
         full_geometry, previews, window = (
             await fx_databases()
             .open(book_id)
             .read(
                 lambda repos: (
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, VersionScale.FULL, EVERYTHING),
-                    repos.page_versions.list_for_stage(page_id, None, VersionScale.PREVIEW, EVERYTHING),
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, None, SliceRequest(offset=1, limit=2)),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.FULL), EVERYTHING
+                    ),
+                    repos.page_versions.list_matching(page_id, VersionFilter(scale=VersionScale.PREVIEW), EVERYTHING),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(stage=Stage.GEOMETRY), SliceRequest(offset=1, limit=2)
+                    ),
                 ),
             )
         )
+
         assert (
             [version.id for version in full_geometry.items],
             [version.id for version in previews.items],
             ([version.id for version in window.items], window.total),
         ) == ([first.id, second.id], [preview.id], ([second.id, preview.id], 3))
 
-    async def test_list_for_stage_filters_the_versions_by_mark(
+    async def test_list_matching_filters_the_versions_by_mark(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
     ) -> None:
         """Verify a mark narrows the versions to those that carry it, and no mark lists marked and unmarked alike.
@@ -2467,27 +2476,127 @@ class TestPageVersionProcessing:
         bad = evolve(_version(base), mark=ResultMark.BAD, created_at=EPOCH + timedelta(minutes=1))
         good = evolve(_version(base), mark=ResultMark.GOOD, created_at=EPOCH + timedelta(minutes=2))
         unmarked = evolve(_version(base), created_at=EPOCH + timedelta(minutes=3))
+
         await (
             fx_databases()
             .open(book_id)
             .change(lambda repos, _book_record: repos.page_versions.add_many([base, bad, good, unmarked]))
         )
+
         listed_bad, listed_good, listed_all = (
             await fx_databases()
             .open(book_id)
             .read(
                 lambda repos: (
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, None, EVERYTHING, ResultMark.BAD),
-                    repos.page_versions.list_for_stage(page_id, None, VersionScale.FULL, EVERYTHING, ResultMark.GOOD),
-                    repos.page_versions.list_for_stage(page_id, Stage.GEOMETRY, None, EVERYTHING),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(stage=Stage.GEOMETRY, mark=ResultMark.BAD), EVERYTHING
+                    ),
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(scale=VersionScale.FULL, mark=ResultMark.GOOD), EVERYTHING
+                    ),
+                    repos.page_versions.list_matching(page_id, VersionFilter(stage=Stage.GEOMETRY), EVERYTHING),
                 ),
             )
         )
+
         assert (
             [version.id for version in listed_bad.items],
             [version.id for version in listed_good.items],
             [version.id for version in listed_all.items],
         ) == ([bad.id], [good.id], [bad.id, good.id, unmarked.id])
+
+    async def test_list_matching_filters_the_versions_by_step_and_counts_them_past_the_window(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify a step narrows the versions to those that name it, and a window past them still counts them all.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_id, page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
+        base = make_page_version(page_id=page_id)
+        named = evolve(_version(base), step_id=DESKEW_STEP_ID, created_at=EPOCH + timedelta(minutes=1))
+        unnamed = evolve(_version(base), created_at=EPOCH + timedelta(minutes=2))
+
+        def store(repos: BookRepositories, _book_record: BookRecord) -> None:
+            """Store the recipe that keeps the step, and the versions.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param _book_record: Record of the book, which the work does not need.
+            :type _book_record: BookRecord
+            """
+            repos.recipes.add(make_recipe())
+            repos.page_versions.add_many([base, named, unnamed])
+
+        await fx_databases().open(book_id).change(store)
+
+        of_step, past = (
+            await fx_databases()
+            .open(book_id)
+            .read(
+                lambda repos: (
+                    repos.page_versions.list_matching(
+                        page_id, VersionFilter(stage=Stage.GEOMETRY, step_id=DESKEW_STEP_ID), EVERYTHING
+                    ),
+                    repos.page_versions.list_matching(
+                        page_id,
+                        VersionFilter(stage=Stage.GEOMETRY, step_id=DESKEW_STEP_ID),
+                        SliceRequest(offset=1, limit=1),
+                    ),
+                ),
+            )
+        )
+
+        assert ([version.id for version in of_step.items], (list(past.items), past.total)) == ([named.id], ([], 1))
+
+    async def test_list_matching_filters_the_versions_of_a_step_by_its_processor(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify a processor narrows the versions of a step to those of its present type.
+
+        :param fx_catalogue: Function opening a new catalogue database over the database of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the database accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_id, page_id = await _store_page(fx_catalogue, fx_new_owner, databases=fx_databases())
+        base = make_page_version(page_id=page_id)
+        named = evolve(_version(base), step_id=DESKEW_STEP_ID, created_at=EPOCH + timedelta(minutes=1))
+        retyped = evolve(
+            _version(base),
+            step_id=DESKEW_STEP_ID,
+            processor=evolve(named.processor, key=RETYPED_KEY),
+            created_at=EPOCH + timedelta(minutes=2),
+        )
+
+        def store(repos: BookRepositories, _book_record: BookRecord) -> None:
+            """Store the recipe that keeps the step, and the versions of its two types.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :param _book_record: Record of the book, which the work does not need.
+            :type _book_record: BookRecord
+            """
+            repos.recipes.add(make_recipe())
+            repos.page_versions.add_many([base, named, retyped])
+
+        await fx_databases().open(book_id).change(store)
+
+        version_filter = VersionFilter(stage=Stage.GEOMETRY, step_id=DESKEW_STEP_ID, processor_key=RETYPED_KEY)
+        listed = (
+            await fx_databases()
+            .open(book_id)
+            .read(lambda repos: repos.page_versions.list_matching(page_id, version_filter, EVERYTHING))
+        )
+
+        assert ([version.id for version in listed.items], listed.total) == ([retyped.id], 1)
 
     async def test_collectable_is_non_base_and_outside_the_current_chains(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory

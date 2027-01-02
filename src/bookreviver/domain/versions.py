@@ -244,12 +244,16 @@ class VersionFilter:
     :ivar step_id: Step of a recipe of the stage whose versions are listed, or None for the versions of every step. A
                    step belongs to a stage, so it comes with one.
     :ivar mark: Mark the versions carry, or None for every version, whether marked or not.
+    :ivar processor_key: Processor of the present type of the step, or None for the versions of every processor. A step
+                         keeps its identifier when its type is replaced, so the results of its earlier types are told
+                         apart by their processor.
     """
 
     stage: Stage | None = None
     scale: VersionScale | None = None
     step_id: StepId | None = None
     mark: ResultMark | None = None
+    processor_key: str | None = None
 
 
 @frozen(kw_only=True)
@@ -384,6 +388,10 @@ class PageVersion:
     :ivar page_id: Page of the book the version belongs to.
     :ivar stage: Stage of the step.
     :ivar processor: Key and version of the processor that ran the step.
+    :ivar step_id: Step of a recipe whose run last made the version or found it made, or None for a base version, which
+                   no step makes, and for a version made before the step was kept. Like the mark, it is no input of
+                   the step and does not change the identifier, so equal work of two steps is one version, which
+                   belongs to the step that made or found it last.
     :ivar input_id: Version the step read, or None for a base version.
     :ivar params: Parameters of the step, following the processor's JSON Schema.
     :ivar transform: Transform of coordinates from the input to this version.
@@ -412,6 +420,7 @@ class PageVersion:
     page_id: PageId
     stage: Stage
     processor: ProcessorRef
+    step_id: StepId | None = None
     input_id: PageVersionId | None = None
     params: MetadataMap = field(factory=dict)
     transform: Transform = field(factory=Transform)

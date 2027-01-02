@@ -178,6 +178,9 @@ class PageVersionRow(BookTable):
     :ivar stage: Stage of the step, stored by value.
     :ivar processor_key: Key of the processor that ran the step.
     :ivar processor_version: Version of that processor.
+    :ivar step_id: Step of a recipe whose run last made the version or found it made, or null for a base version and
+                   for a version made before the step was kept. A key of the step and the stage names it, as in
+                   ``page_step_states``.
     :ivar input_id: Version the step read, or null for a base version.
     :ivar params: Parameters of the step, as JSON.
     :ivar transform: Transform of coordinates from the input, as JSON.
@@ -197,13 +200,18 @@ class PageVersionRow(BookTable):
     """
 
     __tablename__ = PAGE_VERSIONS_TABLE
-    __table_args__ = (Index(None, PAGE_ID_COLUMN, STAGE_COLUMN),)
+    __table_args__ = (
+        Index(None, PAGE_ID_COLUMN, STAGE_COLUMN),
+        Index(None, *STEP_OF_STAGE),
+        ForeignKeyConstraint(STEP_OF_STAGE, STEP_KEY_OF_STAGE),
+    )
 
     id: Mapped[str] = mapped_column(String(VERSION_ID_LENGTH), primary_key=True)
     page_id: Mapped[UUID] = mapped_column(ForeignKey(PageRow.id, ondelete=CASCADE))
     stage: Mapped[Stage] = mapped_column(enum_by_value(Stage))
     processor_key: Mapped[str]
     processor_version: Mapped[str]
+    step_id: Mapped[UUID | None]
     # A string, since the table refers to itself before its class exists
     # Indexed, since the deletion of a version by the collection looks up the versions that read it
     input_id: Mapped[str | None] = mapped_column(

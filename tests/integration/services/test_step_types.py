@@ -16,9 +16,12 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.page_steps import NewPageEdit, PageStepKey, StepLayer
 from bookreviver.domain.pages import RecipeKind
 from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
+from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState, StaleReason
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
+from bookreviver.domain.versions import ResultMark, ResultNote, VersionFilter
 from bookreviver.plugins.split.split_none import SplitNone
+from bookreviver.services.result_marks import ResultMarksService
 from bookreviver.services.step_params import PageLayers
 from tests.harness.builders.domain import directory_of, open_for
 from tests.harness.builders.page_batches import PageValues
@@ -44,7 +47,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.accounts import Actor
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.history import PageHistoryEntry
-    from bookreviver.domain.ids import BookId
+    from bookreviver.domain.ids import BookId, PageVersionId
     from bookreviver.domain.page_steps import PageEdit
     from bookreviver.domain.pages import Page
     from bookreviver.domain.recipes import Recipe
@@ -171,6 +174,26 @@ async def ran_book(kit: ProcessingKit) -> tuple[Actor, BookId, Page, Recipe]:
     recipe = await kit.edit_recipe(actor, book_id, Stage.GEOMETRY, draft)
     await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
     return actor, book_id, page, recipe
+
+
+async def marked_good(kit: ProcessingKit, book_id: BookId, book: Book, page: Page) -> PageVersionId:
+    """Mark the current geometry of a page good, so a collection after a later run keeps it.
+
+    :param kit: What the processing services of the test share.
+    :type kit: ProcessingKit
+    :param book_id: The identifier of the book.
+    :type book_id: BookId
+    :param book: The open book.
+    :type book: Book
+    :param page: The page.
+    :type page: Page
+    :returns: The version marked.
+    :rtype: PageVersionId
+    """
+    head = (await stage_of(book_id, page, Stage.GEOMETRY, databases=kit.databases)).head_version_id
+    assert head is not None
+    await ResultMarksService().set(book, page.id, head, ResultNote(mark=ResultMark.GOOD, comment=''))
+    return head
 
 
 async def kept_on_page(kit: ProcessingKit, actor: Actor, book_id: BookId, key: PageStepKey) -> tuple[Any, ...]:
@@ -444,6 +467,89 @@ class TestPageState:
         expect((enabled.state, enabled.stale_reason) == (StageState.STALE, StaleReason.RECIPE))
         expect(await state_of_stage(kit, book_id, page) is StageState.FRESH)
         assert_expectations()
+
+
+class TestClearAfterAReplacement:
+    """Tests for the clear and the listing of a step whose type was replaced after the page was run."""
+
+    async def test_a_clear_keeps_the_result_of_the_earlier_type(
+        self, fx_types_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify the clear of a step run under its new type deletes that result alone, and the earlier one stays.
+
+        The earlier result is marked good, so the collection after the run under the new type keeps it.
+
+        :param fx_types_kit: What the processing services of the test share.
+        :type fx_types_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        kit = fx_types_kit
+        actor, book_id, page, recipe = await ran_book(kit)
+        key = PageStepKey(page.id, Stage.GEOMETRY, recipe.steps[0].step_id)
+        earlier = await marked_good(kit, book_id, fx_open_book(actor, book_id), page)
+
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), MEASURING_KEY)
+        await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        cleared = await kit.page_history().clear(fx_open_book(actor, book_id), key)
+
+        left = await kit.databases.open(book_id).read(lambda repos: repos.page_versions.list_for_page(page.id))
+        expect([version.processor.key for version in cleared.versions] == [MEASURING_KEY])
+        expect(earlier in {version.id for version in left})
+        assert_expectations()
+
+    async def test_a_clear_before_a_run_under_the_new_type_deletes_nothing_of_the_earlier_one(
+        self, fx_types_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a step not run under its new type has no result to clear, so the stage keeps its record and version.
+
+        :param fx_types_kit: What the processing services of the test share.
+        :type fx_types_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        kit = fx_types_kit
+        actor, book_id, page, recipe = await ran_book(kit)
+        key = PageStepKey(page.id, Stage.GEOMETRY, recipe.steps[0].step_id)
+        before = await stage_of(book_id, page, Stage.GEOMETRY, databases=kit.databases)
+        await replace(kit, book_id, HeldStep(recipe, key.step_id), MEASURING_KEY)
+
+        cleared = await kit.page_history().clear(fx_open_book(actor, book_id), key)
+
+        after = await stage_of(book_id, page, Stage.GEOMETRY, databases=kit.databases)
+        expect(cleared.versions == ())
+        expect(after.head_version_id == before.head_version_id)
+        assert_expectations()
+
+    async def test_the_versions_of_a_step_are_the_ones_of_its_present_type(
+        self, fx_types_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify the listing of the versions of a step leaves out what it made under its earlier type.
+
+        The earlier result is marked good, so the collection after the run under the new type keeps it.
+
+        :param fx_types_kit: What the processing services of the test share.
+        :type fx_types_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        kit = fx_types_kit
+        actor, book_id, page, recipe = await ran_book(kit)
+        step_id = recipe.steps[0].step_id
+        await marked_good(kit, book_id, fx_open_book(actor, book_id), page)
+
+        await replace(kit, book_id, HeldStep(recipe, step_id), MEASURING_KEY)
+        await run_stage(kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        listed = await kit.service().versions(
+            open_for(actor, book_id),
+            page.id,
+            VersionFilter(stage=Stage.GEOMETRY, step_id=step_id),
+            SliceRequest(),
+        )
+
+        assert [version.processor.key for version in listed.items] == [MEASURING_KEY]
 
 
 class TestHistory:

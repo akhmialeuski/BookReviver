@@ -22,13 +22,15 @@ from bookreviver.domain.recipes import RecipeDraft, RecipeKey, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey, Stage, StageState
 from bookreviver.domain.step_values import ValueField, ValueScope, ValueTarget
-from bookreviver.domain.versions import ResultMark, VersionData, VersionScale, VersionState
+from bookreviver.domain.versions import ResultMark, ResultNote, VersionData, VersionFilter, VersionScale, VersionState
 from bookreviver.plugins.split.split_none import SplitNone
 from bookreviver.ports.persistence import BookDatabase
 from bookreviver.services.recipes import DefaultRecipes, RecipeTemplate
+from bookreviver.services.result_marks import ResultMarksService
 from tests.harness.adapters.counting import CountingBookDatabase
 from tests.harness.adapters.imaging import watched_writes
 from tests.harness.builders.domain import make_job, make_page, open_for
+from tests.harness.builders.geometry_books import ran_steps
 from tests.harness.builders.page_batches import PageValues
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.page_steps import address_of
@@ -221,29 +223,6 @@ class TestRunStage:
         await run_stage(fx_kit, actor, book_id, run)
         versions = await stage_versions(book_id, page, Stage.GEOMETRY, databases=fx_kit.databases)
         expect((fx_kit.fake.runs, versions.total) == (1, 1))
-        assert_expectations()
-
-    async def test_run_of_the_whole_book_leaves_out_the_page_whose_result_is_fresh(
-        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
-    ) -> None:
-        """Verify a second run of the whole book plans no task for a page that is fresh, and still ends as succeeded.
-
-        :param fx_kit: What the processing services of the test share.
-        :type fx_kit: ProcessingKit
-        :param fx_open_book: Opens the books of the test with their databases.
-        :type fx_open_book: BookOpener
-        """
-        actor, book_id, _ = await prepared_page(fx_kit)
-        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
-
-        again = await fx_kit.service().start_run(
-            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
-        )
-        await fx_kit.work_queue()
-        stored = stored_job(fx_kit, again.id)
-
-        expect((stored.state, stored.progress.done, stored.progress.total) == (JobState.SUCCEEDED, 0, 0))
-        expect(fx_kit.fake.runs == 1)
         assert_expectations()
 
     async def test_rerun_with_other_parameters_makes_a_new_version_and_going_back_makes_the_first_again(
@@ -580,6 +559,94 @@ async def save_three_steps(kit: ProcessingKit, actor: Actor, book_id: BookId) ->
     return tuple(step.step_id for step in recipe.steps)
 
 
+class TestRunOfTheWholeBook:
+    """Tests for the pages a ``run-stage`` job of every page leaves out."""
+
+    async def test_run_of_the_whole_book_leaves_out_the_page_whose_result_is_fresh(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a second run of the whole book plans no task for a page that is fresh, and still ends as succeeded.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, _ = await prepared_page(fx_kit)
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        again = await fx_kit.service().start_run(
+            fx_open_book(actor, book_id), Stage.GEOMETRY, StageRun(stage=Stage.GEOMETRY), asker=actor
+        )
+        await fx_kit.work_queue()
+        stored = stored_job(fx_kit, again.id)
+
+        expect((stored.state, stored.progress.done, stored.progress.total) == (JobState.SUCCEEDED, 0, 0))
+        expect(fx_kit.fake.runs == 1)
+        assert_expectations()
+
+    async def test_run_of_the_whole_book_gives_an_equal_step_added_again_the_version_of_the_removed_one(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a page fresh under the name of a removed step is run, so the equal step added after it names its result.
+
+        The identifier of a version does not hold its step, so the page is fresh again once the equal step is added. The
+        run finds the version made and takes it over, so no step is computed again.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, _, _, made = await ran_steps(fx_kit)
+        recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        first, _ = recipe.steps
+
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[first]))
+        added = Step(processor_key=FakeProcessor.spec.key)
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[first, added]))
+
+        runs = fx_kit.fake.runs
+
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        found = await fx_open_book.databases.open(book_id).read(lambda repos: repos.page_versions.find(made[1].id))
+        expect(found is not None and found.step_id == added.step_id)
+        expect(fx_kit.fake.runs == runs)
+        assert_expectations()
+
+    async def test_run_of_the_whole_book_keeps_the_version_the_user_chose(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a version chosen after the recipe changed stays current through a run of every page.
+
+        The version is marked good, so the collection after the run under the changed recipe keeps it to choose.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, _, made = await ran_steps(fx_kit)
+        good = ResultNote(mark=ResultMark.GOOD, comment='')
+        await ResultMarksService().set(fx_open_book(actor, book_id), page.id, made[1].id, good)
+
+        recipe = await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)
+        first, second = recipe.steps
+        await fx_kit.edit_recipe(
+            actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[evolve(first, enabled=False), second])
+        )
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        await fx_kit.service().choose_version(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY, made[1].id)
+        await fx_kit.work_queue()
+
+        await run_stage(fx_kit, actor, book_id, StageRun(stage=Stage.GEOMETRY))
+
+        record = await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_kit.databases)
+        assert record.head_version_id == made[1].id
+
+
 class TestRunThroughStep:
     """Tests for a run of a stage that stops at one of the steps of its recipe."""
 
@@ -827,15 +894,19 @@ class TestPreviewStep:
         preview = StepPreview(
             page_id=page.id, stage=Stage.GEOMETRY, steps=(Step(processor_key=FAKE_KEY),), step_index=0
         )
+
         await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
         tiler = fx_kit.tiler
         with patch.object(tiler, 'preview', autospec=True, side_effect=tiler.preview) as shrinking:
             await fx_kit.work_queue()
 
         versions = await fx_open_book.databases.open(book_id).read(
-            lambda repos: repos.page_versions.list_for_stage(page.id, Stage.GEOMETRY, VersionScale.PREVIEW, EVERYTHING),
+            lambda repos: repos.page_versions.list_matching(
+                page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING
+            ),
         )
         [version] = versions.items
+
         async with fx_kit.files.assets(book_id).readable(
             BookKeys.version_rendition(version, Rendition.PREVIEW)
         ) as file:
@@ -885,6 +956,34 @@ class TestPreviewStep:
             await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
             await fx_kit.work_queue()
         assert fx_kit.fake.previews == 3
+
+    async def test_a_preview_of_a_draft_step_leaves_the_preview_of_the_kept_step_it_equals_to_that_step(
+        self, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify a preview of a step the book does not keep finds the preview of an equal kept step and leaves its step.
+
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, page, _, _ = await ran_steps(fx_kit)
+        kept = (await fx_kit.recipe_of(actor, book_id, Stage.GEOMETRY, RecipeKind.TEXT)).steps[0]
+
+        for step in (kept, evolve(kept, step_id=StepId(uuid4()))):
+            preview = StepPreview(page_id=page.id, stage=Stage.GEOMETRY, steps=(step,), step_index=0)
+            await fx_kit.service().start_preview(fx_open_book(actor, book_id), preview, asker=actor)
+            await fx_kit.work_queue()
+
+        versions = await fx_open_book.databases.open(book_id).read(
+            lambda repos: repos.page_versions.list_matching(
+                page.id, VersionFilter(stage=Stage.GEOMETRY, scale=VersionScale.PREVIEW), EVERYTHING
+            ),
+        )
+
+        expect([version.step_id for version in versions.items] == [kept.step_id])
+        expect(fx_kit.fake.previews == 1)
+        assert_expectations()
 
     async def test_step_switched_off_is_left_out_of_the_preview(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener

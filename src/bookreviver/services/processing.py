@@ -22,6 +22,8 @@ without its picture. A preview goes only once it is old.
 
 from typing import TYPE_CHECKING
 
+from attrs import evolve
+
 from bookreviver.core.content import BookContent
 from bookreviver.core.pages import BookPage
 from bookreviver.domain.errors import ConflictError, DomainError, InvalidParametersError, NotFoundError
@@ -41,7 +43,6 @@ from bookreviver.domain.recipes import OrderMode
 from bookreviver.domain.runs import RunMode
 from bookreviver.domain.slices import Slice
 from bookreviver.domain.stages import PageStageKey, Stage
-from bookreviver.domain.version_chains import stage_depths, step_places, versions_of_step
 from bookreviver.domain.versions import CollectionReport, VersionScale, VersionState
 from bookreviver.services.run_plans import RunPlan
 from bookreviver.services.step_types import StepTypes
@@ -481,10 +482,8 @@ class ProcessingService:
     ) -> Slice[PageVersion]:
         """List the versions of a page, the earliest first, of one stage, step, scale and mark or of all.
 
-        The versions of a step are the ones its place in a recipe of the stage gives: every step that is on stores one
-        version that reads the one before, so a version belongs to the step whose processor made it and whose place
-        among the steps that are on is the number of versions of its stage the version reads. A step that is switched
-        off in every recipe has none.
+        The versions of a step are the ones that name it and the processor of its present type, which its last run made
+        or found made, whatever place it has in its recipe now.
 
         :param book: The open book.
         :type book: Book
@@ -512,26 +511,20 @@ class ProcessingService:
             :raises InvalidParametersError: If a step is asked for without its stage.
             """
             repos.pages.get(page_id)
-            step_id = version_filter.step_id
+            step_id, stage = version_filter.step_id, version_filter.stage
             if step_id is None:
-                return repos.page_versions.list_for_stage(
-                    page_id, version_filter.stage, version_filter.scale, request, version_filter.mark
-                )
-            if version_filter.stage is None:
+                return repos.page_versions.list_matching(page_id, version_filter, request)
+
+            if stage is None:
                 raise InvalidParametersError(STEP_NEEDS_STAGE)
-            recipes = repos.recipes.list_for_stage(version_filter.stage)
-            if not any(step.step_id == step_id for recipe in recipes for step in recipe.steps):
+
+            held = (step for recipe in repos.recipes.list_for_stage(stage) for step in recipe.steps)
+            step = next((step for step in held if step.step_id == step_id), None)
+            if step is None:
                 raise NotFoundError(step_id)
-            found = BookContent(repos).pages.get(page_id).versions.all()
-            made = versions_of_step(found, version_filter.stage, step_places(recipes, step_id), stage_depths(found))
-            matching = [
-                version
-                for version in found
-                if version.id in made
-                and (version_filter.scale is None or version.scale is version_filter.scale)
-                and (version_filter.mark is None or version.mark is version_filter.mark)
-            ]
-            return Slice(items=matching[request.offset : request.offset + request.limit], total=len(matching))
+
+            of_type = evolve(version_filter, processor_key=step.processor_key)
+            return repos.page_versions.list_matching(page_id, of_type, request)
 
         return await book.read(work)
 

@@ -10,6 +10,7 @@ from bookreviver.domain.geometry import Point, Quad, Transform, TransformKind
 from bookreviver.domain.ids import (
     PageId,
     PageVersionId,
+    StepId,
     StorageKey,
 )
 from bookreviver.domain.images import Renditions
@@ -36,6 +37,7 @@ class PageVersionMapper(RowMapper[PageVersion, PageVersionRow]):
             page_id=PageId(row.page_id),
             stage=row.stage,
             processor=ProcessorRef(key=row.processor_key, version=row.processor_version),
+            step_id=None if row.step_id is None else StepId(row.step_id),
             input_id=None if row.input_id is None else PageVersionId(row.input_id),
             params=row.params,
             transform=self._transform(row.transform),
@@ -71,6 +73,7 @@ class PageVersionMapper(RowMapper[PageVersion, PageVersionRow]):
             stage=entity.stage,
             processor_key=entity.processor.key,
             processor_version=entity.processor.version,
+            step_id=entity.step_id,
             input_id=entity.input_id,
             params=dict(entity.params),
             transform=asdict(entity.transform),

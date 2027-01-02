@@ -62,8 +62,7 @@ export function stepOfProcessor(
 /**
  * Find the version a step of the recipe made on a page, in the chain of versions that made the current one.
  *
- * The chain holds one version for each step that is on, in order, so the place of a step in it is the number of steps
- * that are on before it.
+ * A version names the step whose run made it, so the step finds its version wherever it stands in the recipe now.
  *
  * @param chain The versions of the stage that made the current one, the first step first.
  * @param steps The steps of the recipe.
@@ -72,12 +71,12 @@ export function stepOfProcessor(
  */
 export function versionOfStep(
   chain: readonly PageVersionSchema[],
-  steps: readonly Pick<StepSchema, 'enabled'>[],
+  steps: readonly Pick<StepSchema, 'enabled' | 'step_id'>[],
   index: number,
 ): PageVersionSchema | null {
-  if (steps[index]?.enabled !== true) {
+  const step = steps[index];
+  if (step?.enabled !== true) {
     return null;
   }
-  const place = steps.slice(0, index).filter((step) => step.enabled).length;
-  return chain[place] ?? null;
+  return chain.find((version) => version.step_id === step.step_id) ?? null;
 }

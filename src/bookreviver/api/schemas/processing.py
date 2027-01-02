@@ -527,6 +527,8 @@ class PageVersionSchema(ResponseModel):
     :ivar page_id: Page the version belongs to.
     :ivar stage: Stage of the step.
     :ivar processor: Processor that ran the step.
+    :ivar step_id: Step of a recipe whose run last made the version or found it made, or None for a base version, a
+                   preview of a step the book does not keep, and a version made before the versions named their step.
     :ivar input_id: Version the step read, or None for a base version.
     :ivar params: Parameters of the step.
     :ivar transform: Transform of coordinates from the input.
@@ -551,6 +553,7 @@ class PageVersionSchema(ResponseModel):
     page_id: PageId
     stage: Stage
     processor: ProcessorRefSchema
+    step_id: StepId | None
     input_id: PageVersionId | None
     params: dict[str, Any]
     transform: TransformSchema
@@ -596,6 +599,7 @@ class PageVersionSchema(ResponseModel):
             preview = iiif_path(request, book_id, BookKeys.version_rendition(version, Rendition.PREVIEW))
 
         text = None
+
         if ready and VersionData.READ_LINES in version.data:
             text = iiif_path(request, book_id, BookKeys.version_rendition(version, Rendition.TEXT))
 
@@ -604,6 +608,7 @@ class PageVersionSchema(ResponseModel):
             page_id=version.page_id,
             stage=version.stage,
             processor=ProcessorRefSchema.model_validate(version.processor),
+            step_id=version.step_id,
             input_id=version.input_id,
             params=dict(version.params),
             transform=TransformSchema.model_validate(version.transform),
