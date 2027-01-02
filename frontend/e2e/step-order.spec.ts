@@ -133,7 +133,10 @@ test('a step off its usual place is marked and put back, a place where it cannot
     await window.getByTestId('recipe-save').click();
     await expect(page.getByTestId('recipe-save-bar')).toHaveCount(0);
 
+    // The panel, where the stage is run, names the step the recipe goes without, as the window of the gear does
     await page.reload();
+    await expect(page.getByTestId('recipe-step-missing-free')).toBeVisible();
+
     await openStepsWindow(page);
     await expect(window.getByTestId('order-free')).toHaveAttribute('data-state', 'checked');
     await expect(window.getByTestId('recipe-step-missing-free')).toBeVisible();
