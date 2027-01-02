@@ -30,6 +30,8 @@ vi.mock('react-konva', () => ({
   },
 }));
 
+const BOOK_ID = 'b1';
+
 const PICTURE = { width: 1600, height: 1400 };
 
 const BOX: RectShape = { left: 250, top: 300, width: 1050, height: 1000 };
@@ -91,10 +93,12 @@ function found(border: RectShape): PageResult {
 
 function contextOf(result: PageResult): PageContext {
   return {
+    bookId: BOOK_ID,
     current: { page: page('p1'), row: row('p1') },
     items: [],
     scan: null,
     result,
+    made: null,
     processorKey: 'geometry.normalize',
     readingOrder: false,
     pictureSize: PICTURE,
