@@ -214,6 +214,8 @@ export function StepList({
   progress?: StepProgress;
 }): React.JSX.Element {
   const { steps, catalogue } = processing;
+  const free = processing.orderMode === 'free';
+
   return (
     <>
       <div className="flex min-h-6 items-center justify-between gap-2">
@@ -224,10 +226,10 @@ export function StepList({
         >
           <span>{labels.order.modeLabel}</span>
           <Switch
-            checked={processing.orderMode === 'free'}
+            checked={free}
             aria-label={labels.order.modeLabel}
             data-testid="order-free"
-            onCheckedChange={(free) => processing.setOrderMode(free ? 'free' : 'usual')}
+            onCheckedChange={(checked) => processing.setOrderMode(checked ? 'free' : 'usual')}
           />
         </div>
       </div>

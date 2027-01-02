@@ -1,4 +1,4 @@
-import type { OrderMode, OrderRuleKind, ProcessorSchema } from '@/api';
+import type { MissingStepSchema, OrderMode, OrderRuleKind, ProcessorSchema } from '@/api';
 import { addStep, moveStep, retypeStep, type StepDraft } from '@/features/processing/recipe';
 
 /**
@@ -9,6 +9,10 @@ import { addStep, moveStep, retypeStep, type StepDraft } from '@/features/proces
  * a step and refuse a place while the reader drags, before anything is sent. A rule names processors, and a recipe may
  * hold two steps of one processor, so a rule is broken when any step of the other processor stands on the wrong side, and
  * the first such step is the one the issue names.
+ *
+ * A processor may also say that every recipe of its stage keeps a step of it switched on (`required_in_recipe`), as
+ * Margins does, since it sets the one page size of the book. The server refuses a recipe without one in the usual order,
+ * and these functions find it the same way.
  */
 
 /** A step that stands where its processor does not want it. */
@@ -80,6 +84,23 @@ export function orderIssues(
     }
   });
   return issues;
+}
+
+/**
+ * Find the processors every recipe of the stage keeps a step of, which the draft goes without.
+ *
+ * @param steps The draft. A step that is off does not count.
+ * @param catalogue The processors of the stage.
+ * @returns One entry for each such processor with no step switched on, in the order of the catalogue.
+ */
+export function missingSteps(
+  steps: readonly StepDraft[],
+  catalogue: readonly ProcessorSchema[],
+): MissingStepSchema[] {
+  const kept = new Set(steps.filter((step) => step.enabled).map((step) => step.processorKey));
+  return catalogue
+    .filter((processor) => processor.required_in_recipe !== '' && !kept.has(processor.key))
+    .map((processor) => ({ processor_key: processor.key, reason: processor.required_in_recipe }));
 }
 
 /** Group the issues by the step that is out of place. */
@@ -169,9 +190,25 @@ export function refusalOfType(
 }
 
 /**
+ * Tell whether giving a step another processor would leave the draft without a step every recipe of the stage keeps,
+ * which it had. A kept step the draft already goes without is not counted, as the server does not count it.
+ */
+function losesKeptStep(
+  steps: readonly StepDraft[],
+  catalogue: readonly ProcessorSchema[],
+  id: string,
+  processor: ProcessorSchema,
+): boolean {
+  const before = new Set(missingSteps(steps, catalogue).map((entry) => entry.processor_key));
+  return missingSteps(retypeStep(steps, id, processor), catalogue).some(
+    (entry) => !before.has(entry.processor_key),
+  );
+}
+
+/**
  * List the processors a step may take as its type where it stands, which are those the server accepts there: every
- * processor of the stage in the free order, and in the usual order those that break no required place the draft keeps.
- * The type the step has is listed whatever its place.
+ * processor of the stage in the free order, and in the usual order those that break no required place the draft keeps
+ * and leave it a step of every processor each recipe keeps. The type the step has is listed whatever its place.
  *
  * @param steps The draft.
  * @param catalogue The processors of the stage.
@@ -189,7 +226,8 @@ export function typesAt(
     (processor) =>
       mode === 'free' ||
       processor.key === current ||
-      refusalOfType(steps, catalogue, id, processor) === undefined,
+      (refusalOfType(steps, catalogue, id, processor) === undefined &&
+        !losesKeptStep(steps, catalogue, id, processor)),
   );
 }
 

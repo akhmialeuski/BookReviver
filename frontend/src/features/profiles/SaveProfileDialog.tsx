@@ -120,7 +120,7 @@ export function SaveProfileDialog({
           <DialogFooter>
             <Button
               type="submit"
-              disabled={busy || name.trim() === ''}
+              disabled={busy || name.trim() === '' || !processing.savable}
               data-testid="profile-save-submit"
             >
               {busy ? labels.submitting : labels.submit}

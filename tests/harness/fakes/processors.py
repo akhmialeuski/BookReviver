@@ -375,3 +375,13 @@ class ThirdProcessor(FakeProcessor):
         title='Third',
         requires_after=(OrderRule(processor_key=SECOND_KEY, reason=THIRD_REASON),),
     )
+
+
+KEPT_KEY: str = 'geometry.kept'
+KEPT_REASON: str = 'Kept sets the page of the book, so every Geometry recipe keeps it switched on.'
+
+
+class KeptProcessor(FakeProcessor):
+    """A processor every recipe of its stage keeps a step of."""
+
+    spec = evolve(FakeProcessor.spec, key=KEPT_KEY, title='Kept', required_in_recipe=KEPT_REASON)

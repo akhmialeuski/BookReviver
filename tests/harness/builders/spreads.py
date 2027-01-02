@@ -7,7 +7,7 @@ reads through a catalogue database of its own, as committed.
 
 from typing import TYPE_CHECKING
 
-from bookreviver.domain.recipes import RecipeDraft, Step
+from bookreviver.domain.recipes import OrderMode, RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.stages import PageStageKey
 from tests.harness.builders.domain import open_for
@@ -50,7 +50,10 @@ async def seed_spreads(kit: ProcessingKit, *, count: int = 1) -> tuple[Actor, Bo
 
 
 async def use_recipe(kit: ProcessingKit, actor: Actor, book_id: BookId, stage: Stage, processor_key: str) -> None:
-    """Give the recipe of text pages of a stage one step with default parameters.
+    """Give the recipe of text pages of a stage one step with default parameters, saved in the free order.
+
+    The free order lets the recipe go without a step every recipe of its stage keeps, such as Margins, so a test runs
+    the one step alone.
 
     :param kit: What the processing services of the test share.
     :type kit: ProcessingKit
@@ -63,7 +66,7 @@ async def use_recipe(kit: ProcessingKit, actor: Actor, book_id: BookId, stage: S
     :param processor_key: Key of the processor of the one step.
     :type processor_key: str
     """
-    draft = RecipeDraft(steps=[Step(processor_key=processor_key)])
+    draft = RecipeDraft(steps=[Step(processor_key=processor_key)], order=OrderMode.FREE)
     await kit.edit_recipe(actor, book_id, stage, draft)
 
 

@@ -8,8 +8,9 @@ recipe of text pages, and a stage with no template of text pages has no recipe a
 Every step is checked before it is saved: its processor must exist, belong to the stage of the recipe, and accept its
 parameters, which are stored in the form ``validate_params`` returns, defaults filled in, so two recipes that differ in
 spelling alone are equal and give the same page versions. The order of the steps is checked too, by ``RecipeOrder``: a
-step that stands where its processor cannot work is refused unless the draft asks for the free order, and one that
-stands off its usual place is saved, and the routes report it through ``RecipeOrder.issues``.
+step that stands where its processor cannot work, and a draft without a switched-on step every recipe of the stage
+keeps, are refused unless the draft asks for the free order, and a step that stands off its usual place is saved, and
+the routes report it through ``RecipeOrder.issues`` and ``RecipeOrder.missing``.
 
 The work of a transaction is synchronous and cannot await, so what a work needs from the book of recipes is synchronous
 and takes the ``BookRepositories`` of its transaction: ``get``, ``rewrite`` and ``find_step``, with ``template_draft``,
@@ -306,8 +307,8 @@ class RecipeBook:
         :type draft: RecipeDraft
         :returns: The recipe as stored, which the transaction of the caller commits.
         :rtype: Recipe
-        :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in the
-                                        usual order.
+        :raises InvalidParametersError: If a step does not fit its processor, or in the usual order stands off a
+                                        required place or leaves out a step every recipe of the stage keeps.
         """
         changed = evolve(
             recipe,
@@ -325,21 +326,23 @@ class RecipeBook:
         :type stage: Stage
         :param steps: The steps as a user gave them.
         :type steps: Sequence[Step]
-        :param order: Whether a step that stands where it cannot work is refused or only warned of. Steps that were
-                      stored before, or that are only previewed, are checked in the free order.
+        :param order: Whether a step that stands where it cannot work, and a step every recipe of the stage keeps that
+                      the steps go without, are refused or only warned of. Steps that were stored before, or that are
+                      only previewed, are checked in the free order.
         :type order: OrderMode
         :returns: The steps with the defaults of each processor filled in.
         :rtype: tuple[Step, ...]
         :raises InvalidParametersError: If there is no step or every step is switched off, a processor does not exist
-                                        or belongs to another stage, a parameter is wrong, or a step stands off a
-                                        required place in the usual order.
+                                        or belongs to another stage, a parameter is wrong, or in the usual order a
+                                        step stands off a required place or a step every recipe of the stage keeps is
+                                        missing.
         """
         if not steps:
             raise InvalidParametersError(NO_STEPS)
         if not any(step.enabled for step in steps):
             raise InvalidParametersError(ALL_STEPS_OFF)
         checked = tuple(self._check_step(stage, step) for step in steps)
-        self._order.enforce(checked, order)
+        self._order.enforce(stage, checked, order)
         return checked
 
     def _check_step(self, stage: Stage, step: Step) -> Step:
@@ -376,16 +379,18 @@ class RecipeBook:
         :param step: The step with its new type and the parameters it starts the type with, which the defaults of the
                      processor fill out.
         :type step: Step
-        :param order: Whether a step that would stand where it cannot work is refused or only warned of.
+        :param order: Whether a type that would stand where it cannot work, or take the place of the step every recipe
+                      of the stage keeps, is refused or only warned of.
         :type order: OrderMode
         :returns: The step with its checked parameters.
         :rtype: Step
         :raises InvalidParametersError: If the processor does not exist or belongs to another stage, a parameter is
-                                        wrong, or the step would stand off a required place in the usual order.
+                                        wrong, or in the usual order the step would stand off a required place or the
+                                        recipe would lose a step every recipe of the stage keeps.
         """
         checked = self._check_step(recipe.stage, step)
         after = tuple(checked if held.step_id == step.step_id else held for held in recipe.steps)
-        self._order.enforce_change(recipe.steps, after, order)
+        self._order.enforce_change(recipe.stage, recipe.steps, after, order)
         return checked
 
     def unattended(self, step: Step) -> bool:
@@ -412,6 +417,29 @@ class RecipeBook:
             steps = self._processors.get(spec.key).steps_of_file(steps, version)
 
         return list(steps)
+
+    def order_of_file(self, stage: Stage, steps: Sequence[Step], order: OrderMode) -> OrderMode:
+        """Choose the order a profile file is stored in, refusing a step of the usual order off a required place.
+
+        A file that goes without a step every recipe of the stage keeps is stored in the free order, which is how a
+        stored recipe without one is opened. Its other steps are still held to the order the file asks for.
+
+        :param stage: Stage the recipe processes.
+        :type stage: Stage
+        :param steps: The steps of the file, in their order.
+        :type steps: Sequence[Step]
+        :param order: The order the file asks for.
+        :type order: OrderMode
+        :returns: The order the file asks for, or the free order if the steps go without a kept step.
+        :rtype: OrderMode
+        :raises InvalidParametersError: If the file asks for the usual order and a step stands off a required place.
+        """
+        if not self._order.missing(stage, steps):
+            return order
+
+        # An empty recipe goes without every kept step, so only a step off a required place is refused here
+        self._order.enforce_change(stage, (), steps, order)
+        return OrderMode.FREE
 
     def installed(self, steps: Sequence[Step]) -> tuple[tuple[Step, ...], tuple[str, ...]]:
         """Split steps into those whose processor the catalogue offers and the keys of the processors it does not.

@@ -151,8 +151,8 @@ class ProcessingService:
         :returns: The recipe as stored.
         :rtype: Recipe
         :raises NotFoundError: If the book has no such recipe of the stage.
-        :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in the
-                                        usual order.
+        :raises InvalidParametersError: If a step does not fit its processor, or in the usual order a step stands
+                                        off a required place or a step every recipe of the stage keeps is missing.
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> Recipe:
@@ -165,8 +165,9 @@ class ProcessingService:
             :returns: The recipe as stored.
             :rtype: Recipe
             :raises NotFoundError: If the book has no such recipe of the stage.
-            :raises InvalidParametersError: If a step does not fit its processor, or stands off a required place in the
-                                            usual order.
+            :raises InvalidParametersError: If a step does not fit its processor, or in the usual order a step stands
+                                            off a required place or a step every recipe of the stage keeps is
+                                            missing.
             """
             recipe = self._recipes.get(repos, key.recipe_id, stage=key.stage)
             return self._recipes.rewrite(repos, recipe, draft)
@@ -193,8 +194,9 @@ class ProcessingService:
         :returns: The recipe of the request as stored.
         :rtype: Recipe
         :raises NotFoundError: If the book has no such recipe of the stage, or the recipe does not hold the step.
-        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or would stand off
-                                        a required place in the usual order of a recipe that holds the step.
+        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or in the usual
+                                        order of a recipe that holds the step would stand off a required place or take
+                                        the place of the step every recipe of the stage keeps.
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> Recipe:

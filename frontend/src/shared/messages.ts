@@ -681,6 +681,8 @@ export const MESSAGES = {
           `Adding a step makes ${pages} ${pluralize(pages, 'page', 'pages')} out of date.`,
         refused: (reason: string) =>
           `This step cannot stand in the usual order. ${reason} Switch to the free order in the steps window to add it anyway.`,
+        missing: (reason: string) =>
+          `The recipe goes without a step it has to keep. ${reason} Switch that step on in the steps window, or add it if the recipe has none. The free order takes the new step as it is.`,
       },
       gear: {
         open: 'Steps of the stage',
@@ -1415,9 +1417,15 @@ export const MESSAGES = {
           'Put the steps in their usual order. The settings of every step stay as they are.',
         modeLabel: 'Free order',
         modeHint:
-          'Let a step stand where it cannot work. The recipe is saved with a warning instead of being refused.',
+          'Let a step stand where it cannot work, or leave out a step every recipe keeps. The recipe is saved with a warning instead of being refused.',
         blocked:
           'A step stands where it cannot work, so the recipe cannot be saved. Restore the usual order, or switch to the free order.',
+        missing: (reason: string) =>
+          `The recipe cannot be saved without this step. ${reason} Add it back or switch it on, or switch to the free order.`,
+        missingInDraft: (reason: string) =>
+          `The recipe cannot be saved without this step. ${reason} Switch it on, discard the changes that removed it, or switch to the free order.`,
+        missingFree: (reason: string) =>
+          `The recipe goes without this step, which the free order allows. ${reason}`,
       },
     },
     soon: {

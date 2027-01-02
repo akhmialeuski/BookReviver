@@ -122,8 +122,9 @@ class StepRetyping:
         :returns: The changes of the history, one for each page that keeps a setting or an edit of the step under the
                   earlier type or the new one, which are none when no page does or the type is the one the step has.
         :rtype: Sequence[PageHistoryEntry]
-        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or would stand off
-                                        a required place in the usual order of a recipe that holds the step.
+        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or in the usual
+                                        order of a recipe that holds the step would stand off a required place or take
+                                        the place of the step every recipe of the stage keeps.
         """
         before = self.type_key
         if processor_key == before:
@@ -159,8 +160,9 @@ class StepRetyping:
         :type order: OrderMode
         :returns: The replacement as stored.
         :rtype: StepTypeChange
-        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or would stand off
-                                        a required place in the usual order of a recipe that holds the step.
+        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or in the usual
+                                        order of a recipe that holds the step would stand off a required place or take
+                                        the place of the step every recipe of the stage keeps.
         """
         kept = self.repos.recipes.kept_params(self.step_id, processor_key)
         params = {
@@ -188,8 +190,9 @@ class StepRetyping:
         :type order: OrderMode
         :returns: The step of the new type with its checked parameters.
         :rtype: Step
-        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or would stand off
-                                        a required place in the usual order of the recipe.
+        :raises InvalidParametersError: If the processor does not exist or belongs to another stage, or in the usual
+                                        order of the recipe would stand off a required place or take the place of the
+                                        step every recipe of the stage keeps.
         """
         step = evolve(self._step_in(recipe), processor_key=processor_key, params={})
         if kept is not None:

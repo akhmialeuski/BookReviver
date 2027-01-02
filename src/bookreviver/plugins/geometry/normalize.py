@@ -668,6 +668,9 @@ class Normalize(ModelProcessor):
                 ),
             ),
         ),
+        required_in_recipe=(
+            'Margins sets one page size for the whole book, so every Geometry recipe keeps it switched on.'
+        ),
     )
 
     @override
