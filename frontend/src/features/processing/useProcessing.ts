@@ -105,6 +105,22 @@ export interface RecipeChoice {
 }
 
 /**
+ * Tell whether the server accepts a draft in its order, which every way of saving it asks.
+ *
+ * @param draft What the draft holds: whether its values fit, the places the usual order refuses, the kept steps it goes
+ *   without and its order.
+ * @returns True when the values fit and the usual order refuses no place and misses no kept step, or the order is free.
+ */
+export function isSavable({
+  valid,
+  refused,
+  missing,
+  orderMode,
+}: Pick<Processing, 'valid' | 'refused' | 'missing' | 'orderMode'>): boolean {
+  return valid && refused.length === 0 && (orderMode === 'free' || missing.length === 0);
+}
+
+/**
  * Pick the recipe the panel shows.
  *
  * A page is processed by the recipe of its kind, so the panel shows the recipe of the open page, and an edit of a step
@@ -257,7 +273,7 @@ export function useProcessing(
     orderIssues: issuesOf,
     refused,
     missing,
-    savable: valid && refused.length === 0 && (orderMode === 'free' || missing.length === 0),
+    savable: isSavable({ valid, refused, missing, orderMode }),
     refusalOf: (activeId, overId) => refusalOf(steps, catalogue, activeId, overId),
     restoreOrder: () => write(restoreUsualOrder(steps, catalogue)),
     loadSteps: (next, mode) => {

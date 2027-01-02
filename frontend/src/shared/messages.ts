@@ -708,7 +708,7 @@ export const MESSAGES = {
         refused: (reason: string) =>
           `This step cannot stand in the usual order. ${reason} Switch to the free order in the steps window to add it anyway.`,
         missing: (reason: string) =>
-          `The recipe goes without a step it has to keep. ${reason} Add that step first, or switch to the free order in the steps window.`,
+          `The recipe goes without a step it has to keep. ${reason} Switch that step on in the steps window, or add it if the recipe has none. The free order takes the new step as it is.`,
       },
       gear: {
         open: 'Steps of the stage',
