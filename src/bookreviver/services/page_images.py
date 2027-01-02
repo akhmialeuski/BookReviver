@@ -12,8 +12,9 @@ ready becomes the current version of its stage in the record of the page, so the
 read like any other. The job holds no transaction while it writes files, only a short ``Book.change`` for each
 version, which reads the page again before it stores anything.
 
-``PageJobs`` queues the jobs of the pages of one book. A book has one ``prepare-pages`` job and one ``detect-content``
-job at a time, so two jobs never write the files of one version, or the content of one page, together.
+``PageJobs`` queues the jobs of the pages of one book. The queue of a book runs one job at a time, so two jobs never
+write the files of one version, or the content of one page, together. A job of a kind that is active already is not
+queued again, except the ``prepare-pages`` job a run puts right behind itself (``prepare_next``).
 """
 
 import logging
@@ -28,9 +29,8 @@ from bookreviver.domain.events import PageVersionReady
 from bookreviver.domain.ids import JobId
 from bookreviver.domain.jobs import ContentDetection, Job, JobEnd, JobKind, JobState
 from bookreviver.domain.keys import BookKeys
-from bookreviver.domain.pages import PageOrigin
 from bookreviver.domain.stages import PageStageKey
-from bookreviver.domain.step_settings import BlankParam, PaperFill
+from bookreviver.domain.step_settings import BlankParam
 from bookreviver.domain.versions import PageSize, VersionData, VersionState
 from bookreviver.services.steps import StepRun
 
@@ -85,6 +85,17 @@ class PageJobs:
         :rtype: Job | None
         """
         return self._put(JobKind.PREPARE_PAGES, None, after=after)
+
+    def prepare_next(self) -> Job:
+        """Put a ``prepare-pages`` job right behind the running job, even when one is queued.
+
+        The running job needs its versions written before the job it puts next up after this one, and a job queued
+        further back would come too late. The job queued already finds nothing left to write when its turn comes.
+
+        :returns: The job as the board holds it, queued.
+        :rtype: Job
+        """
+        return self.book.jobs.put(self._new(JobKind.PREPARE_PAGES, None), next_up=True)
 
     def detect(self, detection: ContentDetection) -> Job | None:
         """Queue a ``detect-content`` job, unless one is active.
@@ -297,12 +308,8 @@ class BaseVersionWork:
         :returns: Whether the version is a leaf of another fill than the page has now.
         :rtype: bool
         """
-        version = self.version
-        return bool(
-            version.processor == self.images.keeping.base_versions.blank_leaf.ref
-            and page.origin is PageOrigin.SCAN
-            and page.blank_fill.value != version.params.get(BlankParam.FILL, PaperFill.WHITE.value)
-        )
+        version, base_versions = self.version, self.images.keeping.base_versions
+        return version.processor == base_versions.blank_leaf.ref and not base_versions.chosen_by(page, version)
 
     def _drop(self, repos: BookRepositories, _book_record: BookRecord) -> bool:
         """Delete the version when its page still does not choose the leaf.

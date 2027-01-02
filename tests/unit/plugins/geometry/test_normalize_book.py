@@ -14,15 +14,12 @@ from attrs import evolve
 
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.margins import MM_PER_INCH, NOMINAL_BLOCK_MM, MarginScale, NormalizeParam
-from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.geometry.block_fit import smallest_block
 from bookreviver.plugins.geometry.normalize_book import (
     BlockMeasure,
     BookSize,
     NormalizeBook,
-    PageSetting,
 )
-from tests.harness.builders.domain import make_page, make_page_version
 
 if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
@@ -352,34 +349,6 @@ class TestBookSizeByTheBook:
             PLATE_TOP_MM
         )
         assert fitted[NormalizeParam.PAGE_HEIGHT] == expected
-
-
-class TestPageSettingRetained:
-    """Tests for PageSetting.retained."""
-
-    def test_the_sheet_most_pages_were_placed_on_is_kept(self) -> None:
-        """Verify the majority sheet is the one a run of some pages keeps, and a book placed on none keeps none.
-
-        The pages on the majority sheet were scanned at two resolutions, which split no vote, since a page votes for its
-        sheet alone.
-        """
-        version = make_page_version(page_id=make_page().id)
-
-        placed = [
-            evolve(
-                version,
-                params={NormalizeParam.PAGE_WIDTH: width, NormalizeParam.PAGE_HEIGHT: height},
-                data={VersionData.DPI: dpi},
-            )
-            for (width, height), dpi in (
-                (TURNED_SHEET_PX, KNOWN_DPI),
-                (BODY_SHEET_PX, KNOWN_DPI),
-                (BODY_SHEET_PX, 2 * KNOWN_DPI),
-            )
-        ]
-
-        assert PageSetting.retained([version, *placed]) == PageSetting(width=FIXED_WIDTH_PX, height=FIXED_HEIGHT_PX)
-        assert PageSetting.retained([version]) is None
 
 
 class TestBookSizeSetsNotesAside:

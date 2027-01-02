@@ -10,7 +10,7 @@ has one, the latest base version that is ready. The page split reads the scan it
 rule only reads: a run that finds an earlier stage out of date brings it up to date first and then asks here.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import TYPE_CHECKING
 
 from attrs import Factory, field, frozen
@@ -21,9 +21,10 @@ from bookreviver.domain.stages import PageStageKey, Stage
 from bookreviver.domain.versions import VersionState
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from bookreviver.domain.ids import PageId, PageVersionId
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.pages import Page
     from bookreviver.domain.stages import PageStage
     from bookreviver.domain.versions import PageVersion, VersionInputs
@@ -193,6 +194,27 @@ class BookPages:
             if record.page_id not in left_out and record.head_version_id is not None
         }
         return list(self._repos.page_versions.list_by_ids(head_ids)) if head_ids else []
+
+    @staticmethod
+    def common_sheet(
+        placed: Sequence[PageVersion], page_size: Callable[[MetadataMap], tuple[int, int] | None]
+    ) -> tuple[int, int] | None:
+        """Choose the sheet most pages were placed on, which a run of some pages and a blank leaf both keep.
+
+        :param placed: Versions of the step that places the pages on a sheet, one for each page.
+        :type placed: Sequence[PageVersion]
+        :param page_size: Reads the width and the height of the sheet from the parameters a version ran with, or None
+                          when they set none.
+        :type page_size: Callable[[MetadataMap], tuple[int, int] | None]
+        :returns: The width and the height in pixels, or None when no ready version was placed on a sheet.
+        :rtype: tuple[int, int] | None
+        """
+        sizes = Counter(
+            size
+            for version in placed
+            if version.state is VersionState.READY and (size := page_size(version.params)) is not None
+        )
+        return sizes.most_common(1)[0][0] if sizes else None
 
     def made_by(self, stage: Stage, processor_key: str, *, leaving_out: Collection[PageId] = ()) -> list[PageVersion]:
         """Find the version one processor made on the way to the current version of a stage, on every page but some.
