@@ -23,8 +23,8 @@ from bookreviver.plugins.layout.blocks import Layout
 from bookreviver.plugins.layout.page_numbers import MIN_INK_SHARE, NumberPlace, PageNumbers
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings
 from tests.harness.images.runner import run_on
-from tests.harness.images.scans import SCANS_DIR
-from tests.harness.models import ENGLISH_MISSING, ENGLISH_MODEL, MODELS_DIR
+from tests.harness.images.scans import HEAD_NUMBER, PAGE_HEAD, PRINTED_NUMBER, SCANS_DIR
+from tests.harness.models import MODELS_DIR, NUMBER_MISSING, NUMBER_MODEL
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -64,7 +64,7 @@ PREVIEW: float = 0.5
 PLACE_NUMBER: str = '61'
 JOINED_NUMBERS: tuple[str, ...] = ('62', '41', '43', '47', '49', '89')
 
-pytestmark = pytest.mark.skipif(not ENGLISH_MODEL.is_file(), reason=ENGLISH_MISSING)
+pytestmark = pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
 
 
 def number_start(number: str, *, outer: bool) -> float:
@@ -323,6 +323,18 @@ class TestPageNumbers:
 
         assert page_number(after).rect.top == pytest.approx(NUMBER_TOP, abs=8)
 
+    def test_a_small_roman_number_whose_l_may_be_an_i_is_named_a_page_number(self, tmp_path: Path) -> None:
+        """Rename the block of xlii, whose l Tesseract may read for an i, as the number of a page of a preface.
+
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        place = place_of('xli', tmp_path)
+
+        after = run_layout(numbered_page('xlii', ornament=False), tmp_path, [place])
+
+        assert page_number(after).rect.top == pytest.approx(NUMBER_TOP, abs=8)
+
     @pytest.mark.parametrize('outer', [False, True], ids=['in-the-middle', 'at-the-outer-edge'])
     def test_a_number_longer_than_its_place_is_cut_out_whole(self, tmp_path: Path, *, outer: bool) -> None:
         """Cut out every digit of a number of three digits from the place of the numbers of two.
@@ -372,6 +384,14 @@ class TestPageNumbers:
         pinned = Block(BlockKind.PAGE_FOOTER, place.on(*PAGE_SIZE), None)
 
         assert PageNumbers(page, [place], SIDE, SETTINGS).named(found, [pinned]) == found
+
+    def test_the_number_of_a_scanned_page_is_read_between_its_dashes(self) -> None:
+        """Read the 29 at the head of a scanned page, which a margin of a quarter of its height reads as 99."""
+        with Image.open(PAGE_HEAD) as page, PageNumbers(page, [], SIDE, SETTINGS) as numbers:
+            read = numbers.read(HEAD_NUMBER)
+
+        assert read is not None
+        assert read.text == PRINTED_NUMBER
 
     def test_a_word_is_not_read_as_a_number(self) -> None:
         """Refuse a word at the head of a page, which Tesseract would squeeze into Roman letters."""

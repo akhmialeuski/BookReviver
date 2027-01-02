@@ -28,6 +28,8 @@ empty ones, retain their order. A page with a fixed list skips automatic detecti
 
 A corrected picture participates in artwork protection. A block labelled **Page number** is
 treated as print by Background and Cleanup when keeping printed marginalia is enabled.
+Recognition reads a block labelled **Page number** as one number, in digits or Roman letters, and leaves
+everything else in it out of the text. Label a running head **Page header** to keep its words.
 
 ## Page numbers by the book
 

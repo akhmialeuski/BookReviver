@@ -18,11 +18,11 @@ from bookreviver.domain.versions import VersionData, physical_dpi
 from bookreviver.plugins.kit.base import ModelProcessor, method_discriminator
 from bookreviver.plugins.kit.cv_image import NO_IMAGE, color_mode_of, source_size_data
 from bookreviver.plugins.kit.heron import Block, install_layout_model, picture_zones, reading_order
-from bookreviver.plugins.kit.tess import install_trained_data
+from bookreviver.plugins.kit.numbers import install_number_reader
 from bookreviver.plugins.layout.classical import ClassicalParams
 from bookreviver.plugins.layout.layout_book import LayoutBook
 from bookreviver.plugins.layout.layout_params import HeronParams
-from bookreviver.plugins.layout.page_numbers import NUMBER_LANGUAGE, PageNumbers
+from bookreviver.plugins.layout.page_numbers import PageNumbers
 from bookreviver.ports.processing import StepOutput, StepResult
 
 if TYPE_CHECKING:
@@ -165,7 +165,7 @@ class Layout(ModelProcessor, ModelUser):
     params_model = LayoutParams
     spec = ProcessorSpec(
         key=LAYOUT_KEY,
-        version='7',
+        version='8',
         title='Page regions',
         summary='Find text, tables, rulings and pictures in reading order, with a neural model or without one',
         stage=Stage.LAYOUT,
@@ -186,7 +186,7 @@ class Layout(ModelProcessor, ModelUser):
         :raises ConflictError: If the processor was given no settings, or a model cannot be downloaded or verified.
         """
         install_layout_model(self.settings)
-        install_trained_data(self.settings, NUMBER_LANGUAGE)
+        install_number_reader(self.settings)
 
     @override
     def run(self, step_input: StepInput) -> StepResult:

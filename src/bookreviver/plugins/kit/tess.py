@@ -148,19 +148,7 @@ def install_languages(settings: ProcessorSettings | None) -> None:
     :raises ConflictError: If no model directory was configured, or a model cannot be downloaded or verified.
     """
     for language in DIGESTS:
-        install_trained_data(settings, language)
-
-
-def install_trained_data(settings: ProcessorSettings | None, language: OcrLanguage) -> None:
-    """Download the fast model of one language, for a step that reads its text in that language alone.
-
-    :param settings: Processor installation settings.
-    :type settings: ProcessorSettings | None
-    :param language: Language of the model.
-    :type language: OcrLanguage
-    :raises ConflictError: If no model directory was configured, or the model cannot be downloaded or verified.
-    """
-    install_trained(models_dir(settings), fast(language))
+        install_trained(models_dir(settings), fast(language))
 
 
 def tesseract(settings: ProcessorSettings | None, language: OcrLanguage) -> PyTessBaseAPI:

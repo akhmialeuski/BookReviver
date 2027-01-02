@@ -21,9 +21,11 @@ from bookreviver.domain.step_settings import OcrLanguage
 from bookreviver.plugins.cleanup import sbb
 from bookreviver.plugins.geometry import uvdoc
 from bookreviver.plugins.kit import heron, tess
+from bookreviver.plugins.kit.numbers import NUMBER_LANGUAGE
 from bookreviver.plugins.layout.blocks import Layout
-from bookreviver.plugins.layout.page_numbers import NUMBER_LANGUAGE
 from bookreviver.plugins.recognition import trained as recognition
+from bookreviver.plugins.recognition.cloud import CloudReading
+from bookreviver.plugins.recognition.local import LocalReading
 from bookreviver.plugins.recognition.tesseract import TesseractReading
 from bookreviver.ports.processing import ProcessorSettings
 
@@ -31,12 +33,15 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from bookreviver.plugins.recognition.reading import TextReader
 
 MODEL_BYTES: bytes = b'a model of a test'
 # The bytes of a model of an older pin, which the pinned digest no longer matches
 OLD_MODEL_BYTES: bytes = b'a model of an older pin'
 LANGUAGE: OcrLanguage = OcrLanguage.RUS
 TRAINED_DATA: str = f'{LANGUAGE}.traineddata'
+# The fast model the page numbers are read with, which every step of Recognition downloads
+NUMBER_DATA: str = f'{NUMBER_LANGUAGE}.traineddata'
 UNREACHABLE: str = 'no route'
 
 
@@ -82,8 +87,6 @@ def refuse(*_args: object, **_kwargs: object) -> None:
 @pytest.fixture
 def fx_pinned_test_models(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pin two Tesseract languages, the files of Recognition, Heron, SBB and UVDoc to the digest of the fake downloads.
-
-    The languages are the one the tests read and the one the page numbers of the layout are read with.
 
     :param monkeypatch: Fixture that replaces the pins.
     :type monkeypatch: pytest.MonkeyPatch
@@ -146,7 +149,7 @@ def test_a_model_that_is_already_there_is_kept(tmp_path: Path, monkeypatch: pyte
     trained = tmp_path / tess.TESSDATA / TRAINED_DATA
     trained.parent.mkdir()
     trained.write_bytes(MODEL_BYTES)
-    (trained.parent / f'{NUMBER_LANGUAGE}{tess.TRAINED_DATA_SUFFIX}').write_bytes(MODEL_BYTES)
+    (tmp_path / tess.TESSDATA / NUMBER_DATA).write_bytes(MODEL_BYTES)
 
     for name in (heron.MODEL_NAME, sbb.MODEL_NAME, *(file.name for file in uvdoc.MODEL_FILES)):
         (tmp_path / name).write_bytes(MODEL_BYTES)
@@ -213,7 +216,36 @@ def test_the_layout_step_installs_heron_and_the_data_of_the_page_numbers(
     processor.install_models()
 
     expect((tmp_path / heron.MODEL_NAME).read_bytes() == MODEL_BYTES)
-    expect((tmp_path / tess.TESSDATA / f'{NUMBER_LANGUAGE}{tess.TRAINED_DATA_SUFFIX}').read_bytes() == MODEL_BYTES)
+    expect((tmp_path / tess.TESSDATA / NUMBER_DATA).read_bytes() == MODEL_BYTES)
+    assert_expectations()
+
+
+@pytest.mark.usefixtures('fx_pinned_test_models')
+@pytest.mark.parametrize(
+    'processor',
+    [TesseractReading(), CloudReading(), LocalReading()],
+    ids=['tesseract', 'cloud', 'local'],
+)
+def test_a_step_of_recognition_installs_what_it_reads_the_lines_and_the_page_numbers_with(
+    processor: TextReader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a step of Recognition downloads the trained data of its languages and of the page numbers.
+
+    :param processor: A step of Recognition.
+    :type processor: TextReader
+    :param tmp_path: Temporary directory of the test, which is the models directory.
+    :type tmp_path: Path
+    :param monkeypatch: Fixture that replaces the downloads.
+    :type monkeypatch: pytest.MonkeyPatch
+    """
+    monkeypatch.setattr(httpx, 'stream', fake_stream)
+    processor.configure(ProcessorSettings(models_dir=tmp_path))
+
+    processor.install_models()
+
+    expect((tmp_path / tess.TESSDATA / NUMBER_DATA).read_bytes() == MODEL_BYTES)
+    for file in recognition.TRAINED.values():
+        expect(file.target(tmp_path).read_bytes() == MODEL_BYTES)
     assert_expectations()
 
 

@@ -23,7 +23,7 @@ from bookreviver.plugins.layout.page_numbers import NumberPlace
 from bookreviver.ports.processing import FULL_SCALE, ProcessorSettings, StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.scans import SCANS_DIR
-from tests.harness.models import ENGLISH_MISSING, ENGLISH_MODEL, HERON_MISSING, HERON_MODEL, MODELS_DIR
+from tests.harness.models import HERON_MISSING, HERON_MODEL, MODELS_DIR, NUMBER_MISSING, NUMBER_MODEL
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -86,7 +86,7 @@ class TestLayout:
     """Tests for Layout.run."""
 
     @pytest.mark.skipif(not HERON_MODEL.is_file(), reason=HERON_MISSING)
-    @pytest.mark.skipif(not ENGLISH_MODEL.is_file(), reason=ENGLISH_MISSING)
+    @pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
     def test_real_page_contains_a_footnote(self, tmp_path: Path) -> None:
         """Detect the footnote below the body on the reference page.
 
@@ -101,7 +101,7 @@ class TestLayout:
         assert Block.from_data(output.data[VersionData.BLOCKS][-1]).kind is BlockKind.FOOTNOTE
 
     @pytest.mark.skipif(not HERON_MODEL.is_file(), reason=HERON_MISSING)
-    @pytest.mark.skipif(not ENGLISH_MODEL.is_file(), reason=ENGLISH_MISSING)
+    @pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
     def test_earlier_and_drawn_pictures_stay_protected(self, tmp_path: Path) -> None:
         """Keep the pictures of an earlier step and those drawn by hand beside the ones the model finds.
 
@@ -246,7 +246,7 @@ class TestLayout:
         assert after.data[VersionData.BLOCKS] == [text, PAGE_NUMBER.to_data(), picture]
         assert after.data[VersionData.ZONES] == [fresh.zone().scaled(1 / scale).to_data()]
 
-    @pytest.mark.skipif(not ENGLISH_MODEL.is_file(), reason=ENGLISH_MISSING)
+    @pytest.mark.skipif(not NUMBER_MODEL.is_file(), reason=NUMBER_MISSING)
     def test_a_pinned_block_the_number_was_cut_from_is_not_found_again_in_pieces(self, tmp_path: Path) -> None:
         """Drop the detection a pin stands for before the number of the book is cut out of it.
 
