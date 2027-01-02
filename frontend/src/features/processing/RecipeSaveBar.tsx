@@ -84,15 +84,6 @@ export function RecipeSaveBar({
           {labels.steps.order.blocked}
         </p>
       )}
-      {(processing.orderMode === 'free' ? [] : processing.missing).map((step) => (
-        <p
-          key={step.processor_key}
-          className="text-sm text-destructive"
-          data-testid="recipe-step-missing"
-        >
-          {labels.steps.order.missingInDraft(step.reason)}
-        </p>
-      ))}
       {save.error === null ? null : <ErrorAlert message={describeError(save.error)} />}
     </div>
   );
