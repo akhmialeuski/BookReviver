@@ -60,13 +60,15 @@ class TestOrderRules:
         assert wrong == []
 
     def test_every_rule_has_a_reason_the_reader_can_use(self, fx_processors: EntryPointCatalog) -> None:
-        """Verify the reason is a sentence, which the interface shows as it is.
+        """Verify the reason of every rule and of every kept step is a sentence, which the interface shows as it is.
 
         :param fx_processors: The catalogue of the built-in processors.
         :type fx_processors: EntryPointCatalog
         """
+        specs = fx_processors.specs()
         reasons = [
-            rule.reason for spec in fx_processors.specs() for rule in (*spec.after, *spec.before, *spec.requires_after)
+            *(rule.reason for spec in specs for rule in (*spec.after, *spec.before, *spec.requires_after)),
+            *(spec.required_in_recipe for spec in specs if spec.required_in_recipe),
         ]
         assert reasons
         assert all(reason.endswith('.') and ' ' in reason and '_' not in reason for reason in reasons)
