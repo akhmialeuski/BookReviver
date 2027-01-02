@@ -184,9 +184,7 @@ describe('ProfileMenu', () => {
   });
 
   it('keeps the two ways of saving from steps that cannot be saved', async () => {
-    await render(
-      processing({ recipe: LINKED, steps: draftOf(LINKED), valid: false, savable: false }),
-    );
+    await render(processing({ recipe: LINKED, steps: draftOf(LINKED), valid: false }));
     await click('profile-button');
 
     expect(byId('profile-save')).toHaveProperty('disabled', true);
@@ -350,7 +348,7 @@ describe('ProfileMenu', () => {
   });
 
   it('offers no saving as a new profile while a value is outside its limits', async () => {
-    await render(processing({ valid: false, savable: false }));
+    await render(processing({ valid: false }));
     await click('profile-button');
 
     expect(byId('profile-save-new')).toHaveProperty('disabled', true);
