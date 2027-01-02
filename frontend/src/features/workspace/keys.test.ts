@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
+import { stagesInOrder } from '@/features/stages/stages';
 import { type BookKeyPress, bookKeyAction, stageOfDigit } from '@/features/workspace/keys';
 
 function press(overrides: Partial<BookKeyPress>): BookKeyPress {
@@ -21,6 +22,24 @@ describe('stageOfDigit', () => {
     expect(stageOfDigit(4)).toBe('geometry');
     expect(stageOfDigit(9)).toBe('proofreading');
     expect(stageOfDigit(0)).toBe('typesetting');
+  });
+
+  it('counts in the order of the book, as the stage bar numbers it', () => {
+    const order = stagesInOrder([
+      'import',
+      'page-split',
+      'page-order',
+      'geometry',
+      'background',
+      'cleanup',
+      'layout',
+      'recognition',
+      'proofreading',
+      'typesetting',
+    ]);
+
+    expect(stageOfDigit(5, order)).toBe('background');
+    expect(stageOfDigit(7, order)).toBe('layout');
   });
 });
 

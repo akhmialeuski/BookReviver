@@ -2882,7 +2882,7 @@
           "stages"
         ],
         "summary": "List Stages",
-        "description": "List the stages of a book in the order of the pipeline, each summed over the pages of the book.\n\nA stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand\nare zero.",
+        "description": "List the stages of a book in the order the book puts them in, each summed over the pages of the book.\n\nA stage is available when it is done by hand or a processor of it is installed. The counts of a stage done by hand\nare zero.",
         "operationId": "list_stages_api_v1_books__book_id__stages_get",
         "parameters": [
           {
@@ -3058,6 +3058,170 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ManifestPage_StagePageSchema_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/stage-order": {
+      "get": {
+        "tags": [
+          "stages"
+        ],
+        "summary": "Get Stage Order",
+        "description": "Return the order of the stages of a book, with the steps of its recipes that read a stage it puts later.",
+        "operationId": "get_stage_order_api_v1_books__book_id__stage_order_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageOrderSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "client-error-type",
+                  "title": "User facing error message.",
+                  "status": 400,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "server-error-type",
+                  "title": "User facing error message.",
+                  "status": 500,
+                  "detail": "Additional error context."
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "stages"
+        ],
+        "summary": "Put Stage Order",
+        "description": "Put the image stages of a book in another order, which takes the results of the stages it moves out of date.\n\nThe answer is 422 when a step of a recipe cannot work in the order, with the reason its processor gives, or when the\norder does not name Layout, Background and Cleanup each once. An order a step only usually avoids is kept and\nanswered with its issues.",
+        "operationId": "put_stage_order_api_v1_books__book_id__stage_order_put",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Identifier of the book",
+              "title": "Book Id"
+            },
+            "description": "Identifier of the book"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageOrderForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageOrderSchema"
                 }
               }
             }
@@ -4087,7 +4251,7 @@
           "processing"
         ],
         "summary": "List Page Stages",
-        "description": "List the stages a page has been through, with the current version and the state of each, in pipeline order.",
+        "description": "List the stages a page has been through, with the current version and the state of each.\n\nThe stages come in the order the book puts its stages in.",
         "operationId": "list_page_stages_api_v1_books__book_id__pages__page_id__stages_get",
         "parameters": [
           {
@@ -9422,7 +9586,7 @@
           "updated_at"
         ],
         "title": "BookSchema",
-        "description": "A book being digitised.\n\n:ivar id: Identifier of the book.\n:ivar details: Bibliographic description of the book.\n:ivar image_policy: How the images of the book's scans and page versions are stored.\n:ivar cover_page_id: Page the library shows as the cover, the first page of the kind ``cover`` or else the first\n                     page of the book, or None for a book without pages.\n:ivar page_count: Number of pages of the book, without the pages kept out of it.\n:ivar source_count: Number of sources the book was assembled from.\n:ivar scan_count: Number of scans in all the sources.\n:ivar progress: The status of every stage of the book, in the order of the pipeline.\n:ivar next_stage: The first available stage with work to do or being worked, or None when there is none.\n:ivar created_at: When the book was created.\n:ivar updated_at: When the book was last changed."
+        "description": "A book being digitised.\n\n:ivar id: Identifier of the book.\n:ivar details: Bibliographic description of the book.\n:ivar image_policy: How the images of the book's scans and page versions are stored.\n:ivar cover_page_id: Page the library shows as the cover, the first page of the kind ``cover`` or else the first\n                     page of the book, or None for a book without pages.\n:ivar page_count: Number of pages of the book, without the pages kept out of it.\n:ivar source_count: Number of sources the book was assembled from.\n:ivar scan_count: Number of scans in all the sources.\n:ivar progress: The status of every stage of the book, in the order the book puts its stages in.\n:ivar next_stage: The first available stage with work to do or being worked, or None when there is none.\n:ivar created_at: When the book was created.\n:ivar updated_at: When the book was last changed."
       },
       "BookUpdate": {
         "properties": {
@@ -13413,7 +13577,98 @@
           "typesetting"
         ],
         "title": "Stage",
-        "description": "A step of the digitisation pipeline, in pipeline order.\n\nThe image of a page is read for its regions and its paper is evened before it is made black and white, so Layout\nfinds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and\nCleanup reads the corrected paper and the picture regions of Layout."
+        "description": "A step of the digitisation pipeline, in the order a book takes unless it puts its image stages in its own.\n\nThe image of a page is read for its regions and its paper is evened before it is made black and white, so Layout\nfinds pictures in the tones of the scan, Background removes the shadows the threshold would turn into ink, and\nCleanup reads the corrected paper and the picture regions of Layout. A book may put these three in another order,\nwhich :class:`StageOrder` keeps."
+      },
+      "StageOrderForm": {
+        "properties": {
+          "image": {
+            "items": {
+              "$ref": "#/components/schemas/Stage"
+            },
+            "type": "array",
+            "title": "Image",
+            "description": "Layout, Background and Cleanup, each once, in the order the book puts them in after Geometry."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image"
+        ],
+        "title": "StageOrderForm",
+        "description": "Another order of the image stages of a book.\n\n:ivar image: Layout, Background and Cleanup, each once, in the order the book is to put them in after Geometry."
+      },
+      "StageOrderIssueSchema": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          },
+          "processor_key": {
+            "type": "string",
+            "title": "Processor Key"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OrderRuleKind"
+          },
+          "other_stage": {
+            "$ref": "#/components/schemas/Stage"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeKind"
+            },
+            "type": "array",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "processor_key",
+          "kind",
+          "other_stage",
+          "reason",
+          "kinds"
+        ],
+        "title": "StageOrderIssueSchema",
+        "description": "A step of a recipe that reads a stage the order puts after its own.\n\n:ivar stage: The stage of the step.\n:ivar processor_key: Key of the processor of the step.\n:ivar kind: ``usual`` for an order the book may keep, ``required`` for one the step cannot work in.\n:ivar other_stage: The stage the step reads, which the order puts later.\n:ivar reason: What the step reads of that stage.\n:ivar kinds: The kinds of page whose recipes have a step that breaks the rule."
+      },
+      "StageOrderSchema": {
+        "properties": {
+          "image": {
+            "items": {
+              "$ref": "#/components/schemas/Stage"
+            },
+            "type": "array",
+            "title": "Image"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/Stage"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/StageOrderIssueSchema"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image",
+          "stages",
+          "issues"
+        ],
+        "title": "StageOrderSchema",
+        "description": "The order of the stages of a book, with the steps of its recipes that it puts off their place.\n\n:ivar image: Layout, Background and Cleanup in the order the book puts them in after Geometry.\n:ivar stages: Every stage in the order of the book.\n:ivar issues: The rules of the steps that the order breaks."
       },
       "StagePageSchema": {
         "properties": {
@@ -13715,6 +13970,7 @@
           "undo",
           "processor",
           "order",
+          "stages",
           "page"
         ],
         "title": "StaleReason",

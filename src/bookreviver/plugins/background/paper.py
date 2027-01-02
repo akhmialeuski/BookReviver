@@ -9,7 +9,7 @@ from pydantic import Field
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
 from bookreviver.domain.images import ColorMode
-from bookreviver.domain.processors import ProcessorScope, ProcessorSpec
+from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, StageRule
 from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_settings import PaperParam, PaperSurface
 from bookreviver.domain.versions import VersionData
@@ -302,6 +302,13 @@ class Paper(ModelProcessor):
         summary='Remove shadows and choose a uniform paper tone',
         parameters=PaperParams.model_json_schema(),
         editor=EditorKind.REGIONS,
+        after_stages=(
+            StageRule(
+                stage=Stage.LAYOUT,
+                reason='Paper and illumination leaves the pictures Layout found as they are, and without Layout evens '
+                'them like paper. It also keeps the print of the blocks in cleared margins.',
+            ),
+        ),
     )
 
     @override

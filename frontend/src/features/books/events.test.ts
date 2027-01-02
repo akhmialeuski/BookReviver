@@ -105,6 +105,27 @@ describe('applyBookEvent', () => {
     expect(sync.version).toBe(2);
   });
 
+  it.each([
+    [
+      'record',
+      [
+        'listStagesApiV1BooksBookIdStagesGet',
+        'listStagePagesApiV1BooksBookIdStagesStagePagesGet',
+        'getStageOrderApiV1BooksBookIdStageOrderGet',
+      ],
+    ],
+    ['recipes', ['getStageOrderApiV1BooksBookIdStageOrderGet']],
+  ] as const)(
+    'reads the order of the stages again when the %s of the book change',
+    (resource, reads) => {
+      // The record keeps the order the summary lists the stages in and the rows take the picture before from, and the
+      // steps of the recipes say which order suits them
+      applyBookEvent(queryClient, BOOK_ID, change([resource]), sync);
+
+      expect(invalidated()).toEqual(expect.arrayContaining([...reads]));
+    },
+  );
+
   it('reads the rows of the stages again when the settings of a page change, since a row says what a step holds on a page', () => {
     // An undo on a page whose stage is out of date already writes no record of a stage, so the change names the settings alone
     applyBookEvent(queryClient, BOOK_ID, change(['settings']), sync);

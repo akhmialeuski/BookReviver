@@ -9,7 +9,7 @@ from bookreviver.domain.jobs import StageRun
 from bookreviver.domain.pages import PageKind, RecipeKind
 from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.slices import SliceRequest
-from bookreviver.domain.stages import PageStageKey, Stage
+from bookreviver.domain.stages import PageStageKey, Stage, StageOrder
 from tests.harness.builders.spreads import head_of, run_stage
 from tests.harness.builders.stage_heads import seed_head
 from tests.harness.builders.stage_reads import stage_rows
@@ -30,6 +30,8 @@ PAGE_KEYS: tuple[str, str, str, str] = ('a0', 'a1', 'a2', 'a3')
 STEP_COUNT: int = 3
 # A strength the one-step recipe runs with, which tells its versions from the ones of the recipe of three steps
 OTHER_STRENGTH: int = 2
+# The order the books of these tests keep, the default one
+ORDER: StageOrder = StageOrder()
 
 
 class StageCase(NamedTuple):
@@ -320,13 +322,15 @@ class TestPicture:
             )
             for page in book.pages
         ]
+
         step_id = None if step_index is None else book.step_ids[step_index]
         rows = await stage_rows(fx_kit, book.book_id, case.stage, SliceRequest(), step_id)
+
         later_ids = {version.id for version in later}
         assert all(
             row.picture is not None
             and row.picture.id not in later_ids
-            and row.picture.stage.position <= case.stage.position
+            and ORDER.position(row.picture.stage) <= ORDER.position(case.stage)
             for row in rows.items
         )
 

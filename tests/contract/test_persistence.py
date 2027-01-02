@@ -24,7 +24,7 @@ from bookreviver.domain.pages import BlankFill, ContentType, PageKind, PageOrigi
 from bookreviver.domain.sides import Side
 from bookreviver.domain.slices import SliceRequest
 from bookreviver.domain.sources import FileType, RejectionReason, SourceKind, SourceStatus
-from bookreviver.domain.stages import Stage
+from bookreviver.domain.stages import Stage, StageOrder
 from bookreviver.domain.versions import PageSize, ProcessorRef, VersionState
 from tests.harness.builders.domain import (
     EPOCH,
@@ -200,6 +200,34 @@ class TestBookRecordRepository:
         await fx_databases().open(book_id).change(lambda repos, _book_record: repos.book_record.update(described))
         stored = await fx_databases().open(book_id).read(lambda repos: repos.book_record.get())
         assert stored.details == FULL_DETAILS
+
+    async def test_an_order_of_the_stages_is_stored_and_a_new_book_has_the_default(
+        self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory
+    ) -> None:
+        """Verify a new book reads the default order of its image stages, and an update keeps the order it is given.
+
+        :param fx_catalogue: Function opening a new catalogue database over the catalogue and the books of the test.
+        :type fx_catalogue: CatalogueDatabaseFactory
+        :param fx_new_owner: Function creating an account the catalogue accepts as an owner.
+        :type fx_new_owner: OwnerFactory
+        :param fx_databases: Function opening a new opener of the databases of the books of the test.
+        :type fx_databases: BookDatabasesFactory
+        """
+        book_record = make_record()
+        moved = StageOrder((Stage.CLEANUP, Stage.BACKGROUND, Stage.LAYOUT))
+        book_id = await store_book(fx_catalogue(), book_record, owner=await fx_new_owner(), databases=fx_databases())
+
+        before = await fx_databases().open(book_id).read(lambda repos: repos.book_record.get())
+        await (
+            fx_databases()
+            .open(book_id)
+            .change(lambda repos, _book_record: repos.book_record.update(evolve(book_record, stage_order=moved)))
+        )
+        stored = await fx_databases().open(book_id).read(lambda repos: repos.book_record.get())
+
+        expect(before.stage_order == StageOrder())
+        expect(stored.stage_order == moved)
+        assert_expectations()
 
     async def test_update_clears_lists_and_height(
         self, fx_catalogue: CatalogueDatabaseFactory, fx_new_owner: OwnerFactory, fx_databases: BookDatabasesFactory

@@ -6,12 +6,15 @@ import cv2
 import numpy as np
 from attrs import frozen
 
-from bookreviver.domain.geometry import Point, Rect, Regions, Transform, TransformKind, Zone
+from bookreviver.domain.geometry import LayoutRegion, Point, Rect, Regions, Transform, TransformKind, Zone
 from bookreviver.domain.versions import VersionData
 from bookreviver.plugins.kit.cv_image import BLACK, COLOR_PLANES, WHITE, content_frame_of, frame_slices, scan_area
 from bookreviver.plugins.kit.pictures import PictureZones
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Any
+
     from numpy.typing import NDArray
 
     from bookreviver.plugins.kit.cv_image import Samples
@@ -21,12 +24,18 @@ if TYPE_CHECKING:
 NO_ENLARGEMENT: Final[float] = 1.0
 PIXEL_CENTRE: Final[float] = 0.5
 SCAN_INTERPOLATION: Final[int] = cv2.INTER_CUBIC
-# What Binarize records about its raster that every later step of the cleanup carries unchanged
+# What Binarize records about its raster that every later step of the cleanup carries unchanged. The blocks of Layout
+# go on with the page, so a stage the book puts after Cleanup reads what Layout found, and the output tells each later
+# step what the page was made into
 RASTER_DATA: Final[tuple[VersionData, ...]] = (
+    VersionData.MODE,
     VersionData.PICTURE_REGIONS,
     VersionData.PICTURE_GRID,
     VersionData.SCAN_FRAME,
+    VersionData.BLOCKS,
 )
+# The frames of a block of Layout, which are in the pixels of the page and so grow with it
+BLOCK_FRAMES: Final[tuple[str, ...]] = (LayoutRegion.RECT_KEY, LayoutRegion.SOURCE_KEY)
 
 
 def _place(start: int, extent: int, limit: int, factor: float) -> slice:
@@ -170,7 +179,21 @@ class OutputRaster:
             data[VersionData.SCAN_FRAME] = self.scan_frame(step_input.scale).to_data()
         if self.factor > NO_ENLARGEMENT:
             data[VersionData.DPI] = float(facts[VersionData.DPI]) * self.factor
+        if isinstance(blocks := facts.get(VersionData.BLOCKS), list):
+            data[VersionData.BLOCKS] = [self._block(block) for block in blocks]
+
         return data
+
+    def _block(self, block: Mapping[str, Any]) -> dict[str, object]:
+        """Put a block of Layout in the pixels of the page made here.
+
+        :param block: The block as Layout records it.
+        :type block: Mapping[str, Any]
+        :returns: The block with its frames scaled by the enlargement.
+        :rtype: dict[str, object]
+        """
+        scaled = {key: Rect.from_data(block[key]).scaled(self.factor).to_data() for key in BLOCK_FRAMES if key in block}
+        return {**block, **scaled}
 
     def scan_frame(self, scale: float) -> Rect:
         """Report the actual placed sample extent in full output coordinates.

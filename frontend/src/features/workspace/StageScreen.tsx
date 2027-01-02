@@ -22,7 +22,12 @@ import {
   type StageSearch,
   ViewMode,
 } from '@/features/processing/stageParams';
-import { useStageRows, useStageSummaries, useStepRows } from '@/features/processing/stageQueries';
+import {
+  useStageEntries,
+  useStageRows,
+  useStageSummaries,
+  useStepRows,
+} from '@/features/processing/stageQueries';
 import {
   applyFilter,
   applyFlag,
@@ -115,7 +120,10 @@ export function StageScreen({
   // The rows at the open step carry the picture of the step and the marks of its results, so on a stage with a bar they are
   // the rows of the strip, the canvas and the counts; the workspace of the step reads the same query
   const stepRows = useStepRows(bookId, stage, barStage ? stepId : undefined);
+
   const summaries = useStageSummaries(bookId);
+  const stages = useStageEntries(bookId);
+
   const [picked, setPicked] = useState({ stage, state: NOTHING_SELECTED });
   const canvas = useRef<PageCanvasHandle>(null);
 
@@ -366,7 +374,8 @@ export function StageScreen({
 
   const stepLabels = MESSAGES.workspace.steps.canvas;
   const stageName = MESSAGES.stages.names[stage];
-  const stageBeforeThis = stageBefore(stage);
+  // The picture before is the result of the stage the book puts before this one
+  const stageBeforeThis = stageBefore(stage, stages);
 
   // With the compare off the canvas draws one picture: the picture of the strip, which is the picture before, while a
   // step is open, and the result of the stage when none is, or the picture before until it has one

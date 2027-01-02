@@ -34,7 +34,7 @@ from PIL import Image
 from bookreviver.core.plugins import ModelUser
 from bookreviver.domain.errors import ConflictError
 from bookreviver.domain.geometry import EditorKind, Regions
-from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, VersionOutput
+from bookreviver.domain.processors import ProcessorScope, ProcessorSpec, StageRule, VersionOutput
 from bookreviver.domain.stages import ReviewReason, Stage
 from bookreviver.domain.step_settings import OutputMode
 from bookreviver.domain.versions import PageSize, VersionData
@@ -75,12 +75,23 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bookreviver.domain.geometry import Zone
+    from bookreviver.domain.metadata import MetadataMap
     from bookreviver.plugins.cleanup.binarize_params import BinarizeChoice, CommonParams
     from bookreviver.plugins.kit.cv_image import Samples
     from bookreviver.ports.processing import StepInput
 
 
 BINARIZED_IMAGE_NAME: str = 'binarized.png'
+# The parameters under which a mixed page takes its pictures from Layout, which it then cannot do without
+MIXED_WITH_LAYOUT_PICTURES: MetadataMap = {'mode': OutputMode.MIXED.value, 'use_layout_pictures': True}
+GUARD_READS_LAYOUT: str = (
+    'Binarization restores the text blocks Layout found when the removal of stains or show-through takes their ink.'
+)
+OTHER_RESOLUTION: str = 'A page made at another resolution no longer fits the regions drawn on it by hand.'
+# The modes that make the page at the resolution of the output, which changes its size unless it keeps the resolution
+RESIZING_MODES: tuple[OutputMode, ...] = (OutputMode.BW, OutputMode.MIXED)
+# The stages whose regions the reader draws by hand on the page as it comes to them
+HAND_DRAWN_STAGES: tuple[Stage, ...] = (Stage.LAYOUT, Stage.BACKGROUND)
 
 
 class Binarize(ModelProcessor, ModelUser):
@@ -89,7 +100,7 @@ class Binarize(ModelProcessor, ModelUser):
     params_model = BinarizeParams
     spec = ProcessorSpec(
         key='cleanup.binarize',
-        version='30',
+        version='32',
         title='Binarization',
         summary='Makes the page black and white',
         stage=Stage.CLEANUP,
@@ -97,6 +108,40 @@ class Binarize(ModelProcessor, ModelUser):
         outputs=frozenset({VersionOutput.IMAGE}),
         parameters=BinarizeParams.model_json_schema(),
         editor=EditorKind.REGIONS,
+        after_stages=(
+            StageRule(
+                stage=Stage.BACKGROUND,
+                reason='Binarization thresholds the paper Background evened, so its shadows do not turn into ink.',
+            ),
+            StageRule(
+                stage=Stage.LAYOUT,
+                reason=GUARD_READS_LAYOUT,
+                when={'guard_text': True, 'suppress_showthrough': True},
+            ),
+            StageRule(
+                stage=Stage.LAYOUT,
+                reason=GUARD_READS_LAYOUT,
+                when={'guard_text': True},
+                unless={'stain_strength': KEEP_STAINS},
+            ),
+        ),
+        requires_after_stages=(
+            StageRule(
+                stage=Stage.LAYOUT,
+                reason='Mixed output with the picture zones of Layout keeps in tones the pictures Layout found.',
+                when=MIXED_WITH_LAYOUT_PICTURES,
+            ),
+            *(
+                StageRule(
+                    stage=stage,
+                    reason=OTHER_RESOLUTION,
+                    when={'mode': mode.value},
+                    unless={'output_dpi': KEEP_RESOLUTION},
+                )
+                for stage in HAND_DRAWN_STAGES
+                for mode in RESIZING_MODES
+            ),
+        ),
     )
 
     @override
@@ -146,6 +191,11 @@ class Binarize(ModelProcessor, ModelUser):
             # The editor needs detections in input space. Later ink steps need the final ordered
             # polygons in output space, including manual exclusions and any DPI enlargement.
             data[VersionData.PICTURE_REGIONS] = pictures.scaled(1 / step_input.scale).to_data()
+        elif params.mode is not OutputMode.MIXED and isinstance(stored := facts.get(VersionData.PICTURE_REGIONS), dict):
+            # The page keeps the pictures of Layout, so a stage after Cleanup reads their zones on the page made here
+            placed = Regions.from_data(stored).scaled(step_input.scale)
+            carried = Regions(zones=tuple(tones.raster.forward(zone) for zone in placed.zones))
+            data[VersionData.PICTURE_REGIONS] = carried.scaled(1 / step_input.scale).to_data()
         if tones.evidence.picture_grid is not None:
             data[VersionData.PICTURE_GRID] = asdict(tones.evidence.picture_grid)
 

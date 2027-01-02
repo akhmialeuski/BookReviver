@@ -9,7 +9,7 @@ import {
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { JobSchema, StageSummarySchema } from '@/api';
+import type { JobSchema, Stage, StageSummarySchema } from '@/api';
 import {
   bookApiV1BooksBookIdGetOptions,
   listStagesApiV1BooksBookIdStagesGetOptions,
@@ -189,5 +189,35 @@ describe('StageBar, the Import stage', () => {
         /\d{3}|\bfiles?\b|\bscans?\b|\bpages?\b|\bout of date\b|\bfailed\b/i,
       );
     });
+  });
+
+  it('stands and numbers the stages in the order the book puts them in', async () => {
+    vi.stubGlobal('matchMedia', undefined);
+    const order: Stage[] = [
+      'import',
+      'page-split',
+      'page-order',
+      'geometry',
+      'cleanup',
+      'layout',
+      'background',
+      'recognition',
+      'proofreading',
+      'typesetting',
+    ];
+
+    await render(
+      { files: 3, scans: 122 },
+      [],
+      '/',
+      order.map((stage) => ({ ...IMPORT_SUMMARY, stage })),
+    );
+
+    const image = [...container.querySelectorAll('[data-testid^="stage-"][data-status]')]
+      .map((link) => link.getAttribute('data-testid'))
+      .slice(3, 7);
+    expect(image).toEqual(['stage-geometry', 'stage-cleanup', 'stage-layout', 'stage-background']);
+    expect(container.querySelector('[data-testid="stage-cleanup"]')?.textContent).toContain('5');
+    expect(container.querySelector('[data-testid="stage-order-open"]')).not.toBeNull();
   });
 });
