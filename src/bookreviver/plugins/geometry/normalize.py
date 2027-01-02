@@ -248,12 +248,14 @@ class Content:
     :ivar confidence: How sure the step is of the box, from 0 to 1.
     :ivar edited: Whether the user drew the box.
     :ivar from_input: Whether the box is the one an earlier step found, which also measured the lines of the box.
+    :ivar excluded: Whether the search of this step left ink out of the box that could be a note written by hand.
     """
 
     rect: Rect
     confidence: float
     edited: bool = False
     from_input: bool = False
+    excluded: bool = False
 
     def bounds(self, width: int, height: int) -> tuple[int, int, int, int]:
         """Round the box outwards to whole pixels of the image, and keep it on the image.
@@ -429,7 +431,11 @@ class Placing:
         self._type_scale = float(chosen) if isinstance(chosen, int | float) and chosen > 0 else 1.0
         self._body_type = facts.get(VersionData.BODY_TYPE) is True
         self.factor = self._type_scale
+
         self.review: ReviewReason | None = ReviewReason.NOT_APPLIED if content is None else None
+        if content is not None and content.excluded:
+            # The search left out ink of the page, which may be a note written by hand that a reader wants to keep
+            self.review = ReviewReason.LOW_CONFIDENCE
 
         known = facts.get(VersionData.LINE_HEIGHT_PX)
         self._pitch = float(known) if isinstance(known, int | float) and known > 0 else None
@@ -623,7 +629,7 @@ class Normalize(ModelProcessor):
     book_step = NormalizeBook(NORMALIZE_KEY)
     spec = ProcessorSpec(
         key=NORMALIZE_KEY,
-        version='22',
+        version='23',
         title=MARGINS_TITLE,
         summary='One page size and margins for the book',
         stage=Stage.GEOMETRY,
@@ -727,4 +733,4 @@ class Normalize(ModelProcessor):
 
         if (found := frame_of_input(step_input.input_data, image, scale)) is None:
             return None
-        return Content(rect=found.rect, confidence=found.confidence, from_input=found.recorded)
+        return Content(rect=found.rect, confidence=found.confidence, from_input=found.recorded, excluded=found.excluded)

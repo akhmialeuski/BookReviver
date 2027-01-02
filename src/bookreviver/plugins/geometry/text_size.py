@@ -577,7 +577,7 @@ class TextSize(ModelProcessor, ModelUser):
     book_step = TextSizeBook(TEXT_SIZE_KEY)
     spec = ProcessorSpec(
         key=TEXT_SIZE_KEY,
-        version='9',
+        version='10',
         title=TEXT_SIZE_TITLE,
         summary='Bring the type of every page to the type of the book',
         stage=Stage.GEOMETRY,

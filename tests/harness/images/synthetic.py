@@ -11,6 +11,7 @@ A bent page is a flat one whose columns are moved up and down by a known shift, 
 The truth is the shift, so a dewarped page is measured by how straight its lines are.
 """
 
+import itertools
 import math
 from typing import TYPE_CHECKING
 
@@ -30,6 +31,8 @@ from tests.harness.images.samples import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from numpy.typing import NDArray
 
 SPREAD_WIDTH_PX: int = 1_600
@@ -45,6 +48,13 @@ PICTURE_COLUMNS: tuple[float, float] = (0.3, 0.7)
 PICTURE_SEED: int = 11
 # Columns of a baseline that ``horizontal_line`` makes unless told otherwise
 LINE_SAMPLES: int = 10
+# The widths of the words the tests of the frame and of the marks draw, taken in turn, and the space between two words
+WORD_WIDTHS_PX: tuple[int, ...] = (30, 52, 41, 75, 36, 63)
+WORD_GAP_PX: int = 10
+
+# A box as its left, its top, its width and its height in pixels, and a line drawn from one point to another
+type Box = tuple[int, int, int, int]
+type Segment = tuple[tuple[int, int], tuple[int, int]]
 
 
 @frozen(kw_only=True)
@@ -331,3 +341,44 @@ def draw_picture_page() -> NDArray[np.uint8]:
             words.rectangle((position, line_top, position + word, line_top + WORD_HEIGHT_PX), fill=INK)
             position += word + int(chance.integers(*WORD_GAP_RANGE_PX))
     return np.asarray(image, dtype=np.uint8)
+
+
+def word_boxes(*, left: int, right: int, top: int, lines: int, pitch: int) -> Iterator[tuple[int, int, int]]:
+    """Lay out lines of words of ``WORD_WIDTHS_PX`` between two columns, each line starting at another word.
+
+    :param left: Column where every line starts.
+    :type left: int
+    :param right: Column where every line ends, which cuts its last word.
+    :type right: int
+    :param top: Top of the first line.
+    :type top: int
+    :param lines: How many lines there are.
+    :type lines: int
+    :param pitch: Distance from the top of one line to the top of the next.
+    :type pitch: int
+    :returns: The first column, the column past the last and the top of every word, line by line.
+    :rtype: Iterator[tuple[int, int, int]]
+    """
+    for line in range(lines):
+        start: int = left
+        # Each line starts at another word, and ends where its column does, which cuts its last word
+        for word in itertools.count(line):
+            if start >= right:
+                break
+
+            end: int = min(right, start + WORD_WIDTHS_PX[word % len(WORD_WIDTHS_PX)])
+            yield start, end, top + line * pitch
+            start = end + WORD_GAP_PX
+
+
+def cross_arms(box: Box) -> tuple[Segment, Segment]:
+    """Give the two lines of a cross drawn from corner to corner of a box, as a reader marks a margin.
+
+    :param box: Left, top, width and height of the cross.
+    :type box: Box
+    :returns: The line from the top left corner and the one from the bottom left corner.
+    :rtype: tuple[Segment, Segment]
+    """
+    left, top, width, height = box
+    right, bottom = left + width - 1, top + height - 1
+    return ((left, top), (right, bottom)), ((left, bottom), (right, top))

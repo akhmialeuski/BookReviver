@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from attrs import frozen
 from delayed_assert import assert_expectations, expect
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError
 from bookreviver.domain.geometry import ContentBox, EditorKind, Point, Rect, TransformKind
@@ -30,6 +30,7 @@ from bookreviver.ports.processing import StepInput
 from tests.harness.images.runner import run_on
 from tests.harness.images.samples import INK, LINE_PITCH_PX, PAPER, save, text_page
 from tests.harness.images.scans import SCANS_DIR
+from tests.harness.images.synthetic import cross_arms
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.ports.processing import StepOutput
     from tests.harness.images.runner import StepExtras
+    from tests.harness.images.synthetic import Box
 
 KEY_PATTERN: str = r'geometry\.normalize'
 BLOCK_NAME: str = 'block.png'
@@ -85,6 +87,9 @@ INK_LIMIT: int = 128
 # The sheet a block of text lies on in the tests that find the box themselves, and where the block lies on it
 SHEET_SIZE_PX: tuple[int, int] = (1_200, 1_600)
 BLOCK_AT_PX: tuple[int, int] = (300, 400)
+# A cross a reader drew in pencil in the left margin of that sheet, beside the middle of the block, as tall as two lines
+PENCIL_CROSS: Box = (220, 600, 40, 48)
+PENCIL_WIDTH_PX: int = 2
 # How far the box a search finds may be from the ink of the block, which it keeps a few pixels of room round
 SEARCH_TOLERANCE_PX: float = 10.0
 HALF_SCALE: float = 0.5
@@ -1348,6 +1353,33 @@ class TestNormalizeUncutInput:
         expect(output.data[VersionData.CONFIDENCE] == pytest.approx(0.9))
         expect(output.data[VersionData.SOURCE_WIDTH_PX] == sheet.width)
 
+        assert_expectations()
+
+    def test_a_mark_the_search_leaves_out_sends_the_page_to_review(
+        self, fx_normalize: Processor, tmp_path: Path
+    ) -> None:
+        """Verify a page whose frame is searched here asks for review when the search leaves a mark drawn by hand out.
+
+        No step before recorded a frame, so this step finds the frame itself, and a note it leaves off the page is to be
+        looked at as Select content would ask.
+
+        :param fx_normalize: The processor under test.
+        :type fx_normalize: Processor
+        :param tmp_path: Temporary directory of the test.
+        :type tmp_path: Path
+        """
+        sheet = sheet_with(text_block())
+        facts: MetadataMap = {**SCAN, VersionData.WIDTH_PX: sheet.width, VersionData.HEIGHT_PX: sheet.height}
+        clean = run_on(fx_normalize, save(sheet, tmp_path / BLOCK_NAME), tmp_path, params=PAGE, facts=facts)
+
+        pen = ImageDraw.Draw(sheet)
+        for arm in cross_arms(PENCIL_CROSS):
+            pen.line(arm, fill=INK, width=PENCIL_WIDTH_PX)
+        marked = run_on(fx_normalize, save(sheet, tmp_path / BLOCK_NAME), tmp_path, params=PAGE, facts=facts)
+
+        expect(clean.review is None)
+        expect(marked.data[VersionData.CONTENT_BOX] == clean.data[VersionData.CONTENT_BOX])
+        expect(marked.review == ReviewReason.LOW_CONFIDENCE)
         assert_expectations()
 
     def test_a_preview_of_the_whole_page_takes_the_frame_in_the_pixels_of_the_preview(
