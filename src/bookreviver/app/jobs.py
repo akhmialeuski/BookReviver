@@ -1,7 +1,7 @@
 """The running of the background jobs: one runner for every job, and the worker each kind of job is done by.
 
 A job is what was asked for, a step or a stage with its pages and its parameters, and a worker is the one method of a
-service that does it. ``job_workers`` names the worker of each ``JobKind``, and every worker takes the same three
+service that does it. ``JobWorkers`` names the worker of each ``JobKind``, and every worker takes the same three
 things: the book of the queue the job was taken from, the job and its control. ``job_runner`` is the runner the board
 is built with, the same for every job: it opens a request scope, so a job gets its own catalogue database like an HTTP
 request, opens the book of the queue from the name of its directory, asks the scope for the workers, and runs the one
@@ -13,15 +13,20 @@ context of whoever put the job on the board, so the span of a request would beco
 trace has the same shape however the job was put.
 """
 
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
-
-from attrs import frozen
 
 from bookreviver.core.book import Book
 from bookreviver.domain.jobs import JobKind
 from bookreviver.domain.spans import SpanAttribute, SpanName, SpanParent
 from bookreviver.ports.tracing import Tracer
+from bookreviver.services.editions import Editions
+from bookreviver.services.imports import ImportService
+from bookreviver.services.page_history import PageHistoryService
+from bookreviver.services.pages import PageService
+from bookreviver.services.processing import ProcessingService
+from bookreviver.services.processing_jobs import ProcessingJobs
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -32,24 +37,53 @@ if TYPE_CHECKING:
     from bookreviver.domain.ids import BookDirectoryName
     from bookreviver.domain.jobs import Job, JobEnd
     from bookreviver.ports.runtime import JobControl
-    from bookreviver.services.imports import ImportService
-    from bookreviver.services.page_history import PageHistoryService
-    from bookreviver.services.pages import PageService
-    from bookreviver.services.processing import ProcessingService
-    from bookreviver.services.processing_jobs import ProcessingJobs
 
 # A worker: the book of the queue the job was taken from, the job and its control, to how the job ended
 type JobWorker = Callable[[Book, Job, JobControl], Awaitable[JobEnd]]
 
 
-@frozen
+@dataclass(frozen=True, kw_only=True)
 class JobWorkers:
-    """The worker of each kind of job, built for the request scope one job runs in.
+    """The services of the request scope one job runs in, and the method of one of them that does each kind of job.
 
-    :ivar by_kind: The worker of each kind.
+    A dataclass rather than an attrs class, because the container builds it from the types of its fields, which a
+    dataclass keeps for it at run time.
+
+    :ivar imports: Import service, which imports the sources of a book.
+    :ivar pages: Page service, which writes the images of pending page versions.
+    :ivar processing: The work of the processing jobs.
+    :ivar choices: Processing service, which makes the version a reader chose current and installs the model a step
+                   chose.
+    :ivar history: Page history service, which clears a step on a page.
+    :ivar editions: The binding of editions, which binds an edition of a book.
     """
 
-    by_kind: Mapping[JobKind, JobWorker]
+    imports: ImportService
+    pages: PageService
+    processing: ProcessingJobs
+    choices: ProcessingService
+    history: PageHistoryService
+    editions: Editions
+
+    @property
+    def by_kind(self) -> Mapping[JobKind, JobWorker]:
+        """The worker of each kind of job, one method of a service of the scope."""
+        return MappingProxyType(
+            {
+                JobKind.IMPORT_SOURCE: self.imports.run_import,
+                JobKind.PREPARE_PAGES: self.pages.prepare_images,
+                JobKind.RUN_STAGE: self.processing.run_stage,
+                JobKind.PREVIEW_STEP: self.processing.preview_step,
+                JobKind.CUT_TILES: self.processing.cut_tiles,
+                JobKind.COLLECT_VERSIONS: self.processing.collect_versions,
+                JobKind.MEASURE_BOOK: self.processing.measure_book,
+                JobKind.DETECT_CONTENT: self.processing.detect_content,
+                JobKind.CLEAR_STEP: self.history.clear_step,
+                JobKind.CHOOSE_VERSION: self.choices.make_current,
+                JobKind.INSTALL_MODEL: self.choices.install_model,
+                JobKind.BIND_EDITION: self.editions.bind,
+            }
+        )
 
     def of(self, kind: JobKind) -> JobWorker:
         """Give the worker of a kind of job.
@@ -61,48 +95,6 @@ class JobWorkers:
         :raises KeyError: If no worker is named for the kind.
         """
         return self.by_kind[kind]
-
-
-def job_workers(
-    imports: ImportService,
-    pages: PageService,
-    processing: ProcessingJobs,
-    choices: ProcessingService,
-    history: PageHistoryService,
-) -> JobWorkers:
-    """Name the worker of every kind of job, each one method of a service of the request scope.
-
-    :param imports: Import service of the scope, which imports the sources of a book.
-    :type imports: ImportService
-    :param pages: Page service of the scope, which writes the images of pending page versions.
-    :type pages: PageService
-    :param processing: The work of the processing jobs of the scope.
-    :type processing: ProcessingJobs
-    :param choices: Processing service of the scope, which makes the version a reader chose current and installs the
-                    model a step chose.
-    :type choices: ProcessingService
-    :param history: Page history service of the scope, which clears a step on a page.
-    :type history: PageHistoryService
-    :returns: The workers by the kind of job.
-    :rtype: JobWorkers
-    """
-    return JobWorkers(
-        MappingProxyType(
-            {
-                JobKind.IMPORT_SOURCE: imports.run_import,
-                JobKind.PREPARE_PAGES: pages.prepare_images,
-                JobKind.RUN_STAGE: processing.run_stage,
-                JobKind.PREVIEW_STEP: processing.preview_step,
-                JobKind.CUT_TILES: processing.cut_tiles,
-                JobKind.COLLECT_VERSIONS: processing.collect_versions,
-                JobKind.MEASURE_BOOK: processing.measure_book,
-                JobKind.DETECT_CONTENT: processing.detect_content,
-                JobKind.CLEAR_STEP: history.clear_step,
-                JobKind.CHOOSE_VERSION: choices.make_current,
-                JobKind.INSTALL_MODEL: choices.install_model,
-            }
-        )
-    )
 
 
 def job_runner(container: AsyncContainer) -> JobRunner:

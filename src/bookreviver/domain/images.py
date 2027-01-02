@@ -57,6 +57,8 @@ class Rendition(LabeledStrEnum):
     MASK = 'mask.png', 'Mask of the areas a step removed'
     MESH = 'mesh.json', 'Grid of the mesh a dewarping followed'
     TEXT = 'text.json', 'Lines and words of the text a step read on the page'
+    SETTING = 'setting.json', 'Lines and pictures of the page as a step set it anew in type'
+    DOCUMENT = 'page.pdf', 'The page as a step set it anew in type, as a document of one page'
 
 
 @frozen(kw_only=True)

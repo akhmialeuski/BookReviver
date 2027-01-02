@@ -19,6 +19,7 @@ from bookreviver.app.settings import ProcessingSettings
 from bookreviver.core.book import Book
 from bookreviver.core.plugins import ProcessorCatalog
 from bookreviver.domain.accounts import Actor
+from bookreviver.domain.editions import EditionFormat
 from bookreviver.domain.images import ImagePolicy, Rendition, Renditions
 from bookreviver.domain.jobs import JobKind
 from bookreviver.domain.keys import BookKeys
@@ -34,6 +35,7 @@ from bookreviver.ports.processing import StepExecutor
 from bookreviver.ports.runtime import BookJobs
 from bookreviver.services.book_measure import BookMeasure
 from bookreviver.services.content_detection import ContentDetector
+from bookreviver.services.editions import Editions
 from bookreviver.services.edits import EditService
 from bookreviver.services.job_starter import JobStarter, ProcessingConfig
 from bookreviver.services.model_installs import ModelInstalls
@@ -66,6 +68,7 @@ from tests.harness.builders.domain import (
 )
 from tests.harness.builders.page_services import make_page_service
 from tests.harness.builders.seeding import commit_account, store_book
+from tests.harness.fakes.binding import FakeBookBinder, FakePageLabelWriter
 from tests.harness.fakes.in_process_executor import InProcessStepExecutor
 from tests.harness.fakes.processors import CleanupProcessor, FakeProcessor
 from tests.harness.images.documents import gray_jpeg
@@ -134,6 +137,7 @@ class ProcessingKit:
     :ivar writer: The libvips writer of the files of a version, as the application builds it.
     :ivar tiler: The libvips tiler, as the application builds it.
     :ivar tracer: Tracer of the runs of the kit, which times the pages and the steps they run.
+    :ivar editions: The binding of editions, whose binders and writers of the numbering write the book as JSON.
     """
 
     def __init__(
@@ -182,6 +186,7 @@ class ProcessingKit:
 
         # Pages a run processes at the same time, one unless a test sets more
         self.parallel_pages = 1
+
         self.processors = ProcessorCatalog(processors or [SplitNone(), self.fake, self.cleanup])
         self._runner = StepRunner(
             executor=InProcessStepExecutor(self.processors),
@@ -190,12 +195,19 @@ class ProcessingKit:
         )
 
         self.recipes = RecipeBook(processors=self.processors, defaults=defaults, order=RecipeOrder(self.processors))
+
         # Every change of a book of the test judges the stage records against the processors of the kit
         self.upkeep = StageUpkeep(processors=self.processors)
         self.databases.keep_with(self._keep_checked)
 
         self.records = StageRecords()
+
         self.starter = JobStarter(config=self._config())
+        self.editions = Editions(
+            binders=dict.fromkeys(EditionFormat, FakeBookBinder()),
+            label_writers=dict.fromkeys(EditionFormat, FakePageLabelWriter()),
+            starter=self.starter,
+        )
 
     def _keep_checked(self, repos: BookRepositories, written: WrittenInputs) -> None:
         """Keep the stage records of a change, and check that the records it did not judge needed no judging.
@@ -350,6 +362,8 @@ class ProcessingKit:
             return await self.page_history().clear_step(book, job, control)
         if job.kind is JobKind.CHOOSE_VERSION:
             return await self.service().make_current(book, job, control)
+        if job.kind is JobKind.BIND_EDITION:
+            return await self.editions.bind(book, job, control)
         return cast('JobEnd', await getattr(self.jobs(), JOB_METHODS[job.kind])(book, job, control))
 
     def _pages(self) -> PageService:

@@ -6,6 +6,7 @@ import {
   getStageOrderApiV1BooksBookIdStageOrderGetQueryKey,
   listBookJobsApiV1BooksBookIdJobsGetQueryKey,
   listBooksApiV1BooksGetQueryKey,
+  listEditionsApiV1BooksBookIdEditionsGetQueryKey,
   listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey,
   listPagesApiV1BooksBookIdPagesGetQueryKey,
   listPaginationSectionsApiV1BooksBookIdPaginationSectionsGetQueryKey,
@@ -180,6 +181,15 @@ export function invalidateStageSummary(queryClient: QueryClient, bookId: string)
 export function invalidateStageOrder(queryClient: QueryClient, bookId: string): Promise<void> {
   return refreshQueries(queryClient, {
     queryKey: getStageOrderApiV1BooksBookIdStageOrderGetQueryKey({
+      path: { book_id: bookId },
+    }),
+  });
+}
+
+/** Refresh the editions of a book, which a binding adds and a page set again or left out puts behind. */
+export function invalidateEditions(queryClient: QueryClient, bookId: string): Promise<void> {
+  return refreshQueries(queryClient, {
+    queryKey: listEditionsApiV1BooksBookIdEditionsGetQueryKey({
       path: { book_id: bookId },
     }),
   });

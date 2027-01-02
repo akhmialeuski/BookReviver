@@ -1,15 +1,23 @@
 """Contract of the PageLabelWriter port, run against the adapter of every output format."""
 
+import re
+import subprocess
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pymupdf
 import pytest
-from defusedxml.ElementTree import parse
 
-from bookreviver.adapters.imaging import EpubPageList, PdfLabelWriter
+from bookreviver.adapters.imaging import DjvuBindingTools, DjvuPageTitles, EpubPageList, PdfLabelWriter
 from bookreviver.adapters.imaging.pdf_labels import read_label_rules
-from bookreviver.domain.page_label_rules import BookLabeling, LabelStyle, PageLabelRule, PrintedNumber
-from tests.harness.images.documents import PdfPage, ScanImage, write_pdf
+from bookreviver.domain.page_label_rules import BookLabeling, LabelStyle, PageLabelRule, PrintedNumber, rule_labels
+from tests.harness.images.documents import (
+    DJVU_BINDING_TIMEOUT_S,
+    PdfPage,
+    ScanImage,
+    requires_djvu_binding,
+    write_pdf,
+)
+from tests.harness.images.epub import read_navigation, write_epub
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -40,6 +48,8 @@ LETTERS = BookLabeling(
     rules=[PageLabelRule(first_index=0, style=LabelStyle.ALPHA_LOWER)], printed=[PrintedNumber(index=3, label='d')]
 )
 UNNUMBERED = BookLabeling()
+# A page of a DjVu document as ``djvused -e ls`` lists it, with its title when it has one
+DJVU_PAGE_LINE: re.Pattern[str] = re.compile(r'^\s*\d+\s+P\s+\d+\s+\S+(?: T=(.*))?$')
 
 
 class FormatAdapter(NamedTuple):
@@ -84,34 +94,70 @@ def _pdf_kept(_writer: PageLabelWriter, target: Path) -> list[PageLabelRule]:
 
 
 def _epub_target(directory: Path) -> Path:
-    """Write a navigation document that has a table of contents.
+    """Write an EPUB whose navigation document has a table of contents.
 
     :param directory: Directory to write in.
     :type directory: Path
     :returns: Path of the file.
     :rtype: Path
     """
-    path = directory / 'nav.xhtml'
-    path.write_text(NAVIGATION_DOCUMENT, encoding='utf-8')
-    return path
+    return write_epub(directory / 'book.epub', navigation=NAVIGATION_DOCUMENT)
 
 
 def _epub_kept(_writer: PageLabelWriter, target: Path) -> list[str]:
-    """Read the labels of the page list of a navigation document.
+    """Read the labels of the page list of the navigation document of an EPUB.
 
     :param _writer: The adapter, which the file alone answers for.
     :type _writer: PageLabelWriter
-    :param target: The navigation document.
+    :param target: The EPUB.
     :type target: Path
     :returns: The text of every link of the page list, in order, and nothing when there is none.
     :rtype: list[str]
     """
     return [
         link.text or ''
-        for nav in parse(target).getroot().iter(f'{{{XHTML}}}nav')
+        for nav in read_navigation(target).iter(f'{{{XHTML}}}nav')
         if nav.get(EPUB_TYPE) == 'page-list'
         for link in nav.iter(f'{{{XHTML}}}a')
     ]
+
+
+def _djvu_tools() -> DjvuBindingTools:
+    """Find the tools that bind a book in DjVu on the machine.
+
+    :returns: The tools.
+    :rtype: DjvuBindingTools
+    """
+    tools = DjvuBindingTools.locate(timeout_s=DJVU_BINDING_TIMEOUT_S)
+    assert tools is not None
+    return tools
+
+
+def _djvu_target(directory: Path) -> Path:
+    """Write a DjVu document of four pages, turned from a PDF of four pages.
+
+    :param directory: Directory to write in.
+    :type directory: Path
+    :returns: Path of the file.
+    :rtype: Path
+    """
+    target = directory / 'book.djvu'
+    _djvu_tools().convert(_pdf_target(directory), target, dpi=72)
+    return target
+
+
+def _djvu_kept(_writer: PageLabelWriter, target: Path) -> list[str]:
+    """Read the titles of the pages of a DjVu document.
+
+    :param _writer: The adapter, which the file alone answers for.
+    :type _writer: PageLabelWriter
+    :param target: The document.
+    :type target: Path
+    :returns: The title of every page in order, empty for a page titled by its component.
+    :rtype: list[str]
+    """
+    listed = subprocess.run(['djvused', '-u', target, '-e', 'ls'], check=True, capture_output=True, text=True).stdout
+    return [found[1] or '' for line in listed.splitlines() if (found := DJVU_PAGE_LINE.match(line))]
 
 
 FORMAT_ADAPTERS: dict[str, FormatAdapter] = {
@@ -119,10 +165,19 @@ FORMAT_ADAPTERS: dict[str, FormatAdapter] = {
     'epub': FormatAdapter(
         EpubPageList, _epub_target, _epub_kept, lambda labeling: [number.label for number in labeling.printed]
     ),
+    'djvu': FormatAdapter(
+        lambda: DjvuPageTitles(tools=_djvu_tools()),
+        _djvu_target,
+        _djvu_kept,
+        lambda labeling: rule_labels(labeling.rules, PAGES),
+    ),
 }
 
 
-@pytest.fixture(params=list(FORMAT_ADAPTERS), ids=str)
+@pytest.fixture(
+    params=[pytest.param(name, marks=requires_djvu_binding) if name == 'djvu' else name for name in FORMAT_ADAPTERS],
+    ids=str,
+)
 def fx_format(request: pytest.FixtureRequest) -> FormatAdapter:
     """Return each adapter of the PageLabelWriter port in turn.
 

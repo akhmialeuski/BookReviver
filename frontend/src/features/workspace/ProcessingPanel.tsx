@@ -1,6 +1,7 @@
 import { PageTimeline, type TimelineStep } from '@/features/editors/PageTimeline';
 import type { EditorSession } from '@/features/editors/session';
 import { type BarStep, hasStepBar } from '@/features/processing/barSteps';
+import { EditionControls } from '@/features/processing/EditionControls';
 import { RecipeSection } from '@/features/processing/RecipeSection';
 import { RunControls } from '@/features/processing/RunControls';
 import { SplitSection } from '@/features/processing/SplitSection';
@@ -29,7 +30,7 @@ import { ErrorAlert } from '@/shared/ui/error-alert';
  *   the page editor, the carry-over of a shape set by hand and last the facts the steps found;
  * - `history`: the changes and the results of the open step on the open page, or the results of the stage when no step is
  *   open;
- * - `footer`: the run.
+ * - `footer`: the run, and on Typesetting, the last stage, the binding of the editions of the book under it.
  *
  * Everything inside is read from the catalogue and the recipe, so a stage with a new processor needs no change here, and
  * nothing here lays out a section: the layout does.
@@ -59,6 +60,7 @@ export function ProcessingPanel({
   const rows = items.flatMap((item) => (item.row === undefined ? [] : [item.row]));
   const run = useStageRun(processing, items, current, selected);
   const values = usePageValues(processing, items, current, selected);
+
   // The open step is the one open in the bar, or on a stage without a bar the card open in the list of the recipe. The
   // settings and the history are those of this step.
   const openDraft =
@@ -68,6 +70,7 @@ export function ProcessingPanel({
         : processing.steps.find((draft) => draft.id === processing.openId)
       : processing.steps.find((draft) => draft.stepId === step.step.stepId);
   const processor = catalogue.find((entry) => entry.key === openDraft?.processorKey);
+
   const thisPage = useThisPage(
     processing,
     current,
@@ -82,6 +85,7 @@ export function ProcessingPanel({
           onCarried: step.workspace.setCarried,
         },
   );
+
   // The history of the page is the last element of the panel on every stage. With a step open it holds the changes and the
   // results of that step. With none open it holds the results of the stage. What the page stands on is told by the current
   // version of the stage, not by the row of the open step, since the recipe that ran the page may have had other steps
@@ -96,6 +100,7 @@ export function ProcessingPanel({
       headId={current?.row?.version?.id}
     />
   );
+
   if (processing.failed) {
     return (
       <StagePanel
@@ -106,6 +111,7 @@ export function ProcessingPanel({
       />
     );
   }
+
   if (!processing.ready) {
     return (
       <StagePanel
@@ -116,6 +122,7 @@ export function ProcessingPanel({
       />
     );
   }
+
   return (
     <StagePanel
       stage={stage}
@@ -167,7 +174,12 @@ export function ProcessingPanel({
             }
       }
       history={history}
-      footer={<RunControls processing={processing} items={items} run={run} openStep={step?.step} />}
+      footer={
+        <>
+          <RunControls processing={processing} items={items} run={run} openStep={step?.step} />
+          {stage === 'typesetting' ? <EditionControls bookId={processing.bookId} /> : null}
+        </>
+      }
     />
   );
 }

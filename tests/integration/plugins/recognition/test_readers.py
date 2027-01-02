@@ -21,6 +21,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
+from bookreviver.domain.geometry import Point, Regions, Zone, ZoneMode
 from bookreviver.domain.processors import ModelProvider, ModelState
 from bookreviver.domain.recognition import CloudModel, LocalModel, TextLanguage
 from bookreviver.domain.stages import ReviewReason
@@ -465,6 +466,21 @@ class TestTesseractReading:
         expect(output.data[VersionData.READ_LINES] == 0)
         expect(output.review is None)
         assert_expectations()
+
+    def test_the_picture_zones_of_the_page_go_on_with_its_text(self, tmp_path: Path) -> None:
+        """Verify the zones Layout recorded on the image read are kept, so Typesetting keeps the pictures whole.
+
+        :param tmp_path: Temporary directory of the test, the work directory of the step.
+        :type tmp_path: Path
+        """
+        blank = tmp_path / 'blank.png'
+        Image.new('L', (PAGE_WIDTH, PAGE_HEIGHT), color=WHITE).save(blank)
+        corners = ((10, 10), (60, 10), (60, 60), (10, 60))
+        zones = Regions(zones=(Zone(mode=ZoneMode.ADD, points=tuple(Point(x=x, y=y) for x, y in corners)),)).to_data()
+
+        output = run_on(configured(TesseractReading()), blank, tmp_path, facts={VersionData.PICTURE_REGIONS: zones})
+
+        assert output.data[VersionData.PICTURE_REGIONS] == zones
 
     def test_the_language_is_the_model_and_is_checked_when_installed(self) -> None:
         """Verify the language of a step names its model, whose files on disk are checked one by one."""

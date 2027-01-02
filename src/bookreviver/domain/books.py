@@ -10,6 +10,7 @@ from attrs import evolve, field, fields_dict, frozen, validators
 from bookreviver.domain.errors import InvalidIdentifierError
 from bookreviver.domain.images import ImagePolicy
 from bookreviver.domain.labels import LabeledStrEnum
+from bookreviver.domain.languages import language_tag as tag_of_language
 from bookreviver.domain.stages import StageOrder
 
 if TYPE_CHECKING:
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 
     from attrs import Attribute
 
+    from bookreviver.domain.editions import Edition
     from bookreviver.domain.versions import ProcessorRef
 
 
@@ -357,6 +359,16 @@ class BookDetails:
                 return person.name
         return self.contributors[0].name if self.contributors else ''
 
+    @property
+    def authors(self) -> tuple[str, ...]:
+        """The names of the authors, in the order of the title page."""
+        return tuple(person.name for person in self.contributors if person.role is ContributorRole.AUTHOR)
+
+    @property
+    def language_tag(self) -> str:
+        """The tag of the first language of the text, or an empty string when the description names none."""
+        return tag_of_language(self.languages[0]) if self.languages else ''
+
 
 @frozen(kw_only=True)
 class MetadataSuggestion:
@@ -398,6 +410,7 @@ class BookRecord:
     :ivar checked_processors: The processors, by key and version, that were installed when the results of the book were
                               last checked against them. Empty for a book never checked.
     :ivar stage_order: The order the book puts its image stages in, which says what each of them reads.
+    :ivar editions: The last edition of each format the book was bound in, none for a book never bound.
     """
 
     DEFAULT_IMAGE_POLICY: ClassVar[ImagePolicy] = ImagePolicy.COMPACT
@@ -408,3 +421,4 @@ class BookRecord:
     updated_at: datetime
     checked_processors: frozenset[ProcessorRef] = frozenset()
     stage_order: StageOrder = field(factory=StageOrder)
+    editions: tuple[Edition, ...] = ()

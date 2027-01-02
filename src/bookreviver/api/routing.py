@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from bookreviver.api.access import access
 from bookreviver.api.routers import (
     books,
+    editions,
     iiif,
     jobs,
     page_stages,
@@ -38,6 +39,7 @@ GUARDED_ROUTERS = (
     page_steps.router,
     versions.router,
     profiles.router,
+    editions.router,
     processors.router,
     jobs.router,
 )

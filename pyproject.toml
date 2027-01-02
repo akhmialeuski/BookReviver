@@ -49,10 +49,16 @@ dependencies = [
     "sqlalchemy==2.1.4",
     "starlette==1.7.0",
     "tesserocr==2.13.0",
+    # Sets the pages of the Typesetting stage anew in type and writes each as a PDF and an image
+    "typst==0.15.2",
     # Sends the blocks of a page to a vision model of Google, Anthropic or OpenAI for the step recognition.cloud
     "pydantic-ai-slim[anthropic,google,openai]==2.84.0",
     # Talks to the Ollama server that runs and downloads the local vision models of the step recognition.local
     "ollama==0.6.5",
+    # Writes the EPUB 3 an edition of a book is bound as, under the AGPL like BookReviver
+    "ebooklib==0.21",
+    # Sets the text of a page in the modern Russian spelling, the rules of the reform of 1918 with its dictionaries
+    "prereform2modern==1.0.0",
 ]
 
 [project.scripts]
@@ -88,6 +94,7 @@ bookreviver-models = "bookreviver.app.models:main"
 "recognition.tesseract" = "bookreviver.plugins.recognition.tesseract:TesseractReading"
 "recognition.cloud" = "bookreviver.plugins.recognition.cloud:CloudReading"
 "recognition.local" = "bookreviver.plugins.recognition.local:LocalReading"
+"typesetting.page" = "bookreviver.plugins.typesetting.page:TypesetPage"
 
 # What develops and checks the project, which uv installs with the project and leaves out of the package. The build
 # backend uv_build is no dependency at all: [build-system] names it, and the build installs it on its own
@@ -143,6 +150,9 @@ filterwarnings = [
     # slowapi 0.1.10, its latest release, calls `asyncio.iscoroutinefunction`, which Python 3.14 deprecates. Reported in
     # https://github.com/laurentS/slowapi/issues/263, with no release that fixes it yet
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:slowapi\\.extension$",
+    # prereform2modern 1.0.0, its one release (2020), reads its dictionaries with `codecs.open`, which Python 3.14
+    # deprecates. The project has published nothing since, and `codecs.open` still works on every supported Python
+    "ignore:codecs.open\\(\\) is deprecated:DeprecationWarning:prereform2modern\\.dict_settings$",
 ]
 
 [tool.importlinter]
@@ -199,6 +209,7 @@ ancestors = [
     "bookreviver.plugins.pages",
     "bookreviver.plugins.recognition",
     "bookreviver.plugins.split",
+    "bookreviver.plugins.typesetting",
 ]
 
 [[tool.importlinter.contracts]]

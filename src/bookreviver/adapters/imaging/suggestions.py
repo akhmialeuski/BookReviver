@@ -32,6 +32,7 @@ from defusedxml.ElementTree import ParseError, fromstring
 
 from bookreviver.domain.books import BookIdentifier, Contributor, ContributorRole, IdentifierScheme, MetadataSuggestion
 from bookreviver.domain.errors import InvalidIdentifierError
+from bookreviver.domain.languages import ISO_639_3_BY_ISO_639_1
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -53,49 +54,6 @@ ISBN_PREFIX: Final = re.compile(r'^(?:urn:)?isbn[:\s-]*', re.IGNORECASE)
 PUBLISHER_SEPARATOR: Final = '; '
 ISO_639_3_LENGTH: Final = 3
 ISO_639_1_LENGTH: Final = 2
-# ISO 639-3 codes of the languages of old books by their ISO 639-1 codes, which tags in XMP usually use
-ISO_639_3_BY_ISO_639_1: Final[Mapping[str, str]] = {
-    'ar': 'ara',
-    'be': 'bel',
-    'bg': 'bul',
-    'bs': 'bos',
-    'cs': 'ces',
-    'cu': 'chu',
-    'da': 'dan',
-    'de': 'deu',
-    'el': 'ell',
-    'en': 'eng',
-    'es': 'spa',
-    'et': 'est',
-    'fa': 'fas',
-    'fi': 'fin',
-    'fr': 'fra',
-    'he': 'heb',
-    'hr': 'hrv',
-    'hu': 'hun',
-    'hy': 'hye',
-    'is': 'isl',
-    'it': 'ita',
-    'ka': 'kat',
-    'la': 'lat',
-    'lt': 'lit',
-    'lv': 'lav',
-    'mk': 'mkd',
-    'nl': 'nld',
-    'no': 'nor',
-    'pl': 'pol',
-    'pt': 'por',
-    'ro': 'ron',
-    'ru': 'rus',
-    'sk': 'slk',
-    'sl': 'slv',
-    'sr': 'srp',
-    'sv': 'swe',
-    'tr': 'tur',
-    'tt': 'tat',
-    'uk': 'ukr',
-    'yi': 'yid',
-}
 
 
 class DocInfoKey(enum.StrEnum):
