@@ -20,6 +20,7 @@ carry-over leaves the stage of each page that changed stale and processes nothin
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import InvalidParametersError, NotFoundError
 from bookreviver.domain.geometry import Regions
 from bookreviver.domain.history import CarryOver, ChangeSource
@@ -51,15 +52,14 @@ class CarryOverService:
 
         :param book: The open book.
         :type book: Book
-        :param request: The source page, the stage and the step, and the pages the shape goes to.
+        :param request: The source page and the step, and the pages the shape goes to.
         :type request: CarryRequest
         :returns: The batch, the changes written and the pages skipped for a shape of their own.
         :rtype: CarryOver
-        :raises NotFoundError: If the book has no such page, no recipe of the stage
-                               has the step, or the source page has no shape set by hand.
+        :raises NotFoundError: If the book has no such page or step, no recipe of the stage of the step holds it, or the
+                               source page has no shape set by hand.
         :raises InvalidParametersError: If the scope is the selected pages and none is named, or the edit is a mask.
         """
-        key = request.key
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> CarryOver:
             """Write the shape to every target page as one batch, which leaves their stages stale.
@@ -70,13 +70,15 @@ class CarryOverService:
             :type _book_record: BookRecord
             :returns: The batch, the changes written and the pages skipped.
             :rtype: CarryOver
-            :raises NotFoundError: If the book has no such page, no recipe of the
-                                   stage has the step, or the source page has no shape set by hand.
+            :raises NotFoundError: If the book has no such page or step, no recipe of the stage of the step holds it, or
+                                   the source page has no shape set by hand.
             :raises InvalidParametersError: If the scope is the selected pages and none is named, or the edit is a mask.
             """
-            source = repos.pages.get(key.page_id)
+            source = repos.pages.get(request.step.page_id)
+            key = BookContent(repos).page_step(request.step)
             shape = self._hand_shape(repos, key)
             targets = self._targets(repos, request, source)
+
             stored = {
                 state.page_id: state
                 for state in repos.page_step_states.list_for_step([page.id for page in targets], key.stage, key.step_id)
@@ -84,6 +86,7 @@ class CarryOverService:
             moment = datetime.now(UTC)
             carried: list[PageStepState] = []
             skipped: list[PageId] = []
+
             for page in targets:
                 state = stored.get(page.id) or PageStepState(
                     page_id=page.id, stage=key.stage, step_id=key.step_id, updated_at=moment
@@ -94,6 +97,7 @@ class CarryOverService:
                     skipped.append(page.id)
                     continue
                 carried.append(state)
+
             batch = PageBatch(repos=repos, source=ChangeSource.CARRY_OVER, moment=moment)
             for state in carried:
                 batch.write(state, StepLayer.HAND, shape)
@@ -143,7 +147,7 @@ class CarryOverService:
         :raises NotFoundError: If a selected page is not one of the book.
         :raises InvalidParametersError: If the scope is the selected pages and none is named.
         """
-        key = request.key
+        source_id = request.step.page_id
         if request.scope is CarryScope.SELECTED:
             if not request.page_ids:
                 raise InvalidParametersError(SELECTED_NEEDS_PAGES)
@@ -151,6 +155,6 @@ class CarryOverService:
         else:
             book = repos.pages.list_all()
             if request.scope is CarryScope.FOLLOWING:
-                book = book[next((index for index, page in enumerate(book) if page.id == key.page_id), -1) + 1 :]
+                book = book[next((index for index, page in enumerate(book) if page.id == source_id), -1) + 1 :]
             candidates = [page for page in book if not page.is_leaf and page.recipe_kind is source.recipe_kind]
-        return [page for page in candidates if page.id != key.page_id and page.origin is not PageOrigin.PLACEHOLDER]
+        return [page for page in candidates if page.id != source_id and page.origin is not PageOrigin.PLACEHOLDER]

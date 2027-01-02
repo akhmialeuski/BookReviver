@@ -63,7 +63,7 @@ class Book(NamedTuple):
     @property
     def values(self) -> str:
         """The path of the values of the strength of the step."""
-        return f'{BOOKS_PATH}/{self.book_id}/stages/geometry/steps/{self.step_id}/values/{STRENGTH}'
+        return f'{BOOKS_PATH}/{self.book_id}/steps/{self.step_id}/values/{STRENGTH}'
 
     def settings(self, index: int) -> str:
         """Give the path of the settings of a page of the book in the geometry stage.
@@ -73,7 +73,7 @@ class Book(NamedTuple):
         :returns: The path.
         :rtype: str
         """
-        return f'{BOOKS_PATH}/{self.book_id}/pages/{self.pages[index].id}/settings/geometry'
+        return f'{BOOKS_PATH}/{self.book_id}/pages/{self.pages[index].id}/stages/geometry/settings'
 
     def undo(self, index: int) -> str:
         """Give the path that takes back the newest change of the step on a page of the book.
@@ -83,7 +83,7 @@ class Book(NamedTuple):
         :returns: The path.
         :rtype: str
         """
-        return f'{BOOKS_PATH}/{self.book_id}/pages/{self.pages[index].id}/history/geometry/{self.step_id}/undo'
+        return f'{BOOKS_PATH}/{self.book_id}/pages/{self.pages[index].id}/steps/{self.step_id}/history/undo'
 
 
 @pytest.fixture

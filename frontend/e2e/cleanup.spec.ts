@@ -120,8 +120,8 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
 
   const saves: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'PUT' && request.url().includes('/edits/cleanup/')) {
-      saves.push(request.url().replace(/^.*\/edits\/cleanup\//, ''));
+    if (request.method() === 'PUT' && request.url().endsWith('/edit')) {
+      saves.push(request.url().replace(/^.*\/steps\/([^/]+)\/edit$/, '$1'));
     }
   });
 
@@ -287,7 +287,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     const [eraserStep] = await stepIdsOf(page, 'cleanup', 'cleanup.eraser');
     const putBody = page.waitForRequest(
       (request) =>
-        request.method() === 'PUT' && request.url().includes(`/edits/cleanup/${eraserStep}`),
+        request.method() === 'PUT' && request.url().includes(`/steps/${eraserStep}/edit`),
     );
     await dragFrom(page, layer, BRUSH_FROM, BRUSH_BY);
     await expect(layer).toHaveAttribute('data-strokes', '1');
@@ -301,7 +301,7 @@ test('the Cleanup stage binarizes, despeckles and erases, with a recipe for plat
     expect(saves.at(-1)).toBe(eraser);
     // The server kept the strokes beside the mask the browser painted from them
     const listed = await page.request.get(
-      `/api/v1/books/${openBookId(page)}/pages/${await currentPageId(page)}/edits/cleanup`,
+      `/api/v1/books/${openBookId(page)}/pages/${await currentPageId(page)}/stages/cleanup/edits`,
     );
     const edits = ((await listed.json()) as { items: StoredEdit[] }).items;
     const stored = edits.find((edit) => edit.step_id === eraser);

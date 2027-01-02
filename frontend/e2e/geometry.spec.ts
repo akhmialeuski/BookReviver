@@ -67,8 +67,8 @@ test('a reader corrects the sheet, the angle and the frame of a page, and the co
   };
   const saves: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
-      saves.push(request.url().replace(/^.*\/edits\/geometry\//, ''));
+    if (request.method() === 'PUT' && request.url().endsWith('/edit')) {
+      saves.push(request.url().replace(/^.*\/steps\/([^/]+)\/edit$/, '$1'));
     }
   });
   let sheet = { x: 0, y: 0 };

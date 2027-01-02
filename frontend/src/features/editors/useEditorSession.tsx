@@ -130,6 +130,7 @@ export function useEditorSession({
   const run = useRunStage(bookId);
   const { mutate: takeBack } = useUndo(bookId);
   const { mutate: startRun } = run;
+
   const activeJobs = useActiveJobs(bookId);
   const [wanted, setWanted] = useState<WantedRun | null>(null);
   const runInFlight = useRunInFlight(bookId);
@@ -334,18 +335,16 @@ export function useEditorSession({
     ) {
       return;
     }
+
     // This is the newest shape of the step on the page, and a save that waits for a pause holds an older one
     if (waiting.current?.key === key) {
       saveWaiting.cancel();
       waiting.current = null;
     }
-    const path = {
-      book_id: bookId,
-      page_id: owner.id,
-      stage,
-      step_id: step.step_id,
-    };
+
+    const path = { book_id: bookId, page_id: owner.id, step_id: step.step_id };
     let taken = false;
+
     try {
       if (next === null) {
         await remove.mutateAsync({ path });
@@ -400,7 +399,7 @@ export function useEditorSession({
   const setSettings = (values: Readonly<Record<string, unknown>>): void => {
     void writeInTurn(Object.keys(values), (name, pageId, stepId) =>
       setting.mutateAsync({
-        path: { book_id: bookId, stage, step_id: stepId, name },
+        path: { book_id: bookId, step_id: stepId, name },
         body: { scope: 'pages', page_ids: [pageId], value: values[name] },
       }),
     );
@@ -409,7 +408,7 @@ export function useEditorSession({
   const clearSettings = (names: readonly string[]): void => {
     void writeInTurn(names, (name, pageId, stepId) =>
       unsetting.mutateAsync({
-        path: { book_id: bookId, stage, step_id: stepId, name },
+        path: { book_id: bookId, step_id: stepId, name },
         query: { scope: 'pages', page_ids: [pageId] },
       }),
     );
@@ -427,7 +426,7 @@ export function useEditorSession({
     setDraft(null);
     takeBack(
       {
-        path: { book_id: bookId, page_id: owner.id, stage, step_id: step.step_id },
+        path: { book_id: bookId, page_id: owner.id, step_id: step.step_id },
         body: { change_id: null },
       },
       {

@@ -35,6 +35,7 @@ from tests.harness.builders.domain import (
     open_for,
 )
 from tests.harness.builders.page_batches import PageValues
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.spreads import run_stage
 from tests.harness.builders.stage_reads import book_summaries, books_with_progress, stage_rows
 from tests.harness.fakes.processors import MEASURING_KEY, STRENGTH_PARAMETER, FakeProcessor
@@ -689,7 +690,7 @@ class TestStepRows:
         actor, book_id, text, _ = await seed_text_and_leaf(fx_kit)
         first, second = await step_ids_of(book_id, databases=fx_open_book.databases)
         await fx_kit.edits().save(
-            fx_open_book(actor, book_id), PageStepKey(text.id, Stage.GEOMETRY, first), ROTATION, None
+            fx_open_book(actor, book_id), address_of(PageStepKey(text.id, Stage.GEOMETRY, first)), ROTATION, None
         )
         by_first = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), first)
         by_second = await stage_rows(fx_kit, book_id, Stage.GEOMETRY, SliceRequest(), second)

@@ -5,6 +5,7 @@ import {
   collectableVersionsApiV1BooksBookIdVersionsCollectableGetQueryKey,
   listBookJobsApiV1BooksBookIdJobsGetQueryKey,
   listBooksApiV1BooksGetQueryKey,
+  listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey,
   listPagesApiV1BooksBookIdPagesGetQueryKey,
   listPaginationSectionsApiV1BooksBookIdPaginationSectionsGetQueryKey,
   listProfilesApiV1BooksBookIdRecipeProfilesGetQueryKey,
@@ -248,6 +249,25 @@ export function invalidateAllRecipes(queryClient: QueryClient, bookId: string): 
   return refreshQueries(queryClient, { queryKey: [{ _id, baseUrl, path: { book_id: bookId } }] });
 }
 
+/**
+ * Read the edits of a page again. The key names the page alone, so it matches its edits in every stage.
+ *
+ * A save drops its draft once this ends, so it waits for a read made after the save. `refreshQueries` would leave a
+ * read in flight to end and return before it, and the screen would show the edit from before the save.
+ */
+export function invalidatePageEdits(
+  queryClient: QueryClient,
+  bookId: string,
+  pageId: string,
+): Promise<void> {
+  const [{ _id, baseUrl }] = listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey({
+    path: { book_id: bookId, page_id: pageId, stage: ANY_STAGE },
+  });
+  return queryClient.invalidateQueries({
+    queryKey: [{ _id, baseUrl, path: { book_id: bookId, page_id: pageId } }],
+  });
+}
+
 /** Refresh the profiles of a book. The key names the book alone, so it matches every list of them, whatever its stage. */
 export function invalidateProfiles(queryClient: QueryClient, bookId: string): Promise<void> {
   const [{ _id, baseUrl }] = listProfilesApiV1BooksBookIdRecipeProfilesGetQueryKey({
@@ -282,9 +302,10 @@ export function invalidateScans(queryClient: QueryClient, bookId: string): Promi
 
 // The generated client names each query by the function that makes it, so these are checked against the client
 const HISTORY_QUERY: keyof typeof sdk =
-  'listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGet';
-const SETTINGS_QUERY: keyof typeof sdk = 'listSettingsApiV1BooksBookIdPagesPageIdSettingsStageGet';
-const EDITS_QUERY: keyof typeof sdk = 'listEditsApiV1BooksBookIdPagesPageIdEditsStageGet';
+  'listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet';
+const SETTINGS_QUERY: keyof typeof sdk =
+  'listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet';
+const EDITS_QUERY: keyof typeof sdk = 'listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet';
 
 // What an undo and a carry-over change: the histories, the settings and the edits of the pages
 const UNDONE_QUERIES: ReadonlySet<unknown> = new Set([HISTORY_QUERY, SETTINGS_QUERY, EDITS_QUERY]);

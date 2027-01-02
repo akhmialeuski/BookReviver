@@ -5673,7 +5673,7 @@ export type PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutResponses = {
 
 export type PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutResponse = PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutResponses[keyof PutRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdPutResponses];
 
-export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutData = {
+export type ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutData = {
     body: StepTypeBody;
     path: {
         /**
@@ -5683,16 +5683,6 @@ export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepId
          */
         book_id: string;
         /**
-         * Stage of the pipeline
-         */
-        stage: Stage;
-        /**
-         * Recipe Id
-         *
-         * Identifier of the recipe
-         */
-        recipe_id: string;
-        /**
          * Step Id
          *
          * Identifier of the step
@@ -5700,10 +5690,10 @@ export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepId
         step_id: string;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/stages/{stage}/recipes/{recipe_id}/steps/{step_id}/type';
+    url: '/api/v1/books/{book_id}/steps/{step_id}/type';
 };
 
-export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutErrors = {
+export type ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutErrors = {
     /**
      * Validation Error
      */
@@ -5718,16 +5708,18 @@ export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepId
     '5XX': Problem;
 };
 
-export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutError = ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutErrors[keyof ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutErrors];
+export type ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutError = ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutErrors[keyof ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutErrors];
 
-export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutResponses = {
+export type ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponses = {
     /**
+     * Response Replace Step Type Api V1 Books  Book Id  Steps  Step Id  Type Put
+     *
      * Successful Response
      */
-    200: RecipeSchema;
+    200: Array<RecipeSchema>;
 };
 
-export type ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutResponse = ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutResponses[keyof ReplaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePutResponses];
+export type ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponse = ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponses[keyof ReplaceStepTypeApiV1BooksBookIdStepsStepIdTypePutResponses];
 
 export type ResetRecipeApiV1BooksBookIdStagesStageRecipesRecipeIdResetPostData = {
     body?: never;
@@ -6783,7 +6775,7 @@ export type PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePut
 
 export type PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponse = PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponses[keyof PutRecipeProfileApiV1BooksBookIdStagesStageRecipesRecipeIdProfilePutResponses];
 
-export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetData = {
+export type ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetData = {
     body?: never;
     path: {
         /**
@@ -6799,7 +6791,7 @@ export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetData = {
          */
         page_id: string;
         /**
-         * Stage of the step that reads the edit
+         * Stage of the pipeline
          */
         stage: Stage;
     };
@@ -6813,10 +6805,10 @@ export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetData = {
          */
         size?: number;
     };
-    url: '/api/v1/books/{book_id}/pages/{page_id}/edits/{stage}';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/edits';
 };
 
-export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetErrors = {
+export type ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetErrors = {
     /**
      * Validation Error
      */
@@ -6831,18 +6823,18 @@ export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetErrors = {
     '5XX': Problem;
 };
 
-export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetError = ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetErrors[keyof ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetErrors];
+export type ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetError = ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetErrors[keyof ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetErrors];
 
-export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetResponses = {
+export type ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponses = {
     /**
      * Successful Response
      */
     200: PagePageEditSchema;
 };
 
-export type ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetResponse = ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetResponses[keyof ListEditsApiV1BooksBookIdPagesPageIdEditsStageGetResponses];
+export type ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponse = ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponses[keyof ListEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetResponses];
 
-export type DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteData = {
+export type DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteData = {
     body?: never;
     path: {
         /**
@@ -6852,27 +6844,23 @@ export type DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteData = {
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Stage of the step that reads the edit
-         */
-        stage: Stage;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe that reads the edit
-         */
-        step_id: string;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/pages/{page_id}/edits/{stage}/{step_id}';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit';
 };
 
-export type DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteErrors = {
+export type DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteErrors = {
     /**
      * Validation Error
      */
@@ -6887,18 +6875,18 @@ export type DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteErrors = 
     '5XX': Problem;
 };
 
-export type DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteError = DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteErrors[keyof DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteErrors];
+export type DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteError = DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteErrors[keyof DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteErrors];
 
-export type DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteResponses = {
+export type DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponses = {
     /**
      * Successful Response
      */
     204: void;
 };
 
-export type DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteResponse = DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteResponses[keyof DeleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDeleteResponses];
+export type DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponse = DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponses[keyof DeleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDeleteResponses];
 
-export type PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutData = {
+export type PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutData = {
     body: EditForm;
     path: {
         /**
@@ -6908,27 +6896,23 @@ export type PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutData = {
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Stage of the step that reads the edit
-         */
-        stage: Stage;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe that reads the edit
-         */
-        step_id: string;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/pages/{page_id}/edits/{stage}/{step_id}';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit';
 };
 
-export type PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutErrors = {
+export type PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutErrors = {
     /**
      * Validation Error
      */
@@ -6943,18 +6927,18 @@ export type PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutErrors = {
     '5XX': Problem;
 };
 
-export type PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutError = PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutErrors[keyof PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutErrors];
+export type PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutError = PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutErrors[keyof PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutErrors];
 
-export type PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutResponses = {
+export type PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponses = {
     /**
      * Successful Response
      */
     200: PageEditSchema;
 };
 
-export type PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutResponse = PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutResponses[keyof PutEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPutResponses];
+export type PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponse = PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponses[keyof PutEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPutResponses];
 
-export type CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostData = {
+export type CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostData = {
     body: CarryForm;
     path: {
         /**
@@ -6964,27 +6948,23 @@ export type CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPos
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Stage of the step that reads the edit
-         */
-        stage: Stage;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe that reads the edit
-         */
-        step_id: string;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/pages/{page_id}/edits/{stage}/{step_id}/carry-over';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over';
 };
 
-export type CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostErrors = {
+export type CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostErrors = {
     /**
      * Validation Error
      */
@@ -6999,18 +6979,18 @@ export type CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPos
     '5XX': Problem;
 };
 
-export type CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostError = CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostErrors[keyof CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostErrors];
+export type CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostError = CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostErrors[keyof CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostErrors];
 
-export type CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostResponses = {
+export type CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponses = {
     /**
      * Successful Response
      */
     200: CarryOverSchema;
 };
 
-export type CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostResponse = CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostResponses[keyof CarryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPostResponses];
+export type CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponse = CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponses[keyof CarryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPostResponses];
 
-export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetData = {
+export type ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetData = {
     body?: never;
     path: {
         /**
@@ -7026,7 +7006,7 @@ export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetData = {
          */
         page_id: string;
         /**
-         * Stage of the steps the settings are for
+         * Stage of the pipeline
          */
         stage: Stage;
     };
@@ -7040,10 +7020,10 @@ export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetData = {
          */
         size?: number;
     };
-    url: '/api/v1/books/{book_id}/pages/{page_id}/settings/{stage}';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/stages/{stage}/settings';
 };
 
-export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetErrors = {
+export type ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetErrors = {
     /**
      * Validation Error
      */
@@ -7058,18 +7038,18 @@ export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetErrors = {
     '5XX': Problem;
 };
 
-export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetError = ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetErrors[keyof ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetErrors];
+export type ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetError = ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetErrors[keyof ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetErrors];
 
-export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetResponses = {
+export type ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponses = {
     /**
      * Successful Response
      */
     200: PagePageStepSettingsSchema;
 };
 
-export type ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetResponse = ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetResponses[keyof ListSettingsApiV1BooksBookIdPagesPageIdSettingsStageGetResponses];
+export type ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponse = ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponses[keyof ListSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGetResponses];
 
-export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteData = {
+export type DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteData = {
     body?: never;
     path: {
         /**
@@ -7079,13 +7059,9 @@ export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteDat
          */
         book_id: string;
         /**
-         * Stage of the pipeline
-         */
-        stage: Stage;
-        /**
          * Step Id
          *
-         * Identifier of the step of a recipe
+         * Identifier of the step
          */
         step_id: string;
         /**
@@ -7106,10 +7082,10 @@ export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteDat
          */
         group_label?: string;
     };
-    url: '/api/v1/books/{book_id}/stages/{stage}/steps/{step_id}/values/{name}';
+    url: '/api/v1/books/{book_id}/steps/{step_id}/values/{name}';
 };
 
-export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteErrors = {
+export type DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteErrors = {
     /**
      * Validation Error
      */
@@ -7124,18 +7100,18 @@ export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteErr
     '5XX': Problem;
 };
 
-export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteError = DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteErrors[keyof DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteErrors];
+export type DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteError = DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteErrors[keyof DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteErrors];
 
-export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteResponses = {
+export type DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponses = {
     /**
      * Successful Response
      */
     200: ValueChangesSchema;
 };
 
-export type DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteResponse = DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteResponses[keyof DeleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDeleteResponses];
+export type DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponse = DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponses[keyof DeleteValueApiV1BooksBookIdStepsStepIdValuesNameDeleteResponses];
 
-export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutData = {
+export type PutValueApiV1BooksBookIdStepsStepIdValuesNamePutData = {
     body: ValueForm;
     path: {
         /**
@@ -7145,13 +7121,9 @@ export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutData = {
          */
         book_id: string;
         /**
-         * Stage of the pipeline
-         */
-        stage: Stage;
-        /**
          * Step Id
          *
-         * Identifier of the step of a recipe
+         * Identifier of the step
          */
         step_id: string;
         /**
@@ -7162,10 +7134,10 @@ export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutData = {
         name: string;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/stages/{stage}/steps/{step_id}/values/{name}';
+    url: '/api/v1/books/{book_id}/steps/{step_id}/values/{name}';
 };
 
-export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutErrors = {
+export type PutValueApiV1BooksBookIdStepsStepIdValuesNamePutErrors = {
     /**
      * Validation Error
      */
@@ -7180,18 +7152,18 @@ export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutErrors = 
     '5XX': Problem;
 };
 
-export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutError = PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutErrors[keyof PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutErrors];
+export type PutValueApiV1BooksBookIdStepsStepIdValuesNamePutError = PutValueApiV1BooksBookIdStepsStepIdValuesNamePutErrors[keyof PutValueApiV1BooksBookIdStepsStepIdValuesNamePutErrors];
 
-export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutResponses = {
+export type PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponses = {
     /**
      * Successful Response
      */
     200: ValueChangesSchema;
 };
 
-export type PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutResponse = PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutResponses[keyof PutValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePutResponses];
+export type PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponse = PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponses[keyof PutValueApiV1BooksBookIdStepsStepIdValuesNamePutResponses];
 
-export type ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteData = {
+export type ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteData = {
     body?: never;
     path: {
         /**
@@ -7201,27 +7173,23 @@ export type ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteData 
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Stage of the step
-         */
-        stage: Stage;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe
-         */
-        step_id: string;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/pages/{page_id}/history/{stage}/{step_id}';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history';
 };
 
-export type ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteErrors = {
+export type ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteErrors = {
     /**
      * Validation Error
      */
@@ -7236,18 +7204,18 @@ export type ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteError
     '5XX': Problem;
 };
 
-export type ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteError = ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteErrors[keyof ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteErrors];
+export type ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteError = ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteErrors[keyof ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteErrors];
 
-export type ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteResponses = {
+export type ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponses = {
     /**
      * Successful Response
      */
     202: JobSchema;
 };
 
-export type ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteResponse = ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteResponses[keyof ClearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteResponses];
+export type ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponse = ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponses[keyof ClearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteResponses];
 
-export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetData = {
+export type ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetData = {
     body?: never;
     path: {
         /**
@@ -7257,21 +7225,17 @@ export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetData = {
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Stage of the step
-         */
-        stage: Stage;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe
-         */
-        step_id: string;
     };
     query?: {
         /**
@@ -7283,10 +7247,10 @@ export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetData = {
          */
         size?: number;
     };
-    url: '/api/v1/books/{book_id}/pages/{page_id}/history/{stage}/{step_id}';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history';
 };
 
-export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetErrors = {
+export type ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetErrors = {
     /**
      * Validation Error
      */
@@ -7301,18 +7265,18 @@ export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetErrors = 
     '5XX': Problem;
 };
 
-export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetError = ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetErrors[keyof ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetErrors];
+export type ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetError = ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetErrors[keyof ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetErrors];
 
-export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetResponses = {
+export type ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponses = {
     /**
      * Successful Response
      */
     200: PagePageHistoryEntrySchema;
 };
 
-export type ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetResponse = ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetResponses[keyof ListHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetResponses];
+export type ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponse = ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponses[keyof ListHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetResponses];
 
-export type UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostData = {
+export type UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostData = {
     body: UndoForm;
     path: {
         /**
@@ -7322,27 +7286,23 @@ export type UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostData 
          */
         book_id: string;
         /**
+         * Step Id
+         *
+         * Identifier of the step
+         */
+        step_id: string;
+        /**
          * Page Id
          *
          * Identifier of the page
          */
         page_id: string;
-        /**
-         * Stage of the step
-         */
-        stage: Stage;
-        /**
-         * Step Id
-         *
-         * Identifier of the step of a recipe
-         */
-        step_id: string;
     };
     query?: never;
-    url: '/api/v1/books/{book_id}/pages/{page_id}/history/{stage}/{step_id}/undo';
+    url: '/api/v1/books/{book_id}/pages/{page_id}/steps/{step_id}/history/undo';
 };
 
-export type UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostErrors = {
+export type UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostErrors = {
     /**
      * Validation Error
      */
@@ -7357,16 +7317,16 @@ export type UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostError
     '5XX': Problem;
 };
 
-export type UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostError = UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostErrors[keyof UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostErrors];
+export type UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostError = UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostErrors[keyof UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostErrors];
 
-export type UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostResponses = {
+export type UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponses = {
     /**
      * Successful Response
      */
     200: UndoneSchema;
 };
 
-export type UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostResponse = UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostResponses[keyof UndoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostResponses];
+export type UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponse = UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponses[keyof UndoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostResponses];
 
 export type PutMarkApiV1BooksBookIdPagesPageIdVersionsVersionIdMarkPutData = {
     body: ResultMarkForm;

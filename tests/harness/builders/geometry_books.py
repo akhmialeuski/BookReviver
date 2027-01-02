@@ -147,7 +147,7 @@ def strength_field(step_id: StepId, target: ValueTarget) -> ValueField:
     :returns: The field.
     :rtype: ValueField
     """
-    return ValueField(stage=Stage.GEOMETRY, step_id=step_id, name=STRENGTH_PARAMETER, target=target)
+    return ValueField(step_id=step_id, name=STRENGTH_PARAMETER, target=target)
 
 
 def on(scope: ValueScope, *pages: Page, label: str = '') -> ValueTarget:

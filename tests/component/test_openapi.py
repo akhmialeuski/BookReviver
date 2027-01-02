@@ -20,6 +20,9 @@ DOCSTRING_FIELD: str = ':param'
 DESCRIPTION_KEY: str = 'description'
 # The field fastapi-users declares in its account schemas, which the application has no use for
 SUPERUSER_FLAG: str = 'is_superuser'
+# The path parameters of a stage and of a step, the second of which names the first
+STAGE_SEGMENT: str = '{stage}'
+STEP_SEGMENT: str = '{step_id}'
 # The committed schema, found from the repository root as the command writes it
 SCHEMA_FILE: Path = Path(__file__).parents[2] / SCHEMA_PATH
 
@@ -42,6 +45,25 @@ class TestOperationDescriptions:
 
         expect(bool(fx_app.openapi()['paths']))
         expect(leaking == [])
+        assert_expectations()
+
+
+class TestPathsOfTheBook:
+    """Tests for the paths of the book, which follow the tree of its objects."""
+
+    async def test_no_path_names_the_stage_of_a_step_it_names(self, fx_app: FastAPI) -> None:
+        """Verify no path names a stage before a step, since a step is unique in the book and its stage is its own.
+
+        :param fx_app: The running application with every router included.
+        :type fx_app: FastAPI
+        """
+        paths = list(fx_app.openapi()['paths'])
+        repeating = [
+            path for path in paths if STAGE_SEGMENT in path.partition(STEP_SEGMENT)[0] and STEP_SEGMENT in path
+        ]
+
+        expect(any(STEP_SEGMENT in path for path in paths))
+        expect(repeating == [])
         assert_expectations()
 
 

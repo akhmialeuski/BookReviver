@@ -157,7 +157,7 @@ async def _ran_book(kit: ProcessingKit, valued: ValueScope | None) -> RanBook:
     if valued is not None:
         step = (await kit.recipe_of(actor, book_id, Stage.GEOMETRY)).steps[0]
         target = ValueTarget(scope=valued, group_label=GROUP if valued is ValueScope.GROUP else '')
-        field = ValueField(stage=Stage.GEOMETRY, step_id=step.step_id, name=STRENGTH_PARAMETER, target=target)
+        field = ValueField(step_id=step.step_id, name=STRENGTH_PARAMETER, target=target)
         await kit.page_settings().change(open_for(actor, book_id), field, STRONGER)
     for stage in CHECKED_STAGES:
         await run_stage(kit, actor, book_id, StageRun(stage=stage))

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bookApiV1BooksBookIdGetQueryKey,
   listBookJobsApiV1BooksBookIdJobsGetQueryKey,
-  listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetQueryKey,
+  listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey,
   listStagePagesApiV1BooksBookIdStagesStagePagesGetQueryKey,
   listStagesApiV1BooksBookIdStagesGetQueryKey,
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGetQueryKey,
@@ -174,8 +174,8 @@ describe('refreshQueries', () => {
   );
 
   it('reads again the histories of the steps whose first read is still in flight', async () => {
-    const key = listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetQueryKey({
-      path: { book_id: 'book', page_id: 'page', stage: 'cleanup', step_id: 'step' },
+    const key = listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetQueryKey({
+      path: { book_id: 'book', page_id: 'page', step_id: 'step' },
     });
     const { first, queryFn, observer } = watch(key);
 

@@ -138,7 +138,7 @@ test('a border of the content is dragged on Select content without the picture l
   const saves: string[] = [];
 
   page.on('request', (request) => {
-    if (request.method() === 'PUT' && request.url().includes('/edits/geometry/')) {
+    if (request.method() === 'PUT' && request.url().endsWith('/edit')) {
       saves.push(request.url());
     }
   });

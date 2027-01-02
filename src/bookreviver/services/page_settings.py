@@ -58,6 +58,7 @@ class _Scene:
     """The step, the pages a change reaches and the values those pages have, as one change reads them.
 
     :ivar field: The field of the step the change is for, and the pages it names.
+    :ivar stage: The stage of the step.
     :ivar moment: When the change is made, which stamps the empty values and states a change writes.
     :ivar steps: The step as each recipe of the stage that has it holds it, by the kind of page the recipe processes.
     :ivar pages: The pages the change reaches, which are processed by the step, in book order.
@@ -70,6 +71,7 @@ class _Scene:
     """
 
     field: ValueField
+    stage: Stage
     moment: datetime
     steps: Mapping[RecipeKind, Step]
     pages: Sequence[Page]
@@ -90,18 +92,20 @@ class _Scene:
         :type moment: datetime
         :returns: The scene.
         :rtype: Self
-        :raises NotFoundError: If no recipe of the stage has the step, a page is not one of the book, or no page
-                               the target reaches is processed by the step.
+        :raises NotFoundError: If the book has no such step, no recipe of its stage holds it, a page is not one of the
+                               book, or no page the target reaches is processed by the step.
         """
         step_id, target = field.step_id, field.target
+        stage = repos.recipes.stage_of(step_id)
         steps = {
             recipe.kind: step
-            for recipe in repos.recipes.list_for_stage(field.stage)
+            for recipe in repos.recipes.list_for_stage(stage)
             for step in recipe.steps
             if step.step_id == step_id
         }
         if not steps:
             raise NotFoundError(step_id)
+
         parts = repos.step_values.list_for_step(step_id)
         if target.scope is ValueScope.PAGES:
             holder = None
@@ -109,7 +113,7 @@ class _Scene:
             positions = {page.id: repos.pages.count_before(page) + 1 for page in named} if parts else {}
         else:
             holder = repos.step_values.find(StepValuesKey(step_id, target.scope, target.group_label)) or StepValues(
-                stage=field.stage,
+                stage=stage,
                 step_id=step_id,
                 scope=target.scope,
                 group_label=target.group_label,
@@ -117,6 +121,7 @@ class _Scene:
             )
             named = repos.pages.list_all()
             positions = {page.id: index for index, page in enumerate(named, start=1)}
+
         pages = [
             page
             for page in named
@@ -127,9 +132,11 @@ class _Scene:
         ]
         if not pages:
             raise NotFoundError(step_id)
-        states = repos.page_step_states.list_for_step([page.id for page in pages], field.stage, step_id)
+
+        states = repos.page_step_states.list_for_step([page.id for page in pages], stage, step_id)
         return cls(
             field=field,
+            stage=stage,
             moment=moment,
             steps=steps,
             pages=pages,
@@ -159,7 +166,7 @@ class _Scene:
         :rtype: PageStepState
         """
         return self.states.get(page.id) or PageStepState(
-            page_id=page.id, stage=self.field.stage, step_id=self.field.step_id, updated_at=self.moment
+            page_id=page.id, stage=self.stage, step_id=self.field.step_id, updated_at=self.moment
         )
 
     def replacing(self, params: MetadataMap) -> list[StepValues]:

@@ -43,7 +43,7 @@ export function StepTypeMenu({
   /** The title the step goes by. */
   title: string;
 }): React.JSX.Element | null {
-  const { bookId, stage, recipe, catalogue } = processing;
+  const { bookId, recipe, catalogue } = processing;
   const replace = useReplaceStepType(bookId);
   const stepId = step.stepId;
   if (recipe === undefined || stepId === null) {
@@ -79,7 +79,7 @@ export function StepTypeMenu({
               return;
             }
             replace.mutate({
-              path: { book_id: bookId, stage, recipe_id: recipe.id, step_id: stepId },
+              path: { book_id: bookId, step_id: stepId },
               body: { processor_key: key, order: processing.orderMode },
             });
           }}

@@ -80,7 +80,7 @@ export function PageTimeline({
   const unsaved = step !== null && stepId === null;
   const processor = catalogue.find((entry) => entry.key === step?.processorKey);
 
-  const history = usePageHistory(bookId, pageId, stage, stepId);
+  const history = usePageHistory(bookId, pageId, stepId);
   // A step reads its own results from the server by its id, and the stage reads the versions no other version reads. A
   // step that is not saved has no id, and the list of the stage would show the results of every step
   const ofStep = useVersions(
@@ -156,7 +156,7 @@ export function PageTimeline({
   const takeBack = (changeId: string | null): void => {
     if (pageId !== undefined && stepId !== null) {
       undo.mutate({
-        path: { book_id: bookId, page_id: pageId, stage, step_id: stepId },
+        path: { book_id: bookId, page_id: pageId, step_id: stepId },
         body: { change_id: changeId },
       });
     }
@@ -193,7 +193,7 @@ export function PageTimeline({
       takeBack(question.changeId);
     } else if (question?.kind === 'clear' && pageId !== undefined && stepId !== null) {
       clear.mutate({
-        path: { book_id: bookId, page_id: pageId, stage, step_id: stepId },
+        path: { book_id: bookId, page_id: pageId, step_id: stepId },
       });
     }
     setQuestion(null);

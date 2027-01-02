@@ -4,11 +4,11 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { PageHistoryEntrySchema, PagePageHistoryEntrySchema, Stage } from '@/api';
+import type { PageHistoryEntrySchema, PagePageHistoryEntrySchema } from '@/api';
 import {
-  clearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteMutation,
-  listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetInfiniteOptions,
-  undoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostMutation,
+  clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteMutation,
+  listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteOptions,
+  undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostMutation,
 } from '@/api/@tanstack/react-query.gen';
 import { invalidateJobs, invalidatePageLayers } from '@/features/books/queries';
 
@@ -42,15 +42,10 @@ function loadedOf(data: InfiniteData<PagePageHistoryEntrySchema>): LoadedHistory
  * timeline asks for only when the list it shows needs rows beyond those loaded. A change that is written or taken back
  * reads every page that was loaded again, so the rows on screen stay the newest ones.
  */
-export function usePageHistory(
-  bookId: string,
-  pageId: string | undefined,
-  stage: Stage,
-  stepId: string | null,
-) {
+export function usePageHistory(bookId: string, pageId: string | undefined, stepId: string | null) {
   return useInfiniteQuery({
-    ...listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGetInfiniteOptions({
-      path: { book_id: bookId, page_id: pageId ?? '', stage, step_id: stepId ?? '' },
+    ...listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGetInfiniteOptions({
+      path: { book_id: bookId, page_id: pageId ?? '', step_id: stepId ?? '' },
       query: { size: HISTORY_PAGE_SIZE },
     }),
     initialPageParam: 1,
@@ -71,7 +66,7 @@ export function usePageHistory(
 export function useUndo(bookId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    ...undoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPostMutation(),
+    ...undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPostMutation(),
     scope: { id: `page-edits:${bookId}` },
     onSettled: () => invalidatePageLayers(queryClient),
   });
@@ -88,7 +83,7 @@ export function useUndo(bookId: string) {
 export function useClearHistory(bookId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    ...clearHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdDeleteMutation(),
+    ...clearHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryDeleteMutation(),
     scope: { id: `page-edits:${bookId}` },
     onSettled: () => invalidateJobs(queryClient, bookId),
   });

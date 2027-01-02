@@ -23,8 +23,8 @@ const sdk = vi.hoisted(() => ({
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
-  carryOverEditApiV1BooksBookIdPagesPageIdEditsStageStepIdCarryOverPost: sdk.carry,
-  listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGet: sdk.history,
+  carryOverEditApiV1BooksBookIdPagesPageIdStepsStepIdEditCarryOverPost: sdk.carry,
+  listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet: sdk.history,
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGet: sdk.versions,
 }));
 
@@ -286,7 +286,7 @@ describe('the slots of the open step', () => {
 
       expect(sdk.carry).toHaveBeenCalledTimes(1);
       expect(sdk.carry.mock.calls[0]?.[0]).toMatchObject({
-        path: { page_id: 'p1', stage: 'geometry', step_id: 'b' },
+        path: { page_id: 'p1', step_id: 'b' },
         body: { scope: 'following', overwrite: false },
       });
     });

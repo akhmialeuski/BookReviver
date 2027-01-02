@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageEditSchema, ScanSchema } from '@/api';
+import { listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey } from '@/api/@tanstack/react-query.gen';
+import { invalidatePageLayers } from '@/features/books/queries';
 import type { EditorScene } from '@/features/editors/scene';
 import type { EditorSession } from '@/features/editors/session';
 import { useEditorSession } from '@/features/editors/useEditorSession';
@@ -63,16 +65,16 @@ const sdk = vi.hoisted(() => ({
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
   listVersionsApiV1BooksBookIdPagesPageIdVersionsGet: sdk.versions,
-  listEditsApiV1BooksBookIdPagesPageIdEditsStageGet: sdk.edits,
-  putEditApiV1BooksBookIdPagesPageIdEditsStageStepIdPut: sdk.put,
-  deleteEditApiV1BooksBookIdPagesPageIdEditsStageStepIdDelete: sdk.remove,
+  listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGet: sdk.edits,
+  putEditApiV1BooksBookIdPagesPageIdStepsStepIdEditPut: sdk.put,
+  deleteEditApiV1BooksBookIdPagesPageIdStepsStepIdEditDelete: sdk.remove,
   runStageApiV1BooksBookIdStagesStageRunPost: sdk.run,
-  undoChangeApiV1BooksBookIdPagesPageIdHistoryStageStepIdUndoPost: sdk.undo,
+  undoChangeApiV1BooksBookIdPagesPageIdStepsStepIdHistoryUndoPost: sdk.undo,
   listBookJobsApiV1BooksBookIdJobsGet: sdk.jobs,
-  listSettingsApiV1BooksBookIdPagesPageIdSettingsStageGet: sdk.settings,
-  putValueApiV1BooksBookIdStagesStageStepsStepIdValuesNamePut: sdk.putSetting,
-  deleteValueApiV1BooksBookIdStagesStageStepsStepIdValuesNameDelete: sdk.removeSetting,
-  listHistoryApiV1BooksBookIdPagesPageIdHistoryStageStepIdGet: sdk.history,
+  listSettingsApiV1BooksBookIdPagesPageIdStagesStageSettingsGet: sdk.settings,
+  putValueApiV1BooksBookIdStepsStepIdValuesNamePut: sdk.putSetting,
+  deleteValueApiV1BooksBookIdStepsStepIdValuesNameDelete: sdk.removeSetting,
+  listHistoryApiV1BooksBookIdPagesPageIdStepsStepIdHistoryGet: sdk.history,
   previewStepApiV1BooksBookIdStagesStagePreviewPost: sdk.preview,
   readJobApiV1BooksBookIdJobsJobIdGet: sdk.job,
 }));
@@ -242,7 +244,7 @@ describe('useEditorSession', () => {
 
   function Harness({ setup }: { setup: Setup }): React.JSX.Element {
     // The history of the step on the page, which stands on screen beside the editor and is read again after a save
-    usePageHistory('book', 'page', 'geometry', 'id-geometry.deskew');
+    usePageHistory('book', 'page', 'id-geometry.deskew');
     const items = setup.items ?? PAGE_ITEM;
     session = useEditorSession({
       processing: setup.state ?? processing(),
@@ -460,11 +462,13 @@ describe('useEditorSession', () => {
       path: {
         book_id: 'book',
         page_id: 'page',
-        stage: 'geometry',
         step_id: 'id-geometry.deskew',
       },
       body: { kind: 'rotation', geometry: '{"degrees":2.5}' },
     });
+    // The step names its stage, so the path of the save holds none
+    expect(sdk.put.mock.calls[0]?.[0].path).not.toHaveProperty('stage');
+
     expect(sdk.run).toHaveBeenCalledTimes(1);
     expect(sdk.run.mock.calls[0]?.[0]).toMatchObject({
       path: { book_id: 'book', stage: 'geometry' },
@@ -480,6 +484,27 @@ describe('useEditorSession', () => {
 
     expect(sdk.put).toHaveBeenCalledTimes(1);
     expect(sdk.edits.mock.calls.length).toBeGreaterThan(editReads);
+  });
+
+  it('reads again the edits of the stage the save was made in, after the reader has opened another stage', async () => {
+    let answer: (value: { data: PageEditSchema }) => void = () => undefined;
+    sdk.put.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await render();
+
+    await typeAngle('2.5');
+    await render({ state: processing({ stage: 'cleanup' }) });
+
+    await act(async () => answer({ data: edit({}) }));
+    await settle();
+
+    const [{ _id }] = listEditsApiV1BooksBookIdPagesPageIdStagesStageEditsGetQueryKey({
+      path: { book_id: 'book', page_id: 'page', stage: 'geometry' },
+    });
+    const geometry = client.getQueryCache().findAll({
+      queryKey: [{ _id, path: { book_id: 'book', page_id: 'page', stage: 'geometry' } }],
+    });
+    expect(geometry.length).toBeGreaterThan(0);
+    expect(geometry.every((query) => query.state.isInvalidated)).toBe(true);
   });
 
   it('reads the edits of the page again when the edit is deleted too', async () => {
@@ -645,6 +670,30 @@ describe('useEditorSession', () => {
       expect(sdk.run).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the saved angle on screen when a read of the edits begun before the answer is still going', async () => {
+      const saved = listOf(edit({ geometry: { degrees: 2.5 } }));
+      let answerSave: (value: { data: PageEditSchema }) => void = () => undefined;
+      let answerRead: (value: typeof saved) => void = () => undefined;
+      sdk.put.mockImplementation(() => new Promise((resolve) => (answerSave = resolve)));
+      await render();
+
+      await typeAngle('2.5');
+      // The change the save published reads the edits again before the save is answered
+      sdk.edits.mockImplementationOnce(() => new Promise((resolve) => (answerRead = resolve)));
+      sdk.edits.mockResolvedValue(saved);
+      await act(async () => {
+        void invalidatePageLayers(client);
+      });
+
+      await act(async () => answerSave({ data: edit({ geometry: { degrees: 2.5 } }) }));
+      await settle();
+      expect(field()?.value).toBe('2.5');
+
+      await act(async () => answerRead(saved));
+      await settle();
+      expect(field()?.value).toBe('2.5');
+    });
+
     it('takes back a change with Ctrl+Z by asking the server to undo the newest change of the step', async () => {
       await render();
       act(() => session?.open());
@@ -655,7 +704,7 @@ describe('useEditorSession', () => {
 
       expect(sdk.undo).toHaveBeenCalledTimes(1);
       expect(sdk.undo.mock.calls[0]?.[0]).toMatchObject({
-        path: { page_id: 'page', stage: 'geometry', step_id: 'id-geometry.deskew' },
+        path: { page_id: 'page', step_id: 'id-geometry.deskew' },
         body: { change_id: null },
       });
       expect(sdk.put).not.toHaveBeenCalled();
@@ -957,7 +1006,7 @@ describe('useEditorSession', () => {
       await commitLine();
 
       expect(sdk.put.mock.calls[0]?.[0]).toMatchObject({
-        path: { page_id: 'p0', stage: 'page-split', step_id: 'id-split.spread' },
+        path: { page_id: 'p0', step_id: 'id-split.spread' },
         body: {
           kind: 'line',
           geometry: '{"start":{"x":10,"y":0},"end":{"x":12,"y":600}}',
@@ -1072,7 +1121,7 @@ describe('useEditorSession', () => {
       await commitLine();
 
       expect(sdk.put.mock.calls[0]?.[0]).toMatchObject({
-        path: { page_id: 'p0', stage: 'page-split', step_id: 'id-split.auto' },
+        path: { page_id: 'p0', step_id: 'id-split.auto' },
         body: {
           kind: 'split',
           geometry: '{"pages":2,"line":{"start":{"x":10,"y":0},"end":{"x":12,"y":600}}}',
@@ -1302,7 +1351,7 @@ describe('useEditorSession', () => {
       await settle();
 
       expect(sdk.put.mock.calls[0]?.[0]).toMatchObject({
-        path: { page_id: 'page', stage: 'geometry', step_id: 'id-geometry.crop' },
+        path: { page_id: 'page', step_id: 'id-geometry.crop' },
         body: { kind: 'rect', geometry: '{"left":50,"top":60,"width":700,"height":900}' },
       });
       expect(sdk.run.mock.calls[0]?.[0]).toMatchObject({
@@ -1539,7 +1588,7 @@ describe('useEditorSession', () => {
       await settle();
 
       expect(sdk.put.mock.calls[0]?.[0]).toMatchObject({
-        path: { page_id: 'page', stage: 'geometry', step_id: 'id-geometry.normalize' },
+        path: { page_id: 'page', step_id: 'id-geometry.normalize' },
         body: { kind: 'content-box', geometry: '{"left":20,"top":30,"width":600,"height":900}' },
       });
       expect(sdk.run.mock.calls[0]?.[0]).toMatchObject({
@@ -1561,7 +1610,7 @@ describe('useEditorSession', () => {
       await settle();
 
       expect(sdk.putSetting.mock.calls[0]?.[0]).toMatchObject({
-        path: { stage: 'geometry', step_id: 'id-geometry.normalize', name: 'align_vertical' },
+        path: { step_id: 'id-geometry.normalize', name: 'align_vertical' },
         body: { scope: 'pages', page_ids: ['page'], value: 'bottom' },
       });
       expect(sdk.run.mock.calls[0]?.[0]).toMatchObject({

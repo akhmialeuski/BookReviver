@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from starlette.requests import Request
 
     from bookreviver.domain.ids import BookId
-    from bookreviver.domain.page_steps import PageEdit, PageStepKey
+    from bookreviver.domain.page_steps import PageEdit, PageStepAddress
 
 SHAPE_DOES_NOT_FIT: str = 'The shape does not fit the {editor} editor: {reason}.'
 
@@ -142,16 +142,16 @@ class CarryForm(RequestModel):
             raise ValueError(SELECTED_NEEDS_PAGES)
         return self
 
-    def to_request(self, key: PageStepKey) -> CarryRequest:
+    def to_request(self, step: PageStepAddress) -> CarryRequest:
         """Return the carry-over as the domain states it.
 
-        :param key: The source page, the stage and the step from the address.
-        :type key: PageStepKey
+        :param step: The source page and the step from the address.
+        :type step: PageStepAddress
         :returns: The request.
         :rtype: CarryRequest
         """
         return CarryRequest(
-            key=key,
+            step=step,
             scope=self.scope,
             page_ids=() if self.page_ids is None else tuple(self.page_ids),
             overwrite=self.overwrite,

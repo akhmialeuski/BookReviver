@@ -18,6 +18,7 @@ from bookreviver.core.pages import BookPages
 
 if TYPE_CHECKING:
     from bookreviver.domain.books import BookRecord
+    from bookreviver.domain.page_steps import PageStepAddress, PageStepKey
     from bookreviver.ports.persistence import BookRepositories
 
 
@@ -38,3 +39,14 @@ class BookContent:
     def record(self) -> BookRecord:
         """The description of the book and the settings of the work on it, as the transaction reads them."""
         return self.repos.book_record.get()
+
+    def page_step(self, address: PageStepAddress) -> PageStepKey:
+        """Return the key of a step on a page, with the stage the step belongs to.
+
+        :param address: The page and the step.
+        :type address: PageStepAddress
+        :returns: The key the page keeps the state of the step under.
+        :rtype: PageStepKey
+        :raises NotFoundError: If the book has no such step.
+        """
+        return address.key(self.repos.recipes.stage_of(address.step_id))

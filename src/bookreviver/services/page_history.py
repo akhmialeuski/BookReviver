@@ -32,7 +32,8 @@ if TYPE_CHECKING:
     from bookreviver.domain.history import ClearedStep, PageHistoryEntry, StepHistory
     from bookreviver.domain.ids import PageHistoryEntryId
     from bookreviver.domain.jobs import Job
-    from bookreviver.domain.page_steps import PageStepKey
+    from bookreviver.domain.page_steps import PageStepAddress, PageStepKey
+    from bookreviver.ports.persistence import BookRepositories
     from bookreviver.ports.runtime import JobControl
     from bookreviver.services.job_starter import JobStarter
     from bookreviver.services.recipes import RecipeBook
@@ -59,22 +60,22 @@ class PageHistoryService:
         self._types = StepTypes(recipes=recipes, records=records)
         self._starter = starter
 
-    async def list(self, book: Book, key: PageStepKey) -> StepHistory:
+    async def list(self, book: Book, address: PageStepAddress) -> StepHistory:
         """Return the history of one step on one page.
 
         :param book: The open book.
         :type book: Book
-        :param key: The page, the stage and the step.
-        :type key: PageStepKey
+        :param address: The page and the step.
+        :type address: PageStepAddress
         :returns: The changes of the step, oldest first, with which of them stand.
         :rtype: StepHistory
-        :raises NotFoundError: If the book has no such page.
+        :raises NotFoundError: If the book has no such page or step.
         """
         types = self._types
-        return await book.read(lambda repos: StepOnPage(types, repos, key).history())
+        return await book.read(lambda repos: StepOnPage.at(types, repos, address).history())
 
     async def undo(
-        self, book: Book, key: PageStepKey, change_id: PageHistoryEntryId | None
+        self, book: Book, address: PageStepAddress, change_id: PageHistoryEntryId | None
     ) -> Sequence[PageHistoryEntry]:
         """Take back the newest change of a step on a page, or every change back to a chosen one.
 
@@ -82,21 +83,22 @@ class PageHistoryService:
 
         :param book: The open book.
         :type book: Book
-        :param key: The page, the stage and the step.
-        :type key: PageStepKey
+        :param address: The page and the step.
+        :type address: PageStepAddress
         :param change_id: The oldest change to take back, which takes back every change after it as well, or None for
                           the newest change alone.
         :type change_id: PageHistoryEntryId | None
         :returns: The undos that were written, which are none when the step has no change to take back.
         :rtype: Sequence[PageHistoryEntry]
-        :raises NotFoundError: If the book has no such page, or the step has no standing change with this identifier.
+        :raises NotFoundError: If the book has no such page or step, or the step has no standing change with this
+                               identifier.
         :raises ConflictError: If a layer changed after the change that is taken back, which a later change of the
                                same page or of a page of the batch did.
         """
         types = self._types
-        return await book.change(lambda repos, _book_record: StepOnPage(types, repos, key).undo(change_id))
+        return await book.change(lambda repos, _book_record: StepOnPage.at(types, repos, address).undo(change_id))
 
-    async def start_clear(self, book: Book, key: PageStepKey) -> Job:
+    async def start_clear(self, book: Book, address: PageStepAddress) -> Job:
         """Queue a job that returns a step to its initial state on a page, behind the jobs the book has.
 
         The step is checked first, so a request the clear would refuse queues nothing and cancels nothing. A preview of
@@ -105,14 +107,29 @@ class PageHistoryService:
 
         :param book: The open book.
         :type book: Book
-        :param key: The page, the stage and the step.
-        :type key: PageStepKey
-        :returns: The queued job.
+        :param address: The page and the step.
+        :type address: PageStepAddress
+        :returns: The queued job, which names the step on the page with its stage.
         :rtype: Job
-        :raises NotFoundError: If the book has no such page, or no recipe of the stage has the step.
+        :raises NotFoundError: If the book has no such page or step, or no recipe of the stage of the step holds it.
         """
         types = self._types
-        await book.read(lambda repos: StepOnPage(types, repos, key).recipes())
+
+        def check(repos: BookRepositories) -> PageStepKey:
+            """Require the step to be one a recipe of its stage holds, and return its key on the page.
+
+            :param repos: Repositories of the transaction.
+            :type repos: BookRepositories
+            :returns: The key of the step on the page, with the stage of the step.
+            :rtype: PageStepKey
+            :raises NotFoundError: If the book has no such page or step, or no recipe of the stage of the step holds
+                                   it.
+            """
+            step = StepOnPage.at(types, repos, address)
+            step.recipes()
+            return step.key
+
+        key = await book.read(check)
         return await self._starter.enqueue(book, JobKind.CLEAR_STEP, StepClearing(key=key))
 
     async def clear_step(self, book: Book, job: Job, control: JobControl) -> JobEnd:

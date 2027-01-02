@@ -27,6 +27,7 @@ from uuid import uuid4
 import anyio
 from attrs import evolve
 
+from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import ConflictError, InvalidParametersError, NotFoundError
 from bookreviver.domain.geometry import EditorKind
 from bookreviver.domain.history import ChangeSource, PageHistoryEntry
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
     from bookreviver.core.plugins import ProcessorCatalog
     from bookreviver.domain.books import BookRecord
     from bookreviver.domain.ids import PageId
-    from bookreviver.domain.page_steps import NewPageEdit, PageStepKey
+    from bookreviver.domain.page_steps import NewPageEdit, PageStepAddress, PageStepKey
     from bookreviver.domain.processors import ProcessorSpec
     from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories
@@ -80,47 +81,56 @@ class EditService:
         """
         self._processors = processors
 
-    async def save(self, book: Book, key: PageStepKey, edit: NewPageEdit, mask: IncomingFile | None) -> PageEdit:
+    async def save(
+        self, book: Book, address: PageStepAddress, edit: NewPageEdit, mask: IncomingFile | None
+    ) -> PageEdit:
         """Store the edit a step reads, replacing the one it read before, which leaves the stage stale.
 
         :param book: The open book.
         :type book: Book
-        :param key: The page, the stage and the step that reads the edit.
-        :type key: PageStepKey
+        :param address: The page and the step that reads the edit.
+        :type address: PageStepAddress
         :param edit: The shape the user drew and the editor that drew it.
         :type edit: NewPageEdit
         :param mask: The mask the user painted, or None for an edit without one.
         :type mask: IncomingFile | None
         :returns: The edit as stored, with its hash.
         :rtype: PageEdit
-        :raises NotFoundError: If the book has no such page, or no recipe of the stage has such a step.
+        :raises NotFoundError: If the book has no such page or step, or no recipe of the stage of the step holds it.
         :raises InvalidParametersError: If the processor of the step reads another editor, or the edit lacks its shape
                                         or its mask or has one it should not.
         """
 
-        def check(repos: BookRepositories) -> None:
+        def check(repos: BookRepositories) -> PageStepKey:
             """Require the book, the page and the edit to be as the request says.
 
             :param repos: Repositories of the transaction.
             :type repos: BookRepositories
-            :raises NotFoundError: If the book has no such page, or no recipe of the
-                                   stage has such a step.
+            :returns: The key of the step on the page, with the stage of the step.
+            :rtype: PageStepKey
+            :raises NotFoundError: If the book has no such page or step, or no recipe of the stage of the step holds
+                                   it.
             :raises InvalidParametersError: If the processor of the step reads another editor, or the edit lacks its
                                             shape or its mask or has one it should not.
             """
-            repos.pages.get(key.page_id)
-            self._check(repos, key, edit, has_mask=mask is not None)
+            repos.pages.get(address.page_id)
+            found = BookContent(repos).page_step(address)
+            self._check(repos, found, edit, has_mask=mask is not None)
+            return found
 
         # The edit is checked before its mask is written, so a refused request leaves no file, and checked again in the
         # change, since the page or the recipe may have changed while the mask streamed in
-        await book.read(check)
+        key = await book.read(check)
+
         mask_digest, scratch = (None, None) if mask is None else await self._receive(key, mask, assets=book.assets)
         edit_hash = PageEdit.hash_of(edit.geometry, mask_digest)
         mask_key = None
+
         if scratch is not None:
             directory = BookKeys.page_edit(key.page_id, key.step_id, edit_hash)
             mask_key = StorageKey(f'{directory}{BookKeys.SEPARATOR}{Rendition.MASK}')
             await self._keep(scratch, mask_key, assets=book.assets)
+
         stored = PageEdit(
             page_id=key.page_id,
             stage=key.stage,
@@ -184,16 +194,16 @@ class EditService:
 
         return await book.read(work)
 
-    async def delete(self, book: Book, key: PageStepKey) -> None:
+    async def delete(self, book: Book, address: PageStepAddress) -> None:
         """Delete the edit a step reads, which leaves the stage stale.
 
         The files of its mask stay, since an edit is the input of the user and an equal edit stored again finds them.
 
         :param book: The open book.
         :type book: Book
-        :param key: The page, the stage and the step that reads the edit.
-        :type key: PageStepKey
-        :raises NotFoundError: If the book has no such page, or the step has no edit there.
+        :param address: The page and the step that reads the edit.
+        :type address: PageStepAddress
+        :raises NotFoundError: If the book has no such page or step, or the step has no edit there.
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> None:
@@ -203,10 +213,10 @@ class EditService:
             :type repos: BookRepositories
             :param _book_record: The record of the book as the change finds it.
             :type _book_record: BookRecord
-            :raises NotFoundError: If the book has no such page, or the step has no
-                                   edit there.
+            :raises NotFoundError: If the book has no such page or step, or the step has no edit there.
             """
-            repos.pages.get(key.page_id)
+            repos.pages.get(address.page_id)
+            key = BookContent(repos).page_step(address)
             state = repos.page_step_states.find(key)
             if state is None or state.edit is None:
                 raise NotFoundError(key)

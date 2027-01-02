@@ -18,7 +18,7 @@ const sdk = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock('@/api/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/sdk.gen')>()),
-  replaceStepTypeApiV1BooksBookIdStagesStageRecipesRecipeIdStepsStepIdTypePut: sdk.replace,
+  replaceStepTypeApiV1BooksBookIdStepsStepIdTypePut: sdk.replace,
 }));
 
 class SizeObserverStandIn {
@@ -146,7 +146,7 @@ describe('StepTypeMenu', () => {
 
     expect(sdk.replace).toHaveBeenCalledWith(
       expect.objectContaining({
-        path: { book_id: 'book', stage: 'geometry', recipe_id: 'r1', step_id: 'sa' },
+        path: { book_id: 'book', step_id: 'sa' },
         body: { processor_key: 'geometry.b', order: 'usual' },
       }),
     );

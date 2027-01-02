@@ -18,6 +18,7 @@ from bookreviver.domain.recipes import RecipeDraft, Step
 from bookreviver.domain.stages import Stage, StageState, StaleReason
 from tests.harness.adapters.storage import upload
 from tests.harness.builders.domain import make_page_stage, open_for
+from tests.harness.builders.page_steps import address_of
 from tests.harness.builders.spreads import run_stage, stage_of
 from tests.harness.fakes.processors import CleanupProcessor, FakeProcessor
 
@@ -69,7 +70,7 @@ class TestSave:
         runs = fx_kit.fake.runs
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
 
-        stored = await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+        stored = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
         listed = await fx_kit.edits().list(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY)
         record = await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)
 
@@ -104,9 +105,9 @@ class TestSave:
             return record.head_version_id
 
         before = await rerun()
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
         edited = await rerun()
-        await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
+        await fx_kit.edits().delete(fx_open_book(actor, book_id), address_of(key))
         back = await rerun()
         expect((before != edited, back == before) == (True, True))
         assert_expectations()
@@ -121,9 +122,9 @@ class TestSave:
         """
         actor, book_id, page = await prepared(fx_kit)
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
         second = NewPageEdit(kind=EditorKind.ROTATION, geometry=Rotation(degrees=-2))
-        replaced = await fx_kit.edits().save(fx_open_book(actor, book_id), key, second, None)
+        replaced = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), second, None)
         assert await fx_kit.edits().list(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY) == [replaced]
 
     @pytest.mark.parametrize(
@@ -164,12 +165,12 @@ class TestSave:
         actor, book_id, page = await prepared(fx_kit)
         key = await fx_kit.edit_key(book_id, page, key_stage, processor)
         with pytest.raises(InvalidParametersError, match=match):
-            await fx_kit.edits().save(open_for(actor, book_id), key, edit, None)
+            await fx_kit.edits().save(open_for(actor, book_id), address_of(key), edit, None)
 
-    async def test_edit_of_a_step_that_no_recipe_of_the_stage_has_is_not_found(
+    async def test_edit_of_a_step_the_book_does_not_have_or_no_recipe_holds_is_not_found(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Reject an edit named for an identifier that is the step of no recipe, or of a recipe of another stage.
+        """Reject an edit named for an identifier that is no step of the book, or a step every recipe let go of.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -177,10 +178,11 @@ class TestSave:
         :type fx_open_book: BookOpener
         """
         actor, book_id, page = await prepared(fx_kit)
-        geometry_key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
-        for key in (PageStepKey(page.id, Stage.GEOMETRY, StepId(uuid4())), evolve(geometry_key, stage=Stage.CLEANUP)):
+        left = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
+        await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, RecipeDraft(steps=[Step(processor_key=FAKE_KEY)]))
+        for key in (PageStepKey(page.id, Stage.GEOMETRY, StepId(uuid4())), left):
             with pytest.raises(NotFoundError):
-                await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+                await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
 
     async def test_two_steps_of_one_processor_keep_their_own_edits(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
@@ -197,7 +199,7 @@ class TestSave:
         twice = RecipeDraft(steps=[first, second])
         await fx_kit.edit_recipe(actor, book_id, Stage.GEOMETRY, twice)
         key = PageStepKey(page.id, Stage.GEOMETRY, first.step_id)
-        saved = await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+        saved = await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
         listed = await fx_kit.edits().list(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY)
         found = await fx_open_book.databases.open(book_id).read(
             lambda repos: repos.page_step_states.find(PageStepKey(page.id, Stage.GEOMETRY, second.step_id)),
@@ -220,7 +222,7 @@ class TestSave:
         key = await fx_kit.edit_key(book_id, page, Stage.CLEANUP, ERASER_KEY)
         edit = NewPageEdit(kind=EditorKind.BRUSH_MASK)
         stored = await fx_kit.edits().save(
-            fx_open_book(actor, book_id), key, edit, upload(MASK_NAME, content=MASK_CONTENT)
+            fx_open_book(actor, book_id), address_of(key), edit, upload(MASK_NAME, content=MASK_CONTENT)
         )
         assert stored.mask_key is not None
         async with fx_kit.files.assets(book_id).readable(stored.mask_key) as mask:
@@ -247,11 +249,11 @@ class TestSave:
         strokes = BrushStrokes(strokes=(Stroke(radius=9, points=(Point(x=3, y=4),)),))
         edit = NewPageEdit(kind=EditorKind.BRUSH_MASK, geometry=strokes)
         stored = await fx_kit.edits().save(
-            fx_open_book(actor, book_id), key, edit, upload(MASK_NAME, content=MASK_CONTENT)
+            fx_open_book(actor, book_id), address_of(key), edit, upload(MASK_NAME, content=MASK_CONTENT)
         )
         other = NewPageEdit(kind=EditorKind.BRUSH_MASK, geometry=BrushStrokes())
         changed = await fx_kit.edits().save(
-            fx_open_book(actor, book_id), key, other, upload(MASK_NAME, content=MASK_CONTENT)
+            fx_open_book(actor, book_id), address_of(key), other, upload(MASK_NAME, content=MASK_CONTENT)
         )
         expect(stored.geometry == strokes)
         expect(stored.mask_key is not None)
@@ -272,10 +274,10 @@ class TestSave:
         key = await fx_kit.edit_key(book_id, page, Stage.CLEANUP, ERASER_KEY)
         edit = NewPageEdit(kind=EditorKind.BRUSH_MASK)
         first = await fx_kit.edits().save(
-            fx_open_book(actor, book_id), key, edit, upload(MASK_NAME, content=MASK_CONTENT)
+            fx_open_book(actor, book_id), address_of(key), edit, upload(MASK_NAME, content=MASK_CONTENT)
         )
         second = await fx_kit.edits().save(
-            fx_open_book(actor, book_id), key, edit, upload(MASK_NAME, content=MASK_CONTENT)
+            fx_open_book(actor, book_id), address_of(key), edit, upload(MASK_NAME, content=MASK_CONTENT)
         )
         assert first.edit_hash == second.edit_hash
 
@@ -292,7 +294,7 @@ class TestSave:
         foreign, _ = await fx_kit.seed_scan_page(other_record)
         key = evolve(await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY), page_id=foreign.id)
         with pytest.raises(NotFoundError):
-            await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+            await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
 
 
 class TestDelete:
@@ -310,16 +312,16 @@ class TestDelete:
         """
         actor, book_id, page = await prepared(fx_kit)
         key = await fx_kit.edit_key(book_id, page, Stage.GEOMETRY, FAKE_KEY)
-        await fx_kit.edits().save(fx_open_book(actor, book_id), key, ROTATION, None)
+        await fx_kit.edits().save(fx_open_book(actor, book_id), address_of(key), ROTATION, None)
         await fx_open_book.databases.open(book_id).change(
             lambda repos, _book_record: repos.page_stages.save(make_page_stage(page_id=page.id))
         )
 
-        await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
+        await fx_kit.edits().delete(fx_open_book(actor, book_id), address_of(key))
         record = await stage_of(book_id, page, Stage.GEOMETRY, databases=fx_open_book.databases)
 
         expect(await fx_kit.edits().list(fx_open_book(actor, book_id), page.id, Stage.GEOMETRY) == [])
         expect((record.state, record.stale_reason) == (StageState.STALE, StaleReason.EDIT))
         with pytest.raises(NotFoundError):
-            await fx_kit.edits().delete(fx_open_book(actor, book_id), key)
+            await fx_kit.edits().delete(fx_open_book(actor, book_id), address_of(key))
         assert_expectations()

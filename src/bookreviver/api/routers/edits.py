@@ -1,26 +1,24 @@
 """The manual edits of a page: a frame, an angle, a split line or a mask that a processor reads as an input.
 
-An edit is saved for one step of a recipe on one stage of one page, replacing the one it had, and is sent as a form
+An edit is saved for one step of a recipe on one page, replacing the one it had, and is sent as a form
 because it may come with a mask the user painted. Saving or deleting an edit marks the stage of the page stale and
 processes nothing. The shape is checked against the editor of the processor before the route runs.
 """
 
-from dataclasses import dataclass
 from typing import Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Depends, Form, Path, Request, status
+from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi_pagination import Page, Params
 
-from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
+from bookreviver.api.access import AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import Pager
+from bookreviver.api.routers.processing import PageStagePath, PageStepPath
 from bookreviver.api.schemas.edits import CarryForm, CarryOverSchema, EditForm, PageEditSchema
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema
-from bookreviver.domain.ids import BookId, PageId, StepId
-from bookreviver.domain.page_steps import PageEdit, PageStepKey
+from bookreviver.domain.page_steps import PageEdit
 from bookreviver.domain.slices import Slice
-from bookreviver.domain.stages import Stage
 from bookreviver.services.edits import EditService
 from bookreviver.services.page_carry import CarryOverService
 
@@ -30,39 +28,10 @@ router = APIRouter(prefix='/books', tags=['edits'], route_class=DishkaRoute, dep
 MULTIPART_FORM: str = 'multipart/form-data'
 
 
-@dataclass(frozen=True)
-class EditPath:
-    """The identifiers in the address of the edits of one stage of one page.
-
-    :ivar book_id: Identifier of the book.
-    :ivar page_id: Identifier of the page.
-    :ivar stage: The stage.
-    """
-
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)]
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    stage: Annotated[Stage, Path(description='Stage of the step that reads the edit')]
-
-
-@dataclass(frozen=True)
-class StepEditPath(EditPath):
-    """The identifiers in the address of the edit one step of a recipe reads.
-
-    :ivar step_id: Identifier of the step.
-    """
-
-    step_id: Annotated[StepId, Path(description='Identifier of the step of a recipe that reads the edit')]
-
-    @property
-    def key(self) -> PageStepKey:
-        """The key the edit is stored under."""
-        return PageStepKey(self.page_id, self.stage, self.step_id)
-
-
-@router.get('/{book_id}/pages/{page_id}/edits/{stage}')
+@router.get('/{book_id}/pages/{page_id}/stages/{stage}/edits')
 async def list_edits(
     access: AccessDep,
-    address: Annotated[EditPath, Depends()],
+    address: Annotated[PageStagePath, Depends()],
     params: Annotated[Params, Depends()],
     request: Request,
     edits: FromDishka[EditService],
@@ -73,7 +42,7 @@ async def list_edits(
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
     :param address: Identifiers of the book, the page and the stage.
-    :type address: EditPath
+    :type address: PageStagePath
     :param params: Page number and size from the query.
     :type params: Params
     :param request: The request, whose application knows the route that serves a mask.
@@ -101,10 +70,10 @@ async def list_edits(
     return pager.page(Slice(items=window, total=len(found)))
 
 
-@router.put('/{book_id}/pages/{page_id}/edits/{stage}/{step_id}')
+@router.put('/{book_id}/pages/{page_id}/steps/{step_id}/edit')
 async def put_edit(
     access: AccessDep,
-    address: Annotated[StepEditPath, Depends()],
+    address: Annotated[PageStepPath, Depends()],
     form: Annotated[EditForm, Form(media_type=MULTIPART_FORM)],
     request: Request,
     edits: FromDishka[EditService],
@@ -117,8 +86,8 @@ async def put_edit(
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param address: Identifiers of the book, the page, the stage and the step.
-    :type address: StepEditPath
+    :param address: Identifiers of the book, the page and the step.
+    :type address: PageStepPath
     :param form: The editor, the shape and the mask.
     :type form: EditForm
     :param request: The request, whose application knows the route that serves a mask.
@@ -129,31 +98,31 @@ async def put_edit(
     :rtype: PageEditSchema
     """
     book = await access.book(address.book_id)
-    stored = await edits.save(book, address.key, form.to_edit(), form.mask)
+    stored = await edits.save(book, address.step, form.to_edit(), form.mask)
     return PageEditSchema.of(stored, address.book_id, request)
 
 
-@router.delete('/{book_id}/pages/{page_id}/edits/{stage}/{step_id}', status_code=status.HTTP_204_NO_CONTENT)
+@router.delete('/{book_id}/pages/{page_id}/steps/{step_id}/edit', status_code=status.HTTP_204_NO_CONTENT)
 async def delete_edit(
-    access: AccessDep, address: Annotated[StepEditPath, Depends()], edits: FromDishka[EditService]
+    access: AccessDep, address: Annotated[PageStepPath, Depends()], edits: FromDishka[EditService]
 ) -> None:
     """Delete the edit a step of a recipe reads, and mark the stage of the page stale.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param address: Identifiers of the book, the page, the stage and the step.
-    :type address: StepEditPath
+    :param address: Identifiers of the book, the page and the step.
+    :type address: PageStepPath
     :param edits: Edit service of the request.
     :type edits: EditService
     """
     book = await access.book(address.book_id)
-    await edits.delete(book, address.key)
+    await edits.delete(book, address.step)
 
 
-@router.post('/{book_id}/pages/{page_id}/edits/{stage}/{step_id}/carry-over')
+@router.post('/{book_id}/pages/{page_id}/steps/{step_id}/edit/carry-over')
 async def carry_over_edit(
-    access: AccessDep, address: Annotated[StepEditPath, Depends()], form: CarryForm, carry: FromDishka[CarryOverService]
+    access: AccessDep, address: Annotated[PageStepPath, Depends()], form: CarryForm, carry: FromDishka[CarryOverService]
 ) -> CarryOverSchema:
     """Carry the shape this page has set by hand for a step over to other pages, as one batch, and mark them stale.
 
@@ -167,8 +136,8 @@ async def carry_over_edit(
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param address: Identifiers of the book, the source page, the stage and the step.
-    :type address: StepEditPath
+    :param address: Identifiers of the book, the source page and the step.
+    :type address: PageStepPath
     :param form: The pages to carry the shape to, and whether to write over a shape of their own.
     :type form: CarryForm
     :param carry: Carry-over service of the request.
@@ -177,7 +146,7 @@ async def carry_over_edit(
     :rtype: CarryOverSchema
     """
     book = await access.book(address.book_id)
-    carried = await carry.carry(book, form.to_request(address.key))
+    carried = await carry.carry(book, form.to_request(address.step))
     return CarryOverSchema(
         batch_id=carried.batch_id,
         changes=[PageHistoryEntrySchema.model_validate(change) for change in carried.changes],

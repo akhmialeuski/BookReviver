@@ -20,11 +20,12 @@ page keeps for an earlier type stays, and comes back with that type.
 """
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 from uuid import uuid4
 
 from attrs import evolve
 
+from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import ConflictError, NotFoundError
 from bookreviver.domain.history import ChangeSource, ClearedStep, PageHistoryEntry, StepHistory
 from bookreviver.domain.ids import ChangeBatchId
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from bookreviver.domain.ids import PageHistoryEntryId, PageId, PageVersionId, RecipeId, StepId
-    from bookreviver.domain.page_steps import PageStepKey
+    from bookreviver.domain.page_steps import PageStepAddress, PageStepKey
     from bookreviver.domain.recipes import Recipe
     from bookreviver.ports.persistence import BookRepositories
     from bookreviver.services.stage_records import StageRecords
@@ -69,6 +70,22 @@ class StepOnPage:
         self.records: StageRecords = types.records
         self.repos = repos
         self.key = key
+
+    @classmethod
+    def at(cls, types: StepTypes, repos: BookRepositories, address: PageStepAddress) -> Self:
+        """Open a step on a page that a request names by the page and the step, with the stage of the step.
+
+        :param types: The replacer of the types of the steps, through which the writer of the stage records is reached.
+        :type types: StepTypes
+        :param repos: Repositories of the transaction.
+        :type repos: BookRepositories
+        :param address: The page and the step.
+        :type address: PageStepAddress
+        :returns: The step on the page.
+        :rtype: Self
+        :raises NotFoundError: If the book has no such step.
+        """
+        return cls(types, repos, BookContent(repos).page_step(address))
 
     def history(self) -> StepHistory:
         """Read the history of the step on the page.

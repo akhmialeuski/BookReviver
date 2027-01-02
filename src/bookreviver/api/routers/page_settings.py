@@ -15,10 +15,10 @@ from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi_pagination import Page, Params
 
-from bookreviver.api.access import BOOK_ID_DESCRIPTION, AccessDep
+from bookreviver.api.access import AccessDep
 from bookreviver.api.freshness import fresh_book
 from bookreviver.api.pagination import Pager
-from bookreviver.api.routers.processing import StagePath
+from bookreviver.api.routers.processing import PageStagePath, StepPath
 from bookreviver.api.schemas.page_history import PageHistoryEntrySchema
 from bookreviver.api.schemas.page_settings import (
     PageStepSettingsSchema,
@@ -26,9 +26,7 @@ from bookreviver.api.schemas.page_settings import (
     ValueForm,
     ValueTargetModel,
 )
-from bookreviver.domain.ids import BookId, PageId, StepId
 from bookreviver.domain.slices import Slice
-from bookreviver.domain.stages import Stage
 from bookreviver.domain.step_values import PageStepSettings, ValueField
 from bookreviver.services.page_settings import PageSettingsService
 
@@ -39,26 +37,12 @@ router = APIRouter(prefix='/books', tags=['page-settings'], route_class=DishkaRo
 
 
 @dataclass(frozen=True)
-class SettingsPath:
-    """The identifiers in the address of the settings of one stage of one page.
-
-    :ivar page_id: Identifier of the page.
-    :ivar stage: The stage.
-    """
-
-    page_id: Annotated[PageId, Path(description='Identifier of the page')]
-    stage: Annotated[Stage, Path(description='Stage of the steps the settings are for')]
-
-
-@dataclass(frozen=True)
-class FieldPath(StagePath):
+class FieldPath(StepPath):
     """The identifiers in the address of one field of one step of a recipe.
 
-    :ivar step_id: Identifier of the step.
     :ivar name: Name of the field in the parameters of the step.
     """
 
-    step_id: Annotated[StepId, Path(description='Identifier of the step of a recipe')]
     name: Annotated[str, Path(description='Name of the field in the parameters of the step', min_length=1)]
 
     def of(self, target: ValueTarget) -> ValueField:
@@ -69,14 +53,13 @@ class FieldPath(StagePath):
         :returns: The field the service works on.
         :rtype: ValueField
         """
-        return ValueField(stage=self.stage, step_id=self.step_id, name=self.name, target=target)
+        return ValueField(step_id=self.step_id, name=self.name, target=target)
 
 
-@router.get('/{book_id}/pages/{page_id}/settings/{stage}')
+@router.get('/{book_id}/pages/{page_id}/stages/{stage}/settings')
 async def list_settings(
     access: AccessDep,
-    book_id: Annotated[BookId, Path(description=BOOK_ID_DESCRIPTION)],
-    address: Annotated[SettingsPath, Depends()],
+    address: Annotated[PageStagePath, Depends()],
     params: Annotated[Params, Depends()],
     settings: FromDishka[PageSettingsService],
 ) -> Page[PageStepSettingsSchema]:
@@ -88,10 +71,8 @@ async def list_settings(
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param book_id: Identifier of the book, from the path.
-    :type book_id: BookId
     :param address: Identifiers of the book, the page and the stage.
-    :type address: SettingsPath
+    :type address: PageStagePath
     :param params: Page number and size from the query.
     :type params: Params
     :param settings: Page settings service of the request.
@@ -99,7 +80,7 @@ async def list_settings(
     :returns: One page of the settings, by step.
     :rtype: Page[PageStepSettingsSchema]
     """
-    book = await access.book(book_id)
+    book = await access.book(address.book_id)
 
     def to_schema(entry: PageStepSettings) -> PageStepSettingsSchema:
         """Build the schema of the settings of one step.
@@ -117,7 +98,7 @@ async def list_settings(
     return pager.page(Slice(items=window, total=len(found)))
 
 
-@router.put('/{book_id}/stages/{stage}/steps/{step_id}/values/{name}')
+@router.put('/{book_id}/steps/{step_id}/values/{name}')
 async def put_value(
     access: AccessDep,
     address: Annotated[FieldPath, Depends()],
@@ -129,13 +110,13 @@ async def put_value(
     The pages are the open page or the pages the user selected, the odd pages, the even pages, or the pages of a group.
     The other pages keep what they had, and so do these pages for every other field. A page that takes the field from
     a stronger part, which is its own value or its group, is left as it is. The answer is 422 for a field the processor
-    of the step does not have and for a value out of its range, and 404 for a step no recipe of the stage has, and
+    of the step does not have and for a value out of its range, and 404 for a step no recipe of its stage holds, and
     nothing is processed by this request.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param address: Identifiers of the book, the stage, the step and the field.
+    :param address: Identifiers of the book, the step and the field.
     :type address: FieldPath
     :param form: The pages and the value.
     :type form: ValueForm
@@ -151,7 +132,7 @@ async def put_value(
     )
 
 
-@router.delete('/{book_id}/stages/{stage}/steps/{step_id}/values/{name}')
+@router.delete('/{book_id}/steps/{step_id}/values/{name}')
 async def delete_value(
     access: AccessDep,
     address: Annotated[FieldPath, Depends()],
@@ -160,12 +141,13 @@ async def delete_value(
 ) -> ValueChangesSchema:
     """Take a field back from the pages, so they take it from the next part, and mark their stages stale.
 
-    The answer is 404 when none of the pages has a value of its own for the field, or the step is not one of the stage.
+    The answer is 404 when none of the pages has a value of its own for the field, or the book has no such step, or
+    no recipe of its stage holds it.
 
     \N{FORM FEED}
     :param access: Access of the signed-in account, which opens the book the path names.
     :type access: Access
-    :param address: Identifiers of the book, the stage, the step and the field.
+    :param address: Identifiers of the book, the step and the field.
     :type address: FieldPath
     :param target: The pages, the odd pages, the even pages or the group the value was set for.
     :type target: ValueTargetModel

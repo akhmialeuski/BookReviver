@@ -125,13 +125,11 @@ class ValueTarget:
 class ValueField:
     """One field of the parameters of one step, and the pages a value of it is set for or taken back from.
 
-    :ivar stage: The stage of the step.
-    :ivar step_id: The step of a recipe.
+    :ivar step_id: The step of a recipe, which is unique in the book and so names its stage as well.
     :ivar name: Name of the field in the parameters of the step.
     :ivar target: The pages, the odd pages, the even pages or the group.
     """
 
-    stage: Stage
     step_id: StepId
     name: str
     target: ValueTarget
