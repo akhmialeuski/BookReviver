@@ -54,7 +54,7 @@ class CloudReading(VisionReader, CloudModels):
     params_model = CloudParams
     spec = ProcessorSpec(
         key=CLOUD_KEY,
-        version='3',
+        version='4',
         title='Cloud vision model',
         summary='Read the text with Gemini, Claude or GPT, which the page is sent to block by block',
         stage=Stage.RECOGNITION,

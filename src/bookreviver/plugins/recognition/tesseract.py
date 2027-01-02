@@ -25,13 +25,15 @@ if TYPE_CHECKING:
     from bookreviver.plugins.recognition.blocks import SeenPage
 
 TESSERACT_KEY: str = 'recognition.tesseract'
-# On the validation words of iskra_ocr, `orus` gives less than 0.75 to 84 percent of the words it misreads and to 23
-# percent of those it reads right, and less than 0.5 to 67 and 10 percent
-TESSERACT_DOUBTFUL: float = 0.75
+# On the validation words of iskra_ocr, `orusd` gives less than 0.85 to 83 percent of the words it misreads and to 23
+# percent of those it reads right, and less than 0.5 to 58 and 2 percent. With its dictionary it is more often sure of
+# a word it misreads, so the doubtful limit is where it leaves as few misread words unmarked as `orus` did at 0.75.
+TESSERACT_DOUBTFUL: float = 0.85
 TESSERACT_WRONG: float = 0.5
-# A page read as well as those validation words has 14 percent of its words below TESSERACT_WRONG, so the share that
-# marks a page stands well above it: the clean reference scan has 19 percent and the scan on the binding 31
-TESSERACT_REVIEW_SHARE: float = 0.25
+# A page read as well as those validation words has 6 percent of its words below TESSERACT_WRONG, so the share that
+# marks a page stands well above it: the clean reference scan has 18 percent, the same scan a little out of focus 22
+# and the scan on the binding 34
+TESSERACT_REVIEW_SHARE: float = 0.2
 
 
 class TesseractParams(ReadingParams):
@@ -64,7 +66,7 @@ class TesseractReading(TextReader):
     review_share = TESSERACT_REVIEW_SHARE
     spec = ProcessorSpec(
         key=TESSERACT_KEY,
-        version='3',
+        version='4',
         title='Tesseract',
         summary='Read the text on this machine, with the trained data of the Russian spelling before 1918',
         stage=Stage.RECOGNITION,
