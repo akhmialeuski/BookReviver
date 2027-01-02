@@ -191,17 +191,34 @@ class Rect:
         )
 
     def shared_area(self, other: Rect) -> float:
-        """Measure the area this rectangle has in common with another, both half open.
+        """Measure the area the rectangle has in common with another, each half-open.
 
-        :param other: The other rectangle.
+        :param other: The other rectangle, in the same pixels.
         :type other: Rect
-        :returns: The area in square pixels, zero when they do not meet.
+        :returns: The shared area in square pixels, zero for rectangles that do not meet.
         :rtype: float
         """
         right = min(self.left + self.width, other.left + other.width)
         bottom = min(self.top + self.height, other.top + other.height)
+        return max(0.0, right - max(self.left, other.left)) * max(0.0, bottom - max(self.top, other.top))
 
-        return max(0, right - max(self.left, other.left)) * max(0, bottom - max(self.top, other.top))
+    @property
+    def area(self) -> float:
+        """The area of the rectangle in square pixels."""
+        return self.width * self.height
+
+    @classmethod
+    def enclosing(cls, rects: Sequence[Rect]) -> Self:
+        """Give the frame of some rectangles.
+
+        :param rects: The rectangles, at least one.
+        :type rects: Sequence[Rect]
+        :returns: The smallest rectangle holding them all.
+        :rtype: Self
+        """
+        left, top = min(rect.left for rect in rects), min(rect.top for rect in rects)
+        right, bottom = max(rect.left + rect.width for rect in rects), max(rect.top + rect.height for rect in rects)
+        return cls(left=left, top=top, width=right - left, height=bottom - top)
 
     def union_share(self, other: Rect) -> float:
         """Give the area two rectangles have in common over the area of their union.
@@ -212,7 +229,7 @@ class Rect:
         :rtype: float
         """
         common = self.shared_area(other)
-        return common / (self.width * self.height + other.width * other.height - common)
+        return common / (self.area + other.area - common)
 
     def scaled(self, factor: float) -> Self:
         """Return the rectangle in the pixels of an image resized by a factor.

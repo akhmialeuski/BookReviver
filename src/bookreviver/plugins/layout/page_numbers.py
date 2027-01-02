@@ -199,19 +199,6 @@ def _covers(pinned: Rect, place: Rect) -> bool:
     )
 
 
-def _union(rects: Sequence[Rect]) -> Rect:
-    """Give the frame of some rectangles.
-
-    :param rects: The rectangles, at least one.
-    :type rects: Sequence[Rect]
-    :returns: The smallest rectangle holding them all.
-    :rtype: Rect
-    """
-    left, top = min(r.left for r in rects), min(r.top for r in rects)
-    right, bottom = max(r.left + r.width for r in rects), max(r.top + r.height for r in rects)
-    return Rect(left=left, top=top, width=right - left, height=bottom - top)
-
-
 def _beside(glyph: Rect, number: Rect, gap: float) -> bool:
     """Tell whether a glyph stands on the line of a number, no farther from it than a gap.
 
@@ -514,7 +501,7 @@ class PageNumbers:
 
         number = [glyph for glyph in glyphs if glyph.intersects(place)]
         while number:
-            frame = _union(number)
+            frame = Rect.enclosing(number)
             more = [g for g in glyphs if g not in number and _beside(g, frame, place.height)]
             if not more:
                 return frame

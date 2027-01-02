@@ -25,8 +25,8 @@ NO_ENLARGEMENT: Final[float] = 1.0
 PIXEL_CENTRE: Final[float] = 0.5
 SCAN_INTERPOLATION: Final[int] = cv2.INTER_CUBIC
 # What Binarize records about its raster that every later step of the cleanup carries unchanged. The blocks of Layout
-# go on with the page, so a stage the book puts after Cleanup reads what Layout found, and the output tells each later
-# step what the page was made into
+# go on with the page, so a stage the book puts after Cleanup reads what Layout found, and Recognition reads the page
+# in their order. The output tells each later step what the page was made into
 RASTER_DATA: Final[tuple[VersionData, ...]] = (
     VersionData.MODE,
     VersionData.PICTURE_REGIONS,

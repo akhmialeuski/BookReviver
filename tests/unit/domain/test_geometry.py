@@ -444,8 +444,43 @@ class TestRectPixelBounds:
         assert Rect(left=3, top=0, width=1, height=4).pixel_bounds(3, 2) == (3, 0, 3, 2)
 
 
+class TestRectSharedArea:
+    """Tests for Rect.shared_area and Rect.area."""
+
+    @pytest.mark.parametrize(
+        ('other', 'shared'),
+        [
+            (Rect(left=0, top=0, width=10, height=10), 100.0),
+            (Rect(left=5, top=5, width=10, height=10), 25.0),
+            (Rect(left=10, top=0, width=10, height=10), 0.0),
+            (Rect(left=30, top=30, width=5, height=5), 0.0),
+        ],
+    )
+    def test_the_shared_area_is_the_area_both_rectangles_cover(self, other: Rect, shared: float) -> None:
+        """Verify rectangles that overlap share the area of the overlap, and ones that touch or part share none.
+
+        :param other: The other rectangle.
+        :type other: Rect
+        :param shared: The area they share.
+        :type shared: float
+        """
+        square = Rect(left=0, top=0, width=10, height=10)
+        assert (square.shared_area(other), other.shared_area(square), square.area) == (shared, shared, 100.0)
+
+
+class TestRectEnclosing:
+    """Tests for Rect.enclosing."""
+
+    def test_the_enclosing_rectangle_holds_every_rectangle(self) -> None:
+        """Verify the frame of two rectangles that do not meet runs from the first edge to the last."""
+        first = Rect(left=10, top=20, width=5, height=5)
+        second = Rect(left=30, top=5, width=10, height=8)
+
+        assert Rect.enclosing([first, second]) == Rect(left=10, top=5, width=30, height=20)
+
+
 class TestRectRelations:
-    """Tests for Rect.holds, Rect.shared_area and Rect.union_share."""
+    """Tests for Rect.holds and Rect.union_share."""
 
     def test_a_rectangle_holds_one_inside_it_with_edges_on_its_edges(self) -> None:
         """Hold a rectangle that touches the edges from inside, and not one that crosses an edge."""
@@ -458,15 +493,6 @@ class TestRectRelations:
         expect(not outer.holds(Rect(left=9, top=30, width=20, height=20)))
         expect(not outer.holds(Rect(left=30, top=19, width=20, height=20)))
         expect(not outer.holds(Rect(left=30, top=30, width=20, height=41)))
-        assert_expectations()
-
-    def test_the_shared_area_is_zero_for_rectangles_that_only_touch(self) -> None:
-        """Measure the common area of two half open rectangles, none where they only share an edge."""
-        rect = Rect(left=0, top=0, width=10, height=10)
-
-        expect(rect.shared_area(Rect(left=5, top=4, width=10, height=10)) == 5 * 6)
-        expect(rect.shared_area(Rect(left=10, top=0, width=5, height=5)) == 0)
-        expect(rect.shared_area(Rect(left=20, top=20, width=5, height=5)) == 0)
         assert_expectations()
 
     def test_the_union_share_is_the_intersection_over_the_union(self) -> None:

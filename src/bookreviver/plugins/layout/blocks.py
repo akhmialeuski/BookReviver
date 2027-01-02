@@ -98,7 +98,7 @@ def _covered(candidate: Rect, *, fixed: Rect, overlap: float) -> bool:
     if candidate == fixed:
         return True
 
-    return candidate.shared_area(fixed) > overlap * candidate.width * candidate.height
+    return candidate.shared_area(fixed) > overlap * candidate.area
 
 
 def _unpinned(automatic: list[Block], manual: Regions, *, scale: float, overlap: float) -> list[Block]:
