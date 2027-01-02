@@ -46,6 +46,10 @@ const SAVED = recipe('r1', {
 });
 const PICTURES = recipe('r2', { kind: 'color-picture' });
 
+const ORDER = MESSAGES.processing.steps.order;
+const MISSING_REASON =
+  'Margins sets the page of the book, so every Geometry recipe keeps it switched on.';
+
 describe('RecipeBar', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -261,22 +265,16 @@ describe('RecipeBar', () => {
       expect(byId('recipe-order-blocked')?.textContent).toContain('cannot be saved');
     });
 
-    it('does not let a recipe without a step every recipe keeps be saved, and says why', () => {
-      const reason =
-        'Margins sets the page of the book, so every Geometry recipe keeps it switched on.';
+    it('does not let a recipe without a step every recipe keeps be saved', () => {
       render(
         processing({
           dirty: true,
           savable: false,
-          missing: [{ processor_key: 'geometry.normalize', reason }],
+          missing: [{ processor_key: 'geometry.normalize', reason: MISSING_REASON }],
         }),
       );
 
       expect(byId('recipe-save')?.disabled).toBe(true);
-      // No step can be added while the draft has changes, so the bar names only what works on a changed draft
-      expect(byId('recipe-step-missing')?.textContent).toBe(
-        MESSAGES.processing.steps.order.missingInDraft(reason),
-      );
     });
 
     it('does not let a value outside its limits be saved', () => {
@@ -297,6 +295,31 @@ describe('RecipeBar', () => {
 
       expect(container.querySelector('[role="alert"]')).not.toBeNull();
     });
+  });
+
+  // The bar stands on the panel and in the window of the gear, so the warning is drawn once wherever the stage is run
+  describe('a step every recipe keeps', () => {
+    it.each([
+      { mode: 'free', dirty: false, testId: 'recipe-step-missing-free', text: ORDER.missingFree },
+      { mode: 'free', dirty: true, testId: 'recipe-step-missing-free', text: ORDER.missingFree },
+      { mode: 'usual', dirty: false, testId: 'recipe-step-missing', text: ORDER.missing },
+      // No step can be added while the draft has changes, so the bar names only what works on a changed draft
+      { mode: 'usual', dirty: true, testId: 'recipe-step-missing', text: ORDER.missingInDraft },
+    ] as const)(
+      'is named once when the draft goes without it, in the $mode order, changed: $dirty',
+      ({ mode, dirty, testId, text }) => {
+        render(
+          processing({
+            orderMode: mode,
+            dirty,
+            missing: [{ processor_key: 'geometry.normalize', reason: MISSING_REASON }],
+          }),
+        );
+
+        const warnings = [...document.body.querySelectorAll(`[data-testid="${testId}"]`)];
+        expect(warnings.map((warning) => warning.textContent)).toEqual([text(MISSING_REASON)]);
+      },
+    );
   });
 
   describe('the menu of the profile', () => {
