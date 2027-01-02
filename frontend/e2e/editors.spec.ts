@@ -94,11 +94,19 @@ test('a reader turns a page by hand with the handle, the field and the wheel, ta
   });
 
   await test.step('Alt and the wheel change the angle by a tenth, and a run of notches is saved once', async () => {
-    await layer.hover();
-    await page.keyboard.down('Alt');
-    await page.mouse.wheel(0, -WHEEL_NOTCH);
-    await page.mouse.wheel(0, -WHEEL_NOTCH);
-    await page.keyboard.up('Alt');
+    // Both notches are turned in one task of the page, so a stall of the runner between two commands cannot part them by
+    // more than the pause a save waits for
+    await layer.evaluate(
+      (root, notches) => {
+        for (const deltaY of notches) {
+          root.dispatchEvent(
+            new WheelEvent('wheel', { deltaY, altKey: true, bubbles: true, cancelable: true }),
+          );
+        }
+      },
+      [-WHEEL_NOTCH, -WHEEL_NOTCH],
+    );
+
     await expect(layer).toHaveAttribute('data-degrees', '2.7');
     await expect(facts).toContainText('2.7°', { timeout: RUN_TIMEOUT_MS });
     expect(saves).toHaveLength(2);
