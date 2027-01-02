@@ -202,7 +202,7 @@ class RecipeProfiles:
             raise InvalidParametersError(MISSING_IN_FILE.format(keys=KEY_SEPARATOR.join(missing)))
 
         steps = self._recipes.steps_of_file(draft.steps, version)
-        order = OrderMode.FREE if self._recipes.missing(stage, steps) else draft.order
+        order = self._recipes.order_of_file(stage, steps, draft.order)
         return await self.save(book, stage, evolve(draft, steps=steps, order=order))
 
     async def save(self, book: Book, stage: Stage, draft: ProfileDraft) -> RecipeProfile:

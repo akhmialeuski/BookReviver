@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from bookreviver.domain.metadata import MetadataMap
     from bookreviver.domain.page_steps import PageStepKey
     from bookreviver.domain.pages import Page
-    from bookreviver.domain.processors import MissingStep
     from bookreviver.domain.recipes import ProfileFileVersion
     from bookreviver.domain.stages import Stage
     from bookreviver.ports.persistence import BookRepositories, RecipeRepository
@@ -435,17 +434,28 @@ class RecipeBook:
 
         return list(steps)
 
-    def missing(self, stage: Stage, steps: Sequence[Step]) -> tuple[MissingStep, ...]:
-        """Find the processors every recipe of a stage keeps a step of, which the steps go without.
+    def order_of_file(self, stage: Stage, steps: Sequence[Step], order: OrderMode) -> OrderMode:
+        """Choose the order a profile file is stored in, refusing a step of the usual order off a required place.
+
+        A file that goes without a step every recipe of the stage keeps is stored in the free order, which is how a
+        stored recipe without one is opened. Its other steps are still held to the order the file asks for.
 
         :param stage: Stage the recipe processes.
         :type stage: Stage
-        :param steps: The steps of a recipe, whether they are on or off. A step that is off does not count.
+        :param steps: The steps of the file, in their order.
         :type steps: Sequence[Step]
-        :returns: One entry for each such processor with no step switched on.
-        :rtype: tuple[MissingStep, ...]
+        :param order: The order the file asks for.
+        :type order: OrderMode
+        :returns: The order the file asks for, or the free order if the steps go without a kept step.
+        :rtype: OrderMode
+        :raises InvalidParametersError: If the file asks for the usual order and a step stands off a required place.
         """
-        return self._order.missing(stage, steps)
+        if not self._order.missing(stage, steps):
+            return order
+
+        # An empty recipe goes without every kept step, so only a step off a required place is refused here
+        self._order.enforce_change(stage, (), steps, order)
+        return OrderMode.FREE
 
     def installed(self, steps: Sequence[Step]) -> tuple[tuple[Step, ...], tuple[str, ...]]:
         """Split steps into those whose processor the catalogue offers and the keys of the processors it does not.
