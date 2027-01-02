@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, ClassVar, Unpack
 
 import numpy as np
 import pytest
+from attrs import frozen
 from delayed_assert import assert_expectations, expect
 from PIL import Image, ImageDraw
 
@@ -92,6 +93,8 @@ PENCIL_WIDTH_PX: int = 2
 # How far the box a search finds may be from the ink of the block, which it keeps a few pixels of room round
 SEARCH_TOLERANCE_PX: float = 10.0
 HALF_SCALE: float = 0.5
+# Type a fifth larger than the target, which Text size measures and the step scales down by
+LARGER_TYPE: float = 1.2
 LINE_HEIGHT: str = TypeParam.LINE_HEIGHT
 # The names of the parameters of Text size, which a test gives beside those of the step
 TYPE_NAMES: frozenset[str] = frozenset(TypeParam)
@@ -241,6 +244,22 @@ def typed(
     )
 
     return margins, measured.data
+
+
+@frozen
+class RecordedPage:
+    """A page of the test of the recorded page: its block, how the step reads it and the factor it scales the box by.
+
+    :ivar block: The block of the page, in the pixels of the image read.
+    :ivar given: Size of the type over the target, which the resolution of the page says.
+    :ivar scale: Ratio of the image the step reads to the full image.
+    :ivar expected: The factor the box is scaled by, for the type or to fit the room.
+    """
+
+    block: Image.Image
+    given: float
+    scale: float
+    expected: float
 
 
 def normalized(
@@ -1157,42 +1176,50 @@ class TestNormalizeContentBox:
         assert_expectations()
 
     @pytest.mark.parametrize(
-        ('block', 'given', 'scale'),
+        'case',
         [
-            pytest.param(SHORT_BLOCK_PX, 1.0, 1.0, id='at-the-target'),
-            pytest.param(SHORT_BLOCK_PX, 1.2, 1.0, id='larger-type'),
-            pytest.param(SHORT_BLOCK_PX, 1.2, HALF_SCALE, id='preview'),
-            pytest.param(WIDE_BLOCK_PX, 1.0, 1.0, id='fitted-into-the-room'),
+            pytest.param(RecordedPage(text_block(), 1.0, 1.0, 1.0), id='at-the-target'),
+            pytest.param(RecordedPage(text_block(LARGER_TYPE), LARGER_TYPE, 1.0, 1 / LARGER_TYPE), id='larger-type'),
+            pytest.param(
+                RecordedPage(text_block(LARGER_TYPE * HALF_SCALE), LARGER_TYPE, HALF_SCALE, 1 / LARGER_TYPE),
+                id='preview',
+            ),
+            pytest.param(
+                RecordedPage(
+                    solid_block(*WIDE_BLOCK_PX),
+                    1.0,
+                    1.0,
+                    (PAGE_WIDTH_PX - MARGIN_INNER_PX - MARGIN_OUTER_PX) / WIDE_BLOCK_PX[0],
+                ),
+                id='fitted-into-the-room',
+            ),
         ],
     )
     def test_the_page_recorded_for_the_editor_is_the_page_of_the_result(
-        self, fx_normalize: Processor, tmp_path: Path, block: tuple[int, int], given: float, scale: float
+        self, fx_normalize: Processor, tmp_path: Path, case: RecordedPage
     ) -> None:
         """Verify the page round the box, which the editor draws on the input, is the page the step made.
 
         The box is short, so the page of the book is taller than the box and its margins, and the box stands at its top.
         Brought to the pixels of the result by the scale, the recorded page has the size of the result, and the box
-        stands in it where the ink of the result is, also on a preview and for a box too wide for the room.
+        stands in it where the ink of the result is, also for larger type, on a preview and for a box too wide for the
+        room, each scaled by the factor it is there for.
 
         :param fx_normalize: The processor under test.
         :type fx_normalize: Processor
         :param tmp_path: Temporary directory of the test.
         :type tmp_path: Path
-        :param block: Width and height of the block of ink, in the pixels of the image read.
-        :type block: tuple[int, int]
-        :param given: Size of the type over the target, which the box is scaled down by.
-        :type given: float
-        :param scale: Ratio of the image the step reads to the full image.
-        :type scale: float
+        :param case: The block of the page, how it is read and the factor the box is scaled by.
+        :type case: RecordedPage
         """
         output = normalized(
             fx_normalize,
-            solid_block(*block),
+            case.block,
             tmp_path,
             params={LINE_HEIGHT: TARGET_LINE_PX, ALIGN_Y: VerticalAlign.TOP},
-            facts={VersionData.DPI: TEST_DPI * given},
+            facts={VersionData.DPI: TEST_DPI * case.given},
             side=PageSide.RIGHT,
-            scale=scale,
+            scale=case.scale,
         )
         assert output.image is not None
 
@@ -1201,9 +1228,10 @@ class TestNormalizeContentBox:
         grown = Rect.from_data(output.data[VersionData.MARGIN_BOX])
         factor = output.data[VersionData.BLOCK_SCALE]
         assert isinstance(factor, float)
+        expect(factor == pytest.approx(case.expected, rel=LINE_TOLERANCE))
 
         # The result is drawn at the scale of the image read, and the recorded boxes are in the pixels of the full image
-        raster = factor * scale
+        raster = factor * case.scale
         left, top, _, _ = ink_box(output.image)
 
         expect(sheet.width * raster == pytest.approx(output.data[VersionData.WIDTH_PX], abs=1))
