@@ -2,9 +2,9 @@ import type OpenSeadragon from 'openseadragon';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LineHighlight } from '@/features/editors/LineHighlight';
 import type { EditorScene } from '@/features/editors/scene';
-import { LineHighlight } from '@/features/recognition/LineHighlight';
-import { type ReadLine, WordDoubt } from '@/features/recognition/text';
+import { type ReadLine, WordDoubt } from '@/features/processing/text';
 
 /**
  * The selected line lit up on the page at the corners the scene maps its frame to, and a quick click on the page that
@@ -17,11 +17,15 @@ const ZOOM = 2;
 const LINES: ReadLine[] = [
   {
     block: 0,
+    suggestion: null,
+    checked: false,
     box: { left: 10, top: 10, width: 80, height: 10 },
     words: [{ text: 'Въ', confidence: 1, doubt: WordDoubt.Sure }],
   },
   {
     block: 0,
+    suggestion: null,
+    checked: false,
     box: { left: 10, top: 30, width: 80, height: 10 },
     words: [{ text: 'городѣ', confidence: 1, doubt: WordDoubt.Sure }],
   },

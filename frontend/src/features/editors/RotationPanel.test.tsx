@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageContext } from '@/features/editors/fixtures';
 import { RotationPanel } from '@/features/editors/RotationPanel';
 
 /**
@@ -27,6 +28,7 @@ describe('RotationPanel', () => {
       root.render(
         <RotationPanel
           shape={{ degrees }}
+          context={pageContext()}
           processorKey="geometry.deskew"
           params={params}
           size={null}

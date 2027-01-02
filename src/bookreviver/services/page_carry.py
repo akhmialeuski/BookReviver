@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from bookreviver.core.content import BookContent
 from bookreviver.domain.errors import InvalidParametersError, NotFoundError
-from bookreviver.domain.geometry import Regions
+from bookreviver.domain.geometry import Regions, TextCorrections
 from bookreviver.domain.history import CarryOver, ChangeSource
 from bookreviver.domain.page_steps import CarryScope, PageStepState, StepLayer
 from bookreviver.domain.pages import PageOrigin
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 SELECTED_NEEDS_PAGES: str = 'A carry-over to the selected pages names at least one page.'
 MASK_NOT_CARRIED: str = 'The edit of this step is a mask painted on one page, which no other page can take.'
 PICTURE_NOT_CARRIED: str = 'The paper strokes of this step belong to one page, which no other page can take.'
+LINES_NOT_CARRIED: str = 'The corrections of this step belong to the lines of one page, which no other page prints.'
 
 
 class CarryOverService:
@@ -58,7 +59,8 @@ class CarryOverService:
         :rtype: CarryOver
         :raises NotFoundError: If the book has no such page or step, no recipe of the stage of the step holds it, or the
                                source page has no shape set by hand.
-        :raises InvalidParametersError: If the scope is the selected pages and none is named, or the edit is a mask.
+        :raises InvalidParametersError: If the scope is the selected pages and none is named, or the edit cannot be
+                                        carried.
         """
 
         def work(repos: BookRepositories, _book_record: BookRecord) -> CarryOver:
@@ -72,7 +74,8 @@ class CarryOverService:
             :rtype: CarryOver
             :raises NotFoundError: If the book has no such page or step, no recipe of the stage of the step holds it, or
                                    the source page has no shape set by hand.
-            :raises InvalidParametersError: If the scope is the selected pages and none is named, or the edit is a mask.
+            :raises InvalidParametersError: If the scope is the selected pages and none is named, or the edit cannot be
+                                            carried.
             """
             source = repos.pages.get(request.step.page_id)
             key = BookContent(repos).page_step(request.step)
@@ -117,7 +120,8 @@ class CarryOverService:
         :returns: The hand layer of the step on the source page.
         :rtype: dict[str, Any] | None
         :raises NotFoundError: If no recipe of the stage has the step, or the source page has no shape set by hand.
-        :raises InvalidParametersError: If the edit is a mask or holds paper strokes, which are never carried.
+        :raises InvalidParametersError: If the edit is a mask, holds paper strokes or corrects the lines of the text,
+                                        which are never carried.
         """
         find_step(repos.recipes, key)
         stored = repos.page_step_states.find(key)
@@ -128,6 +132,8 @@ class CarryOverService:
             raise InvalidParametersError(MASK_NOT_CARRIED)
         if isinstance(stored.edit.geometry, Regions) and stored.edit.geometry.marks_the_picture:
             raise InvalidParametersError(PICTURE_NOT_CARRIED)
+        if isinstance(stored.edit.geometry, TextCorrections):
+            raise InvalidParametersError(LINES_NOT_CARRIED)
 
         return stored.layer(StepLayer.HAND)
 

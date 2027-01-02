@@ -126,7 +126,7 @@ export function useThisPage(
           </p>
         ) : null}
         {editor === null ? null : <EditorControls session={editor} />}
-        {step !== undefined && stepPage?.state === 'by-hand' ? (
+        {step !== undefined && stepPage?.state === 'by-hand' && editor?.carries !== false ? (
           <StepCarry
             processing={processing}
             pageId={page.id}

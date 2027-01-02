@@ -3,17 +3,24 @@
 A line keeps its frame in the pixels of the full image of the page, so the interface lights the line up on the page the
 step read. A word keeps how sure the step is of it, from 0 to 1, and the doubt that the step drew from that with the
 limits of its parameters, so the interface marks a word without knowing how the step measured it.
+
+Proofreading keeps the same text. A step that asks a model puts the text the model suggests on a line beside what was
+read, and the step that takes the corrections of a person writes the text they gave and marks the line as checked. A
+suggestion is never taken by itself: only a person turns it into the text of the line.
 """
 
+from itertools import groupby
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from attrs import field, frozen, validators
+from attrs import evolve, field, frozen, validators
 
 from bookreviver.domain.geometry import Rect
 from bookreviver.domain.labels import LabeledStrEnum
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    from bookreviver.domain.geometry import LineCorrection, TextCorrections
 
 # The bounds of how sure a step is of a word
 NO_CONFIDENCE: float = 0.0
@@ -110,38 +117,70 @@ class ReadLine:
                  or a column are known to go together.
     :ivar box: Frame of the line in the pixels of the full image of the page.
     :ivar words: The words of the line, left to right.
+    :ivar suggestion: The text a model of Proofreading suggests for the line in place of what was read, or None when
+                      it suggests nothing.
+    :ivar checked: Whether a person corrected or confirmed the text of the line in Proofreading.
     """
 
     BLOCK_KEY: ClassVar[str] = 'block'
     BOX_KEY: ClassVar[str] = 'box'
     WORDS_KEY: ClassVar[str] = 'words'
+    SUGGESTION_KEY: ClassVar[str] = 'suggestion'
+    CHECKED_KEY: ClassVar[str] = 'checked'
 
     block: int = field(validator=validators.ge(0))
     box: Rect
     words: tuple[ReadWord, ...] = field(converter=_words_tuple)
+    suggestion: str | None = None
+    checked: bool = False
 
     @property
     def text(self) -> str:
         """The words of the line, one space apart."""
         return WORD_SEPARATOR.join(word.text for word in self.words)
 
+    @property
+    def waits(self) -> bool:
+        """Whether the line waits for a person: not checked, and doubted by the reading or given a suggestion."""
+        doubted = any(word.doubt is not WordDoubt.SURE for word in self.words)
+        return not self.checked and (doubted or self.suggestion is not None)
+
+    def corrected(self, text: str) -> ReadLine | None:
+        """Give the line the text a person gave it, which they are sure of.
+
+        :param text: The text, whose words are split at white space.
+        :type text: str
+        :returns: The checked line with the words of the text, its suggestion kept so the person sees what it was, or
+                  None for a text with no word, which leaves the line out of the page.
+        :rtype: ReadLine | None
+        """
+        words = [ReadWord(text=word, confidence=FULL_CONFIDENCE, doubt=WordDoubt.SURE) for word in text.split()]
+        return evolve(self, words=words, checked=True) if words else None
+
     def to_data(self) -> dict[str, object]:
         """Return the line as JSON data.
 
-        :returns: The block, the frame and the words by name.
+        :returns: The block, the frame and the words by name, with the suggestion and the check of Proofreading when
+                  the line has them.
         :rtype: dict[str, object]
         """
-        return {
+        data: dict[str, object] = {
             self.BLOCK_KEY: self.block,
             self.BOX_KEY: self.box.to_data(),
             self.WORDS_KEY: [word.to_data() for word in self.words],
         }
+        if self.suggestion is not None:
+            data[self.SUGGESTION_KEY] = self.suggestion
+        if self.checked:
+            data[self.CHECKED_KEY] = True
+        return data
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> Self:
         """Build a line from the JSON data ``to_data`` wrote.
 
-        :param data: The block, the frame and the words by name.
+        :param data: The block, the frame and the words by name, and the suggestion and the check when the line has
+                     them.
         :type data: Mapping[str, Any]
         :returns: The line.
         :rtype: Self
@@ -150,6 +189,8 @@ class ReadLine:
             block=data[cls.BLOCK_KEY],
             box=Rect.from_data(data[cls.BOX_KEY]),
             words=[ReadWord.from_data(word) for word in data[cls.WORDS_KEY]],
+            suggestion=data.get(cls.SUGGESTION_KEY),
+            checked=data.get(cls.CHECKED_KEY, False),
         )
 
 
@@ -190,6 +231,79 @@ class PageText:
         """
         return sum(word.doubt is doubt for line in self.lines for word in line.words)
 
+    @property
+    def waiting(self) -> int:
+        """The number of lines that wait for a person to check them."""
+        return sum(line.waits for line in self.lines)
+
+    @property
+    def checked(self) -> int:
+        """The number of lines a person corrected or confirmed."""
+        return sum(line.checked for line in self.lines)
+
+    def corrected(self, corrections: TextCorrections) -> CorrectedText:
+        """Give the lines the texts a person gave them.
+
+        A correction holds for a line that reads as the text it corrected, the nearest of such lines to the number it
+        names, and each line takes one correction at most. A correction no line reads so any more holds for a free line
+        that already reads as the text it gave, since a new reading agrees with the person there. A correction that
+        neither places is stale and is left out, since the reading it corrected is gone.
+
+        :param corrections: The corrections of the person.
+        :type corrections: TextCorrections
+        :returns: The text with the corrections that hold, and the number of those that are stale.
+        :rtype: CorrectedText
+        """
+        given: dict[int, LineCorrection] = {}
+        lost = self._placed(corrections.corrections, given, lambda each: each.read)
+        lost = self._placed(lost, given, lambda each: WORD_SEPARATOR.join(each.text.split()))
+
+        lines: list[ReadLine] = []
+        for index, line in enumerate(self.lines):
+            if (taken := given.get(index)) is None:
+                lines.append(line)
+            elif (made := line.corrected(taken.text)) is not None:
+                lines.append(made)
+
+        return CorrectedText(text=PageText(lines=lines), stale=len(lost))
+
+    def _placed(
+        self,
+        corrections: Iterable[LineCorrection],
+        given: dict[int, LineCorrection],
+        key: Callable[[LineCorrection], str],
+    ) -> list[LineCorrection]:
+        """Place corrections on the free lines that read as the text the key gives of each.
+
+        The corrections of one text take its lines in the order of the numbers they name, each leaving enough lines
+        after it for the ones after it, so a line more or less before them never swaps two of them.
+
+        :param corrections: The corrections to place.
+        :type corrections: Iterable[LineCorrection]
+        :param given: The corrections already placed by the index of their line, which the ones placed here join.
+        :type given: dict[int, LineCorrection]
+        :param key: Gives the text a line must read as to take a correction.
+        :type key: Callable[[LineCorrection], str]
+        :returns: The corrections no free line reads as.
+        :rtype: list[LineCorrection]
+        """
+        lost: list[LineCorrection] = []
+        ordered = sorted(corrections, key=lambda each: (key(each), each.line))
+
+        for read, members in groupby(ordered, key=key):
+            group = list(members)
+            places = [index for index, line in enumerate(self.lines) if index not in given and line.text == read]
+            lost += group[len(places) :]
+            group = group[: len(places)]
+
+            for left, correction in zip(reversed(range(len(group))), group, strict=True):
+                free = places[: len(places) - left]
+                place = min(free, key=lambda index: abs(index - correction.line))
+                given[place] = correction
+                places = places[places.index(place) + 1 :]
+
+        return lost
+
     def to_data(self) -> dict[str, object]:
         """Return the text as JSON data.
 
@@ -209,3 +323,15 @@ class PageText:
         """
         lines: Sequence[Mapping[str, Any]] = data[cls.LINES_KEY]
         return cls(lines=[ReadLine.from_data(line) for line in lines])
+
+
+@frozen(kw_only=True)
+class CorrectedText:
+    """The text of a page once the corrections of a person were put into it.
+
+    :ivar text: The text, its corrected lines checked.
+    :ivar stale: Number of corrections that no line read as any more, which were left out.
+    """
+
+    text: PageText
+    stale: int = field(validator=validators.ge(0))

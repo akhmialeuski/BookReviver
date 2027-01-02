@@ -311,6 +311,48 @@
       "off": []
     }
   },
+  "proofreading": {
+    "text": {
+      "processor_keys": [
+        "proofreading.cloud",
+        "proofreading.lines"
+      ],
+      "params": {},
+      "off": [
+        "proofreading.cloud"
+      ]
+    },
+    "color-picture": {
+      "processor_keys": [
+        "proofreading.cloud",
+        "proofreading.lines"
+      ],
+      "params": {},
+      "off": [
+        "proofreading.cloud"
+      ]
+    },
+    "bw-picture": {
+      "processor_keys": [
+        "proofreading.cloud",
+        "proofreading.lines"
+      ],
+      "params": {},
+      "off": [
+        "proofreading.cloud"
+      ]
+    },
+    "blank": {
+      "processor_keys": [
+        "proofreading.cloud",
+        "proofreading.lines"
+      ],
+      "params": {},
+      "off": [
+        "proofreading.cloud"
+      ]
+    }
+  },
   "typesetting": {
     "text": {
       "processor_keys": [

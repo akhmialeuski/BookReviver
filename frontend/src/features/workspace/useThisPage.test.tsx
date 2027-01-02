@@ -69,6 +69,7 @@ describe('useThisPage', () => {
       steps: [],
       choose: vi.fn(),
       hasEdit: false,
+      carries: true,
       busy: false,
       error: null,
       open: vi.fn(),
@@ -399,6 +400,13 @@ describe('useThisPage', () => {
         expect(container.querySelector('[data-testid="step-carry"]')).toBeNull();
       }
       await render(found);
+      expect(container.querySelector('[data-testid="step-carry"]')).toBeNull();
+    });
+
+    it('offers no carry-over for an editor whose edit belongs to one page', async () => {
+      const lines = placed('by-hand');
+      await render(found, editorStub({ carries: false }), processing(), openStep(lines));
+
       expect(container.querySelector('[data-testid="step-carry"]')).toBeNull();
     });
 

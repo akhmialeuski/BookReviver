@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
+import { pageContext } from '@/features/editors/fixtures';
 import { describeEdit, editableStepsOf, editorOf, hasEditor } from '@/features/editors/registry';
 import { Picture } from '@/features/editors/types';
 import { page, row } from '@/features/pages/fixtures';
@@ -19,6 +20,7 @@ import type { EditableKind, Geometry } from '@/features/processing/shapes';
 
 describe('hasEditor', () => {
   it.each([
+    'proof',
     'line',
     'rotation',
     'split',
@@ -39,16 +41,7 @@ describe('hasEditor', () => {
 
 describe('editorOf', () => {
   it('lays the content box on what the step reads, offers it once the step has run, and runs the stage after it', () => {
-    const current = { page: page('p'), row: row('p') };
-    const context = {
-      current,
-      items: [current],
-      scan: scan('s', 100, 50),
-      result: null,
-      processorKey: 'geometry.normalize',
-      readingOrder: false,
-      pictureSize: null,
-    };
+    const context = pageContext({ scan: scan('s', 100, 50), processorKey: 'geometry.normalize' });
 
     expect(editorOf('content-box').picture).toBe(Picture.Input);
     expect(editorOf('content-box').needsResult).toBe(true);
@@ -56,7 +49,6 @@ describe('editorOf', () => {
   });
 
   it('starts the content box from the box the step found, in the pixels of the picture the step read', () => {
-    const current = { page: page('p'), row: row('p') };
     const result = readResult({
       data: {
         content_box: { left: 10, top: 20, width: 70, height: 150 },
@@ -65,15 +57,11 @@ describe('editorOf', () => {
       },
     });
 
-    const context = {
-      current,
-      items: [current],
+    const context = pageContext({
       scan: scan('s', 100, 50),
       result,
       processorKey: 'geometry.normalize',
-      readingOrder: false,
-      pictureSize: null,
-    };
+    });
 
     expect(editorOf('content-box').size(context)).toEqual({ width: 1000, height: 1500 });
     expect(editorOf('content-box').fallback({ ...context, size: sourceSize(result) })).toEqual({
@@ -96,20 +84,14 @@ describe('editorOf', () => {
 
   it('keeps the split line open on its stage and the rotation behind Set by hand', () => {
     expect(editorOf('line').alwaysOn).toBe(true);
+    expect(editorOf('proof').alwaysOn).toBe(true);
+    expect(editorOf('proof').needsResult).toBe(true);
+    expect(editorOf('proof').picture).toBe(Picture.Input);
     expect(editorOf('rotation').alwaysOn).toBe(false);
   });
 
   it('gives the fallback of an editor as the geometry the server stores', () => {
-    const current = { page: page('p'), row: row('p') };
-    const context = {
-      current,
-      items: [current],
-      scan: scan('s', 100, 50),
-      result: null,
-      processorKey: 'geometry.deskew',
-      readingOrder: false,
-      pictureSize: null,
-    };
+    const context = pageContext({ scan: scan('s', 100, 50), processorKey: 'geometry.deskew' });
 
     expect(editorOf('rotation').fallback({ ...context, size: null })).toEqual({
       degrees: 0,
@@ -121,16 +103,7 @@ describe('editorOf', () => {
   });
 
   it('starts the choice of pages from two pages cut along the line the step found', () => {
-    const current = { page: page('p'), row: row('p') };
-    const context = {
-      current,
-      items: [current],
-      scan: scan('s', 100, 50),
-      result: null,
-      processorKey: 'split.auto',
-      readingOrder: false,
-      pictureSize: null,
-    };
+    const context = pageContext({ scan: scan('s', 100, 50), processorKey: 'split.auto' });
 
     expect(editorOf('split').fallback({ ...context, size: { width: 100, height: 50 } })).toEqual({
       pages: 2,
@@ -140,15 +113,12 @@ describe('editorOf', () => {
 
   it('runs the stage after a save of the choice also on a scan kept whole, and after a line only on a cut one', () => {
     const whole = { page: page('p', { scan_id: 's', slot: 0 }), row: row('p') };
-    const context = {
+    const context = pageContext({
       current: whole,
       items: [whole],
       scan: scan('s', 100, 50),
-      result: null,
       processorKey: 'split.auto',
-      readingOrder: false,
-      pictureSize: null,
-    };
+    });
 
     expect(editorOf('split').runsAfterEdit(context)).toBe(true);
     expect(editorOf('line').runsAfterEdit(context)).toBe(false);
@@ -163,7 +133,6 @@ describe('editorOf', () => {
   });
 
   it('starts the sheet from the corners the step found and the frame from the frame it found', () => {
-    const current = { page: page('p'), row: row('p') };
     const result = readResult({
       data: {
         quad: {
@@ -179,13 +148,7 @@ describe('editorOf', () => {
     });
 
     const context = {
-      current,
-      items: [current],
-      scan: null,
-      result,
-      processorKey: 'geometry.crop',
-      readingOrder: false,
-      pictureSize: null,
+      ...pageContext({ result, processorKey: 'geometry.crop' }),
       size: sourceSize(result),
     };
 
@@ -205,16 +168,10 @@ describe('editorOf', () => {
   });
 
   it('starts the sheet, the frame and the curves from the whole picture, by the size the picture says, before the step has run', () => {
-    const current = { page: page('p'), row: row('p') };
-    const context = {
-      current,
-      items: [current],
-      scan: null,
-      result: null,
+    const context = pageContext({
       processorKey: 'geometry.crop',
-      readingOrder: false,
       pictureSize: { width: 1000, height: 2000 },
-    };
+    });
     const size = editorOf('rect').size(context);
 
     expect(size).toEqual({ width: 1000, height: 2000 });
@@ -235,7 +192,6 @@ describe('editorOf', () => {
   });
 
   it('lays the curves on what the dewarping reads and starts them from the curves the step found', () => {
-    const current = { page: page('p'), row: row('p') };
     const rows = [
       [
         { x: 0, y: 20 },
@@ -251,13 +207,7 @@ describe('editorOf', () => {
     });
 
     const context = {
-      current,
-      items: [current],
-      scan: null,
-      result,
-      processorKey: 'geometry.dewarp',
-      readingOrder: false,
-      pictureSize: null,
+      ...pageContext({ result, processorKey: 'geometry.dewarp' }),
       size: sourceSize(result),
     };
 
@@ -273,16 +223,9 @@ describe('editorOf', () => {
 });
 
 describe('the editors of the cleanup', () => {
-  const current = { page: page('p'), row: row('p') };
   const result = readResult({ data: { source_width_px: 1000, source_height_px: 1500 } });
   const context = {
-    current,
-    items: [current],
-    scan: null,
-    result,
-    processorKey: 'cleanup.binarize',
-    readingOrder: false,
-    pictureSize: null,
+    ...pageContext({ result, processorKey: 'cleanup.binarize' }),
     size: sourceSize(result),
   };
 
@@ -429,6 +372,7 @@ describe('describeEdit', () => {
     regions: { zones: [zone] },
     'brush-mask': { strokes: [{ radius: 5, points: [corner] }] },
     'content-box': frame,
+    proof: { corrections: [{ line: 0, read: 'городе', text: 'городѣ' }] },
   };
   const UNKNOWN = 'Set by hand';
 

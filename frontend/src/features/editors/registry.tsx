@@ -3,6 +3,7 @@ import { brushEditor } from '@/features/editors/brushEditor';
 import { lineEditor } from '@/features/editors/lineEditor';
 import { marginsEditor } from '@/features/editors/marginsEditor';
 import { meshEditor } from '@/features/editors/meshEditor';
+import { proofEditor } from '@/features/editors/proofEditor';
 import { quadEditor } from '@/features/editors/quadEditor';
 import { rectEditor } from '@/features/editors/rectEditor';
 import { regionsEditor } from '@/features/editors/regionsEditor';
@@ -32,6 +33,7 @@ function register<K extends EditableKind>(
 ): RegisteredEditor {
   function Canvas(props: GeometryCanvasProps): React.JSX.Element | null {
     const shape = definition.read(props.geometry);
+
     return shape === null ? null : (
       <definition.Canvas
         scene={props.scene}
@@ -45,12 +47,15 @@ function register<K extends EditableKind>(
       />
     );
   }
+
   function Panel(props: GeometryPanelProps): React.JSX.Element | null {
     const shape = definition.read(props.geometry);
     const { Panel: Content } = definition;
+
     return shape === null || Content === undefined ? null : (
       <Content
         shape={shape}
+        context={props.context}
         processorKey={props.processorKey}
         params={props.params}
         size={props.size}
@@ -59,11 +64,14 @@ function register<K extends EditableKind>(
       />
     );
   }
+
   const { mask } = definition;
+
   return {
     picture: definition.picture,
     alwaysOn: definition.alwaysOn,
     needsResult: definition.needsResult,
+    carries: definition.carries ?? true,
     owner: definition.owner,
     size: definition.size,
     runsAfterEdit: definition.runsAfterEdit,
@@ -100,6 +108,7 @@ const EDITORS: Readonly<Record<EditableKind, RegisteredEditor>> = {
   regions: register<'regions'>(regionsEditor),
   'brush-mask': register<'brush-mask'>(brushEditor),
   'content-box': register<'content-box'>(marginsEditor),
+  proof: register<'proof'>(proofEditor),
 };
 
 /** Tell whether the kind of editor of a processor has a component. */

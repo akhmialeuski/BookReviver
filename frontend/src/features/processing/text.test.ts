@@ -11,7 +11,7 @@ import {
   type ReadLine,
   textSizeOf,
   WordDoubt,
-} from '@/features/recognition/text';
+} from '@/features/processing/text';
 
 /**
  * The text of a page as its file holds it: read from the JSON with what is broken left out, put in blocks, counted, and
@@ -23,6 +23,8 @@ function line(block: number, left: number, top: number, words: string[]): ReadLi
     block,
     box: { left, top, width: 100, height: 20 },
     words: words.map((text) => ({ text, confidence: 0.9, doubt: WordDoubt.Sure })),
+    suggestion: null,
+    checked: false,
   };
 }
 
@@ -50,9 +52,28 @@ describe('parsePageText', () => {
             { text: 'Въ', confidence: 0.95, doubt: 'sure' },
             { text: 'городѣ', confidence: 0.4, doubt: 'doubtful' },
           ],
+          suggestion: null,
+          checked: false,
         },
       ],
     });
+  });
+
+  it('reads what a model suggests for a line and whether a person checked it', () => {
+    const text = parsePageText({
+      lines: [
+        {
+          block: 0,
+          box: { left: 0, top: 0, width: 10, height: 10 },
+          words: [{ text: 'городе', confidence: 1, doubt: 'sure' }],
+          suggestion: 'городѣ',
+          checked: true,
+        },
+      ],
+    });
+
+    expect(text?.lines[0]?.suggestion).toBe('городѣ');
+    expect(text?.lines[0]?.checked).toBe(true);
   });
 
   it('leaves out a line without a frame and a word of an unknown doubt', () => {
@@ -96,6 +117,8 @@ describe('blocksOf', () => {
 describe('countsOf', () => {
   it('counts the lines and the words of each doubt', () => {
     const doubted: ReadLine = {
+      suggestion: null,
+      checked: false,
       block: 0,
       box: { left: 0, top: 0, width: 10, height: 10 },
       words: [

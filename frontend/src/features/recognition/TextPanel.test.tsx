@@ -1,8 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type PageText, WordDoubt } from '@/features/processing/text';
 import { TextPanel } from '@/features/recognition/TextPanel';
-import { type PageText, WordDoubt } from '@/features/recognition/text';
 
 /**
  * The text of the open page beside the page: the lines in blocks, each word underlined by how much the step doubts it,
@@ -15,6 +15,8 @@ const TEXT: PageText = {
   lines: [
     {
       block: 0,
+      suggestion: null,
+      checked: false,
       box: BOX,
       words: [
         { text: 'Въ', confidence: 0.95, doubt: WordDoubt.Sure },
@@ -23,11 +25,15 @@ const TEXT: PageText = {
     },
     {
       block: 0,
+      suggestion: null,
+      checked: false,
       box: { ...BOX, top: 30 },
       words: [{ text: 'жилъ', confidence: 0.1, doubt: WordDoubt.LikelyWrong }],
     },
     {
       block: 1,
+      suggestion: null,
+      checked: false,
       box: { ...BOX, top: 80 },
       words: [{ text: 'Конецъ', confidence: 1, doubt: WordDoubt.Sure }],
     },

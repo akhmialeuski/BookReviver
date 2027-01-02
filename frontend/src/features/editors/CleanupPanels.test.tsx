@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrushPanel } from '@/features/editors/BrushPanel';
+import { pageContext } from '@/features/editors/fixtures';
 import { RegionsPanel } from '@/features/editors/RegionsPanel';
 import { newZone } from '@/features/editors/regions';
 import { ZoneMode } from '@/features/processing/shapes';
@@ -44,10 +45,12 @@ describe('the panels of the cleanup editors', () => {
   describe('RegionsPanel', () => {
     function render(props: { zones?: ReturnType<typeof newZone>[]; size?: typeof SIZE | null }) {
       const onCommit = vi.fn();
+
       act(() =>
         root.render(
           <RegionsPanel
             shape={{ zones: props.zones ?? [] }}
+            context={pageContext()}
             processorKey="cleanup.binarize"
             params={{}}
             size={props.size === undefined ? SIZE : props.size}
@@ -56,6 +59,7 @@ describe('the panels of the cleanup editors', () => {
           />,
         ),
       );
+
       return onCommit;
     }
 
@@ -104,9 +108,11 @@ describe('the panels of the cleanup editors', () => {
   describe('BrushPanel', () => {
     function render(strokes: number) {
       const onCommit = vi.fn();
+
       act(() =>
         root.render(
           <BrushPanel
+            context={pageContext()}
             processorKey="cleanup.eraser"
             params={{}}
             shape={{
@@ -121,6 +127,7 @@ describe('the panels of the cleanup editors', () => {
           />,
         ),
       );
+
       return onCommit;
     }
 

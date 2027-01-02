@@ -7,12 +7,14 @@ import {
   readRect,
   readRotation,
   readSplit,
+  readTextCorrections,
   writeLine,
   writeMesh,
   writeQuad,
   writeRect,
   writeRotation,
   writeSplit,
+  writeTextCorrections,
 } from '@/features/processing/shapes';
 
 /** Reading the shape of a stored edit, and writing it back as the server reads it. */
@@ -177,6 +179,31 @@ describe('readRect', () => {
     const frame = { left: 1, top: 2, width: 3, height: 4 };
 
     expect(readRect(writeRect(frame))).toEqual(frame);
+  });
+});
+
+describe('readTextCorrections', () => {
+  const correction = { line: 2, read: 'городе', text: 'городѣ' };
+
+  it('reads the corrections of the lines and writes them back as they came', () => {
+    const shape = readTextCorrections({
+      corrections: [correction, { line: 4, read: 'шумъ', text: '' }],
+    });
+
+    expect(shape?.corrections).toEqual([correction, { line: 4, read: 'шумъ', text: '' }]);
+    expect(shape === null ? null : writeTextCorrections(shape)).toEqual({
+      corrections: [correction, { line: 4, read: 'шумъ', text: '' }],
+    });
+  });
+
+  it.each([
+    ['no list', { lines: [] }],
+    ['a line before the first', { corrections: [{ ...correction, line: -1 }] }],
+    ['a line between two', { corrections: [{ ...correction, line: 1.5 }] }],
+    ['no text read', { corrections: [{ ...correction, read: '' }] }],
+    ['no text given', { corrections: [{ line: 2, read: 'городе' }] }],
+  ])('gives null for %s', (_name, geometry) => {
+    expect(readTextCorrections(geometry)).toBeNull();
   });
 });
 

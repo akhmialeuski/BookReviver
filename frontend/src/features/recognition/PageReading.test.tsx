@@ -16,6 +16,8 @@ const FILE = {
   lines: [
     {
       block: 0,
+      suggestion: null,
+      checked: false,
       box: { left: 0, top: 0, width: 100, height: 20 },
       words: [{ text: 'Въ', confidence: 1, doubt: 'sure' }],
     },
