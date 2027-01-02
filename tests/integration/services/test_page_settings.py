@@ -403,10 +403,11 @@ class TestValuesForPartsOfTheBook:
     async def test_a_run_lays_a_page_over_a_group_over_a_side_over_the_recipe(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
     ) -> None:
-        """Verify the strongest part that has a value for a field gives it to the version of each page.
+        """Verify the strongest part that has a value for a field gives it to the version of each page and its listing.
 
         The pages are at the places 1 to 4. The even pages have the value 2, the group of the second and third page has
-        the value 3, and the third page has the value 4 of its own.
+        the value 3, and the third page has the value 4 of its own. The listing of each page shows the value its version
+        was made with.
 
         :param fx_kit: What the processing services of the test share.
         :type fx_kit: ProcessingKit
@@ -426,7 +427,10 @@ class TestValuesForPartsOfTheBook:
         )
         await run_stage(fx_kit, actor, book_id, GEOMETRY_RUN)
         ran = [(await head_of(fx_kit, book_id, page, Stage.GEOMETRY)).params[STRENGTH_PARAMETER] for page in pages]
-        assert ran == [1, STRONGEST, OWN, STRONGER]
+
+        expect(ran == [1, STRONGEST, OWN, STRONGER])
+        expect(await strengths(fx_kit, actor, book_id, pages) == ran)
+        assert_expectations()
 
     async def test_taking_a_value_back_leaves_the_pages_the_next_part_by_strength(
         self, fx_kit: ProcessingKit, fx_open_book: BookOpener
@@ -536,6 +540,65 @@ class TestValuesForPartsOfTheBook:
             == [(ValueScope.GROUP, GROUP), (ValueScope.EVEN, '')]
         )
         expect(listed.effective[STRENGTH_PARAMETER] == 1)
+        assert_expectations()
+
+    @patch(COUNT_BEFORE_PATCH, autospec=True, side_effect=SqlAlchemyPageRepository.count_before)
+    async def test_the_listing_counts_the_place_of_a_page_only_for_a_value_of_a_part(
+        self, counting: MagicMock, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify the listing counts no place for a value of the page alone, and one for a value of the even pages.
+
+        :param counting: The count of the pages before a page, which still counts.
+        :type counting: MagicMock
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, pages, step_id = await ran_book(fx_kit, count=2)
+        settings = fx_kit.page_settings()
+        book = fx_open_book(actor, book_id)
+
+        await settings.change(book, strength_field(step_id, on(ValueScope.PAGES, pages[0])), OWN)
+        counting.reset_mock()
+        await settings.list(book, pages[0].id, Stage.GEOMETRY)
+        expect(counting.call_count == 0)
+
+        await settings.change(book, strength_field(step_id, on(ValueScope.EVEN)), STRONGER)
+        counting.reset_mock()
+        await settings.list(book, pages[0].id, Stage.GEOMETRY)
+        expect(counting.call_count == 1)
+        assert_expectations()
+
+    @patch(COUNT_BEFORE_PATCH, autospec=True, side_effect=SqlAlchemyPageRepository.count_before)
+    async def test_a_value_of_several_pages_counts_no_place_while_a_part_has_a_value(
+        self, counting: MagicMock, fx_kit: ProcessingKit, fx_open_book: BookOpener
+    ) -> None:
+        """Verify giving two pages a value and taking it back counts no place, though the even pages have a value.
+
+        The places come from one read of the order of the book.
+
+        :param counting: The count of the pages before a page, which still counts.
+        :type counting: MagicMock
+        :param fx_kit: What the processing services of the test share.
+        :type fx_kit: ProcessingKit
+        :param fx_open_book: Opens the books of the test with their databases.
+        :type fx_open_book: BookOpener
+        """
+        actor, book_id, pages, step_id = await ran_book(fx_kit, count=2)
+        settings = fx_kit.page_settings()
+        book = fx_open_book(actor, book_id)
+        field = strength_field(step_id, on(ValueScope.PAGES, *pages))
+
+        await settings.change(book, strength_field(step_id, on(ValueScope.EVEN)), STRONGER)
+        counting.reset_mock()
+
+        given = await settings.change(book, field, OWN)
+        taken = await settings.reset(book, field)
+
+        expect(len(given.changes) == len(pages))
+        expect(len(taken.changes) == len(pages))
+        expect(counting.call_count == 0)
         assert_expectations()
 
     async def test_a_value_out_of_range_for_a_page_it_reaches_is_refused_and_nothing_is_stored(

@@ -7,7 +7,7 @@ before the recipe, so a field changed in the recipe reaches every page that has 
 
 The values of pages are kept in the ``PageStepState`` of each page, and the values of the odd pages, the even pages and
 a group once for the step, as ``StepValues``, so a page added later, or moved to another place of the book, takes them
-without being touched. ``StepValueLayers`` decides the order, here and in a run alike.
+without being touched. ``PageLayers`` lays them over the recipe, here, in a run and in the listing alike.
 
 A value is checked as a field of the parameters of the processor of the step, together with the other fields the step
 runs with on each page it reaches, so a field the processor does not have, or a value out of its range, is refused
@@ -31,12 +31,12 @@ from bookreviver.domain.pages import PageOrigin
 from bookreviver.domain.step_values import (
     NOT_A_PART,
     PageStepSettings,
-    StepValueLayers,
     StepValues,
     StepValuesKey,
     ValueScope,
 )
 from bookreviver.services.page_batches import PageBatch
+from bookreviver.services.step_params import PageLayers
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -64,10 +64,13 @@ class _Scene:
     :ivar pages: The pages the change reaches, which are processed by the step, in book order.
     :ivar holder: The values of the part of the pages the target names, which are empty for a part that has none, and
                   None for a target of pages.
-    :ivar positions: The place in the book, counted from 1, of each page that has one counted. Nothing reads them while
-                     no part of the pages has a value for the step and the target is pages, so none are counted then.
+    :ivar positions: The place in the book, counted from 1, of every page, for a target of a part, which reads them
+                     all to find the pages it covers, and for a target of several pages when a part of the pages has a
+                     value for the step, which reads the order of the book once. It is empty otherwise: one page counts
+                     its place by one query, and only when a part of the pages has a value for the step.
     :ivar parts: The values of the odd pages, the even pages and the groups for the step, as they are stored.
     :ivar states: The state of the step on each of the pages that has one.
+    :ivar repos: Repositories of the transaction of the change, which the layers of a page read its place through.
     """
 
     field: ValueField
@@ -79,6 +82,7 @@ class _Scene:
     positions: Mapping[PageId, int]
     parts: Sequence[StepValues]
     states: Mapping[PageId, PageStepState]
+    repos: BookRepositories
 
     @classmethod
     def load(cls, repos: BookRepositories, field: ValueField, moment: datetime) -> Self:
@@ -110,7 +114,9 @@ class _Scene:
         if target.scope is ValueScope.PAGES:
             holder = None
             named = repos.pages.list_by_ids(target.page_ids)
-            positions = {page.id: repos.pages.count_before(page) + 1 for page in named} if parts else {}
+            # One page counts its place by one query, and several read the order of the book once
+            order = repos.pages.order().positions() if parts and len(named) > 1 else {}
+            positions = {page_id: place + 1 for page_id, place in order.items()}
         else:
             holder = repos.step_values.find(StepValuesKey(step_id, target.scope, target.group_label)) or StepValues(
                 stage=stage,
@@ -144,6 +150,7 @@ class _Scene:
             positions=positions,
             parts=parts,
             states={state.page_id: state for state in states},
+            repos=repos,
         )
 
     def own(self, page: Page) -> MetadataMap:
@@ -197,11 +204,14 @@ class _Scene:
         :returns: The parameters of the step on the page.
         :rtype: dict[str, Any]
         """
-        return StepValueLayers(self.parts if parts is None else parts).lay_over(
+        layers = PageLayers(
+            page, parts=list(self.parts if parts is None else parts), position=self.positions.get(page.id)
+        )
+        return layers.lay(
+            self.repos,
+            self.field.step_id,
             self.steps[page.recipe_kind].params,
-            group_label=page.group_label,
-            position=self.positions.get(page.id, 0),
-            own=self.own(page) if own is None else own,
+            self.own(page) if own is None else own,
         )
 
 
@@ -246,18 +256,19 @@ class PageSettingsService:
             listed: list[PageStepSettings] = []
             if recipe is None:
                 return listed
-            parts = repos.step_values.list_all()
+
+            parts = list(repos.step_values.list_all())
             states = {state.step_id: state for state in repos.page_step_states.list_for_page(page_id, stage)}
-            position = repos.pages.count_before(page) + 1
+            layers = PageLayers(page, parts=parts)
+
             for step in recipe.steps:
                 of_step = [part for part in parts if part.step_id == step.step_id]
                 state = states.get(step.step_id)
                 own = {} if state is None else state.params
                 if not of_step and not own:
                     continue
-                effective = StepValueLayers(of_step).lay_over(
-                    step.params, group_label=page.group_label, position=position, own=own
-                )
+
+                effective = layers.lay(repos, step.step_id, step.params, own)
                 listed.append(
                     PageStepSettings(
                         step_id=step.step_id,
@@ -267,6 +278,7 @@ class PageSettingsService:
                         updated_at=state.updated_at if own and state is not None else None,
                     )
                 )
+
             return listed
 
         return await book.read(work)
@@ -306,6 +318,7 @@ class PageSettingsService:
             scene = _Scene.load(repos, field, datetime.now(UTC))
             name = field.name
             processor = self._processors.get(next(iter(scene.steps.values())).processor_key)
+
             if scene.holder is None:
                 own = {
                     page.id: {
@@ -327,7 +340,8 @@ class PageSettingsService:
                 for page in scene.pages:
                     processor.validate_params(scene.effective(page, parts=scene.replacing(params)))
                 own = {}
-            return self._store(repos, scene, own=own, params=params)
+
+            return self._store(scene, own=own, params=params)
 
         return await book.change(work)
 
@@ -359,6 +373,7 @@ class PageSettingsService:
             """
             scene = _Scene.load(repos, field, datetime.now(UTC))
             name = field.name
+
             if scene.holder is None:
                 own = {
                     page.id: {other: value for other, value in scene.own(page).items() if other != name}
@@ -373,22 +388,19 @@ class PageSettingsService:
                     raise NotFoundError(name)
                 params = {other: value for other, value in scene.holder.params.items() if other != name}
                 own = {}
-            return self._store(repos, scene, own=own, params=params)
+
+            return self._store(scene, own=own, params=params)
 
         return await book.change(work)
 
-    def _store(
-        self, repos: BookRepositories, scene: _Scene, *, own: Mapping[PageId, MetadataMap], params: MetadataMap | None
-    ) -> ValueChanges:
+    def _store(self, scene: _Scene, *, own: Mapping[PageId, MetadataMap], params: MetadataMap | None) -> ValueChanges:
         """Write the new values and the changes that made them, in the work of the caller.
 
         It opens no transaction, so the writes join the transaction of the caller. A state
         with neither a setting nor an edit left is deleted, and values with no field left are deleted. Values equal to
         the stored ones change nothing and write nothing.
 
-        :param repos: Repositories of the transaction the caller runs in.
-        :type repos: BookRepositories
-        :param scene: What the change reads.
+        :param scene: What the change reads, with the repositories of the transaction of the caller.
         :type scene: _Scene
         :param own: The fields each page changes from now on, for a target of pages.
         :type own: Mapping[PageId, MetadataMap]
@@ -397,7 +409,8 @@ class PageSettingsService:
         :returns: The batch and the changes written.
         :rtype: ValueChanges
         """
-        batch = PageBatch(repos=repos, source=ChangeSource.USER, moment=scene.moment)
+        batch = PageBatch(repos=scene.repos, source=ChangeSource.USER, moment=scene.moment)
+
         if scene.holder is None:
             for page in scene.pages:
                 state = scene.state_of(page)
@@ -408,5 +421,6 @@ class PageSettingsService:
             after = scene.replacing(params or {})
             reached = [page.id for page in scene.pages if scene.effective(page, parts=after) != scene.effective(page)]
             batch.write_values(scene.holder, params or {}, reached)
+
         changes = batch.flush()
         return ValueChanges(batch_id=batch.batch_id, changes=tuple(changes))
